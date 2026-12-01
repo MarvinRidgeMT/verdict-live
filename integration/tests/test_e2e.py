@@ -502,3 +502,23 @@ def test_receiver_that_exits_at_once_fails_fast_with_its_exit_code(world: dict) 
     step = _step(result, "receiver")
     assert step.status == "fail" and "exited with code 3" in step.detail
     assert step.seconds < 10
+
+
+@pytest.mark.parametrize("tail", ["sys.exit(1)", "time.sleep(30)"])
+def test_failed_apply_process_never_counts_as_verified(world: dict, tail: str) -> None:
+    # verify wrote outcome=verified, then crashed or hung until killed: not a success.
+    script = f"import shutil, sys, time; shutil.copy(sys.argv[1], sys.argv[2]); {tail}"
+    world["cfg"]["components"]["agent"]["mock"]["agent_applies"] = False
+    world["cfg"]["components"]["agent"]["mock"]["cmd"] += ["--no-apply"]
+    world["cfg"]["components"]["verify_apply"]["real"]["cmd"] = [
+        "{python}",
+        "-c",
+        script,
+        str(FIXTURE / "apply.json"),
+        "{out}",
+    ]
+    world["cfg"]["e2e"]["timeouts"]["apply"] = 2
+    result = _run(world)
+    step = _step(result, "apply")
+    assert step.status == "fail" and "verified" in step.detail
+    assert not result.passed

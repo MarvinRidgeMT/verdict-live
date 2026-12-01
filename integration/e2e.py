@@ -536,6 +536,9 @@ class _Pipeline:
                 f"fix outcome {doc['outcome']} (contract {doc['contract']}, "
                 f"reverted={doc['reverted']}): {', '.join(why) or check.get('reason') or '?'}",
             )
+        if step.status != OK:
+            # apply.json says verified, but the process failed or was killed: never a success.
+            return _failed(step, f"{step.detail} (apply.json says verified; not trusted)")
         return StepResult(
             "apply",
             step.component,
