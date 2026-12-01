@@ -7,6 +7,7 @@ Alertmanager 9093) and can be overridden with environment variables.
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -29,6 +30,9 @@ INCIDENT_TRAILER = "Verdict-Incident"
 # Annotation make sync stamps on every object (P1); ignored when comparing state.
 COMMIT_ANNOTATION = "verdict/commit"
 FIELD_MANAGER = "verdict-sync"
+
+# Incident ids are inc-<12 hex> (contracts/incident.schema.json, runlog.schema.json).
+INCIDENT_ID_PATTERN = re.compile(r"^inc-[0-9a-f]{12}$")
 
 IDENTITIES = {
     "reader": "reader.kubeconfig",
@@ -96,3 +100,11 @@ def manifests_repo() -> Path:
         return Path(explicit).expanduser().resolve()
     run_worktree = REPO_ROOT / ".worktrees" / "run"
     return run_worktree if (run_worktree / ".git").exists() else REPO_ROOT
+
+
+def check_incident_id(incident_id: str) -> None:
+    """Refuse anything but an opaque incident id, before any read, commit or apply."""
+    if not isinstance(incident_id, str) or not INCIDENT_ID_PATTERN.fullmatch(incident_id):
+        raise ValueError(
+            f"incident id {incident_id!r} is not an opaque incident id like inc-0123456789ab"
+        )

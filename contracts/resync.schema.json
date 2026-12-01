@@ -9,7 +9,7 @@
   "required": ["schema_version", "incident_id", "identity", "head", "applied", "errors", "drift_free", "verify", "passed", "started", "ended"],
   "properties": {
     "schema_version": { "type": "string", "const": "0.1" },
-    "incident_id": { "type": "string", "pattern": "^[a-z][a-z0-9]{1,7}-[0-9a-f]{12}$" },
+    "incident_id": { "type": "string", "pattern": "^inc-[0-9a-f]{12}$" },
     "identity": { "type": "string", "enum": ["patcher", "baseline", "admin"] },
     "head": { "type": "string" },
     "applied": { "type": "array", "items": { "type": "string" } },

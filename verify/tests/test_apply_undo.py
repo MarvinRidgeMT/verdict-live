@@ -715,3 +715,47 @@ def test_drift_counts_live_objects_missing_from_git_but_not_system_ones(repo):
     assert reports["hotfix-config"].drifted
     assert not reports["kube-root-ca.crt"].drifted
     assert not reports["never-existed"].drifted
+
+
+# --- Codex round 2 -----------------------------------------------------------------------
+
+
+def test_resync_fails_when_a_target_is_not_in_git(repo):
+    # #4: a live-only object (created by drift) cannot be re-synced from Git; silently
+    # dropping it made resync report success after applying nothing.
+    live = synced_cluster(repo)
+    result = undo_mod.resync(
+        INCIDENT,
+        "patcher",
+        ("NetworkPolicy/boutique/only-live",),
+        repo=repo,
+        env=env_for(repo, live),
+        applier=live,
+    )
+    assert not result.passed
+    assert result.applied == ()
+    assert any("not in Git" in e for e in result.errors)
+    assert live.calls == []
+
+
+def test_resync_reports_mixed_targets(repo):
+    live = synced_cluster(repo)
+    result = undo_mod.resync(
+        INCIDENT,
+        "patcher",
+        ("cartservice", "NetworkPolicy/boutique/only-live"),
+        repo=repo,
+        env=env_for(repo, live),
+        applier=live,
+    )
+    assert result.applied == ("Deployment/boutique/cartservice",)
+    assert not result.passed
+
+
+@pytest.mark.parametrize("bad", ["run-0123456789ab", "inc-XYZ", "../../etc"])
+def test_undo_and_resync_refuse_non_incident_ids_before_touching_anything(tmp_path, bad):
+    # #14: only inc-<12 hex> is an incident id; refuse before any git or cluster access.
+    with pytest.raises(ValueError, match="incident id"):
+        undo_mod.undo("deadbeef", bad, repo=tmp_path)
+    with pytest.raises(ValueError, match="incident id"):
+        undo_mod.resync(bad, repo=tmp_path)

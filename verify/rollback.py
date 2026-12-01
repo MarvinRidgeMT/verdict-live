@@ -167,6 +167,7 @@ def undo(
     sleep: Callable[[float], None] = time.sleep,
     out: Path | None = None,
 ) -> UndoResult:
+    config.check_incident_id(incident_id)
     repo = repo or config.manifests_repo()
     started = clock()
     sha = gitops.resolve_commit(repo, commit)
@@ -323,7 +324,9 @@ def resync(
     out: Path | None = None,
 ) -> ResyncResult:
     """Re-apply Git HEAD (server-side apply, force conflicts) so live matches Git, then
-    verify: the given contract, or drift-free on the re-applied objects."""
+    verify: the given contract, or drift-free on the re-applied objects. A target that is
+    not in Git (a live-only object) is an error, never silently skipped."""
+    config.check_incident_id(incident_id)
     repo = repo or config.manifests_repo()
     started = clock()
     env = env or ClusterEnv.live(repo)
@@ -338,9 +341,16 @@ def resync(
             for k in rendered.objects
             if k[0] in config.ALLOWED_FIX_KINDS and k[1] == config.APP_NAMESPACE
         ]
+    missing = sorted(k for k in keys if k not in rendered.objects)
     keys = sorted(k for k in keys if k in rendered.objects)
     who = None if identity == "admin" else identity
-    applied, errors = [], []
+    applied: list[str] = []
+    errors = [
+        f"not in Git: {key_str(k)} (a live-only object cannot be re-synced; ask a human)"
+        for k in missing
+    ]
+    if not keys and not missing:
+        errors.append("nothing to re-sync: no targets in Git")
     with held_cluster_lock(f"verify resync {incident_id}"):
         for key in keys:
             obj = copy.deepcopy(rendered.objects[key])

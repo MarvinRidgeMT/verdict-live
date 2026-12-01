@@ -253,10 +253,7 @@ def run(
 
 
 def _validate_args(incident_id: str, window_s: float, timeout_s: float, poll_s: float) -> None:
-    from verdict_common.ids import is_valid_id
-
-    if not is_valid_id(incident_id):
-        raise ValueError(f"incident id {incident_id!r} is not an opaque id like inc-0123456789ab")
+    config.check_incident_id(incident_id)
     if window_s < 0 or poll_s <= 0:
         raise ValueError("window must be >= 0 and poll interval > 0")
     if timeout_s < window_s:
