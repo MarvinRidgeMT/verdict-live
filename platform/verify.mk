@@ -5,7 +5,8 @@ SNAPSHOT_OUT ?= runs/_snapshots/latest.json
 .PHONY: rbac verify-contracts verify-snapshot test-rbac-live
 
 rbac: ## Apply the RBAC accounts and roles in platform/manifests/rbac
-	$(LOCK) kubectl --context kind-verdict apply --server-side --field-manager verdict-sync -k platform/manifests/rbac
+	$(LOCK) sh -c 'kubectl --context kind-verdict apply --server-side --field-manager verdict-sync -k platform/manifests/rbac && kubectl --context kind-verdict delete clusterrolebinding verdict-read --ignore-not-found'
+	# ^ the cluster-wide read binding was replaced by a RoleBinding in boutique (Dec 1)
 
 verify-contracts: ## List verify contracts and their checks
 	$(UV) run python -m verify contracts

@@ -24,6 +24,9 @@ fi
 
 kc=(kubectl --context "$context")
 "${kc[@]}" apply --server-side --field-manager verdict-sync -k "$repo_root/platform/manifests/rbac" >/dev/null
+# Reads used to be bound cluster-wide; they are now a RoleBinding in boutique. Apply never
+# prunes, so remove the old binding on clusters created before the change.
+"${kc[@]}" delete clusterrolebinding verdict-read --ignore-not-found >/dev/null
 
 server="$("${kc[@]}" config view --raw --minify -o jsonpath='{.clusters[0].cluster.server}')"
 ca_data="$("${kc[@]}" config view --raw --minify -o jsonpath='{.clusters[0].cluster.certificate-authority-data}')"
