@@ -8,8 +8,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 UV="${UV:-uv}"
-# Kubeconform CRD schemas (ServiceMonitor, PrometheusRule, ...) for monitoring.coreos.com etc.
-CRD_SCHEMAS='https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+# Kubeconform CRD schemas (ServiceMonitor, PrometheusRule, ...) for monitoring.coreos.com etc.,
+# pinned to a datreeio/CRDs-catalog commit (2026-11-11) so results are reproducible.
+CRD_CATALOG=89c736bdde38b5fecd0f8436ec5f3aa3679a3b86
+CRD_SCHEMAS="https://raw.githubusercontent.com/datreeio/CRDs-catalog/${CRD_CATALOG}/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
 
 notice() {  # visible in the Actions UI and in local output
   if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then echo "::notice title=$1::$2"; else echo "SKIP $1: $2"; fi
@@ -88,9 +90,15 @@ step_secrets() {
 ALL=(lint test contracts faults manifests guards secrets)
 
 run_all() {  # run every step, report all failures at the end
-  local failed=()
+  # Each step runs in a subshell *outside* any `if`: bash ignores `set -e` in anything called
+  # from a condition, which would let a failing first command hide behind a passing last one.
+  local failed=() rc
   for s in "${ALL[@]}"; do
-    if ! "step_$s"; then failed+=("$s"); fi
+    set +e
+    ( set -e; "step_$s" )
+    rc=$?
+    set -e
+    ((rc == 0)) || failed+=("$s")
   done
   echo
   if [[ ${#failed[@]} -gt 0 ]]; then

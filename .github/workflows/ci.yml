@@ -2,6 +2,8 @@
 # script `make ci` runs, and skips with a notice when the code it checks doesn't exist yet.
 # Required status check for main: "fast-ci". See docs/platform/ci.md.
 # Check steps all run even if an earlier one fails, so one run shows every problem.
+# Actions are pinned to full commit SHAs (tags can move). Pinned tools are downloaded and
+# sha256-checked on every run: no cache, so a poisoned cache can't swap the guard binaries.
 name: ci
 
 on:
@@ -27,13 +29,13 @@ jobs:
       ANTHROPIC_API_KEY: ""
     steps:
       - name: Check out (full history, for the history guards)
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
       - name: Set up uv and Python
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3 (no moving major tag upstream)
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
@@ -41,12 +43,6 @@ jobs:
       - name: Install dependencies (uv.lock must be current)
         id: deps
         run: uv sync --locked
-
-      - name: Cache pinned CI tools (gitleaks, kustomize, kubeconform)
-        uses: actions/cache@v6
-        with:
-          path: .tools
-          key: ci-tools-${{ runner.os }}-${{ hashFiles('scripts/ci/tools.sh') }}
 
       - name: Lint (ruff check, ruff format --check)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}

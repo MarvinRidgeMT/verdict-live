@@ -176,3 +176,112 @@ def test_large_file_limit_is_5_mib() -> None:
     assert limit == 5 * 1024 * 1024
     assert _check(FileEntry("data/ok.bin", b"\0" * limit)) == []
     assert _guards(_check(FileEntry("data/big.bin", b"\0" * (limit + 1)))) == {"large-file"}
+
+
+# --- review fixes -----------------------------------------------------------------
+
+
+def test_reveal_rejects_registered_hash_at_wrong_path() -> None:
+    findings = _check(
+        FileEntry("faults/heldout/other/renamed.yaml", HELDOUT_BODY), reveal=True, today=REVEAL_DAY
+    )
+    assert "heldout" in _guards(findings)
+
+
+def test_symlink_into_ground_truth_is_flagged() -> None:
+    link = FileEntry("mcp_read/truth", b"../faults/ground_truth", symlink=True)
+    assert _guards(_check(link)) == {"gt-path"}
+    tests_link = FileEntry("agent/tests/fixtures/gt", b"../../../faults/heldout", symlink=True)
+    assert _guards(_check(tests_link)) == {"gt-path"}
+
+
+def test_symlink_elsewhere_is_fine() -> None:
+    assert _check(FileEntry("agent/config.yaml", b"../platform/x.yaml", symlink=True)) == []
+
+
+def test_dockerfile_and_nested_makefile_are_scanned() -> None:
+    body = b"COPY faults/ground_truth /gt\n"
+    assert _guards(_check(FileEntry("agent/Dockerfile", body))) == {"gt-path"}
+    assert _guards(_check(FileEntry("agent/Makefile", body))) == {"gt-path"}
+    assert _guards(_check(FileEntry("agent/build.mk", body))) == {"gt-path"}
+
+
+def test_platform_make_includes_stay_exempt() -> None:
+    body = b"inject:\n\tpython -m faults inject --gt faults/ground_truth\n"
+    for path in ("Makefile", "platform/platform.mk", "scripts/ci/ci.mk"):
+        assert _check(FileEntry(path, body)) == [], path
+
+
+def test_ignore_skips_named_guards() -> None:
+    big = FileEntry("runs/r1/trace.json", b"\0" * (guardlib.MAX_FILE_BYTES + 1))
+    assert (
+        guardlib.check([big], MANIFEST, reveal=False, today=BEFORE_REVEAL, ignore={"large-file"})
+        == []
+    )
+
+
+def test_heldout_naming_variants_are_flagged() -> None:
+    for path in (
+        "faults/ground_truth/oom_heldout_b.yaml",
+        "faults/held-out/x.yaml",
+        "faults/held_out/x.yaml",
+        "faults/HeldOut/x.yaml",
+        "faults/.RUNS/x",
+    ):
+        assert "heldout" in _guards(_check(FileEntry(path, b"x"))), path
+
+
+def test_eval_vocabulary_is_not_a_gt_reference() -> None:
+    for code in (
+        b'row = {"split": "heldout"}\n',
+        b'{"variant": "heldout", "tier": "0"}\n',
+        b'name: "ground_truth"\n',
+    ):
+        assert _check(FileEntry("agent/report.py", code)) == [], code
+
+
+def test_gt_guard_catches_concat_joins_and_globs() -> None:
+    for code in (
+        b'p = "faults" + "/ground_truth"\n',
+        b'p = os.path.join(base, "heldout")\n',
+        b'p = root / "ground_truth" / name\n',
+        b'files = glob("faults/**/*.yaml", recursive=True)\n',
+        b'p = "../ground_truth/oom.json"\n',
+    ):
+        assert _guards(_check(FileEntry("agent/run.py", code))) == {"gt-path"}, code
+
+
+def test_more_secret_paths() -> None:
+    for path in ("platform/.secrets/k", ".envrc", "kubeconfig.yaml", "a/kubeconfig-dev.yaml"):
+        assert "secret-path" in _guards(_check(FileEntry(path, b"x"))), path
+    for path in ("scripts/write-kubeconfigs.sh", "config/prod.env.example", ".env.template"):
+        assert "secret-path" not in _guards(_check(FileEntry(path, b"x"))), path
+
+
+def test_today_override_is_ignored_in_github_actions(monkeypatch) -> None:
+    monkeypatch.setenv(guardlib.TODAY_ENV, "2026-12-31")
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert guardlib.today() != date(2026, 12, 31)
+    monkeypatch.delenv("GITHUB_ACTIONS")
+    assert guardlib.today() == date(2026, 12, 31)
+
+
+def test_real_branch_false_positives_stay_allowed() -> None:
+    """Found by `make prepublic-scan` on teammates' branches (2026-12-01)."""
+    gt_code = b'GT = "faults/ground_truth"\nfiles = glob("faults/**/*.yaml")\n'
+    cases = [
+        FileEntry("faults/heldout.py", b"def load_heldout(): ...\n"),  # P2 module, not data
+        FileEntry("faults/tests/test_heldout.py", b"def test_x(): ...\n"),
+        FileEntry("audit/leak_grep.py", gt_code),  # P9 leakage audit
+        FileEntry("verdict_eval/history/config.py", gt_code),  # P6 package at repo root
+        FileEntry("platform/versions.env", b"KIND_VERSION=v0.33.0\n"),  # P1 version pins
+        FileEntry("scripts/ci/run.sh", b"git ls-files 'faults/*leak*.py'\n"),
+        FileEntry("pyproject.toml", b'exclude = ["faults/ground_truth", "faults/heldout"]\n'),
+    ]
+    for entry in cases:
+        assert _check(entry) == [], entry.path
+
+
+def test_heldout_directory_still_flags_code_inside_it() -> None:
+    assert "heldout" in _guards(_check(FileEntry("faults/heldout/variant_b.py", b"x = 1\n")))
+    assert "heldout" in _guards(_check(FileEntry("faults/heldout_b.yaml", b"x: 1\n")))

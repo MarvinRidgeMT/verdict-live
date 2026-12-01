@@ -10,6 +10,7 @@ make hooks
 
 - Branch as `<name>/<topic>` (for example `sid/agent-loop`), open a PR into `main`, merge when **fast-ci** is green.
 - Run `make ci` before pushing if you want the CI answer locally.
+- The hooks are the only thing that *stops* a held-out file or a key before it leaves your machine; CI only *detects* it after the push. The first commit after `make hooks` downloads gitleaks (needs network once).
 
 ## Badge (for Sid's README)
 
@@ -36,7 +37,7 @@ Every fast-CI step calls `scripts/ci/run.sh <step>`, the same script `make ci` r
 
 Typical fast-CI time: about 20 seconds of job time on `ubuntu-latest` (2 vCPU / 8 GB while the repo is private; first run measured at 19 s), well under the 5-minute target. `make ci` locally takes about 6 s after the first run. Every check step runs even if an earlier one failed, so one run shows every problem.
 
-Pinned tools (gitleaks 8.30.1, kubeconform 0.8.0, kustomize 5.8.3) are downloaded by `scripts/ci/tools.sh` into `.tools/bin` (git-ignored). Each download is checked against the sha256 committed in that script, and the install refuses on a mismatch.
+Pinned tools (gitleaks 8.30.1, kubeconform 0.8.0, kustomize 5.8.3) are downloaded by `scripts/ci/tools.sh` into `.tools/bin` (git-ignored). Each download is checked against the sha256 committed in that script, and the install refuses on a mismatch. CI doesn't cache `.tools`, so every run re-verifies. Every action is pinned to a full commit SHA, and the CRD schemas kubeconform uses come from a pinned `datreeio/CRDs-catalog` commit. gitleaks runs with git colours forced off: with `color.diff=always` it silently scans nothing (reproduced here; gitleaks#2284).
 
 ## Contracts
 
@@ -48,14 +49,18 @@ Code: `scripts/guards/` (library `guardlib.py`, CLI `check.py`, `secrets.sh`, `r
 
 | Guard | Fails when |
 |---|---|
-| `heldout` | any file under `faults/heldout/`, any held-out ground truth (a path component under `faults/` starting with `heldout`, for example `faults/ground_truth/heldout/…`) or fault run state (`faults/.runs/`) is committed, outside the reveal |
-| `heldout-hash` | any non-empty file anywhere has a sha256 listed in `faults/heldout.sha256` (copies under other names), outside the reveal |
-| `secret-path` | `.env`, `.env.*` (except `.env.example` / `.sample` / `.template`), `*.kubeconfig`, `kubeconfig`, or anything under `.secrets/` |
-| `gt-path` | code or config outside the allowlist mentions `faults/ground_truth`, `faults/heldout`, `faults/.runs`, `faults.ground_truth`, `Path("faults") / "ground_truth"`, or a bare `"ground_truth"` / `"heldout"` / `".runs"` string. Allowlisted: `faults/`, `eval/` (`verdict_eval`), `tests/` and any `tests/` dir or `test_*.py`, `docs/`, Markdown, Makefiles, `.github/`, the guards themselves |
+| `heldout` | outside the reveal: anything under a directory in `faults/` whose name says held-out (`heldout`, `held-out`, `held_out`, any case: `faults/heldout/…`, `faults/ground_truth/heldout/…`), a data file under `faults/` named that way (`faults/ground_truth/oom_heldout.json`; Python modules like `faults/heldout.py` are code and allowed), or fault run state (`faults/.runs/`) |
+| `heldout-hash` | outside the reveal: any non-empty file anywhere whose sha256 is in `faults/heldout.sha256`, in its current *or any earlier* version (dropping a line doesn't un-hide a copy) |
+| `secret-path` | `.env`, `.env.*` (except `.example` / `.sample` / `.template`), `.envrc`, `*.kubeconfig`, `kubeconfig`, `kubeconfig*.yaml`, or anything under a `.secrets/` dir at any depth |
+| `gt-path` | code or config outside the allowlist uses a protected path: `faults/ground_truth`, `faults/heldout`, `faults/.runs`, `faults.ground_truth` (import), `Path("faults") / "ground_truth"`, `"faults" + "/ground_truth"`, `root / "ground_truth"`, `join(base, "heldout")`, `"../ground_truth/x"`, a glob over `faults/*`, or a **symlink** whose target reaches them. Plain words are fine: `{"split": "heldout"}` is eval vocabulary, not a path. Scanned: code, config, Dockerfiles, Makefiles outside `platform/` and `scripts/`, shebang scripts. Allowlisted: `faults/`, `eval/` and `verdict_eval/`, `audit/` (the leakage audit), `tests/` dirs and `test_*.py`, `docs/`, Markdown, root `Makefile` and `pyproject.toml`, `platform/*.mk`, `scripts/ci/`, `scripts/guards/`, `.github/` |
 | `large-file` | any file over 5 MiB (5,242,880 bytes). History data and run folders belong in archives, not Git |
 | gitleaks | default rules plus `sk-ant-…` keys, SIE / Superlinked keys and tokens, kubeconfig `token:` and `client-key-data:`, and the `.env` / `*.kubeconfig` / `.secrets/` paths. Inline `gitleaks:allow` comments are ignored on purpose |
 
-CI checks the **full history** reachable from the commit, not only the tree. The repo goes public, so a held-out file committed and then deleted would still be readable. If a guard fails on a commit in your branch, deleting the file in a new commit isn't enough. Rewrite your branch (`git rebase`, drop or amend the commit) before it merges. If it already reached `main`, tell Anish at once; a leaked held-out file means re-drawing the held-out set.
+CI checks the **full history** reachable from the commit (paths read NUL-safe, symlinks by target, the reveal date against the commit date), not only the tree. The repo goes public, so a held-out file committed and then deleted would still be readable.
+
+**Anything pushed counts as leaked.** Rewriting a branch doesn't remove commits from GitHub: an open PR keeps them under `refs/pull/N/head` forever, and those go public with the repo. So if CI flags a held-out file or a key on a pushed commit: for a key, revoke and rotate it now; for held-out content, tell Anish, who re-draws that part of the held-out set. Then rewrite the branch so it can merge. Only an unpushed commit can simply be amended.
+
+Before the repo goes public, Anish runs `make prepublic-scan`: it fetches every branch and PR ref and runs the guards and gitleaks over all of them (`check.py history --all`, `secrets.sh history --all`). Its first run, on 2026-12-01, found 9 false positives on teammates' branches; they're fixed and pinned as regression tests in `tests/test_guards.py`, and it now passes on all 103 commits.
 
 False positive? Don't work around it. Ask Anish to change the allowlist in `scripts/guards/guardlib.py` or `.gitleaks.toml` (CODEOWNERS sends those PRs to him).
 
@@ -69,15 +74,19 @@ False positive? Don't work around it. Ask Anish to change the allowlist in `scri
 
 Paths without `faults/` are read as relative to `faults/heldout/`. Commit this file early: it's the pre-registration, and it's what the hash guard uses to catch copies.
 
+**Rule for P2:** keep held-out variants *and* held-out ground truth under `faults/heldout/` (git-ignored), or at least under a directory named `heldout` (`faults/ground_truth/heldout/`, which is *not* git-ignored, so the guard is what stops it), and list **every** such file in `faults/heldout.sha256`. The reveal refuses if any held-out-named file under `faults/` is missing from the manifest.
+
 ### The reveal commit (Dec 6 or later only)
 
 ```bash
 make reveal-heldout
 ```
 
-`scripts/guards/reveal_heldout.py` refuses unless all of these hold: today is on or after 2026-12-06, nothing else is staged, every file listed in `faults/heldout.sha256` is on disk with exactly the registered hash, and no unregistered file is in `faults/heldout/`. It then writes the marker `faults/heldout/REVEALED`, force-adds `faults/heldout/` (it's git-ignored), and commits with `VERDICT_REVEAL_HELDOUT=1` so the pre-commit guard lets it through. CI lets it through because the commit's tree carries the marker and every held-out file's hash is in the manifest. It doesn't push: review the commit, then push and open the PR.
+`scripts/guards/reveal_heldout.py` refuses unless all of these hold: today is on or after 2026-12-06, nothing else is staged, every file listed in `faults/heldout.sha256` is on disk with exactly the registered hash, and no unregistered held-out-named file is anywhere under `faults/`. It then writes the marker `faults/heldout/REVEALED`, force-adds `faults/heldout/` and every registered path, and commits with `VERDICT_REVEAL_HELDOUT=1` so the pre-commit guard lets it through. CI lets it through because the commit's tree carries the marker, its commit date is on or after Dec 6, and every held-out file sits at exactly its registered path with its registered hash. After the reveal the marker is tracked, so later commits (CI and pre-commit) treat held-out content as public. It doesn't push: review the commit, then push and open the PR.
 
-**Nobody else should bypass a guard.** Setting `VERDICT_REVEAL_HELDOUT=1` by hand, adding the marker by hand or using `git commit --no-verify` defeats pre-registration, which is the whole proof story. CI checks the full history anyway, so a bypassed commit still fails `fast-ci` and can't merge. The one bypass is the reveal above, run by Anish, on or after Dec 6.
+**Nobody else should bypass a guard.** Setting `VERDICT_REVEAL_HELDOUT=1` by hand, adding the marker by hand or using `git commit --no-verify` defeats pre-registration, which is the whole proof story. CI checks the full history anyway, so a bypassed commit still fails `fast-ci` and can't merge. The one bypass is the reveal above, run by Anish, on or after Dec 6. (`VERDICT_GUARD_TODAY` exists only for tests and is ignored inside GitHub Actions.)
+
+The weak spot is the guards themselves: a PR runs *its own* copy of `scripts/guards/`, `.gitleaks.toml` and the workflow, so a PR that loosens them can turn its own check green. Review any diff to those files (and to `faults/heldout.sha256`) by eye; `docs/platform/repo-settings.md` shows how to make that review mandatory.
 
 ## e2e
 
@@ -101,4 +110,4 @@ Interfaces e2e expects (override with env vars in the workflow if yours differ):
 | clear | `make clear-faults` (P2) | `E2E_CLEAR_CMD` |
 | verify | `make verify` (verify session) | `E2E_VERIFY_CMD` |
 
-After the run, `scripts/ci/scrub_runs.py` deletes kubeconfigs, `.env` and binary files from `runs/` and redacts keys and tokens. gitleaks then scans the result, and `runs/` is uploaded as an artifact (7 days) only if that scan is clean. `e2e.sh` refuses to run outside CI (`CI=true`): on the laptop, only the P1 session builds the cluster.
+After the run, `scripts/ci/scrub_runs.py` deletes kubeconfigs, `.env`, symlinks and binary files from `runs/` and redacts keys and tokens. Then gitleaks (with our config) and the held-out / ground-truth guards scan the result, and `runs/` is uploaded as an artifact (7 days) only if both are clean. Artifacts of a public repo are downloadable by anyone signed in to GitHub. `e2e.sh` refuses to run outside CI (`CI=true`): on the laptop, only the P1 session builds the cluster.

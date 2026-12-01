@@ -74,3 +74,26 @@ def test_sample_without_schema_is_skipped(tree: Path, capsys: pytest.CaptureFixt
     (tree / "samples" / "evidence.json").write_text("{}")
     assert contracts_check.main([str(tree)]) == 0
     assert "skipped samples/evidence.json" in capsys.readouterr().out
+
+
+def test_unmatched_contract_example_fails(tree: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (tree / "contracts" / "examples" / "evidnce.example.json").write_text("{}")
+    assert contracts_check.main([str(tree)]) == 1
+    assert "contracts/examples/evidnce.example.json" in capsys.readouterr().out
+
+
+def test_jsonl_contract_examples_are_checked(tree: Path) -> None:
+    (tree / "contracts" / "examples" / "runlog.day1.jsonl").write_text("{}\n")
+    assert contracts_check.main([str(tree)]) == 1
+
+
+def test_no_schemas_fails(tmp_path: Path) -> None:
+    (tmp_path / "contracts").mkdir()
+    assert contracts_check.main([str(tmp_path)]) == 1
+
+
+def test_other_worktrees_are_not_walked(tree: Path) -> None:
+    bad = tree / ".claude" / "worktrees" / "x" / "samples" / "verdict.json"
+    bad.parent.mkdir(parents=True)
+    bad.write_text("{}")
+    assert contracts_check.main([str(tree)]) == 0

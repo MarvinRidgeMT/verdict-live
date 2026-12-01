@@ -12,9 +12,10 @@ CHECK = Path(__file__).resolve().parents[1] / "scripts" / "guards" / "check.py"
 HELDOUT_BODY = b"kind: ConfigMap\nmetadata: {name: variant-b}\n"
 
 
-def _git(repo: Path, *args: str) -> str:
+def _git(repo: Path, *args: str, date: str | None = None) -> str:
     env = {
         **os.environ,
+        **({"GIT_COMMITTER_DATE": date, "GIT_AUTHOR_DATE": date} if date else {}),
         "GIT_AUTHOR_NAME": "t",
         "GIT_AUTHOR_EMAIL": "t@example.invalid",
         "GIT_COMMITTER_NAME": "t",
@@ -39,8 +40,14 @@ def _run(repo: Path, *args: str, env: dict[str, str] | None = None):
         cwd=repo,
         capture_output=True,
         text=True,
-        env={**os.environ, **(env or {})},
+        env=_env(env),
     )
+
+
+def _env(extra: dict[str, str] | None = None) -> dict[str, str]:
+    """Subprocess env without GITHUB_ACTIONS, so date overrides work when tests run in CI."""
+    base = {k: v for k, v in os.environ.items() if k != "GITHUB_ACTIONS"}
+    return {**base, **(extra or {})}
 
 
 @pytest.fixture
@@ -99,10 +106,82 @@ def test_files_mode_reveal_needs_env_var(repo: Path) -> None:
 
 
 def test_history_mode_accepts_reveal_commit(repo: Path) -> None:
+    for rel, data in {
+        "faults/heldout/oom/b.yaml": HELDOUT_BODY,
+        "faults/heldout/REVEALED": b"revealed\n",
+    }.items():
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_bytes(data)
+        _git(repo, "add", "-f", rel)
+    _git(repo, "commit", "-qm", "reveal", date="2026-12-06T09:00:00Z")
+    result = _run(repo, "history")
+    assert result.returncode == 0, result.stdout
+
+
+def test_history_uses_every_manifest_version(repo: Path) -> None:
+    _commit(repo, {"agent/sample.yaml": HELDOUT_BODY}, "copy under another name")
+    _commit(repo, {"faults/heldout.sha256": b"# emptied\n"}, "drop the registration")
+    result = _run(repo, "history")
+    assert result.returncode == 1
+    assert "GUARD heldout-hash agent/sample.yaml@" in result.stdout
+
+
+def test_history_handles_quoted_paths(repo: Path) -> None:
+    _commit(repo, {"faults/heldout/vä r.yaml": b"x"}, "unicode held-out name")
+    _git(repo, "rm", "-q", "faults/heldout/vä r.yaml")
+    _git(repo, "commit", "-qm", "remove it again")
+    result = _run(repo, "history")
+    assert result.returncode == 1
+    assert "GUARD heldout faults/heldout/vä r.yaml@" in result.stdout
+
+
+def test_history_checks_symlink_targets(repo: Path) -> None:
+    (repo / "mcp_read").mkdir()
+    (repo / "mcp_read" / "truth").symlink_to("../faults/ground_truth")
+    _git(repo, "add", "mcp_read/truth")
+    _git(repo, "commit", "-qm", "sneaky link")
+    for mode in ("history", "tree"):
+        result = _run(repo, mode)
+        assert result.returncode == 1, mode
+        assert "GUARD gt-path mcp_read/truth" in result.stdout
+
+
+def test_history_reveal_uses_commit_date(repo: Path) -> None:
+    files = {"faults/heldout/oom/b.yaml": HELDOUT_BODY, "faults/heldout/REVEALED": b"r\n"}
+    for rel, data in files.items():
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_bytes(data)
+        _git(repo, "add", "-f", rel)
+    _git(repo, "commit", "-qm", "early reveal", date="2026-12-02T12:00:00Z")
+    result = _run(repo, "history", env={"VERDICT_GUARD_TODAY": "2026-12-07"})
+    assert result.returncode == 1
+    assert "2026-12-06" in result.stdout
+
+
+def test_files_mode_ignore_flag(repo: Path) -> None:
+    (repo / "runs").mkdir()
+    (repo / "runs" / "big.bin").write_bytes(b"\0" * (5 * 1024 * 1024 + 1))
+    assert _run(repo, "files", "runs/big.bin").returncode == 1
+    assert _run(repo, "files", "--ignore", "large-file", "runs/big.bin").returncode == 0
+
+
+def test_files_mode_allows_tracked_marker_after_reveal(repo: Path) -> None:
     _commit(
         repo,
-        {"faults/heldout/oom/b.yaml": HELDOUT_BODY, "faults/heldout/REVEALED": b"revealed\n"},
-        "chore: reveal held-out fault suite",
+        {"faults/heldout/oom/b.yaml": HELDOUT_BODY, "faults/heldout/REVEALED": b"r\n"},
+        "reveal",
     )
-    result = _run(repo, "history", env={"VERDICT_GUARD_TODAY": "2026-12-06"})
+    (repo / "eval").mkdir()
+    (repo / "eval" / "copy.yaml").write_bytes(HELDOUT_BODY)
+    result = _run(repo, "files", "eval/copy.yaml", env={"VERDICT_GUARD_TODAY": "2026-12-07"})
     assert result.returncode == 0, result.stdout
+
+
+def test_history_all_scans_other_branches(repo: Path) -> None:
+    _git(repo, "checkout", "-q", "-b", "side")
+    _commit(repo, {"faults/heldout/oom/b.yaml": HELDOUT_BODY}, "leak on a side branch")
+    _git(repo, "checkout", "-q", "main")
+    assert _run(repo, "history").returncode == 0
+    result = _run(repo, "history", "--all")
+    assert result.returncode == 1
+    assert "GUARD heldout faults/heldout/oom/b.yaml@" in result.stdout

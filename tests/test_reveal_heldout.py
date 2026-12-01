@@ -26,8 +26,16 @@ def _git(repo: Path, *args: str) -> str:
 
 
 def _reveal(repo: Path, today: str):
-    env = {**os.environ, **GIT_ENV, "VERDICT_GUARD_TODAY": today}
+    stamp = f"{today}T12:00:00Z"
+    env = {
+        **os.environ,
+        **GIT_ENV,
+        "VERDICT_GUARD_TODAY": today,
+        "GIT_COMMITTER_DATE": stamp,
+        "GIT_AUTHOR_DATE": stamp,
+    }
     env.pop("VERDICT_REVEAL_HELDOUT", None)
+    env.pop("GITHUB_ACTIONS", None)
     return subprocess.run(
         [sys.executable, str(GUARDS / "reveal_heldout.py")],
         cwd=repo,
@@ -61,7 +69,7 @@ def test_reveal_commits_heldout_with_marker_and_passes_history_guard(repo: Path)
     check = subprocess.run(
         [sys.executable, str(GUARDS / "check.py"), "history"],
         cwd=repo,
-        env={**os.environ, "VERDICT_GUARD_TODAY": "2026-12-06"},
+        env={k: v for k, v in os.environ.items() if k != "GITHUB_ACTIONS"},
         capture_output=True,
         text=True,
     )
@@ -102,3 +110,26 @@ def test_reveal_refuses_other_staged_changes(repo: Path) -> None:
     result = _reveal(repo, "2026-12-06")
     assert result.returncode == 1
     assert "staged" in result.stderr
+
+
+def test_reveal_refuses_unregistered_heldout_ground_truth(repo: Path) -> None:
+    gt = repo / "faults" / "ground_truth" / "heldout"
+    gt.mkdir(parents=True)
+    (gt / "oom.json").write_text("{}")
+    result = _reveal(repo, "2026-12-06")
+    assert result.returncode == 1
+    assert "faults/ground_truth/heldout/oom.json is not in faults/heldout.sha256" in result.stderr
+
+
+def test_reveal_commits_registered_ground_truth_outside_heldout_dir(repo: Path) -> None:
+    gt = repo / "faults" / "ground_truth" / "heldout"
+    gt.mkdir(parents=True)
+    (gt / "oom.json").write_bytes(b'{"cause": "x"}\n')
+    sha = hashlib.sha256(b'{"cause": "x"}\n').hexdigest()
+    manifest = repo / "faults" / "heldout.sha256"
+    manifest.write_text(manifest.read_text() + f"{sha}  faults/ground_truth/heldout/oom.json\n")
+    _git(repo, "add", "faults/heldout.sha256")
+    _git(repo, "commit", "-qm", "register gt")
+    result = _reveal(repo, "2026-12-06")
+    assert result.returncode == 0, result.stderr
+    assert "faults/ground_truth/heldout/oom.json" in _git(repo, "show", "--name-only", "HEAD")

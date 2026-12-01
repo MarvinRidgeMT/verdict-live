@@ -3,7 +3,7 @@
 
 PRE_COMMIT_VERSION := 4.7.0
 
-.PHONY: ci guards secrets hooks reveal-heldout
+.PHONY: ci guards secrets hooks reveal-heldout prepublic-scan
 
 ci: ## Run the same checks as fast CI (lint, tests, contracts, faults, manifests, guards, secrets)
 	scripts/ci/run.sh all
@@ -21,3 +21,8 @@ hooks: ## Install the pre-commit hooks (run once per clone)
 
 reveal-heldout: ## Commit the held-out suite (on/after 2026-12-06 only; checks every hash)
 	$(UV) run --frozen python scripts/guards/reveal_heldout.py
+
+prepublic-scan: ## Before the repo goes public: guards + gitleaks over every branch and PR ref
+	git fetch --quiet origin '+refs/heads/*:refs/remotes/origin/*' '+refs/pull/*/head:refs/remotes/origin/pr/*'
+	$(UV) run --frozen python scripts/guards/check.py history --all
+	scripts/guards/secrets.sh history --all

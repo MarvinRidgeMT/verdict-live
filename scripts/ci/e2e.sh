@@ -62,9 +62,14 @@ make_target_ready() {
 
 # Usable if it's a ready make target, or a non-make command whose program exists.
 cmd_ready() {
-  local first second
-  read -r first second _ <<<"$1"
-  if [[ "$first" == "make" ]]; then make_target_ready "$second"; else command -v "$first" >/dev/null; fi
+  local words=() i=0
+  read -r -a words <<<"$1"
+  while [[ $i -lt ${#words[@]} && "${words[$i]}" == *=* ]]; do i=$((i + 1)); done  # FOO=1 prefixes
+  if [[ "${words[$i]:-}" == "make" ]]; then
+    make_target_ready "${words[$((i + 1))]:-}"
+  else
+    command -v "${words[$i]:-}" >/dev/null
+  fi
 }
 
 stage() {  # name, command; fail the job if a ready command fails

@@ -43,7 +43,7 @@ def _is_secret_file(path: Path) -> bool:
         or name.endswith(".kubeconfig")
         or name == "kubeconfig"
         or name == ".env"
-        or (name.startswith(".env.") and not name.endswith((".example", ".sample")))
+        or (name.startswith(".env.") and not name.endswith((".example", ".sample", ".template")))
     )
 
 
@@ -52,7 +52,13 @@ def scrub(runs_dir: Path) -> dict[str, int]:
     if not runs_dir.is_dir():
         return report
     for path in sorted(p for p in runs_dir.rglob("*") if p.is_file() or p.is_symlink()):
-        data = path.read_bytes() if path.is_file() and not path.is_symlink() else b"\0"
+        if not path.is_symlink() and not path.exists():
+            continue  # was under a symlinked directory removed earlier in this loop
+        if path.is_symlink():  # links can point anywhere outside runs/: never upload them
+            path.unlink()
+            report["removed"] += 1
+            continue
+        data = path.read_bytes()
         if _is_secret_file(path) or b"\0" in data[:8192]:
             path.unlink()
             report["removed"] += 1

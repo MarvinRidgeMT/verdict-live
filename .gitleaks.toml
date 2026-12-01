@@ -49,13 +49,13 @@ tags = ["path"]
 [[rules]]
 id = "verdict-kubeconfig-file"
 description = "Kubeconfig file"
-path = '''(^|/)([^/]+\.kubeconfig|kubeconfig)$'''
+path = '''(^|/)(kubeconfig|[^/]+\.kubeconfig)(\.ya?ml)?$|(^|/)kubeconfig[-_.][^/]*\.ya?ml$'''
 tags = ["path"]
 
 [[rules]]
 id = "verdict-dotenv-file"
-description = ".env file (.env.example is fine)"
-path = '''(^|/)\.env(\.[A-Za-z0-9_\-]+)?$'''
+description = ".env / .envrc file (.env.example is fine)"
+path = '''(^|/)\.env(rc|\.[A-Za-z0-9_\-]+)?$'''
 tags = ["path"]
 
     [[rules.allowlists]]

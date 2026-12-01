@@ -39,40 +39,59 @@ _ALLOWED_ENV_SUFFIXES = (".example", ".sample", ".template")
 # Files the gt-path guard reads (code and config). Markdown and other prose are not scanned.
 _CODE_SUFFIXES = frozenset(
     ".py .pyi .sh .bash .zsh .js .mjs .cjs .ts .tsx .jsx .go .rs .rb .java .kt "
-    ".yaml .yml .json .jsonl .toml .cfg .ini .env .conf .tpl .j2 .sql .ipynb".split()
+    ".yaml .yml .json .jsonl .toml .cfg .ini .env .conf .tpl .j2 .sql .ipynb .mk".split()
 )
+_CODE_NAMES = frozenset({"Makefile", "Dockerfile", "Containerfile", "Justfile", "Procfile"})
 _GT_EXEMPT_PREFIXES = (
     "faults/",
     "eval/",
+    "verdict_eval/",
+    "audit/",  # P9 leakage audit greps for these paths on purpose
     "tests/",
     "docs/",
     "scripts/guards/",
+    "scripts/ci/",
     ".github/",
 )
 _GT_EXEMPT_FILES = frozenset(
     {
-        "Makefile",
         "CLAUDE.md",
+        "pyproject.toml",  # package excludes keep ground truth out of the wheel
         "conftest.py",
         ".gitignore",
         ".gitleaks.toml",
         ".pre-commit-config.yaml",
     }
 )
-_GT_PATTERNS = (
-    # faults/ground_truth, faults\heldout, faults.ground_truth (imports), faults/.runs
-    re.compile(r"\bfaults\s*[/\\.]\s*(ground_truth|heldout|\.runs)\b"),
-    # Path("faults") / "ground_truth", os.path.join("faults", "heldout")
-    re.compile(r"""["']faults["']\s*\)?\s*[,/]\s*["'](ground_truth|heldout|\.runs)["']"""),
-    # a bare "ground_truth" / "heldout" / ".runs" string literal (joined onto a variable)
-    re.compile(r"""["'](ground_truth|heldout|\.runs)/?["']"""),
+_PROTECTED = r"(?:ground_truth|held[-_]?out|\.runs)"
+_GT_PATTERNS = tuple(
+    re.compile(p, re.IGNORECASE)
+    for p in (
+        # faults/ground_truth, faults\heldout, faults.ground_truth (imports), faults/.runs
+        rf"\bfaults\s*[/\\.]\s*{_PROTECTED}\b",
+        # Path("faults") / "ground_truth", join("faults", "heldout"), "faults" + "/ground_truth"
+        rf"""["']faults/?["']\s*\)?\s*[,/+]\s*["']/?{_PROTECTED}""",
+        # a protected name joined onto a variable: root / "ground_truth", join(base, "heldout")
+        rf"""(?:/|\bjoin\([^)\n]*,)\s*["']{_PROTECTED}/?["']""",
+        # a protected name as a path segment inside any string: "../ground_truth/x.json"
+        rf"""["'][^"'\n]*(?:/{_PROTECTED}\b|\b{_PROTECTED}/)[^"'\n]*["']""",
+        # globs over the faults tree: glob("faults/**/*.yaml"), "faults/*"
+        r"\bfaults/\*",
+    )
 )
+# Plain words like "heldout" or "ground_truth" on their own are eval vocabulary (a split name,
+# a field) and are allowed; only path-like uses are flagged.
+# A symlink whose target reaches the faults dir or its protected parts (target text, any depth).
+_GT_LINK_TARGET = re.compile(r"(^|/)faults/?$|(^|/)faults/(ground_truth|heldout|\.runs)(/|$)")
+# Platform make files may wire the injector to ground truth; Makefiles anywhere else are scanned.
+_PLATFORM_MAKE = ("platform/", "scripts/")
 
 
 @dataclass(frozen=True)
 class FileEntry:
     path: str
-    data: bytes
+    data: bytes  # for a symlink: the link target
+    symlink: bool = False
 
 
 @dataclass(frozen=True)
@@ -84,13 +103,21 @@ class Finding:
 
 @dataclass(frozen=True)
 class Manifest:
-    """Hashes of held-out files, from faults/heldout.sha256 (sha256sum format)."""
+    """Hashes of held-out files, from faults/heldout.sha256 (sha256sum format).
+
+    `retired` holds hashes from earlier versions of the manifest: once registered, a hash stays
+    blocked, so dropping a line can't un-hide a copy committed earlier.
+    """
 
     by_path: dict[str, str]
+    retired: frozenset[str] = frozenset()
 
     @property
     def hashes(self) -> frozenset[str]:
-        return frozenset(self.by_path.values())
+        return frozenset(self.by_path.values()) | self.retired
+
+    def with_retired(self, older: Manifest) -> Manifest:
+        return Manifest(self.by_path, self.retired | older.hashes)
 
     @classmethod
     def parse(cls, text: str) -> Manifest:
@@ -115,39 +142,63 @@ class Manifest:
 
 
 def today() -> date:
+    """UTC today. TODAY_ENV overrides it for tests, never inside GitHub Actions."""
     override = os.environ.get(TODAY_ENV)
-    return date.fromisoformat(override) if override else datetime.now(UTC).date()
+    if override and os.environ.get("GITHUB_ACTIONS") != "true":
+        return date.fromisoformat(override)
+    return datetime.now(UTC).date()
 
 
 def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def is_heldout_path(path: str) -> bool:
+_HELDOUT_PART = re.compile(r"held[-_]?out", re.IGNORECASE)
+
+
+def is_heldout_name(path: str) -> bool:
+    """Held-out faults or held-out ground truth under faults/: anything inside a directory whose
+    name says held-out, or a data file whose name does. Python modules named for held-out
+    handling (faults/heldout.py, test_heldout.py) are code, not data, and are allowed."""
     if path == MANIFEST_PATH or not path.startswith("faults/"):
         return False
-    parts = PurePosixPath(path).parts[1:]
-    if parts and parts[0] == ".runs":
+    p = PurePosixPath(path)
+    if any(_HELDOUT_PART.search(part) for part in p.parts[1:-1]):
         return True
-    return any(part.startswith("heldout") for part in parts)
+    return bool(_HELDOUT_PART.search(p.name)) and p.suffix not in {".py", ".pyi"}
+
+
+def is_heldout_path(path: str) -> bool:
+    """is_heldout_name, or fault run state under faults/.runs/."""
+    parts = PurePosixPath(path).parts
+    if len(parts) > 1 and parts[0] == "faults" and parts[1].lower() == ".runs":
+        return True
+    return is_heldout_name(path)
+
+
+_KUBECONFIG_NAME = re.compile(r"^(kubeconfig|.+\.kubeconfig)(\.ya?ml)?$|^kubeconfig[-_.].*\.ya?ml$")
 
 
 def is_secret_path(path: str) -> bool:
     p = PurePosixPath(path)
-    if p.parts and p.parts[0] == ".secrets":
+    name = p.name
+    if ".secrets" in p.parts[:-1] or name == ".envrc":
         return True
-    if p.suffix == ".kubeconfig" or p.name == "kubeconfig":
+    if _KUBECONFIG_NAME.match(name):
         return True
-    if p.name == ".env":
-        return True
-    return p.name.startswith(".env.") and not p.name.endswith(_ALLOWED_ENV_SUFFIXES)
+    if name.endswith(_ALLOWED_ENV_SUFFIXES):
+        return False
+    # (not *.env: platform/versions.env holds version pins; gitleaks checks content everywhere)
+    return name == ".env" or name.startswith(".env.")
 
 
 def _gt_exempt(path: str) -> bool:
     p = PurePosixPath(path)
-    if path.startswith(_GT_EXEMPT_PREFIXES) or p.name in _GT_EXEMPT_FILES:
+    if path.startswith(_GT_EXEMPT_PREFIXES) or p.name in _GT_EXEMPT_FILES or path == "Makefile":
         return True
-    if p.suffix in {".md", ".mk", ".txt", ".rst"}:
+    if p.suffix == ".mk" and path.startswith(_PLATFORM_MAKE):
+        return True
+    if p.suffix in {".md", ".txt", ".rst"}:
         return True
     if "tests" in p.parts[:-1]:
         return True
@@ -159,7 +210,8 @@ def _as_code_text(path: str, data: bytes) -> str | None:
     if b"\0" in data[:8192]:
         return None
     is_script = data.startswith(b"#!")
-    if PurePosixPath(path).suffix not in _CODE_SUFFIXES and not is_script:
+    p = PurePosixPath(path)
+    if p.suffix not in _CODE_SUFFIXES and p.name not in _CODE_NAMES and not is_script:
         return None
     try:
         return data.decode("utf-8")
@@ -181,9 +233,9 @@ def _heldout_findings(f: FileEntry, manifest: Manifest, reveal: bool, today: dat
         ]
     if today < REVEAL_NOT_BEFORE:
         return [Finding("heldout", f.path, f"reveal not allowed before {REVEAL_NOT_BEFORE}")]
-    if f.path == REVEAL_MARKER or sha256(f.data) in manifest.hashes:
+    if f.path == REVEAL_MARKER or manifest.by_path.get(f.path) == sha256(f.data):
         return []
-    return [Finding("heldout", f.path, f"reveal: hash not listed in {MANIFEST_PATH}")]
+    return [Finding("heldout", f.path, f"reveal: path and hash not registered in {MANIFEST_PATH}")]
 
 
 def _hash_findings(f: FileEntry, manifest: Manifest, reveal: bool) -> list[Finding]:
@@ -192,13 +244,25 @@ def _hash_findings(f: FileEntry, manifest: Manifest, reveal: bool) -> list[Findi
     digest = sha256(f.data)
     if digest == _EMPTY_SHA256:
         return []
-    matches = sorted(p for p, h in manifest.by_path.items() if h == digest)
-    if not matches:
+    if digest not in manifest.hashes:
         return []
-    return [Finding("heldout-hash", f.path, f"content matches held-out file {matches[0]}")]
+    matches = sorted(p for p, h in manifest.by_path.items() if h == digest)
+    source = matches[0] if matches else f"a hash once registered in {MANIFEST_PATH}"
+    return [Finding("heldout-hash", f.path, f"content matches held-out file {source}")]
+
+
+def _gt_link_findings(f: FileEntry) -> list[Finding]:
+    if f.path.startswith(("faults/", "eval/")):
+        return []
+    target = f.data.decode("utf-8", errors="replace").replace("\\", "/")
+    if not _GT_LINK_TARGET.search(target):
+        return []
+    return [Finding("gt-path", f.path, f"symlink to {target} reaches ground truth / held-out")]
 
 
 def _gt_findings(f: FileEntry) -> list[Finding]:
+    if f.symlink:
+        return _gt_link_findings(f)
     if _gt_exempt(f.path):
         return []
     text = _as_code_text(f.path, f.data)
@@ -219,9 +283,17 @@ def _gt_findings(f: FileEntry) -> list[Finding]:
 
 
 def check(
-    files: Sequence[FileEntry], manifest: Manifest, *, reveal: bool, today: date
+    files: Sequence[FileEntry],
+    manifest: Manifest,
+    *,
+    reveal: bool,
+    today: date,
+    ignore: frozenset[str] | set[str] = frozenset(),
 ) -> list[Finding]:
-    """Run every guard over `files`. `reveal` = this tree carries the reveal marker."""
+    """Run every guard over `files`. `reveal` = this tree carries the reveal marker.
+
+    `ignore` names guards to skip (e2e uses it to allow big trace files in run artifacts).
+    """
     findings: list[Finding] = []
     for f in files:
         findings += _heldout_findings(f, manifest, reveal, today)
@@ -239,4 +311,4 @@ def check(
                     f"{len(f.data):,} bytes > 5 MiB; archive data/run folders outside Git",
                 )
             )
-    return findings
+    return [f for f in findings if f.guard not in ignore]

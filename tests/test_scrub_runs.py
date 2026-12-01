@@ -46,3 +46,15 @@ def test_scrub_tree_removes_secret_files_and_rewrites_text(tmp_path: Path) -> No
 
 def test_missing_runs_dir_is_fine(tmp_path: Path) -> None:
     assert scrub_runs.scrub(tmp_path / "runs") == {"removed": 0, "redacted": 0}
+
+
+def test_symlinked_dir_and_env_template(tmp_path: Path) -> None:
+    runs = tmp_path / "runs"
+    (runs / "real").mkdir(parents=True)
+    (runs / "real" / "a.txt").write_text("ok\n")
+    (runs / "link").symlink_to(runs / "real", target_is_directory=True)
+    (runs / ".env.template").write_text("A=\n")
+    scrub_runs.scrub(runs)
+    assert not (runs / "link").exists()
+    assert (runs / "real" / "a.txt").read_text() == "ok\n"
+    assert (runs / ".env.template").exists()

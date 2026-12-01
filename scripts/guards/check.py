@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
 """Run the repo guards (guardlib.py). Exit 0 clean, 1 findings, 2 usage/git error.
 
-  check.py files PATH...   pre-commit: the staged files (pre-commit has stashed unstaged edits).
-                           Reveal = marker file present AND VERDICT_REVEAL_HELDOUT=1.
-  check.py tree            every tracked file in the working tree (what `make ci` checks first).
-  check.py history [REV]   every file version added or changed by any commit reachable from REV
-                           (default HEAD). CI runs this: the repo goes public, so history counts.
-                           Reveal = that commit's tree has the marker file.
+  check.py files [--ignore GUARD]... PATH...
+        pre-commit: the staged files (pre-commit has stashed unstaged edits).
+        Reveal = marker file present AND VERDICT_REVEAL_HELDOUT=1.
+  check.py tree
+        every tracked file in the working tree (what `make ci` checks first).
+  check.py history [REV | --all]
+        every file version added or changed by any commit reachable from REV (default HEAD;
+        --all = every local ref, used before the repo goes public).
+        CI runs this: the repo goes public, so history counts. Reveal = that commit's tree has
+        the marker file; the reveal date is checked against the commit date. Hashes from every
+        version of faults/heldout.sha256 stay blocked.
 
-VERDICT_GUARD_TODAY=YYYY-MM-DD overrides today's date (tests only; CI never sets it).
+Symlinks are checked by target. VERDICT_GUARD_TODAY=YYYY-MM-DD overrides today's date in files
+and tree modes (tests only; CI never sets it).
 """
 
 from __future__ import annotations
@@ -17,16 +23,24 @@ import os
 import subprocess
 import sys
 from collections.abc import Iterator
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import guardlib
 from guardlib import FileEntry, Finding, Manifest
 
 _ZERO = "0" * 40
+_SYMLINK_MODE = "120000"
+_SUBMODULE_MODE = "160000"
 
 
 def _git(*args: str, check: bool = True) -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(["git", *args], capture_output=True, check=check)
+
+
+def _decode_path(raw: bytes) -> str:
+    return raw.decode("utf-8", errors="surrogateescape")
 
 
 def _manifest_from_disk() -> Manifest:
@@ -38,7 +52,9 @@ def _read_disk(paths: list[str]) -> list[FileEntry]:
     entries = []
     for rel in paths:
         path = Path(rel)
-        if path.is_file() and not path.is_symlink():
+        if path.is_symlink():
+            entries.append(FileEntry(rel, os.readlink(path).encode(), symlink=True))
+        elif path.is_file():
             entries.append(FileEntry(rel, path.read_bytes()))
     return entries
 
@@ -53,23 +69,34 @@ def _report(findings: list[Finding], suffixes: dict[Finding, str] | None = None)
     return 0
 
 
-def _check_disk(entries: list[FileEntry], reveal: bool) -> int:
+def _check_disk(entries: list[FileEntry], reveal: bool, ignore: set[str]) -> int:
     manifest = _manifest_from_disk()
-    return _report(guardlib.check(entries, manifest, reveal=reveal, today=guardlib.today()))
+    found = guardlib.check(entries, manifest, reveal=reveal, today=guardlib.today(), ignore=ignore)
+    return _report(found)
 
 
-def run_files(paths: list[str]) -> int:
-    reveal = os.environ.get(guardlib.REVEAL_ENV) == "1" and Path(guardlib.REVEAL_MARKER).is_file()
-    entries = _read_disk(paths)
-    return _check_disk(entries, reveal)
+def run_files(args: list[str]) -> int:
+    ignore: set[str] = set()
+    paths: list[str] = []
+    it = iter(args)
+    for arg in it:
+        if arg == "--ignore":
+            ignore.add(next(it, ""))
+        else:
+            paths.append(arg)
+    marker_tracked = (
+        _git("ls-files", "--error-unmatch", guardlib.REVEAL_MARKER, check=False).returncode == 0
+    )
+    marker_staged = (
+        os.environ.get(guardlib.REVEAL_ENV) == "1" and Path(guardlib.REVEAL_MARKER).is_file()
+    )
+    return _check_disk(_read_disk(paths), marker_tracked or marker_staged, ignore)
 
 
 def run_tree() -> int:
-    tracked = _git("ls-files", "-z").stdout.decode().split("\0")
-    tracked = [p for p in tracked if p]
+    tracked = [_decode_path(p) for p in _git("ls-files", "-z").stdout.split(b"\0") if p]
     reveal = guardlib.REVEAL_MARKER in tracked
-    entries = _read_disk(tracked)
-    return _check_disk(entries, reveal)
+    return _check_disk(_read_disk(tracked), reveal, set())
 
 
 class _BlobReader:
@@ -97,43 +124,69 @@ class _BlobReader:
         self._proc.wait()
 
 
-def _changed_blobs(rev: str) -> Iterator[tuple[str, str, str]]:
-    """(commit, path, blob) for every file added/modified in any commit reachable from rev."""
-    log = _git(
-        "log", "--raw", "--no-abbrev", "--no-renames", "--root", "-m", "--format=commit %H", rev
-    ).stdout.decode("utf-8", errors="surrogateescape")
-    commit = ""
-    for line in log.splitlines():
-        if line.startswith("commit "):
-            commit = line.split()[1]
-        elif line.startswith(":"):
-            meta, _, path = line.partition("\t")
-            _, dst_mode, _, dst_blob, status = meta.split()[:5]
-            if status.startswith("D") or dst_blob == _ZERO or dst_mode == "160000":
+@dataclass(frozen=True)
+class _Change:
+    commit: str
+    day: date  # committer date, UTC
+    path: str
+    blob: str
+    symlink: bool
+
+
+def _changes(rev: str) -> Iterator[_Change]:
+    """Every file added/modified by any commit reachable from rev. NUL-delimited, so paths with
+    spaces, quotes or non-ASCII characters come through exactly (no Git path quoting)."""
+    out = _git(
+        "log", "-z", "--raw", "--no-abbrev", "--no-renames", "--root", "-m",
+        "--format=commit %H %cI", rev,
+    ).stdout  # fmt: skip
+    tokens = out.split(b"\0")
+    commit, day, i = "", date.min, 0
+    while i < len(tokens):
+        token = tokens[i].lstrip(b"\n")
+        i += 1
+        if token.startswith(b"commit "):
+            _, sha, stamp = token.decode().split(" ", 2)
+            commit, day = sha, datetime.fromisoformat(stamp).astimezone(UTC).date()
+        elif token.startswith(b":"):
+            _, dst_mode, _, dst_blob, status = token.decode().split()[:5]
+            path = _decode_path(tokens[i])
+            i += 1
+            if status.startswith("D") or dst_blob == _ZERO or dst_mode == _SUBMODULE_MODE:
                 continue
-            yield commit, path, dst_blob
+            yield _Change(commit, day, path, dst_blob, dst_mode == _SYMLINK_MODE)
+
+
+def _history_manifest(rev: str, changes: list[_Change], reader: _BlobReader) -> Manifest:
+    head = "HEAD" if rev.startswith("-") else rev  # --all: current manifest from HEAD
+    shown = _git("show", f"{head}:{guardlib.MANIFEST_PATH}", check=False)
+    manifest = Manifest.parse(shown.stdout.decode()) if shown.returncode == 0 else Manifest.empty()
+    for change in changes:
+        if change.path == guardlib.MANIFEST_PATH:
+            manifest = manifest.with_retired(Manifest.parse(reader.read(change.blob).decode()))
+    return manifest
 
 
 def run_history(rev: str) -> int:
-    shown = _git("show", f"{rev}:{guardlib.MANIFEST_PATH}", check=False)
-    manifest = Manifest.parse(shown.stdout.decode()) if shown.returncode == 0 else Manifest.empty()
-    today = guardlib.today()
-    reveal_cache: dict[str, bool] = {}
-    seen: set[tuple[str, str, bool]] = set()
-    findings: dict[Finding, str] = {}
     reader = _BlobReader()
+    reveal_cache: dict[str, bool] = {}
+    seen: set[tuple[str, str, bool, bool]] = set()
+    findings: dict[Finding, str] = {}
     try:
-        for commit, path, blob in _changed_blobs(rev):
-            if commit not in reveal_cache:
-                probe = _git("cat-file", "-e", f"{commit}:{guardlib.REVEAL_MARKER}", check=False)
-                reveal_cache[commit] = probe.returncode == 0
-            reveal = reveal_cache[commit]
-            if (path, blob, reveal) in seen:
+        changes = list(_changes(rev))
+        manifest = _history_manifest(rev, changes, reader)
+        for c in changes:
+            if c.commit not in reveal_cache:
+                probe = _git("cat-file", "-e", f"{c.commit}:{guardlib.REVEAL_MARKER}", check=False)
+                reveal_cache[c.commit] = probe.returncode == 0
+            reveal = reveal_cache[c.commit]
+            key = (c.path, c.blob, reveal, c.day >= guardlib.REVEAL_NOT_BEFORE)
+            if key in seen:
                 continue
-            seen.add((path, blob, reveal))
-            entry = FileEntry(path, reader.read(blob))
-            for finding in guardlib.check([entry], manifest, reveal=reveal, today=today):
-                findings.setdefault(finding, f"@{commit[:12]}")
+            seen.add(key)
+            entry = FileEntry(c.path, reader.read(c.blob), symlink=c.symlink)
+            for finding in guardlib.check([entry], manifest, reveal=reveal, today=c.day):
+                findings.setdefault(finding, f"@{c.commit[:12]}")
     finally:
         reader.close()
     return _report(list(findings), findings)

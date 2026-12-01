@@ -13,7 +13,7 @@ Require a PR and a green **fast-ci** check (the job name in `.github/workflows/c
 ```bash
 gh api -X PUT "repos/$REPO/branches/main/protection" --input - <<'EOF'
 {
-  "required_status_checks": { "strict": false, "checks": [ { "context": "fast-ci" } ] },
+  "required_status_checks": { "strict": false, "checks": [ { "context": "fast-ci", "app_id": 15368 } ] },
   "enforce_admins": false,
   "required_pull_request_reviews": {
     "required_approving_review_count": 0,
@@ -29,13 +29,51 @@ gh api -X PUT "repos/$REPO/branches/main/protection" --input - <<'EOF'
 EOF
 ```
 
-`fast-ci` must have run at least once (it has, on `anish/ci`) for GitHub to offer it as a check. If the API rejects `checks`, replace it with `"contexts": ["fast-ci"]`.
+`fast-ci` must have run at least once (it has, on `anish/ci`) for GitHub to offer it as a check. `app_id` 15368 is GitHub Actions: only an Actions run can satisfy the check, not a status anyone posts through the API. If the API rejects `checks`, replace it with `"contexts": ["fast-ci"]`.
 
 Check:
 
 ```bash
 gh api "repos/$REPO/branches/main/protection" --jq '{checks: .required_status_checks.checks, force: .allow_force_pushes.enabled, reviews: .required_pull_request_reviews.required_approving_review_count}'
 ```
+
+Trade-off you're choosing: 0 approvals and `enforce_admins: false` keep six days of parallel work fast, but they mean nothing *forces* a second pair of eyes. Section 1b covers the one place that matters most.
+
+## 1b. Lock the guards themselves (recommended, after this PR merges)
+
+A PR runs its own copy of the guards and workflows, so a PR that loosens them (an allowlist line, a `.gitleaks.toml` exception, a dropped line in `faults/heldout.sha256`, an env var in `ci.yml`) turns its own check green. With many agent sessions "fixing CI", that's the likeliest way the guards quietly stop working. A **push ruleset** with "Restrict file paths" rejects any push that touches these files. It's available on the Team plan for private repos (docs checked 2026-12-01: https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets).
+
+All three of you are repo admins, so an admin bypass would exempt everyone. This ruleset therefore has **no bypass**. To change a guard on purpose, disable the ruleset, push, and re-enable it; the toggle shows up in the repo's audit log.
+
+```bash
+gh api -X POST "repos/$REPO/rulesets" --input - <<'EOF'
+{
+  "name": "lock CI guards",
+  "target": "push",
+  "enforcement": "active",
+  "bypass_actors": [],
+  "rules": [
+    { "type": "file_path_restriction",
+      "parameters": { "restricted_file_paths": [
+        "scripts/guards/**", "scripts/ci/**", ".github/workflows/**",
+        ".gitleaks.toml", ".pre-commit-config.yaml", "faults/heldout.sha256"
+      ] } }
+  ]
+}
+EOF
+```
+
+Including `faults/heldout.sha256` means P2 must register all hashes *before* you enable this (or disable/re-enable around each update). If the API rejects the body, create it in Settings → Rules → Rulesets → New push ruleset → Restrict file paths, with the same paths.
+
+Disable / re-enable later:
+
+```bash
+ID=$(gh api "repos/$REPO/rulesets" --jq '.[] | select(.name=="lock CI guards") | .id')
+gh api -X PUT "repos/$REPO/rulesets/$ID" -f enforcement=disabled
+gh api -X PUT "repos/$REPO/rulesets/$ID" -f enforcement=active
+```
+
+The lighter alternative is `"require_code_owner_reviews": true` in step 1. But GitHub doesn't count a code owner's approval of their own PR, and you own most directories in CODEOWNERS, so every one of your PRs would then need Sid's or Abhinav's approval.
 
 ## 2. Auto-delete merged branches
 
@@ -63,7 +101,7 @@ gh api -X PATCH "repos/$REPO" --input - <<'EOF'
 EOF
 ```
 
-Before flipping to public, run `make guards secrets` on `main`; both scan the full history.
+Before flipping to public, run `make prepublic-scan`. It fetches every branch and PR ref (`refs/pull/*/head`, which also go public) and runs the guards and gitleaks over all of them. Anything found on a pushed commit counts as leaked: rotate the key or re-draw that held-out part. Then delete stale branches and close or delete PRs that carried it.
 
 ## 5. Already in the repo (this PR)
 

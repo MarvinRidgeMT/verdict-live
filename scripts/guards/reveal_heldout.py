@@ -2,9 +2,10 @@
 """`make reveal-heldout`: the one sanctioned commit of the held-out fault suite.
 
 Refuses unless: today >= REVEAL_NOT_BEFORE (2026-12-06), nothing else is staged, every entry in
-faults/heldout.sha256 exists on disk with the registered hash, and no unregistered file sits in
-faults/heldout/. Then writes the marker faults/heldout/REVEALED, force-adds faults/heldout/
-(it's git-ignored) and commits with VERDICT_REVEAL_HELDOUT=1 so the pre-commit guard allows it.
+faults/heldout.sha256 exists on disk with the registered hash, and no unregistered held-out file
+(any path under faults/ naming held-out) is on disk. Then writes the marker
+faults/heldout/REVEALED, force-adds faults/heldout/ and every registered path (git-ignored),
+and commits with VERDICT_REVEAL_HELDOUT=1 so the pre-commit guard allows it.
 CI allows it because the commit's tree carries the marker and every hash matches.
 It does not push. Review the commit, then push it yourself.
 """
@@ -50,10 +51,11 @@ def preflight(root: Path) -> tuple[Manifest, str]:
             problems.append(f"missing: {rel}")
         elif guardlib.sha256(path.read_bytes()) != digest:
             problems.append(f"hash mismatch: {rel} changed after pre-registration")
-    heldout_dir = root / "faults" / "heldout"
-    for path in sorted(p for p in heldout_dir.rglob("*") if p.is_file()):
+    for path in sorted(p for p in (root / "faults").rglob("*") if p.is_file()):
         rel = path.relative_to(root).as_posix()
-        if rel != guardlib.REVEAL_MARKER and rel not in manifest.by_path:
+        if not guardlib.is_heldout_name(rel) or rel == guardlib.REVEAL_MARKER:
+            continue
+        if rel not in manifest.by_path:
             problems.append(f"{rel} is not in {guardlib.MANIFEST_PATH}")
     if problems:
         raise RevealError("\n  ".join(["refusing to reveal:", *problems]))
