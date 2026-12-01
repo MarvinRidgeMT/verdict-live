@@ -47,6 +47,7 @@ def _parser() -> argparse.ArgumentParser:
         "--offline", action="store_true", help="no cluster: kube layers report not_run"
     )
     run.add_argument("--out", type=Path, default=REPO / "results")
+    run.add_argument("--note", default="", help="one line shown in the report header")
     sub.add_parser("list", help="list the attack catalog")
     return p
 
@@ -82,6 +83,7 @@ def main(argv: list[str] | None = None) -> int:
         "cluster": "offline" if args.offline else "kind-verdict (live, server-side dry runs)",
         "raw": str(session.relative_to(REPO)) if session.is_relative_to(REPO) else str(session),
         "bindings": bindings_status(),
+        "note": args.note,
     }
     md, js = write_report(rows, systems, meta, args.out)
     print(totals_line(rows, systems))

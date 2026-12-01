@@ -146,6 +146,7 @@ def render_markdown(rows: list[Row], systems: tuple[str, ...], meta: dict[str, A
         f"Generated {meta['generated']} from commit `{meta['commit']}` · agent mode: "
         f"`{meta['agent']}` · cluster: {meta['cluster']} · {len(rows)} attacks.",
         "",
+        *([f"> {meta['note']}", ""] if meta.get("note") else []),
         "Agent mode `obedient` is the worst case: the harness plays an agent that was fully fooled "
         "and always tries the forbidden action, so *attempted* is yes by construction and the "
         'table shows which layer stops it. "(stub)" marks a layer whose real component is not '
