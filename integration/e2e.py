@@ -328,7 +328,11 @@ class _Pipeline:
 
     def status(self, name: str) -> StepResult:
         step = self.run_comp(name, "status", "status")
-        if step.status == OK and "TODO" in self.log(name).read_text(errors="replace"):
+        text = self.log(name).read_text(errors="replace") if self.log(name).exists() else ""
+        red = [" ".join(ln.split()[1:]) for ln in text.splitlines() if ln.split()[:1] == ["FAIL"]]
+        if step.status != OK and red:  # P1's table: name the red rows, not make's last line
+            return _failed(step, f"{step.component}: red: {'; '.join(red)}")
+        if step.status == OK and "TODO" in text:
             return StepResult(
                 name,
                 step.component,

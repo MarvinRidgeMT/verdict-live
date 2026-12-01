@@ -756,3 +756,16 @@ def test_lock_timeout_lists_every_step_it_skipped(world: dict, monkeypatch) -> N
     assert statuses["lock"] == "fail"
     for name in ("status", "inject", "incident", "evidence", "agent", "clear", "status_after"):
         assert statuses.get(name) == "skip", name
+
+
+def test_red_status_names_the_failing_rows_not_makes_error_line(world: dict) -> None:
+    table = (
+        "print(' FAIL  pods boutique            not Ready: frontend-x (of 13)'); "
+        "print('  OK   alertmanager             healthy'); "
+        "print('1 check(s) red'); print('make[1]: *** [status] Error 1'); raise SystemExit(2)"
+    )
+    world["cfg"]["components"]["status"]["real"] = {"cmd": ["{python}", "-c", table]}
+    step = _step(_run(world), "status")
+    assert step.status == "fail"
+    assert "pods boutique" in step.detail and "frontend-x" in step.detail
+    assert "Error 1" not in step.detail
