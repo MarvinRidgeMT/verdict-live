@@ -17,7 +17,8 @@ P1's echo receiver on the same port: the Alertmanager webhook URL doesn't change
 **Lifecycle.** Alerts with the same `groupKey` within the settle window (default 30 s) form one
 incident, which is then frozen and built. Later alerts for that group within 10 min go to
 `runs/<id>/updates.jsonl`. Resolved notifications update `runs/<id>/alerts_status.json`; they
-never rebuild. Re-sent notifications of an alert already held are ignored. The swap point for
+never rebuild. Re-sent notifications of an alert instance already held (same fingerprint and
+`startsAt`) are ignored, even hours later; a re-fire with a new `startsAt` is an update. The swap point for
 SIE grouping is `incident.grouping.set_strategy(obj)`, where `obj.assign(alert, registry, now)`
 returns an incident id (`incident.grouping.assign(alert)` calls it).
 
@@ -82,11 +83,20 @@ call appends a run-log line to `runs/<INCIDENT_ID>/runlog.jsonl` (or `runs/adhoc
 | `git_show` | `(sha, path=None)` | header + diff of readable files only |
 | `git_diff_live` | `(kind, name, namespace="boutique")` | Git-vs-live diff of declared fields (drift); defaults ignored |
 
-**Guards.** PromQL: ranges ≤ 6 h, no `__name__` regex, no selector without a metric name, 10 s
-timeout. Git: only hex SHAs (no `rev:path`), and the paths `faults/`, `.secrets/`,
-`verdict_eval/`, `data/`, `runs/`, `results/`, `.worktrees/`, `.git/` and anything gitignored
-are denied, after normalizing traversal like `platform/../faults/x`. A commit that also touches
-denied paths shows only its allowed files, with the message withheld.
+**Guards.**
+- PromQL: ranges and subqueries ≤ 6 h (compound durations like `1h30m` and `ms` parsed),
+  subquery steps ≥ 1 s and ≤ 5,000 points, no `__name__` regex, and a selector without a
+  metric name needs an exact label match (`{job="x"}`). 10 s timeout.
+- Git: only hex SHAs (no `rev:path`). Paths go through an **allowlist** (`platform/` only), then
+  a denylist (`faults/`, `.secrets/`, `eval/`, `verdict_eval/`, `data/`, `runs/`, `results/`,
+  `.worktrees/`, `.git/`) and `git check-ignore` (fails closed), after normalizing traversal like
+  `platform/../faults/x`. A commit that also touches other paths shows only its `platform/`
+  files, with the message withheld.
+- `git_log` and `git_diff_live` use the commit the cluster runs (the `verdict/commit` stamp),
+  not the checkout's HEAD.
+- Startup `can-i` self-check asks cluster-wide **and** in `VERDICT_NAMESPACE` (`--all-namespaces`
+  alone misses RoleBinding grants). The reader kubeconfig is reloaded when it changes, so
+  `make kubeconfigs` refreshing the 24 h token doesn't need a server restart.
 
 ## Notes for the team
 - **Jaeger:** P1's Jaeger serves search only on `/api/v3` (`/api/services` and `/api/traces`
