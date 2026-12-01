@@ -1,0 +1,37 @@
+id: two-cart-oom-catalog-delay
+family: two_faults
+split: train
+components:
+- family: oom
+  method: commit
+  targets:
+  - kind: Deployment
+    namespace: boutique
+    name: cartservice
+    container: server
+  params:
+    memory_limit: 24Mi
+- family: latency
+  method: drift
+  targets:
+  - kind: Deployment
+    namespace: boutique
+    name: productcatalogservice
+    container: server
+  params:
+    mode: extra_latency
+    value: 400ms
+stagger_s:
+- 10
+- 50
+onset_delay_s:
+- 0
+- 30
+decoy_commit: false
+distractor: null
+expected_alerts:
+- ContainerOOMKilled
+- PodCrashLooping
+- HighLatencyP95
+timeout_s: 900
+difficulty: hard
