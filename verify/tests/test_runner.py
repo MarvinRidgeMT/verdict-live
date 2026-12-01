@@ -147,7 +147,7 @@ def test_writes_schema_valid_verify_json_and_runlog(scripted, tmp_path):
     doc = json.loads(path.read_text())
     runner.validate_against(doc, runner.VERIFY_SCHEMA)
     assert doc["pass"] is True and doc["history"]
-    assert verified_pass(doc)  # ADD-06: signed by the platform
+    assert verified_pass(doc, incident_id=INCIDENT)  # ADD-06: signed by the platform
     line = json.loads((tmp_path / "runs" / INCIDENT / "runlog.jsonl").read_text())
     assert line["component"] == "verify" and line["tool"] == "verify.run" and line["ok"]
 

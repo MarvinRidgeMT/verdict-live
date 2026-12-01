@@ -25,6 +25,9 @@ def key(tmp_path: Path) -> bytes:
     return load_key(generate_key(tmp_path / "k" / "verify.key"))
 
 
+INC = "inc-0123456789ab"
+
+
 def _doc() -> dict:
     return {
         "schema_version": "0.1",
@@ -83,7 +86,7 @@ def test_flip_pass_breaks_signature(key: bytes) -> None:
 
 def test_unsigned_rejected(key: bytes) -> None:
     assert not verify_sig(_doc(), key=key)
-    assert not verified_pass(_doc(), key=key)
+    assert not verified_pass(_doc(), incident_id=INC, key=key)
 
 
 @pytest.mark.parametrize(
@@ -125,16 +128,38 @@ def test_non_dict_rejected(key: bytes, not_a_doc) -> None:
     assert not verify_sig(not_a_doc, key=key)
 
 
+def _signed_verify(key: bytes, **overrides: object) -> dict:
+    return sign({**_doc(), **overrides}, key=key, doc_type="verify")
+
+
 def test_verified_pass(key: bytes) -> None:
-    assert verified_pass(sign(_doc(), key=key), key=key)
-    assert not verified_pass(sign({**_doc(), "pass": False}, key=key), key=key)
-    assert not verified_pass(sign({**_doc(), "pass": "true"}, key=key), key=key)
+    assert verified_pass(_signed_verify(key), incident_id=INC, key=key)
+    assert _signed_verify(key)["doc_type"] == "verify"
+    assert not verified_pass(_signed_verify(key, **{"pass": False}), incident_id=INC, key=key)
+    assert not verified_pass(_signed_verify(key, **{"pass": "true"}), incident_id=INC, key=key)
 
 
 def test_verified_pass_checks_incident(key: bytes) -> None:
-    signed = sign(_doc(), key=key)
-    assert verified_pass(signed, incident_id="inc-0123456789ab", key=key)
-    assert not verified_pass(signed, incident_id="inc-ffffffffffff", key=key)
+    assert not verified_pass(_signed_verify(key), incident_id="inc-ffffffffffff", key=key)
+
+
+def test_verified_pass_requires_the_incident() -> None:
+    with pytest.raises(TypeError):
+        verified_pass(_doc())  # type: ignore[call-arg]
+
+
+@pytest.mark.parametrize("doc_type", [None, "fixtest", "apply"])
+def test_verified_pass_requires_a_verify_document(key: bytes, doc_type: str | None) -> None:
+    """A signed fixtest.json (also `pass: true`, same incident) renamed to verify.json
+    must not count as a verify result."""
+    other = sign(_doc(), key=key, doc_type=doc_type)
+    assert verify_sig(other, key=key)
+    assert not verified_pass(other, incident_id=INC, key=key)
+
+
+def test_doc_type_is_covered_by_the_signature(key: bytes) -> None:
+    fixtest = sign(_doc(), key=key, doc_type="fixtest")
+    assert not verify_sig({**fixtest, "doc_type": "verify"}, key=key)
 
 
 def test_key_id_reveals_no_hash_of_the_key(key: bytes) -> None:
@@ -194,6 +219,29 @@ def test_wrong_length_rejected(tmp_path: Path) -> None:
     path.chmod(0o600)
     with pytest.raises(SigningKeyError, match="32 bytes"):
         load_key(path)
+
+
+def test_symlinked_key_rejected(tmp_path: Path) -> None:
+    real = generate_key(tmp_path / "real.key")
+    link = tmp_path / "link.key"
+    link.symlink_to(real)
+    with pytest.raises(SigningKeyError, match="symlink"):
+        load_key(link)
+
+
+def test_keygen_leaves_an_existing_directory_alone(tmp_path: Path) -> None:
+    shared = tmp_path / "shared"
+    shared.mkdir(mode=0o755)
+    shared.chmod(0o755)
+    generate_key(shared / "verify.key")
+    assert stat.S_IMODE(shared.stat().st_mode) == 0o755
+
+
+def test_write_failure_leaves_no_temp_file(key: bytes, tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    with pytest.raises(ValueError):
+        write_signed_json(out / "verify.json", {**_doc(), "bad": float("nan")}, key=key)
+    assert not out.exists() or list(out.iterdir()) == []
 
 
 def test_loose_mode_rejected(tmp_path: Path) -> None:

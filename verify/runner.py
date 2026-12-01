@@ -326,11 +326,13 @@ def write_signed(doc: dict[str, Any], path: Path, schema: Path) -> dict[str, Any
     Every document verify/ writes goes through here, so the scorer and the approval page
     can refuse anything the agent wrote itself (docs/platform/audit-chain.md).
     """
-    from verdict_common.signing import sign, write_signed_json
+    from verdict_common.signing import sign, write_json_atomic
 
-    signed = sign(doc)
+    doc_type = schema.name.removesuffix(".schema.json")  # verify, undo, apply, resync
+    signed = sign(doc, doc_type=doc_type)
     validate_against(signed, schema)
-    return write_signed_json(path, signed)
+    write_json_atomic(path, signed)
+    return signed
 
 
 def validate_against(doc: dict[str, Any], schema_path: Path) -> None:

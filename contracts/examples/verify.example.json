@@ -35,6 +35,7 @@
       "detail": "histogram_quantile(0.95) over 3m"
     }
   ],
+  "doc_type": "verify",
   "signature": {
     "alg": "HMAC-SHA256",
     "key_id": "3f1c9a7e52d04b86",

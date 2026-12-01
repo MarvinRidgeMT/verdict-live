@@ -8,7 +8,6 @@ import pytest
 from verdict_common.ids import new_id
 from verdict_common.runlog import (
     GENESIS,
-    RunlogChainError,
     RunlogValidationError,
     append_runlog,
     args_digest,
@@ -83,15 +82,21 @@ def test_caller_cannot_supply_chain_fields(tmp_path: Path, field: str) -> None:
     [
         '{"legacy": true}\n',
         '{"hash": "nothex"}\n',
+        "not json\n",
         '{"hash": "' + "a" * 64 + '", "ok": tr',  # torn write
     ],
 )
-def test_append_after_unchained_line_raises(tmp_path: Path, last: str) -> None:
+def test_append_after_damaged_line_keeps_going(tmp_path: Path, last: str) -> None:
+    """Never block a platform writer (verify, apply) on a damaged log: chain onto the raw
+    bytes of the damaged line and leave it for `make audit-verify` to report."""
     path = tmp_path / "runlog.jsonl"
     path.write_text(last, encoding="utf-8")
-    with pytest.raises(RunlogChainError):
-        append_runlog(path, **_fields())
-    assert path.read_text(encoding="utf-8") == last
+    line = append_runlog(path, **_fields())
+    raw = last.rstrip("\n").encode("utf-8")
+    assert line["prev_hash"] == hashlib.sha256(raw).hexdigest()
+    rows = path.read_text(encoding="utf-8").splitlines()
+    assert rows[0] == last.rstrip("\n") and json.loads(rows[1]) == line
+    assert append_runlog(path, **_fields())["prev_hash"] == line["hash"]
 
 
 def test_empty_existing_file_starts_genesis(tmp_path: Path) -> None:

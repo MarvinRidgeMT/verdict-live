@@ -322,7 +322,7 @@ def apply_and_check(
         errors: list[str] = []
         verify_result = None
         interrupted: BaseException | None = None
-        try:
+        try:  # everything after the commit is inside: any failure rolls the commit back
             _save_prefix(incident_id, commit, prefix)
             _log(
                 incident_id,

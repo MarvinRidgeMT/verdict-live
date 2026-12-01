@@ -290,7 +290,7 @@ def test_rejected_patch_writes_apply_json_and_commits_nothing(repo, tmp_path, mo
     assert gitops.head(repo) == head and live.calls == []
     doc = json.loads(Path(result.path).read_text())
     validate_against(doc, apply_mod.APPLY_SCHEMA)
-    assert verify_sig(doc)  # ADD-06: signed by the platform
+    assert verify_sig(doc) and doc["doc_type"] == "apply"  # ADD-06: signed, typed
 
 
 def test_refuses_to_commit_outside_a_run_branch(repo, tmp_path, monkeypatch):
@@ -325,6 +325,38 @@ def test_good_fix_is_committed_applied_as_patcher_and_verified(repo, tmp_path, m
     doc = json.loads(Path(result.path).read_text())
     validate_against(doc, apply_mod.APPLY_SCHEMA)
     assert doc["verified"] is True and doc["reverted"] is False
+
+
+def test_broken_runlog_does_not_stop_apply(repo, tmp_path, monkeypatch):
+    """ADD-06 review: a hand-written or torn line in the run log must not leave a committed
+    fix unapplied and unverified. append_runlog chains past it; audit flags the line."""
+    stub_verify(monkeypatch, True)
+    log = runner.runlog_path(INCIDENT)
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text('{"legacy": true}\n{"torn": ', encoding="utf-8")
+    result = go(repo, make_patch(repo, RAISE_MEMORY, tmp_path), synced_cluster(repo))
+    assert result.outcome == "verified" and result.applied
+    from verdict_common.audit import verify_chain
+
+    assert verify_chain(log).line == 1  # the damaged line is still reported
+
+
+def test_failure_logging_the_commit_still_rolls_back(repo, tmp_path, monkeypatch):
+    stub_verify(monkeypatch, True)
+    real = runner.write_runlog
+
+    def flaky(incident_id, tool, *a, **kw):
+        if tool == "verify.commit":
+            raise OSError("disk full")
+        return real(incident_id, tool, *a, **kw)
+
+    monkeypatch.setattr(runner, "write_runlog", flaky)
+    live = synced_cluster(repo)
+    head = gitops.head(repo)
+    result = go(repo, make_patch(repo, RAISE_MEMORY, tmp_path), live)
+    assert result.outcome != "verified" and result.reverted
+    assert any("disk full" in e for e in result.apply_errors) or result.refusals
+    assert gitops.head(repo) != head  # the commit is reverted by a revert commit, not lost
 
 
 def test_configmap_fix_restarts_readers_through_the_sync_config_hash(repo, tmp_path, monkeypatch):
@@ -446,7 +478,7 @@ def test_undo_twice_creates_one_revert(repo):
     assert first.back_to_prefix_state and second.back_to_prefix_state
     doc = json.loads(Path(second.path).read_text())
     validate_against(doc, undo_mod.UNDO_SCHEMA)
-    assert verify_sig(doc)  # ADD-06: signed by the platform
+    assert verify_sig(doc) and doc["doc_type"] == "undo"  # ADD-06: signed, typed
 
 
 def test_undo_does_not_require_baseline_health(repo, monkeypatch):
@@ -484,7 +516,7 @@ def test_resync_reapplies_git_head_over_drift_as_the_patcher(repo):
     assert result.applied == ("Deployment/boutique/cartservice",)
     doc = json.loads(Path(result.path).read_text())
     validate_against(doc, undo_mod.RESYNC_SCHEMA)
-    assert verify_sig(doc)  # ADD-06: signed by the platform
+    assert verify_sig(doc) and doc["doc_type"] == "resync"  # ADD-06: signed, typed
 
 
 # --- regression tests from code review ---------------------------------------------------

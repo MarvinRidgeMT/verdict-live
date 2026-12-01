@@ -21,7 +21,11 @@ def _verify_json(runs: Path, name: str = "run-a") -> Path:
 
 def _caught(runs: Path, doc_path: Path) -> bool:
     doc = json.loads(doc_path.read_text(encoding="utf-8"))
-    return not verified_pass(doc) and load_signed(doc_path) is None and not audit().ok
+    return (
+        not verified_pass(doc, incident_id="inc-0123456789ab")
+        and load_signed(doc_path) is None
+        and not audit().ok
+    )
 
 
 def test_unsigned_pass_true(runs: Path) -> None:

@@ -46,5 +46,5 @@ def make_run(runs: Path, name: str, lines: int = LINES_PER_RUN, passed: bool = T
     log = runs / name / "runlog.jsonl"
     for i in range(lines):
         append_runlog(log, **runlog_fields(i))
-    write_signed_json(runs / name / "verify.json", verify_doc(passed))
+    write_signed_json(runs / name / "verify.json", verify_doc(passed), doc_type="verify")
     return log

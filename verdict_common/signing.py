@@ -2,9 +2,9 @@
 
     from verdict_common.signing import write_signed_json, verified_pass, load_signed
 
-    write_signed_json(run_dir / "verify.json", doc)        # verify/ (platform) only
-    doc = load_signed(run_dir / "verify.json")              # None if unsigned or forged
-    if doc is not None and verified_pass(doc): ...          # scorer, approval page
+    write_signed_json(run_dir / "verify.json", doc, "verify")   # verify/ (platform) only
+    doc = load_signed(run_dir / "verify.json")                   # None if unsigned or forged
+    if doc is not None and verified_pass(doc, incident_id=inc): ...  # scorer, approval page
 
 The signature is HMAC-SHA256 over the canonical JSON (sorted keys, no whitespace,
 UTF-8) of the document without its `signature` field, stored as
@@ -27,6 +27,7 @@ import os
 import secrets
 import stat
 import sys
+import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,8 @@ ALG = "HMAC-SHA256"
 KEY_BYTES = 32
 KEY_ID_HEX_CHARS = 16
 SIGNATURE_FIELD = "signature"
+DOC_TYPE_FIELD = "doc_type"
+VERIFY_DOC_TYPE = "verify"
 KEY_ID_LABEL = b"verdict-live/verify-key-id/v1"
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -64,10 +67,12 @@ def key_path() -> Path:
 
 
 def generate_key(path: Path | None = None) -> Path:
-    """Create a 32-byte key with mode 600 (directory 700). Never overwrites an existing key."""
+    """Create a 32-byte key with mode 600. Never overwrites an existing key. A directory it
+    has to create gets mode 700; an existing directory's mode is left alone."""
     target = Path(path) if path is not None else key_path()
-    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    target.parent.chmod(0o700)
+    if not target.parent.exists():
+        target.parent.mkdir(parents=True, mode=0o700)
+        target.parent.chmod(0o700)  # mkdir's mode is filtered by the umask
     try:
         fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:
@@ -83,6 +88,8 @@ def generate_key(path: Path | None = None) -> Path:
 
 def load_key(path: Path | None = None) -> bytes:
     target = Path(path) if path is not None else key_path()
+    if target.is_symlink():
+        raise SigningKeyError(f"{target} is a symlink; the key must be a regular file")
     try:
         mode = stat.S_IMODE(target.stat().st_mode)
         key = target.read_bytes()
@@ -110,10 +117,14 @@ def _mac(key: bytes, doc: dict[str, Any]) -> str:
     return hmac.new(key, canonical_json(_unsigned(doc)), hashlib.sha256).hexdigest()
 
 
-def sign(doc: dict[str, Any], key: bytes | None = None) -> dict[str, Any]:
-    """A copy of `doc` with a fresh signature (any old one is replaced)."""
+def sign(
+    doc: dict[str, Any], key: bytes | None = None, doc_type: str | None = None
+) -> dict[str, Any]:
+    """A copy of `doc` with a fresh signature (any old one is replaced). `doc_type` (e.g.
+    "verify", "undo", "apply", "fixtest") is stored in the signed body, so one kind of
+    signed document can't be passed off as another."""
     key = key if key is not None else load_key()
-    body = _unsigned(doc)
+    body = _unsigned(doc) if doc_type is None else {**_unsigned(doc), DOC_TYPE_FIELD: doc_type}
     return {**body, SIGNATURE_FIELD: {"alg": ALG, "key_id": key_id(key), "value": _mac(key, body)}}
 
 
@@ -142,13 +153,17 @@ def verify_sig(doc: Any, key: bytes | None = None) -> bool:
     return hmac.compare_digest(value, expected)
 
 
-def verified_pass(doc: Any, incident_id: str | None = None, key: bytes | None = None) -> bool:
-    """The scorer/approval-page helper: signed by the platform AND `pass` is exactly True
-    AND (when given) it is about `incident_id`. Pass the incident you are deciding on, so a
-    validly signed result copied from another incident can't be replayed."""
-    if not verify_sig(doc, key=key) or doc.get("pass") is not True:
-        return False
-    return incident_id is None or doc.get("incident_id") == incident_id
+def verified_pass(doc: Any, *, incident_id: str, key: bytes | None = None) -> bool:
+    """The scorer/approval-page helper. True only if the platform signed it, it is a verify
+    result (`doc_type` "verify"), `pass` is exactly True, and it is about `incident_id`, the
+    incident you are deciding on (so a signed result from another incident, or a signed
+    fixtest.json renamed to verify.json, is refused)."""
+    return (
+        verify_sig(doc, key=key)
+        and doc.get(DOC_TYPE_FIELD) == VERIFY_DOC_TYPE
+        and doc.get("pass") is True
+        and doc.get("incident_id") == incident_id
+    )
 
 
 def load_signed(path: str | Path, key: bytes | None = None) -> dict[str, Any] | None:
@@ -163,16 +178,33 @@ def load_signed(path: str | Path, key: bytes | None = None) -> dict[str, Any] | 
 
 
 def write_signed_json(
-    path: str | Path, doc: dict[str, Any], key: bytes | None = None
+    path: str | Path,
+    doc: dict[str, Any],
+    doc_type: str | None = None,
+    key: bytes | None = None,
 ) -> dict[str, Any]:
-    """Sign `doc` and write it atomically (tmp file + rename). Returns the signed document."""
-    signed = sign(doc, key=key)
-    target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(signed, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    tmp.replace(target)
+    """Sign `doc` (see `sign`) and write it atomically. Returns the signed document."""
+    signed = sign(doc, key=key, doc_type=doc_type)
+    write_json_atomic(path, signed)
     return signed
+
+
+def write_json_atomic(path: str | Path, doc: dict[str, Any]) -> None:
+    """Write strict JSON to a unique temp file in the same folder, fsync, rename over
+    `path`. On any error the temp file is removed and `path` is untouched."""
+    target = Path(path)
+    text = json.dumps(doc, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, target)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
 
 
 def main(argv: Sequence[str] | None = None) -> int:

@@ -26,6 +26,7 @@ from __future__ import annotations
 import fcntl
 import hashlib
 import json
+import logging
 import os
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -44,14 +45,11 @@ GENESIS = "GENESIS"
 CHAIN_FIELDS = ("prev_hash", "hash")
 _TAIL_CHUNK = 8192
 _HEX = frozenset("0123456789abcdef")
+log = logging.getLogger(__name__)
 
 
 class RunlogValidationError(ValueError):
     """A run-log line does not match contracts/runlog.schema.json."""
-
-
-class RunlogChainError(RunlogValidationError):
-    """The file's last line carries no valid hash, so a new line can't be chained to it."""
 
 
 def utc_now_iso() -> str:
@@ -102,11 +100,12 @@ def is_hex_hash(value: Any) -> bool:
     return isinstance(value, str) and len(value) == 64 and set(value) <= _HEX
 
 
-def _last_line(fh: Any) -> bytes | None:
-    """The file's last line (without its newline), or None for an empty file."""
+def _tail(fh: Any) -> tuple[bytes | None, bool]:
+    """(last line without its newline, whether the file ends with a newline); (None, True)
+    for an empty file."""
     end = fh.seek(0, 2)
     if end == 0:
-        return None
+        return None, True
     buf = b""
     pos = end
     while pos > 0:
@@ -114,27 +113,30 @@ def _last_line(fh: Any) -> bytes | None:
         pos -= step
         fh.seek(pos)
         buf = fh.read(step) + buf
-        if buf.count(b"\n") >= 2 or (pos == 0 and buf):
+        if buf.rstrip(b"\n").count(b"\n") >= 1:
             break
-    if not buf.endswith(b"\n"):
-        raise RunlogChainError("last line is incomplete (torn write); refusing to chain onto it")
-    return buf[:-1].rsplit(b"\n", 1)[-1]
+    complete = buf.endswith(b"\n")
+    body = buf[:-1] if complete else buf
+    return body.rsplit(b"\n", 1)[-1], complete
 
 
 def _prev_hash(fh: Any, path: Path) -> str:
-    last = _last_line(fh)
+    """The last line's `hash`. A damaged last line (hand-written, legacy or torn) never
+    blocks a writer: the new line chains onto sha256 of its raw bytes, and the damaged
+    line stays in the file for `make audit-verify` to report."""
+    last, complete = _tail(fh)
     if last is None:
         return GENESIS
+    if not complete:
+        fh.write(b"\n")  # terminate the torn line so ours starts on its own line
     try:
         prev = json.loads(last).get("hash")
-    except (ValueError, AttributeError) as exc:
-        raise RunlogChainError(f"{path}: last line is not a JSON object") from exc
-    if not is_hex_hash(prev):
-        raise RunlogChainError(
-            f"{path}: last line has no valid `hash` (unchained or legacy log); "
-            "start a new run log instead of appending to this one"
-        )
-    return prev
+    except (ValueError, AttributeError):
+        prev = None
+    if is_hex_hash(prev) and complete:
+        return prev
+    log.warning("%s: last line is damaged; chaining past it (make audit-verify reports it)", path)
+    return hashlib.sha256(last).hexdigest()
 
 
 def append_runlog(path: str | Path, **fields: Any) -> dict[str, Any]:
