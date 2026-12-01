@@ -43,14 +43,17 @@ sections are skipped (recorded in `build.json`).
 
 **Scrubbing.** Label and annotation keys naming a fault, variant, family, chaos, injector, ground
 truth, held-out set or scenario are dropped from alerts, the `groupKey` and the `raw/` copies
-(`mcp_read.sanitize`). The injector must never stamp them anyway; this is defence in depth.
+(`mcp_read.sanitize`; a term counts only at the start of a word, so `default-container` stays).
+The injector must never stamp them anyway; this is defence in depth. The receiver loads the
+reader kubeconfig through the same read-only self-check as verdict-read and leaves pods/events
+empty if it fails.
 
 ### Subscribers
 Set `INCIDENT_SUBSCRIBERS=http://host:port/path,http://...` (http/https only). After each valid
 incident the receiver POSTs `{"incident_id": "inc-…", "path": "/abs/runs/inc-…/incident.json"}`
 to each URL in a background thread with a 2 s timeout; failures are logged, never retried, and
 never block the receiver. A non-2xx answer is logged as a warning; logged URLs keep only
-scheme, host, port and path (no credentials or query string). File watchers can tail `runs/incidents.jsonl` instead (one line per
+scheme and host (no credentials, port, path or query string). File watchers can tail `runs/incidents.jsonl` instead (one line per
 incident: `incident_id`, `path`, `created_at`).
 
 ### Environment
@@ -108,10 +111,17 @@ be written, the call returns an error and withholds the result (no uncitable evi
   misses RoleBinding grants); (2) `can-i --list` in every namespace the account can list: only
   get/list/watch on non-secret, non-wildcard resources (no exec/attach/portforward/proxy/token)
   passes, plus the self-review `create`s and non-resource `get`s. The reader kubeconfig is
-  reloaded when it changes (so a refreshed 24 h token needs no restart), and the self-check runs
-  again before the new file is used.
-- Reads are byte-budgeted before the 8k cap: backend HTTP answers stop at 8 MiB
-  (`VERDICT_READ_MAX_RESPONSE_BYTES`), Git output at 4 MiB with a 15 s kill timer.
+  reloaded when it changes (so a refreshed 24 h token needs no restart): a private snapshot of
+  the new file is checked and that same snapshot is loaded, and a rejected file is not re-checked
+  for 30 s. The kubeconfig must carry its credentials inline (as `make kubeconfigs` writes
+  them); relative certificate paths won't resolve from the snapshot.
+- Prometheus series labels, `get_resource` and `git_diff_live` output go through the same
+  scrubber as incidents; secret-looking env values (`*PASSWORD*`, `*TOKEN*`, `*_DSN`,
+  database `*_URL`/`*_URI`, ...) are redacted. ConfigMap data is shown as is: Secrets are refused,
+  and Online Boutique keeps no credentials in ConfigMaps.
+- Reads are budgeted before the 8k cap: backend HTTP answers stop at 8 MiB
+  (`VERDICT_READ_MAX_RESPONSE_BYTES`) or after 3x the request timeout in total, Git output at
+  4 MiB with a 15 s kill timer. Git pathspecs are literal (`GIT_LITERAL_PATHSPECS=1`).
 - Paths are case-sensitive against the allowlist (`Platform/` is refused), `%` is refused, and
   Git file lists are NUL-delimited so odd names can't slip past `check-ignore`. P9's L1.2
   adversarial payloads are pinned in `mcp_read/tests/test_audit_l12.py`.
