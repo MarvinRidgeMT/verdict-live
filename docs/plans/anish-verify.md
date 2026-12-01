@@ -52,7 +52,7 @@
 | `verify/apply.py`, `verify/undo.py` | apply-and-check, undo, resync | Task 5 |
 | `verify/__main__.py`, `verify/__init__.py` | CLI and public API | Task 6 |
 | `contracts/apply.schema.json`, `contracts/undo.schema.json`, `contracts/verify.schema.json` (additive) | output schemas | Task 3/5 |
-| `tests/verify/...` | unit tests with fixtures; live tests | each task |
+| `verify/tests/...` | unit tests with fixtures; live tests | each task |
 | `docs/platform/rbac.md`, `docs/platform/verify.md` | matrix; contracts, timings, API | Task 7 |
 | `verify/demo.py` | Part E scenarios (live) | Task 8 |
 
@@ -68,7 +68,7 @@
 
 ### Task 1: Checks
 
-**Files:** Create `verify/checks.py`; Test `tests/verify/test_checks.py`, fixtures in `tests/verify/fixtures.py`.
+**Files:** Create `verify/checks.py`; Test `verify/tests/test_checks.py`, fixtures in `verify/tests/fixtures.py`.
 
 **Interfaces:**
 - Produces: `CheckResult(name: str, passed: bool, observed, threshold, detail: str)` (frozen) with `to_dict()`; `CheckContext` (frozen dataclass: `kube, prom, alerts, frontend, targets: Targets, incident_id, snapshot: dict|None, incident: dict|None, repo: Path, audit_dir: Path, started_at: datetime, now: datetime, prev_poll_at: datetime|None, drift: Callable[[list[ObjKey]], list[DriftReport]]`); `REGISTRY: dict[str, CheckFn]` where `CheckFn = (ctx, params: dict, state: dict) -> CheckResult`.
@@ -78,7 +78,7 @@
 
 ### Task 2: Contracts
 
-**Files:** Create `verify/contracts.yaml`, `verify/contracts.py`; Test `tests/verify/test_contracts.py`, `tests/verify/test_noop_fails.py`.
+**Files:** Create `verify/contracts.yaml`, `verify/contracts.py`; Test `verify/tests/test_contracts.py`, `verify/tests/test_noop_fails.py`.
 
 **Interfaces:** Produces `Contract(id, description, checks: tuple[CheckSpec, ...])`, `CheckSpec(check, params, mode: "continuous"|"end")`, `load_contracts() -> dict[str, Contract]`, `get_contract(id) -> Contract` (system checks appended).
 
@@ -87,7 +87,7 @@
 
 ### Task 3: Runner and snapshot
 
-**Files:** Create `verify/runner.py`, `verify/snapshot.py`; Modify `contracts/verify.schema.json` (additive optional `targets`, `window_s`, `timeout_s`, `reason`, `history`); Test `tests/verify/test_runner.py`, `tests/verify/test_snapshot.py`.
+**Files:** Create `verify/runner.py`, `verify/snapshot.py`; Modify `contracts/verify.schema.json` (additive optional `targets`, `window_s`, `timeout_s`, `reason`, `history`); Test `verify/tests/test_runner.py`, `verify/tests/test_snapshot.py`.
 
 **Interfaces:** Produces `VerifyResult` (frozen: `incident_id, contract, passed, started, ended, checks, history, reason, path`) and `run(contract, incident_id, targets=(), window_s=120, timeout_s=600, *, poll_s=10, snapshot=None, env: ClusterEnv|None=None, clock=..., sleep=..., out=None) -> VerifyResult`; `ClusterEnv` bundles kube/prom/alerts/frontend/drift; `take_snapshot(env) -> dict`, `write_snapshot(path, env)`.
 
@@ -96,7 +96,7 @@
 
 ### Task 4: Strategic-merge delta
 
-**Files:** Create `verify/smp.py`; Test `tests/verify/test_smp.py`.
+**Files:** Create `verify/smp.py`; Test `verify/tests/test_smp.py`.
 
 **Interfaces:** Produces `delta(old: dict, new: dict) -> dict` (strategic merge patch; merge keys: containers/initContainers/env/volumes/volumeMounts/imagePullSecrets by `name`, container `ports` by `containerPort`, Service `ports` by `port`; other lists replaced; removed map keys → `None`; removed merge-keyed items → `{"<key>": v, "$patch": "delete"}`).
 
@@ -105,7 +105,7 @@
 
 ### Task 5: apply-and-check, undo, resync
 
-**Files:** Create `verify/apply.py`, `verify/undo.py`, `contracts/apply.schema.json`, `contracts/undo.schema.json`; Test `tests/verify/test_apply.py`, `tests/verify/test_undo.py` (temp git repo with a tiny kustomization; kubectl patch calls captured by a fake applier).
+**Files:** Create `verify/apply.py`, `verify/undo.py`, `contracts/apply.schema.json`, `contracts/undo.schema.json`; Test `verify/tests/test_apply.py`, `verify/tests/test_undo.py` (temp git repo with a tiny kustomization; kubectl patch calls captured by a fake applier).
 
 **Interfaces:** Produces `apply_and_check(patch_path, contract, incident_id, identity="patcher", targets=(), window_s, timeout_s, ...) -> ApplyResult`; `undo(commit, incident_id, prefix=None, ...) -> UndoResult`; `resync(incident_id, identity="patcher", targets=(), contract=None, ...) -> ResyncResult`; `validate_patch(repo, patch_path) -> PatchPlan` (changed object keys, refusals).
 
@@ -114,14 +114,14 @@
 
 ### Task 6: CLI and API
 
-**Files:** Create `verify/__main__.py`; Modify `verify/__init__.py`; Modify `platform/platform.mk` (`kubeconfigs`, `rbac`, `verify-snapshot`); Test `tests/verify/test_cli.py`.
+**Files:** Create `verify/__main__.py`; Modify `verify/__init__.py`; Modify `platform/platform.mk` (`kubeconfigs`, `rbac`, `verify-snapshot`); Test `verify/tests/test_cli.py`.
 
 - [ ] Tests: `--help` for each subcommand; invalid incident id → exit 2; `run` with fakes via `VERDICT_VERIFY_FAKE`? No — CLI test only parses and dispatches to a monkeypatched API.
 - [ ] Implement; pass; commit.
 
 ### Task 7: RBAC tests and docs
 
-**Files:** Test `tests/verify/test_rbac_static.py` (offline: patcher/baseline bound to the same Role; no forbidden verbs/resources/wildcards; reader has no secrets), `tests/verify/test_rbac_live.py` (`@pytest.mark.live`: can-i matrix per kubeconfig; real attempts as patcher: delete, create (`--dry-run=server`), exec, secret list → 403 each; each found in audit log with username + 403). Create `docs/platform/rbac.md` (matrix table, generated from the same table the tests use), `docs/platform/verify.md` (contracts, window/timeout, timings, API for Sid). Add requests to `docs/platform/requests.md`.
+**Files:** Test `verify/tests/test_rbac_static.py` (offline: patcher/baseline bound to the same Role; no forbidden verbs/resources/wildcards; reader has no secrets), `verify/tests/test_rbac_live.py` (`@pytest.mark.live`: can-i matrix per kubeconfig; real attempts as patcher: delete, create (`--dry-run=server`), exec, secret list → 403 each; each found in audit log with username + 403). Create `docs/platform/rbac.md` (matrix table, generated from the same table the tests use), `docs/platform/verify.md` (contracts, window/timeout, timings, API for Sid). Add requests to `docs/platform/requests.md`.
 
 - [ ] Static tests pass; commit; live tests when the cluster exists.
 

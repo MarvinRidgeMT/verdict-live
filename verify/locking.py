@@ -21,11 +21,13 @@ def held_cluster_lock(holder: str) -> Iterator[None]:
     if os.environ.get(HELD_ENV):
         yield
         return
-    from verdict_common.cluster import assert_kind_context, cluster_lock
+    from verdict_common.cluster import assert_kind_context, cluster_lock, lock_path
 
     with cluster_lock(holder):
         assert_kind_context()
-        os.environ[HELD_ENV] = str(os.getpid())
+        # Same value anish/lock-fixes uses (the lock path), so children that call
+        # scripts/with-cluster-lock see the lock as already held by their parent.
+        os.environ[HELD_ENV] = os.path.abspath(lock_path())
         try:
             yield
         finally:

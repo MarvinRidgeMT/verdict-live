@@ -1,6 +1,6 @@
 # Metric names and thresholds verify uses. The names must match docs/platform/metrics.md
 # (written by P1 from the pinned OpenTelemetry Collector's spanmetrics connector);
-# tests/verify/test_metrics_config.py checks that once the doc exists.
+# verify/tests/test_metrics_config.py checks that once the doc exists.
 spanmetrics:
   calls_total: traces_span_metrics_calls_total
   duration_bucket: traces_span_metrics_duration_milliseconds_bucket

@@ -21,9 +21,9 @@ tell them apart. Tokens come from `kubectl create token` with a 24h lifetime;
 ## Permission matrix
 
 ✅ allowed, ❌ denied. Generated from `verify/rbac_matrix.py` (`python -m verify.rbac_matrix`);
-the same table is checked offline against the manifests (`tests/verify/test_rbac_static.py`)
+the same table is checked offline against the manifests (`verify/tests/test_rbac_static.py`)
 and live against the API server through each account's own kubeconfig
-(`tests/verify/test_rbac_live.py`, `make test-rbac-live`).
+(`verify/tests/test_rbac_live.py`, `make test-rbac-live`).
 
 | verb | resource | namespace | reader | patcher | baseline | shadow | note |
 |---|---|---|---|---|---|---|---|

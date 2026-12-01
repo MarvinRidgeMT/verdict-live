@@ -262,7 +262,7 @@ def test_latency_passes_when_healthy():
 
 
 def test_metric_check_raises_when_prometheus_down():
-    # The runner turns the exception into a failed check (tests/verify/test_runner.py).
+    # The runner turns the exception into a failed check (verify/tests/test_runner.py).
     with pytest.raises(HttpError, match="unreachable"):
         run("error_rate_below", context(prom=FakeProm(fail=True)))
 

@@ -2,7 +2,7 @@
 
 Each FAULTS entry is the cluster as it looks right after injection with nothing fixed,
 built from the mechanisms in P2's brief. Running the family's contract on it must fail.
-(Once the cluster is up, tests/verify/test_noop_live.py does the same against real
+(Once the cluster is up, verify/tests/test_noop_live.py does the same against real
 injections.)
 """
 

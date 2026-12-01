@@ -62,7 +62,7 @@ noise that was there before the incident doesn't fail every run. Services that s
 
 ### Strictness: a no-op fix fails every contract
 
-`tests/verify/test_contracts.py` builds, for each family, the cluster as it looks right
+`verify/tests/test_contracts.py` builds, for each family, the cluster as it looks right
 after injection with nothing fixed, and asserts the family's contract fails; and the
 healthy state after a correct fix passes. `benign_noise` is the inverse by design (doing
 nothing is the right answer): it passes when nothing changed and fails on any agent write

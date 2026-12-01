@@ -14,4 +14,4 @@ verify-snapshot: ## Record a healthy-baseline snapshot (SNAPSHOT_OUT=runs/_snaps
 	$(UV) run python -m verify snapshot --out $(SNAPSHOT_OUT)
 
 test-rbac-live: ## Live RBAC matrix and blocked attempts in the audit log
-	RUN_LIVE=1 $(UV) run pytest -m live tests/verify/test_rbac_live.py -v
+	RUN_LIVE=1 $(UV) run pytest -m live verify/tests/test_rbac_live.py -v

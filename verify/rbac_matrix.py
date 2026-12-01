@@ -1,8 +1,8 @@
 """The RBAC permission matrix: one table, used three ways.
 
-- tests/verify/test_rbac_static.py evaluates the manifests in platform/manifests/rbac/
+- verify/tests/test_rbac_static.py evaluates the manifests in platform/manifests/rbac/
   against it offline (the YAML really grants exactly this);
-- tests/verify/test_rbac_live.py asks the API server (`kubectl auth can-i` through each
+- verify/tests/test_rbac_live.py asks the API server (`kubectl auth can-i` through each
   account's own kubeconfig) and asserts the same answers;
 - `python -m verify.rbac_matrix` prints the Markdown table in docs/platform/rbac.md.
 """
