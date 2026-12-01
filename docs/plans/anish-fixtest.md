@@ -35,7 +35,7 @@
 1. A diff whose paths try to escape (`../`, absolute, symlink mode) → refused before `git apply` runs. Test in Task 1.
 2. A diff that doesn't apply to HEAD → not testable, reason names the file. Test in Task 2.
 3. A ConfigMap-only change used by two Deployments → refused ("more than one Deployment"). Test in Task 3.
-4. A drift fault (live ≠ HEAD) passes on a copy built from HEAD — recorded as a limitation in the handoff, handled in the live half.
+4. A drift fault (live ≠ HEAD) would pass on a copy built from HEAD. Decided by Anish 2026-12-01: refuse it as not testable. The check needs live reads, so it lands in the live half (see the handoff).
 5. A frontend copy whose env already holds a dotted address (e.g. `otel-collector.monitoring:4317`) → left untouched. Test in Task 4.
 
 ---

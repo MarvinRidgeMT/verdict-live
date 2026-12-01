@@ -46,12 +46,13 @@ Scope set by Anish on 2026-11-30: **offline only**. That means patch parsing, sc
 - **Production-untouched check uses generation.** Decided by Anish 2026-12-01.
   - Objects with `metadata.generation` are compared by generation, so status churn such as a crash-looping pod is not a false alarm. Objects without one (ConfigMaps) are compared by resourceVersion.
   - Also compared: `verdict/commit`, `uid` (catches delete-and-recreate) and a digest of labels and annotations. Generation doesn't move when those change. Added after Codex round 1; none of them change on status updates.
+- **Drift faults are refused.** Decided by Anish 2026-12-01. If the live target differs from Git HEAD, the copy would test the wrong thing, so the result is not testable. Implemented in the live half; see open question 1.
 - **The copy gets no service-account token.** The per-service ServiceAccounts don't exist in `verdict-shadow`, and the shadow Role can't create them.
 - **Fixture manifests** (`verify/shadow/tests/fixtures/manifests/`) are modelled on Online Boutique **v0.10.7** in P1's planned layout. P1's PR #8 is now open; compare the fixtures against its real manifests once it merges.
 
 ## Open questions for the live half
 
-1. **Drift faults.** P2 injects about half the variants as `drift`: a live `kubectl patch` with no commit. The copy is rendered from Git HEAD, which doesn't contain a drift fault, so a *wrong* fix passes on the copy. Proposal: compare the live target with HEAD before testing. If they differ, either mark the result ("live state differs from Git; the copy tests the Git version") or treat it as not testable. Needs Anish's call.
+1. ~~**Drift faults.**~~ Decided by Anish 2026-12-01: **refuse.** P2 injects about half the variants as `drift`: a live `kubectl patch` with no commit. The copy is rendered from Git HEAD, which doesn't contain a drift fault, so a *wrong* fix would pass on the copy. Before testing, the live half compares the live target Deployment and the ConfigMaps it reads with their HEAD versions. If any differ, or live can't be read, the result is not testable, with the reason `not testable on a copy: live <Kind> <name> differs from Git HEAD; the copy would test the Git version`. Proposed method, not yet tried: `kubectl diff --server-side` of the HEAD manifests against the cluster (the API server fills in defaults, so a naive field compare would always differ); a non-empty diff means drift. Nothing for this exists offline yet, because it needs the cluster.
 2. **Throwaway redis RAM.** The stand-in copies production redis requests (70m / 200Mi). Measure it live and lower it if the budget needs; requests may go down, never up.
 3. ~~**Lock re-entrancy.**~~ Resolved upstream by #5 (merged 2026-12-01): nested `cluster_lock()` calls re-enter via `VERDICT_CLUSTER_LOCK_HELD`.
 4. **Probe traffic plan (researched, not built).**
@@ -88,7 +89,7 @@ Branch `anish/fixtest` from `origin/main`, with `origin/main` merged in at `c45b
 git fetch && git switch anish/fixtest && git merge origin/main
 uv run pytest verify/shadow -q
 ```
-Then re-run the Codex review (round 2), settle open question 1 (drift) with Anish, and start the live half at spec step 2 in a new `verify/shadow/run.py`.
+Then re-run the Codex review (round 2) and start the live half at spec step 2 in a new `verify/shadow/run.py`, with the drift refusal (open question 1) as its first check.
 
 ## Skills Review
 
