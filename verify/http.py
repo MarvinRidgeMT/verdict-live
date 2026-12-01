@@ -32,7 +32,7 @@ def _get_json(url: str) -> Any:
 
 
 class PromReader(Protocol):
-    def vector(self, query: str) -> dict[str, float]: ...
+    def vector(self, query: str, label: str = "service_name") -> dict[str, float]: ...
 
 
 class AlertReader(Protocol):
