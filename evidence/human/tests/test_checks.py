@@ -70,7 +70,7 @@ class FakeKube:
 def _ctx(prom=None, kube=None, incident=None):
     logged = []
 
-    def log(tool, args, ok, summary):
+    def log(tool, args, ok, summary, latency_ms=0.0):
         logged.append((tool, ok, summary))
         return f"ev-{len(logged):012x}"
 

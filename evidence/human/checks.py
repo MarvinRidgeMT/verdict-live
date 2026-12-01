@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import math
 import re
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -51,7 +52,8 @@ _SCOPE_ALL = re.compile(
 )
 _SCOPE_ONLY = re.compile(r"\b(?:only|just)\b", re.IGNORECASE)
 
-LogFn = Callable[[str, dict[str, Any], bool, str], str]
+# log(tool, args, ok, summary, latency_ms) -> evidence_id
+LogFn = Callable[..., str]
 
 
 @dataclass(frozen=True)
@@ -92,13 +94,18 @@ class _Reads:
 
     def prom(self, promql: str, start: datetime, end: datetime) -> list[dict]:
         args = {"promql": promql, "start": _iso(start), "end": _iso(end), "step_s": STEP_S}
+        started = time.perf_counter()
         try:
             result = self.ctx.prom.range(promql, start, end, STEP_S)
         except Exception as exc:
-            self.evidence_ids.append(self.ctx.log("promql", args, False, _err(exc)))
+            self.evidence_ids.append(self._log("promql", args, False, _err(exc), started))
             raise
-        self.evidence_ids.append(self.ctx.log("promql", args, True, f"{len(result)} series"))
+        self.evidence_ids.append(self._log("promql", args, True, f"{len(result)} series", started))
         return result
+
+    def _log(self, tool: str, args: dict, ok: bool, summary: str, started: float) -> str:
+        latency_ms = round((time.perf_counter() - started) * 1000, 3)
+        return self.ctx.log(tool, args, ok, summary, latency_ms=latency_ms)
 
     def kube(self, kind: str) -> list[dict]:
         if kind in self.ctx._kube_cache:
@@ -106,12 +113,13 @@ class _Reads:
             self.evidence_ids.append(evidence_id)
             return items
         args = {"kind": kind, "namespace": NAMESPACE}
+        started = time.perf_counter()
         try:
             items = self.ctx.kube.get(kind, NAMESPACE)
         except Exception as exc:
-            self.evidence_ids.append(self.ctx.log("kube_get", args, False, _err(exc)))
+            self.evidence_ids.append(self._log("kube_get", args, False, _err(exc), started))
             raise
-        evidence_id = self.ctx.log("kube_get", args, True, f"{len(items)} {kind}")
+        evidence_id = self._log("kube_get", args, True, f"{len(items)} {kind}", started)
         self.ctx._kube_cache[kind] = (items, evidence_id)
         self.evidence_ids.append(evidence_id)
         return items
@@ -256,7 +264,9 @@ def _restarts(reads: _Reads, service: str, start: datetime, end: datetime):
 
 
 def _result(claim: Claim, reads: _Reads, result: str, method: str, observed: dict, reason: str):
-    return CheckResult(claim.claim_id, result, method, observed, reason, list(reads.evidence_ids))
+    return CheckResult(
+        claim.claim_id, result, method, observed, reason[:300], list(reads.evidence_ids)
+    )
 
 
 def _check_symptom(claim: Claim, ctx: CheckContext, reads: _Reads) -> CheckResult:
@@ -443,7 +453,13 @@ def _check_cause(claim: Claim, ctx: CheckContext, reads: _Reads) -> CheckResult:
             if manifest in c.get("files", []) and since <= (_parse(c["ts"]) or since) <= said
         ]
         reads.evidence_ids.append(
-            ctx.log("incident_commits", {"service": service}, True, f"{len(commits)} commits")
+            ctx.log(
+                "incident_commits",
+                {"service": service},
+                True,
+                f"{len(commits)} commits",
+                latency_ms=0.0,
+            )
         )
         obs["commits"] = commits
     else:

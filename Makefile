@@ -25,4 +25,6 @@ lint: ## Lint with ruff
 
 include platform/platform.mk
 
+include evidence/evidence.mk
+
 include scripts/ci/ci.mk

@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://verdict-live.local/contracts/human_evidence.schema.json",
+  "$comment": "DRAFT v0.1 — owner Abhinav (ADD-01); consumers Sid (agent, ADD-08 postmortem timeline) and Anish (eval)",
+  "title": "Human evidence",
+  "description": "What people reported about an incident (chat thread, screenshots, voice notes), as typed claims with sources, each checked against telemetry, plus a timeline merged with alerts. Written to runs/<incident_id>/human_evidence.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "incident_id", "run_id", "generated_at", "sie", "inputs", "artifacts",
+    "claims", "checks", "timeline", "costs", "warnings"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "0.1" },
+    "incident_id": { "type": "string", "pattern": "^inc-[0-9a-f]{12}$" },
+    "run_id": { "type": "string", "pattern": "^run-[0-9a-f]{12}$" },
+    "generated_at": { "$ref": "#/$defs/ts" },
+    "sie": {
+      "description": "\"off\" when VERDICT_SIE=off: audio and images skipped, rules-only extraction on the thread.",
+      "enum": ["on", "off"]
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "kind", "sha256", "recorded_at", "used"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "kind": { "enum": ["thread", "image", "audio"] },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "recorded_at": { "$ref": "#/$defs/ts" },
+          "author": { "type": ["string", "null"] },
+          "tz": { "type": ["string", "null"] },
+          "used": { "type": "boolean", "description": "false when skipped (VERDICT_SIE=off) or failed" }
+        }
+      }
+    },
+    "artifacts": {
+      "description": "Derived files under runs/<incident_id>/human_derived/ (transcripts, screenshot readings).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file", "artifact", "evidence_ids"],
+        "properties": {
+          "file": { "type": "string" },
+          "artifact": { "type": "string" },
+          "evidence_ids": { "type": "array", "items": { "$ref": "#/$defs/evidence_id" } }
+        }
+      }
+    },
+    "claims": { "type": "array", "items": { "$ref": "#/$defs/claim" } },
+    "checks": { "type": "array", "items": { "$ref": "#/$defs/check" } },
+    "timeline": {
+      "description": "Sorted by ts. Sid's postmortem (ADD-08) appends source=agent entries.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ts", "source", "text", "evidence_id", "claim_id"],
+        "properties": {
+          "ts": { "$ref": "#/$defs/ts" },
+          "source": { "enum": ["human", "alert", "agent"] },
+          "text": { "type": "string", "maxLength": 500 },
+          "evidence_id": { "oneOf": [{ "$ref": "#/$defs/evidence_id" }, { "type": "null" }] },
+          "claim_id": { "oneOf": [{ "$ref": "#/$defs/claim_id" }, { "type": "null" }] },
+          "result": { "enum": ["confirmed", "contradicted", "unverifiable", null] }
+        }
+      }
+    },
+    "costs": {
+      "description": "Per run-log component (sie.transcribe, sie.image, sie.ocr, sie.extract, human.check).",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["calls", "cache_hits", "cost_usd", "latency_ms"],
+        "properties": {
+          "calls": { "type": "integer", "minimum": 0 },
+          "cache_hits": { "type": "integer", "minimum": 0 },
+          "failures": { "type": "integer", "minimum": 0 },
+          "cost_usd": { "type": "number", "minimum": 0 },
+          "latency_ms": { "type": "number", "minimum": 0 }
+        }
+      }
+    },
+    "warnings": { "type": "array", "items": { "type": "string" } }
+  },
+  "$defs": {
+    "ts": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{3})?Z$"
+    },
+    "evidence_id": { "type": "string", "pattern": "^ev-[0-9a-f]{12}$" },
+    "claim_id": { "type": "string", "pattern": "^cl-[0-9a-f]{12}$" },
+    "claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "claim_id", "kind", "said_at", "service", "service_text", "time_start", "time_end",
+        "time_text", "time_precision_s", "metric", "value", "quote", "confidence", "extractor",
+        "source", "evidence_ids"
+      ],
+      "properties": {
+        "claim_id": { "$ref": "#/$defs/claim_id" },
+        "kind": { "enum": ["symptom", "time", "scope", "suspected_cause", "action_taken"] },
+        "said_at": { "$ref": "#/$defs/ts", "description": "When the message was sent / the words were spoken (UTC)." },
+        "service": {
+          "description": "Canonical Online Boutique service, or null when none or something outside our telemetry was named (see service_text).",
+          "type": ["string", "null"]
+        },
+        "service_text": { "type": ["string", "null"], "description": "What the person actually said, e.g. \"payments\", \"the CDN\"." },
+        "time_start": { "oneOf": [{ "$ref": "#/$defs/ts" }, { "type": "null" }] },
+        "time_end": { "oneOf": [{ "$ref": "#/$defs/ts" }, { "type": "null" }] },
+        "time_text": { "type": ["string", "null"] },
+        "time_precision_s": { "type": ["integer", "null"], "minimum": 0 },
+        "metric": { "enum": ["error_rate", "latency_p95", "restarts", "availability", null] },
+        "value": { "type": ["string", "null"] },
+        "quote": { "type": "string", "minLength": 1, "description": "Exact text; equals the source text at the char offsets." },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "extractor": { "enum": ["gliner2", "rules"] },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["file", "offset_or_segment"],
+          "properties": {
+            "file": { "type": "string", "minLength": 1 },
+            "offset_or_segment": {
+              "description": "Thread: line (1-based). Voice note: segment, start_s, end_s. Screenshot: field. Always char_start/char_end into that unit's text.",
+              "type": "object",
+              "required": ["char_start", "char_end"],
+              "properties": {
+                "line": { "type": "integer", "minimum": 1 },
+                "segment": { "type": "integer", "minimum": 0 },
+                "start_s": { "type": "number", "minimum": 0 },
+                "end_s": { "type": "number", "minimum": 0 },
+                "field": { "type": "string" },
+                "char_start": { "type": "integer", "minimum": 0 },
+                "char_end": { "type": "integer", "minimum": 0 }
+              }
+            }
+          }
+        },
+        "evidence_ids": { "type": "array", "items": { "$ref": "#/$defs/evidence_id" } }
+      }
+    },
+    "check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["claim_id", "result", "method", "observed", "reason", "evidence_ids"],
+      "properties": {
+        "claim_id": { "$ref": "#/$defs/claim_id" },
+        "result": { "enum": ["confirmed", "contradicted", "unverifiable"] },
+        "method": { "type": "string" },
+        "observed": { "type": "object", "description": "The numbers behind the result (error ratio, p95 ms, onset, commits, replacement pods ...)." },
+        "reason": { "type": "string", "maxLength": 300 },
+        "evidence_ids": { "type": "array", "items": { "$ref": "#/$defs/evidence_id" } }
+      }
+    }
+  }
+}
