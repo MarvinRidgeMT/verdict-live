@@ -1,0 +1,106 @@
+# ITBench-AA external test (ADD-10): dataset, license, metric
+
+Status 2026-12-01: offline groundwork done (download, index, offline verdict-read tools, incident adapter, scorer, CLI). The Verdict and baseline runs wait for the Dec 4 gate and for Sid's agent (see "What is left"). No agent has been run on these tasks, so nothing has been tuned on them.
+
+## Dataset
+
+| | |
+|---|---|
+| Dataset | [`ArtificialAnalysis/ITBench-AA`](https://huggingface.co/datasets/ArtificialAnalysis/ITBench-AA), config `sre`, split `test` |
+| Revision | `76df38a82288f75ba9e41dc8c515033332497473` (pinned in `eval/verdict_eval/itbench/__main__.py`) |
+| Tasks | 40 public scenarios (of 59; the 19 private ones are not released) |
+| Size | 29 GB of snapshots (13 MB to 1.3 GB per scenario) |
+| License | **CC-BY-4.0** (dataset card metadata). Use and publication of results are allowed with attribution. Upstream [`itbench-hub/ITBench`](https://github.com/itbench-hub/ITBench) is Apache-2.0. |
+| Citation | The card asks users to cite IBM's ITBench paper alongside the release. Cite both in anything we publish. |
+
+IBM's evaluator ([`itbench-hub/ITBench-Evaluations`](https://github.com/itbench-hub/ITBench-Evaluations)) and agent prompts ([`ITBench-CISO-SRE-FinOps-Agent`](https://github.com/itbench-hub/ITBench-CISO-SRE-FinOps-Agent)) have **no license file**, so we read them for the metric and the answer format but copy no code from them.
+
+### Download
+
+```bash
+REV=76df38a82288f75ba9e41dc8c515033332497473
+uvx --from huggingface_hub hf download ArtificialAnalysis/ITBench-AA --repo-type dataset --revision $REV \
+  --include "sre/*/ground_truth.yaml" --include "sre/data.jsonl" --local-dir data/itbench/$REV/ground_truth
+uvx --from huggingface_hub hf download ArtificialAnalysis/ITBench-AA --repo-type dataset --revision $REV \
+  --include "sre/*" --exclude "*/ground_truth.yaml" --exclude "sre/data.jsonl" --local-dir data/itbench/$REV/snapshots
+uv run python -m verdict_eval.itbench prepare      # index all 40 (about 7 min, about 27 GB of SQLite in data/itbench/cache)
+```
+
+`data/itbench/` is gitignored. The answers (`ground_truth.yaml` per scenario and `sre/data.jsonl`, which also embeds them) are downloaded into their own folder. `find data/itbench/$REV/snapshots -name 'ground_truth*'` prints nothing.
+
+### Answer isolation
+
+- Only `gt.py` and `scorer.py` read answers, and only the `score` command imports them.
+- The snapshot index reads an allowlist of evidence files and refuses any path with a `ground_truth*` part.
+- A test plants a canary in a fixture's `ground_truth.yaml` and calls all 11 tools. It checks that the canary never appears in the index or in any tool output.
+- Another test parses the agent-facing modules and fails if they import `gt`/`scorer` or mention `ground_truth/`.
+- Incident ids are opaque (`inc-…`). The `Scenario-N` name never reaches the incident or the tools.
+
+## What a snapshot contains
+
+| File | Content |
+|---|---|
+| `alerts/alerts_at_<time>.json` | firing/pending alerts each minute (Prometheus `/api/v1/alerts` shape; 33 files wrap it as `{"data": {"alerts": [...]}}`). Scenario-11 has a single `alerts_in_alerting_state_<time>Z.json` instead. |
+| `k8s_objects_raw.tsv` | every Kubernetes object, pulled in rounds (every 5 minutes in the scenarios checked) |
+| `k8s_events_raw.tsv` | Kubernetes events (`events.k8s.io/v1` and core `v1`) |
+| `otel_logs_raw.tsv` | application logs (OpenTelemetry) |
+| `otel_traces_raw.tsv` | spans |
+| `metrics/pod_<pod>_raw.tsv`, `metrics/service_<svc>_raw.tsv` | raw samples: `metric_name, timestamp, value`, then label columns (often a `tags` dict) |
+
+There are two file formats, both handled by `normalize.py`:
+- **flat** (Scenarios 3, 26, 27, 37, 40): snake_case columns.
+- **raw OTel ClickHouse export** (the other 35): the Kubernetes objects and events are log records whose `Body` is the object.
+
+No snapshot has an application topology file or a Git repository.
+
+### Data caveats found while indexing
+
+- **The telemetry stops before the alerts do.** In every scenario, metrics, logs, traces, events and objects end 9–25 minutes before the last alert file. The offline clock ("now" for the tools) is therefore the newest telemetry row, not the last alert file; otherwise the tools' default "last 15 minutes" windows come back empty. Alerts that fired after that are still in the incident, because ITBench gives its agent every alert file too. Some scenarios' traces end before the alert window even starts (Scenario-1 traces end 47 minutes before "now").
+- **The traces look capped.** Span counts are round numbers (10,000, 20,000, …, 180,000), so the dataset probably sampled the traces.
+- **The flat scenarios are thinner.** They have only 2–5 log lines, and their spans carry no pod name.
+- Scenario-11's alert window is 2 minutes, from its single alert file.
+- Scenarios 20, 24, 102 and 105 have alert windows of about 2.7 hours.
+
+## The offline tools
+
+`python -m verdict_eval.itbench serve --scenario Scenario-N` runs the same verdict-read MCP server the live agent uses (`mcp_read.server.build_server`, unchanged), with the same 11 tool names, signatures, output caps, evidence ids and run-log lines. Only the backends are swapped:
+
+| Tool | Offline behaviour |
+|---|---|
+| `list_pods`, `get_resource` | objects present in the last pull round before "now"; a deleted object returns "not found (deleted; last seen …)". Secrets are refused. |
+| `get_events` | from the events file, in the shape the live tool reads |
+| `get_logs` | OpenTelemetry log records for the pod (`<time> <severity> <body>`, all containers mixed); `previous=True` explains that crashed-instance logs aren't captured |
+| `prom_query`, `prom_instant` | a stated PromQL subset over the raw samples: selectors (`=`, `!=`, `=~`, `!~`, regexes anchored), `rate`/`increase` (slope over the window, counter resets handled, no edge extrapolation), and `sum/avg/min/max/count` with `by`/`without`. Anything else is refused with that list, never answered approximately. |
+| `jaeger_search`, `jaeger_trace` | traces rebuilt from spans in Jaeger's JSON shape |
+| `git_log`, `git_show`, `git_diff_live` | "no GitOps history in ITBench snapshots" |
+
+The incident (`incident --scenario …`) is built by P4's unchanged `incident.builder.build_incident` over the same backends. It never fakes the fields that can't exist offline, so the two schema gaps are always reported: `cluster.context` is `itbench-offline` (the contract pins `kind-verdict`), and `cluster.manifests_head` is null.
+
+## Metric
+
+Average precision at full recall, as published by Artificial Analysis and IBM:
+- Per repeat, if the agent's contributing-factor entities include every ground-truth root cause, the score is their precision, TP / (TP + FP). Otherwise it is 0.
+- The headline is the mean over tasks × 3 repeats ([HF blog](https://huggingface.co/blog/ibm-research/itbench-aa), [AA page](https://artificialanalysis.ai/evaluations/itbench-aa)).
+
+Ground truth gives entity `groups` (kind, namespace, name regex `filter`, `root_cause`) and `aliases`. An entity matching any group aliased to a root cause counts, and each alias group counts once for recall (IBM's judge prompt, `entity_correctness.py`). All 40 public tasks have exactly one root-cause group, aliased to 1–4 groups.
+
+Our scorer (`scorer.py`) is deterministic:
+- **Strict (headline):** kind (case-insensitive), namespace, and a full regex match of the name.
+- **Lenient (sensitivity check only):** Pod, Deployment, ReplicaSet, StatefulSet, DaemonSet and Service are interchangeable, filters match a prefix, and a workload named `N` matches a pod filter `N-.*`.
+
+Intervals are 95% bootstraps over tasks, keeping each task's repeats together.
+
+## Comparability (say this whenever we show a number)
+
+Published ITBench-AA scores come from a different harness, so they are context only, never "we beat model X". The differences:
+- **Harness:** the published runs used Artificial Analysis' Stirrup harness: shell access to the raw files, a 100-turn cap, 3 repeats, over all 59 tasks including the 19 private ones.
+- **Matching:** they used LLM-normalized entity matching. Ours is deterministic.
+- **Our runs:** the 40 public tasks only, through our offline tools.
+
+**Contamination:** the public tasks and their answers have been on Hugging Face since May 2026, so models trained after that may have seen them. Opaque incident ids keep the scenario name out of the prompt, but that can't rule out recall.
+
+## What is left (Task 10 of `docs/plans/anish-itbench.md`, after the Dec 4 gate)
+
+1. **Sid:** Verdict has to name entities (`<label>@namespace/Kind/name` or `namespace/Kind/name`) and take an incident plus a verdict-read server address. Requested in `docs/platform/requests.md`.
+2. **Baseline (PR #6):** an ITBench mode with the same offline tools (its `kubectl` tool needs an offline emulation over `SnapshotKube`) and the same model and budget.
+3. **Run and score:** 3 repeats on all 40 tasks (or a stated seeded subset of 10–20) with `MAX_USD` set, scored with `python -m verdict_eval.itbench score --outputs <dir>`. Report in `results/itbench.md` with intervals, cost per task, set sizes, coverage, every per-task result, the tier used and the caveats above.
