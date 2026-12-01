@@ -1,0 +1,8 @@
+# Gate status by date (edited by hand; make integrate marks 2026-12-02 when e2e passes with the real agent).
+# status: open | passed. evidence: link to the proof. note: short status while open.
+'2026-12-01':
+  status: open
+  note: 'kind cluster control plane up (P1 in progress); contracts v0.1 drafted, evidence/apply drafts in integration/schemas need sign-off'
+'2026-12-02':
+  status: open
+  note: 'harness ready (make e2e); blocked on faults (P2), incident receiver (P4), verify apply-and-check (P3), make status (P1/P3), Sid agent'

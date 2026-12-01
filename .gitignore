@@ -13,3 +13,4 @@ platform/audit/*.log
 .env
 .DS_Store
 results/e2e/
+.integration/
