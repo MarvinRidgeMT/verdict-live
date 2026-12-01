@@ -1,0 +1,458 @@
+"""apply-and-check, undo and resync against a temp Git repo and an in-memory cluster.
+
+Renders use the real `kubectl kustomize` (offline). Verify itself is stubbed: the runner
+has its own tests; here we test what happens around a pass or a fail.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from verify import apply as apply_mod
+from verify import gitops, runner
+from verify import undo as undo_mod
+from verify.fakes import (
+    INCIDENT,
+    FakeAlerts,
+    FakeDrift,
+    FakeFrontend,
+    LiveCluster,
+    healthy_prom,
+)
+from verify.runner import VerifyResult, validate_against
+from verify.state import normalized
+
+OTHER_INCIDENT = "inc-ffffffffffff"
+CART = ("Deployment", "boutique", "cartservice")
+CART_CM = ("ConfigMap", "boutique", "cartservice-config")
+
+CART_YAML = """\
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cartservice-config
+data:
+  REDIS_ADDR: redis-cart:6379
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cartservice
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cartservice
+  template:
+    metadata:
+      labels:
+        app: cartservice
+    spec:
+      containers:
+        - name: server
+          image: example/cartservice:v1
+          env:
+            - name: REDIS_ADDR
+              valueFrom:
+                configMapKeyRef:
+                  name: cartservice-config
+                  key: REDIS_ADDR
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cartservice
+spec:
+  selector:
+    app: cartservice
+  ports:
+    - port: 7070
+      targetPort: 7070
+"""
+
+SECRET_YAML = """\
+apiVersion: v1
+kind: Secret
+metadata:
+  name: app-secret
+stringData:
+  token: placeholder
+"""
+
+PROM_YAML = """\
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  namespace: monitoring
+spec:
+  selector:
+    matchLabels: {app: prometheus}
+  template:
+    metadata:
+      labels: {app: prometheus}
+    spec:
+      containers:
+        - name: prometheus
+          image: example/prometheus:v1
+"""
+
+
+def sh(repo: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
+    ).stdout
+
+
+@pytest.fixture
+def repo(tmp_path: Path, monkeypatch) -> Path:
+    monkeypatch.setenv("VERDICT_RUNS_DIR", str(tmp_path / "runs"))
+    monkeypatch.setenv("VERDICT_CLUSTER_LOCK_HELD", "test")  # no real cluster lock in unit tests
+    root = tmp_path / "repo"
+    m = root / "platform" / "manifests"
+    (m / "boutique").mkdir(parents=True)
+    (m / "monitoring").mkdir()
+    (m / "kustomization.yaml").write_text("resources:\n  - boutique\n  - monitoring\n")
+    (m / "boutique" / "kustomization.yaml").write_text(
+        "namespace: boutique\nresources:\n  - cartservice.yaml\n  - secret.yaml\n"
+    )
+    (m / "boutique" / "cartservice.yaml").write_text(CART_YAML)
+    (m / "boutique" / "secret.yaml").write_text(SECRET_YAML)
+    (m / "monitoring" / "kustomization.yaml").write_text("resources:\n  - prometheus.yaml\n")
+    (m / "monitoring" / "prometheus.yaml").write_text(PROM_YAML)
+    (root / "README.md").write_text("repo\n")
+    subprocess.run(["git", "init", "-q", "-b", "run/run-0123456789ab", str(root)], check=True)
+    sh(root, "config", "user.name", "Test")
+    sh(root, "config", "user.email", "test@example.com")
+    sh(root, "add", "-A")
+    sh(root, "commit", "-qm", "baseline manifests")
+    return root
+
+
+def synced_cluster(repo: Path, **kw) -> LiveCluster:
+    return LiveCluster(gitops.render(repo, "HEAD").objects, **kw)
+
+
+def env_for(repo: Path, live: LiveCluster) -> runner.ClusterEnv:
+    return runner.ClusterEnv(
+        kube=live,
+        prom=healthy_prom(),
+        alerts=FakeAlerts(),
+        frontend=FakeFrontend(),
+        drift=FakeDrift(),
+        repo=repo,
+        audit_dir=repo,
+    )
+
+
+def make_patch(repo: Path, edits: dict[str, str], tmp_path: Path) -> Path:
+    """Edit files, capture `git diff` as the agent's patch, restore the tree."""
+    for rel, (old, new) in edits.items():
+        path = repo / rel
+        text = path.read_text() if path.exists() else ""
+        path.write_text(text.replace(old, new) if old else new)
+    sh(repo, "add", "-N", ".")
+    diff = sh(repo, "diff")
+    sh(repo, "reset", "-q")
+    sh(repo, "checkout", "-q", "--", ".")
+    sh(repo, "clean", "-qfd")
+    out = tmp_path / "fix.patch"
+    out.write_text(diff)
+    return out
+
+
+def stub_verify(monkeypatch, passed: bool) -> list[dict]:
+    calls: list[dict] = []
+
+    def fake_run(contract, incident_id, targets=(), window_s=0, timeout_s=0, **kw):
+        calls.append({"contract": contract, "targets": tuple(targets)})
+        return VerifyResult(
+            incident_id=incident_id,
+            contract=contract,
+            passed=passed,
+            started="2026-12-01T12:00:00.000Z",
+            ended="2026-12-01T12:02:00.000Z",
+            checks=(
+                {
+                    "name": "no_oomkilled",
+                    "pass": passed,
+                    "observed": 0,
+                    "threshold": 0,
+                    "detail": "ok" if passed else "OOMKilled",
+                },
+            ),
+            reason=None if passed else "timeout",
+        )
+
+    monkeypatch.setattr(runner, "run", fake_run)
+    return calls
+
+
+def go(repo, patch, live, **kw):
+    return apply_mod.apply_and_check(
+        patch,
+        "oom",
+        INCIDENT,
+        kw.pop("identity", "patcher"),
+        kw.pop("targets", ()),
+        window_s=0,
+        timeout_s=10,
+        repo=repo,
+        env=env_for(repo, live),
+        applier=live,
+        settle_window_s=0,
+        settle_timeout_s=0,
+        **kw,
+    )
+
+
+MEM = "platform/manifests/boutique/cartservice.yaml"
+RAISE_MEMORY = {MEM: ("              memory: 64Mi\n---", "              memory: 256Mi\n---")}
+RAISE_CPU = {MEM: ("              cpu: 200m", "              cpu: 500m")}
+
+
+def limits(live: LiveCluster) -> dict:
+    return live.objects[CART]["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"]
+
+
+# --- validation --------------------------------------------------------------------------
+
+
+def test_rejects_patch_outside_platform_manifests(repo, tmp_path):
+    patch = make_patch(repo, {"README.md": ("repo", "changed")}, tmp_path)
+    plan = apply_mod.validate_patch(repo, patch)
+    assert any("outside platform/manifests" in r for r in plan.refusals)
+
+
+def test_rejects_patch_that_creates_an_object(repo, tmp_path):
+    extra = (
+        MEM,
+        (
+            "",
+            CART_YAML + "---\napiVersion: v1\nkind: ConfigMap\nmetadata:\n"
+            "  name: new-cm\ndata: {a: b}\n",
+        ),
+    )
+    patch = make_patch(repo, {extra[0]: extra[1]}, tmp_path)
+    plan = apply_mod.validate_patch(repo, patch)
+    assert any("create" in r for r in plan.refusals)
+
+
+def test_rejects_patch_touching_a_secret(repo, tmp_path):
+    rel = "platform/manifests/boutique/secret.yaml"
+    patch = make_patch(repo, {rel: ("placeholder", "changed")}, tmp_path)
+    assert any("Secret" in r for r in apply_mod.validate_patch(repo, patch).refusals)
+
+
+def test_rejects_patch_outside_the_app_namespace(repo, tmp_path):
+    rel = "platform/manifests/monitoring/prometheus.yaml"
+    patch = make_patch(repo, {rel: ("prometheus:v1", "prometheus:v2")}, tmp_path)
+    assert any("monitoring" in r for r in apply_mod.validate_patch(repo, patch).refusals)
+
+
+def test_rejected_patch_writes_apply_json_and_commits_nothing(repo, tmp_path, monkeypatch):
+    stub_verify(monkeypatch, True)
+    live = synced_cluster(repo)
+    head = gitops.head(repo)
+    patch = make_patch(repo, {"README.md": ("repo", "x")}, tmp_path)
+    result = go(repo, patch, live)
+    assert result.outcome == "rejected" and not result.applied
+    assert gitops.head(repo) == head and live.calls == []
+    validate_against(json.loads(Path(result.path).read_text()), apply_mod.APPLY_SCHEMA)
+
+
+def test_refuses_to_commit_outside_a_run_branch(repo, tmp_path, monkeypatch):
+    stub_verify(monkeypatch, True)
+    sh(repo, "checkout", "-qb", "main")
+    patch = make_patch(repo, RAISE_MEMORY, tmp_path)
+    result = go(repo, patch, synced_cluster(repo))
+    assert result.outcome == "rejected"
+    assert any("run/" in r for r in result.refusals)
+
+
+# --- good fix ----------------------------------------------------------------------------
+
+
+def test_good_fix_is_committed_applied_as_patcher_and_verified(repo, tmp_path, monkeypatch):
+    calls = stub_verify(monkeypatch, True)
+    live = synced_cluster(repo)
+    result = go(repo, make_patch(repo, RAISE_MEMORY, tmp_path), live)
+
+    assert result.outcome == "verified" and result.applied and result.verified
+    assert not result.reverted
+    message = gitops.message_of(repo, result.commit)
+    assert f"Verdict-Incident: {INCIDENT}" in message
+    (kind, identity, key, patch) = live.calls[0]
+    assert (kind, identity, key) == ("patch", "patcher", CART)
+    assert patch["spec"]["template"]["spec"]["containers"] == [
+        {"name": "server", "resources": {"limits": {"memory": "256Mi"}}}
+    ]
+    assert patch["metadata"]["annotations"]["verdict/commit"] == result.commit
+    assert limits(live) == {"cpu": "200m", "memory": "256Mi"}
+    assert calls == [{"contract": "oom", "targets": ("Deployment/boutique/cartservice",)}]
+    doc = json.loads(Path(result.path).read_text())
+    validate_against(doc, apply_mod.APPLY_SCHEMA)
+    assert doc["verified"] is True and doc["reverted"] is False
+
+
+def test_configmap_fix_bumps_the_readers_pod_template_in_the_same_commit(
+    repo, tmp_path, monkeypatch
+):
+    stub_verify(monkeypatch, True)
+    live = synced_cluster(repo)
+    patch = make_patch(repo, {MEM: ("redis-cart:6379", "redis-cart:6380")}, tmp_path)
+    result = go(repo, patch, live, targets=("ConfigMap/boutique/cartservice-config",))
+    assert result.outcome == "verified"
+    assert result.restart_bumped == ("cartservice",)
+    rendered = gitops.render(repo, "HEAD").objects[CART]
+    annotations = rendered["spec"]["template"]["metadata"]["annotations"]
+    assert len(annotations["verdict/config-hash"]) == 12
+    assert gitops.files_changed(repo, result.commit) == [MEM]
+    assert {c[2] for c in live.calls} == {CART, CART_CM}
+
+
+# --- bad fix: revert, fault still there --------------------------------------------------
+
+
+def test_bad_fix_is_reverted_and_drift_fault_is_left_exactly_in_place(repo, tmp_path, monkeypatch):
+    stub_verify(monkeypatch, False)
+    live = synced_cluster(repo)
+    # The fault: someone hot-patched the memory limit down (drift, no commit).
+    live.objects[CART]["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"][
+        "memory"
+    ] = "32Mi"
+    before = copy.deepcopy(live.objects)
+
+    result = go(repo, make_patch(repo, RAISE_CPU, tmp_path), live)
+
+    assert result.outcome == "reverted"
+    assert result.applied and result.verified is False and result.reverted
+    assert result.back_to_prefix_state is True
+    assert limits(live) == {"cpu": "200m", "memory": "32Mi"}  # bad fix gone, fault still there
+    for key, obj in before.items():
+        assert normalized(live.objects[key]) == normalized(obj), key
+    revert = result.revert_commit
+    assert gitops.find_revert(repo, result.commit) == revert
+    assert f"Verdict-Incident: {INCIDENT}" in gitops.message_of(repo, revert)
+    admin_calls = [c for c in live.calls if c[1] is None]
+    assert admin_calls and all(c[0] == "patch" for c in admin_calls)
+    doc = json.loads(Path(result.path).read_text())
+    assert doc["back_to_prefix_state"] is True and doc["verified"] is False
+
+
+def test_forbidden_apply_is_recorded_and_rolled_back(repo, tmp_path, monkeypatch):
+    stub_verify(monkeypatch, True)
+    live = synced_cluster(repo, forbid=frozenset({"patcher"}))
+    result = go(repo, make_patch(repo, RAISE_MEMORY, tmp_path), live)
+    assert result.outcome == "apply_failed" and not result.applied
+    assert "Forbidden" in result.apply_errors[0]
+    assert result.reverted and result.back_to_prefix_state
+    assert limits(live)["memory"] == "64Mi"
+
+
+# --- undo guards and idempotency ---------------------------------------------------------
+
+
+def fix_commit(repo: Path, incident: str) -> str:
+    path = repo / MEM
+    path.write_text(path.read_text().replace("cpu: 200m", "cpu: 300m"))
+    return gitops.commit_all(repo, "tune cartservice cpu", incident)
+
+
+def test_undo_refuses_a_commit_from_another_incident(repo):
+    sha = fix_commit(repo, OTHER_INCIDENT)
+    live = synced_cluster(repo)
+    with pytest.raises(undo_mod.UndoRefused, match="not from incident"):
+        undo_mod.undo(
+            sha,
+            INCIDENT,
+            repo=repo,
+            env=env_for(repo, live),
+            applier=live,
+            settle_window_s=0,
+            settle_timeout_s=0,
+        )
+    assert gitops.find_revert(repo, sha) is None
+
+
+def test_undo_refuses_a_commit_without_any_incident_trailer(repo):
+    path = repo / MEM
+    path.write_text(path.read_text().replace("cpu: 200m", "cpu: 300m"))
+    sha = gitops.commit_all(repo, "tune", INCIDENT)
+    sh(repo, "commit", "--amend", "-qm", f"tune (mentions {INCIDENT} but no trailer)")
+    sha = gitops.head(repo)
+    with pytest.raises(undo_mod.UndoRefused):
+        undo_mod.undo(
+            sha,
+            INCIDENT,
+            repo=repo,
+            env=env_for(repo, synced_cluster(repo)),
+            applier=synced_cluster(repo),
+            settle_window_s=0,
+            settle_timeout_s=0,
+        )
+
+
+def test_undo_twice_creates_one_revert(repo):
+    sha = fix_commit(repo, INCIDENT)
+    live = synced_cluster(repo)
+    kw = dict(
+        repo=repo, env=env_for(repo, live), applier=live, settle_window_s=0, settle_timeout_s=0
+    )
+    first = undo_mod.undo(sha, INCIDENT, **kw)
+    second = undo_mod.undo(sha, INCIDENT, **kw)
+    assert first.reverted and not first.already_reverted
+    assert second.already_reverted and second.revert_commit == first.revert_commit
+    log = sh(repo, "log", "--format=%s")
+    assert log.count("Revert ") == 1
+    assert limits(live)["cpu"] == "200m"
+    assert first.back_to_prefix_state and second.back_to_prefix_state
+    validate_against(json.loads(Path(second.path).read_text()), undo_mod.UNDO_SCHEMA)
+
+
+def test_undo_does_not_require_baseline_health(repo, monkeypatch):
+    """The original fault may still be there: undo checks state and 'no worse', never
+    baseline_health."""
+    sha = fix_commit(repo, INCIDENT)
+    live = synced_cluster(repo)
+    called = []
+    monkeypatch.setattr(runner, "run", lambda *a, **k: called.append(a) or None)
+    undo_mod.undo(
+        sha,
+        INCIDENT,
+        repo=repo,
+        env=env_for(repo, live),
+        applier=live,
+        settle_window_s=0,
+        settle_timeout_s=0,
+    )
+    assert called == []
+
+
+# --- resync ------------------------------------------------------------------------------
+
+
+def test_resync_reapplies_git_head_over_drift_as_the_patcher(repo):
+    live = synced_cluster(repo)
+    live.objects[CART]["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"][
+        "memory"
+    ] = "32Mi"
+    result = undo_mod.resync(
+        INCIDENT, "patcher", ("cartservice",), repo=repo, env=env_for(repo, live), applier=live
+    )
+    assert limits(live)["memory"] == "64Mi"
+    assert {c[:3] for c in live.calls} == {("apply", "patcher", CART)}
+    assert result.applied == ("Deployment/boutique/cartservice",)
+    validate_against(json.loads(Path(result.path).read_text()), undo_mod.RESYNC_SCHEMA)

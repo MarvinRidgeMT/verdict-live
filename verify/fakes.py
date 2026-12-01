@@ -372,3 +372,61 @@ __all__ = [
     "pod",
     "service",
 ]
+
+
+# --- a mutable cluster for apply/undo tests ----------------------------------------------
+
+_KIND_RESOURCE = {
+    "Deployment": "deployments",
+    "ConfigMap": "configmaps",
+    "Service": "services",
+    "NetworkPolicy": "networkpolicies",
+    "Secret": "secrets",
+}
+
+
+class LiveCluster:
+    """Objects keyed by (kind, namespace, name). Reads like FakeKube; writes like the
+    real applier (strategic merge patch / server-side apply), recording who wrote what.
+    `forbid` lists identities whose writes fail with a 403, as RBAC would."""
+
+    def __init__(self, objects: dict[ObjKey, dict[str, Any]], forbid: frozenset[str] = frozenset()):
+        self.objects = {k: copy.deepcopy(v) for k, v in objects.items()}
+        self.forbid = forbid
+        self.calls: list[tuple[str, str | None, ObjKey, dict[str, Any]]] = []
+
+    def get_json(self, args: list[str]) -> dict[str, Any]:
+        resources: dict[str, list[dict[str, Any]]] = {}
+        for (kind, _ns, _name), obj in self.objects.items():
+            resources.setdefault(_KIND_RESOURCE.get(kind, kind.lower() + "s"), []).append(obj)
+        resources.setdefault("pods", [])
+        resources.setdefault("endpointslices", [])
+        frozen = {k: tuple(v) for k, v in resources.items()}
+        return FakeKube(frozen).get_json(args)
+
+    def _check(self, identity: str | None, key: ObjKey) -> None:
+        if identity in self.forbid:
+            raise KubeError(
+                ["patch", key[0].lower(), key[2]],
+                1,
+                f'Error from server (Forbidden): {key[0].lower()}s "{key[2]}" '
+                f"is forbidden: User cannot patch",
+            )
+
+    def patch(self, key: ObjKey, patch: dict[str, Any], identity: str | None) -> None:
+        from verify.smp import apply_delta
+
+        self._check(identity, key)
+        self.calls.append(("patch", identity, key, copy.deepcopy(patch)))
+        self.objects[key] = apply_delta(self.objects[key], patch)
+
+    def server_side_apply(self, obj: dict[str, Any], identity: str | None) -> None:
+        from verify.smp import apply_delta
+
+        meta = obj["metadata"]
+        key = (obj["kind"], meta.get("namespace", ""), meta["name"])
+        self._check(identity, key)
+        if key not in self.objects:
+            raise KubeError(["apply"], 1, "Error from server (Forbidden): cannot create")
+        self.calls.append(("apply", identity, key, copy.deepcopy(obj)))
+        self.objects[key] = apply_delta(self.objects[key], obj)

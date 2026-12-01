@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://verdict-live.local/contracts/undo.schema.json",
+  "$comment": "DRAFT v0.1 — owner Anish (P3); non-breaking addition",
+  "title": "Undo result",
+  "description": "runs/<incident_id>/undo.json. Undo means 'back to the pre-fix state', not 'healthy': the original fault may legitimately still be present.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "incident_id", "commit", "revert_commit", "already_reverted", "reverted",
+    "inverse_applied", "apply_errors", "back_to_prefix_state", "prefix_source", "state_diffs",
+    "metrics_no_worse", "metrics_detail", "started", "ended"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "0.1" },
+    "incident_id": { "type": "string", "pattern": "^[a-z][a-z0-9]{1,7}-[0-9a-f]{12}$" },
+    "commit": { "type": "string" },
+    "revert_commit": { "type": ["string", "null"] },
+    "already_reverted": { "type": "boolean", "description": "A revert already existed (second run is a no-op)." },
+    "reverted": { "type": "boolean" },
+    "inverse_applied": { "type": "array", "items": { "type": "string" } },
+    "apply_errors": { "type": "array", "items": { "type": "string" } },
+    "back_to_prefix_state": { "type": "boolean" },
+    "prefix_source": { "type": "string", "enum": ["pre-fix snapshot", "git parent of the commit"] },
+    "state_diffs": { "type": "array", "items": { "type": "string" } },
+    "metrics_no_worse": { "type": ["boolean", "null"], "description": "null when there was no pre-fix metrics snapshot." },
+    "metrics_detail": { "type": "string" },
+    "started": { "type": "string", "format": "date-time" },
+    "ended": { "type": "string", "format": "date-time" }
+  }
+}
