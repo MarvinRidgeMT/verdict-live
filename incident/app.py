@@ -38,7 +38,8 @@ from incident.notify import notify
 from mcp_read.calllog import ADHOC_RUN_ID
 from mcp_read.gitread import GitReader
 from mcp_read.jaeger import JaegerClient
-from mcp_read.kube import reader_from_kubeconfig
+from mcp_read.kube import RefreshingKubeReader
+from mcp_read.selfcheck import self_check
 from mcp_read.timeutil import now_utc, parse_ts
 from verdict_common.ids import new_id
 from verdict_common.runlog import append_runlog, args_digest
@@ -85,23 +86,33 @@ class WebhookPayload(BaseModel):
 
 
 def default_sources_factory(settings: Settings) -> Callable[[], Sources]:
-    """Fresh clients per build so a refreshed 24h reader token is picked up."""
+    """Sources per build. The Kubernetes reader is a RefreshingKubeReader: it picks up a
+    refreshed 24h token, and it runs the same read-only self-check as verdict-read on a snapshot
+    of the kubeconfig before using it, so patcher or admin credentials are never used here."""
+    holder: dict[str, RefreshingKubeReader] = {}
 
-    def factory() -> Sources:
-        kube = None
-        if settings.reader_kubeconfig.is_file():
-            try:
-                kube = reader_from_kubeconfig(settings.reader_kubeconfig)
-            except Exception as exc:  # noqa: BLE001 - degrade to empty pods/events, loudly
-                log.error("cannot load reader kubeconfig %s: %s", settings.reader_kubeconfig, exc)
-        else:
+    def kube_reader() -> RefreshingKubeReader | None:
+        path = settings.reader_kubeconfig
+        if not path.is_file():
             log.error(
                 "reader kubeconfig missing at %s: pods/events will be empty "
                 "(run `make kubeconfigs`)",
-                settings.reader_kubeconfig,
+                path,
             )
+            return None
+        if "reader" not in holder:
+            try:
+                holder["reader"] = RefreshingKubeReader(
+                    path, verify=lambda p: self_check(p, namespaces=(settings.namespace,))
+                )
+            except Exception as exc:  # noqa: BLE001 - degrade to empty pods/events, loudly
+                log.error("refusing reader kubeconfig %s: %s", path, exc)
+                return None
+        return holder["reader"]
+
+    def factory() -> Sources:
         return Sources(
-            kube=kube,
+            kube=kube_reader(),
             jaeger=JaegerClient(settings.jaeger_url, requests.Session()),
             git=GitReader(settings.repo_root),
             context=settings.context,
@@ -239,7 +250,7 @@ def create_app(
                 raise too_big
         try:
             body = json.loads(data)
-        except ValueError as exc:
+        except (ValueError, RecursionError) as exc:  # RecursionError: absurdly nested JSON
             raise HTTPException(status_code=422, detail="body is not JSON") from exc
         alerts_in = body.get("alerts") if isinstance(body, dict) else None
         if isinstance(alerts_in, list) and len(alerts_in) > settings.max_alerts:

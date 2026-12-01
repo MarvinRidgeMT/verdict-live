@@ -12,12 +12,18 @@ from __future__ import annotations
 import re
 from typing import Any
 
+# A term only counts at the start of a word (`fault`, `verdict/fault-id`, `x.family`), so
+# `default-container` or `is-default-class` are kept.
 SENSITIVE_KEY = re.compile(
-    r"fault|variant|famil(y|ies)|chaos|inject|ground[._-]?truth|held[._-]?out|scenario",
+    r"(?<![a-z])(faults?|variants?|famil(y|ies)|chaos|inject\w*|ground[._-]?truth"
+    r"|held[._-]?out|scenarios?)",
     re.IGNORECASE,
 )
 SECRET_ENV_NAME = re.compile(
-    r"pass(word|wd)?|secret|token|api[._-]?key|credential|private[._-]?key", re.IGNORECASE
+    r"(?<![a-z])(pass(word|wd)?|secret|token|api[._-]?key|credentials?|private[._-]?key|dsn|jwt"
+    r"|auth|session[._-]?key|access[._-]?key|(database|db|mongo|redis|postgres|mysql)[._-]?ur[il])"
+    r"(?![a-z])",
+    re.IGNORECASE,
 )
 REDACTED = "[redacted]"
 _MAP_KEYS = frozenset(

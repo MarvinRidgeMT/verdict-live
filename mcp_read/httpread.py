@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from dataclasses import dataclass
 from typing import Any
 
 DEFAULT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 CHUNK = 64 * 1024
+TOTAL_TIME_FLOOR_S = 30.0
 
 
 class ResponseTooLarge(RuntimeError):
@@ -56,7 +58,11 @@ def bounded_get(
                 f"backend answer is {int(declared)} bytes (limit {limit}); narrow the query"
             )
         data = bytearray()
+        # `timeout` is per socket read; a slow trickle also gets a total budget.
+        give_up = time.monotonic() + max(3 * timeout, TOTAL_TIME_FLOOR_S)
         for chunk in resp.iter_content(CHUNK):
+            if time.monotonic() > give_up:
+                raise ResponseTooLarge("backend answer took too long to read; narrow the query")
             data.extend(chunk)
             if len(data) > limit:
                 raise ResponseTooLarge(f"backend answer exceeds {limit} bytes; narrow the query")

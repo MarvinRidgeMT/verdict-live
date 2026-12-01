@@ -42,7 +42,7 @@ GIT_TIMEOUT_S = 15
 GIT_MAX_BYTES = 4 * 1024 * 1024
 _SHA_RE = re.compile(r"^[0-9a-fA-F]{4,40}$")
 WITHHELD = "[message withheld: this commit also touches restricted paths]"
-_REC, _FLD = "\x1e", "\x1f"
+_REC = "\x1e"
 
 
 class PathDenied(ValueError):
@@ -126,6 +126,8 @@ class GitReader:
             "GIT_PAGER": "cat",
             "GIT_OPTIONAL_LOCKS": "0",
             "GIT_CONFIG_NOSYSTEM": "1",
+            # File names from commits are passed back as pathspecs: never as globs or magic.
+            "GIT_LITERAL_PATHSPECS": "1",
         }
         cmd = ["git", "-C", str(self.repo_root), "-c", "core.quotepath=off", "--no-pager", *args]
         rc, out, err = _run_bounded(cmd, env)
@@ -224,15 +226,25 @@ class GitReader:
             "--name-only",
             "-z",  # file names NUL-separated and unquoted
             "--diff-merges=first-parent",
-            f"--format={_REC}%H{_FLD}%cI{_FLD}%an{_FLD}%B{_FLD}",
+            f"--format={_REC}%H",  # only the sha here; messages may contain any byte but NUL
         ]
         if since is not None:
             args.append(f"--since={iso(since)}")
         out = self._git(*args, "--", norm)
+        order: list[str] = []
+        files_of: dict[str, list[str]] = {}
+        for token in out.split("\0"):
+            token = token.lstrip("\n")
+            if token.startswith(_REC) and _SHA_RE.match(token[1:]):
+                order.append(token[1:])
+                files_of[order[-1]] = []
+            elif token and order:
+                files_of[order[-1]].append(token)
+        meta = self._commit_meta(order)
         commits = []
-        for record in out.split(_REC)[1:]:
-            sha, ts, author, message, files_blob = record.split(_FLD, 4)
-            files = [f for f in files_blob.lstrip("\0\n").split("\0") if f]
+        for sha in order:
+            ts, author, message = meta[sha]
+            files = files_of[sha]
             allowed = self.allowed_files(files)
             commits.append(
                 {
@@ -244,6 +256,18 @@ class GitReader:
                 }
             )
         return commits
+
+    def _commit_meta(self, shas: list[str]) -> dict[str, tuple[str, str, str]]:
+        """sha -> (committer time, author, message), NUL-delimited so no byte in a message
+        can break the parse."""
+        if not shas:
+            return {}
+        out = self._git("log", "--no-walk=unsorted", "--format=%H%x00%cI%x00%an%x00%B%x00", *shas)
+        parts = [p.lstrip("\n") for p in out.split("\0")]
+        return {
+            parts[i]: (parts[i + 1], parts[i + 2], parts[i + 3])
+            for i in range(0, len(parts) - 3, 4)
+        }
 
     def show(self, sha: str, path: str | None = None) -> str | None:
         """Header + diff restricted to allowed files, or None if nothing is available."""
@@ -284,8 +308,8 @@ class GitReader:
         names = [
             n
             for n in self._git(
-                "ls-tree", "-r", "--name-only", ref, "--", MANIFESTS_DIR
-            ).splitlines()
+                "ls-tree", "-r", "-z", "--name-only", ref, "--", MANIFESTS_DIR
+            ).split("\0")
             if n.endswith((".yaml", ".yml")) and not n.endswith("kustomization.yaml")
         ]
         objects = []

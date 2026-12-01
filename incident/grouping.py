@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import threading
 from dataclasses import dataclass, field
@@ -19,6 +20,8 @@ from typing import Any, Protocol
 from mcp_read.sanitize import scrub_group_key, scrub_map
 from mcp_read.timeutil import iso, now_utc, parse_ts
 from verdict_common.ids import is_valid_id, new_id
+
+log = logging.getLogger("incident")
 
 SETTLING, BUILDING, BUILT, INVALID, FAILED = "settling", "building", "built", "invalid", "failed"
 RETENTION = timedelta(hours=6)
@@ -215,7 +218,11 @@ class IncidentTracker:
             return Change(
                 owner.incident_id, "merged" if owner.status == SETTLING else "resolved", alert
             )
-        iid = assign({**alert, "group_key": group_key}, self.registry, now)
+        try:
+            iid = assign({**alert, "group_key": group_key}, self.registry, now)
+        except ValueError:
+            log.exception("grouping strategy failed for alert %s; ignoring it", alert["name"])
+            return Change("", "ignored", alert)
         state = self.registry.get(iid)
         if state is None:
             state = IncidentState(iid, group_key, now, now + self.settle, last_seen=now)

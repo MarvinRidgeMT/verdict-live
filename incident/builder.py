@@ -197,7 +197,8 @@ def _collect_traces(
     start: datetime,
     end: datetime,
     out_of_time: Callable[[], bool] = lambda: False,
-) -> tuple[list[dict[str, Any]], int]:
+) -> tuple[list[dict[str, Any]], int, bool]:
+    """``(pointers, dropped, partial)``; ``partial`` means the build deadline cut it short."""
     """Error and slowest traces for the affected services and their direct callers.
 
     Callers are resolved for every affected service, including ones that emit no traces of
@@ -233,9 +234,11 @@ def _collect_traces(
         found = jaeger.search(svc, start.timestamp(), end.timestamp(), limit, errors_only)
         return [s for s in map(trace_summary, found) if not is_telemetry_noise(s)]
 
+    partial = False
     for svc in sorted(targets):
         if out_of_time():
-            raise TimeoutError(f"build deadline reached after {len(pointers)} trace pointers")
+            partial = True  # keep what was gathered
+            break
         for s in summaries(svc, MAX_ERROR_TRACES * 2, errors_only=True)[:MAX_ERROR_TRACES]:
             add(svc, s, True)
         recent = summaries(svc, SLOW_SEARCH_DEPTH)
@@ -243,7 +246,7 @@ def _collect_traces(
             :SLOWEST_TRACES
         ]:
             add(svc, s, s.get("error_spans", 0) > 0)
-    return list(pointers.values()), dropped
+    return list(pointers.values()), dropped, partial
 
 
 def build_incident(
@@ -286,13 +289,15 @@ def build_incident(
     events = section(
         "events", lambda: _collect_events(need(sources.kube, "kube"), namespaces, start), []
     )
-    traces, dropped_traces = section(
+    traces, dropped_traces, partial_traces = section(
         "trace_pointers",
         lambda: _collect_traces(
             need(sources.jaeger, "jaeger"), named | unhealthy, start, now, out_of_time
         ),
-        ([], 0),
+        ([], 0, False),
     )
+    if partial_traces:
+        errors["trace_pointers"] = f"partial: build deadline of {BUILD_DEADLINE_S:.0f}s reached"
     deployed = section(
         "deployed_sha", lambda: k.deployed_commit(need(sources.kube, "kube"), namespaces), None
     )

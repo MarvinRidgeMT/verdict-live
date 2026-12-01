@@ -133,7 +133,7 @@ def test_refreshed_kubeconfig_is_verified_before_use(tmp_path, monkeypatch):
         kube, "reader_from_kubeconfig", lambda p, t: kube.KubeReader("https://k", object())
     )
     reader = kube.RefreshingKubeReader(cfg, verify=verify)
-    assert verified == [cfg] and reader.http is not None
+    assert len(verified) == 1 and reader.http is not None
     os.utime(cfg, (1, 1))  # make kubeconfigs rewrote the file
     with pytest.raises(UnsafeConfiguration):
         reader.get_json("/api/v1/namespaces/boutique/pods")
@@ -310,3 +310,174 @@ def test_default_replicas_is_not_drift_but_a_scale_down_is():
     assert _project(git, live) == git
     scaled = {"spec": {"replicas": 0, "selector": {"matchLabels": {"app": "cart"}}}}
     assert _project(git, scaled)["spec"]["replicas"] == 0
+
+
+# == independent re-review of the round-1 fixes (N1-N9) =========================================
+
+
+def test_prometheus_labels_are_scrubbed():
+    from mcp_read.prom import _labels
+
+    out = _labels({"__name__": "ALERTS", "alertname": "PodOOM", "fault": "x", "label_variant": "y"})
+    assert out == 'ALERTS{alertname="PodOOM"}'
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "kubectl.kubernetes.io/default-container",
+        "storageclass.kubernetes.io/is-default-class",
+        "defaultMode",
+        "app.kubernetes.io/part-of",
+    ],
+)
+def test_scrub_keeps_ordinary_keys_that_contain_fault_as_a_substring(key):
+    from mcp_read.sanitize import scrub_map
+
+    assert scrub_map({key: "v"}) == {key: "v"}
+
+
+@pytest.mark.parametrize(
+    "key", ["fault", "Faults", "verdict/fault-id", "fault_variant", "x.family", "injected-by"]
+)
+def test_scrub_still_drops_fault_keys(key):
+    from mcp_read.sanitize import scrub_map
+
+    assert scrub_map({key: "v"}) == {}
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "DATABASE_URL",
+        "MONGO_URI",
+        "SENTRY_DSN",
+        "JWT_SECRET",
+        "AWS_ACCESS_KEY_ID",
+        "SESSION_KEY",
+        "AUTH_HEADER",
+    ],
+)
+def test_more_secret_env_names_are_redacted(name):
+    from mcp_read.sanitize import REDACTED, scrub
+
+    assert scrub({"name": name, "value": "v"}) == {"name": name, "value": REDACTED}
+
+
+def test_failed_verify_is_cached_until_the_file_changes(tmp_path, monkeypatch):
+    import os
+
+    from mcp_read import kube
+
+    cfg = tmp_path / "reader.kubeconfig"
+    cfg.write_text("x")
+    calls = []
+
+    def verify(path):
+        calls.append(path)
+        if len(calls) > 1:
+            raise UnsafeConfiguration("can patch deployments.apps")
+
+    monkeypatch.setattr(
+        kube, "reader_from_kubeconfig", lambda p, t: kube.KubeReader("https://k", object())
+    )
+    reader = kube.RefreshingKubeReader(cfg, verify=verify)
+    os.utime(cfg, (1, 1))  # rewritten with unsafe credentials
+    for _ in range(3):
+        with pytest.raises(UnsafeConfiguration):
+            reader.get_json("/api")
+    assert len(calls) == 2  # verified once for the new file, not on every call
+    os.utime(cfg, (2, 2))
+    with pytest.raises(UnsafeConfiguration):
+        reader.get_json("/api")
+    assert len(calls) == 3
+
+
+def test_the_verified_copy_is_the_one_loaded(tmp_path, monkeypatch):
+    from mcp_read import kube
+
+    cfg = tmp_path / "reader.kubeconfig"
+    cfg.write_text("safe")
+    loaded = []
+
+    def verify(path):
+        assert path != cfg  # a private snapshot, not the live file
+        cfg.write_text("swapped-after-verify")
+
+    def load(path, timeout):
+        loaded.append(path.read_text())
+        return kube.KubeReader("https://k", object())
+
+    monkeypatch.setattr(kube, "reader_from_kubeconfig", load)
+    kube.RefreshingKubeReader(cfg, verify=verify)
+    assert loaded == ["safe"]
+
+
+def test_git_pathspecs_are_literal(tmp_path):
+    from fakes import _git
+
+    repo = tmp_path / "r"
+    (repo / "platform/manifests").mkdir(parents=True)
+    _git(repo, "init", "-q", "-b", "main")
+    (repo / ".gitignore").write_text("platform/manifests/xsecret\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "ignore")
+    (repo / "platform/manifests/x*").write_text("star\n")
+    (repo / "platform/manifests/xsecret").write_text("hidden\n")
+    _git(repo, "add", "-f", "-A")
+    _git(repo, "commit", "-q", "-m", "both")
+    sha = _git(repo, "rev-parse", "HEAD")
+    out = GitReader(repo).show(sha)
+    # glob-like names are dropped by allowed_files, and pathspecs are literal anyway
+    assert out is None or "hidden" not in out
+    assert "hidden" not in repr(GitReader(repo).log("platform/manifests"))
+
+
+def test_commit_messages_with_separator_bytes_parse(tmp_path):
+    from fakes import _git
+
+    repo = tmp_path / "r"
+    (repo / "platform/manifests").mkdir(parents=True)
+    _git(repo, "init", "-q", "-b", "main")
+    (repo / "platform/manifests/a.yaml").write_text("a: 1\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "odd \x1e record \x1f field bytes")
+    (commit,) = GitReader(repo).log("platform/manifests")
+    assert "record" in commit["message"] and commit["files"] == ["platform/manifests/a.yaml"]
+
+
+def test_manifest_objects_with_newline_file_names(tmp_path):
+    from fakes import _git
+
+    repo = tmp_path / "r"
+    (repo / "platform/manifests").mkdir(parents=True)
+    _git(repo, "init", "-q", "-b", "main")
+    (repo / "platform/manifests/ok.yaml").write_text("kind: ConfigMap\nmetadata: {name: ok}\n")
+    (repo / "platform/manifests/new\nline.yaml").write_text(
+        "kind: ConfigMap\nmetadata: {name: nl}\n"
+    )
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "m")
+    names = {o["metadata"]["name"] for o in GitReader(repo).manifest_objects()}
+    assert "ok" in names
+
+
+def test_bounded_get_has_a_total_deadline(monkeypatch):
+    import mcp_read.httpread as h
+
+    class Trickle(FakeResponse):
+        def iter_content(self, chunk_size):
+            while True:
+                yield b"x"
+
+    clock = iter(range(0, 10_000, 7))
+    monkeypatch.setattr(h.time, "monotonic", lambda: next(clock))
+    with pytest.raises(h.ResponseTooLarge, match="too long"):
+        bounded_get(FakeHttp({"/t": Trickle(200)}), "https://k/t", None, 5)
+
+
+@pytest.mark.parametrize("name", ["REDIS_ADDR", "BYPASS_CACHE", "PASSTHRU", "AUTHOR", "PORT"])
+def test_ordinary_env_names_are_not_redacted(name):
+    from mcp_read.sanitize import scrub
+
+    assert scrub({"name": name, "value": "v"}) == {"name": name, "value": "v"}

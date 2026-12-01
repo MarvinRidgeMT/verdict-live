@@ -7,6 +7,8 @@ incident builder, and both use the read-only ``verdict-reader`` service account.
 from __future__ import annotations
 
 import re
+import tempfile
+import time
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -198,6 +200,9 @@ def reader_from_kubeconfig(path: str | Path, timeout_s: float = DEFAULT_TIMEOUT_
     return KubeReader(base_url=cfg.host, http=session, timeout_s=timeout_s)
 
 
+FAILED_RECHECK_S = 30.0
+
+
 class RefreshingKubeReader(KubeReader):
     """KubeReader for long-lived processes (the MCP server): P3's reader token lasts 24h and
     ``make kubeconfigs`` rewrites the file, so reload credentials whenever its mtime changes."""
@@ -212,24 +217,41 @@ class RefreshingKubeReader(KubeReader):
         self.timeout_s = timeout_s
         self.verify = verify
         self._mtime: float | None = None
+        # (mtime, retry_after, error) of the last rejected file: not re-checked on every call.
+        self._failed: tuple[float | None, float, Exception] | None = None
         self._reload()
 
     def _reload(self) -> None:
-        """Load credentials when the file changed. ``verify`` (the read-only self-check) runs
-        before a new file is accepted; if it raises, the old credentials are dropped too, so
-        every later call fails until a safe kubeconfig appears."""
+        """Load credentials when the file changed. ``verify`` (the read-only self-check) runs on
+        a private snapshot of the file, and that same snapshot is what gets loaded, so a file
+        swapped in between can't skip the check. If it fails, the old credentials are dropped
+        and every call fails until the file changes (or ``FAILED_RECHECK_S`` passes)."""
         try:
             mtime: float | None = self.path.stat().st_mtime
         except FileNotFoundError:
             mtime = None
-        if mtime is None or mtime != self._mtime:
-            self.base_url, self.http, self._mtime = "", None, None
-            if mtime is None and self.verify is None:
-                raise KubeError(f"kubeconfig not found: {self.path}")
-            if self.verify is not None:
-                self.verify(self.path)
-            fresh = reader_from_kubeconfig(self.path, self.timeout_s)
-            self.base_url, self.http, self._mtime = fresh.base_url, fresh.http, mtime
+        if mtime is not None and mtime == self._mtime:
+            return
+        if self._failed and self._failed[0] == mtime and time.monotonic() < self._failed[1]:
+            raise self._failed[2]
+        self.base_url, self.http, self._mtime = "", None, None
+        try:
+            if mtime is None:
+                if self.verify is None:
+                    raise KubeError(f"kubeconfig not found: {self.path}")
+                self.verify(self.path)  # raises its own "not found" refusal
+            with tempfile.TemporaryDirectory(prefix="verdict-kubeconfig-") as tmp:
+                snapshot = Path(tmp) / "kubeconfig"
+                snapshot.write_bytes(self.path.read_bytes())
+                snapshot.chmod(0o600)
+                if self.verify is not None:
+                    self.verify(snapshot)
+                fresh = reader_from_kubeconfig(snapshot, self.timeout_s)
+        except Exception as exc:
+            self._failed = (mtime, time.monotonic() + FAILED_RECHECK_S, exc)
+            raise
+        self._failed = None
+        self.base_url, self.http, self._mtime = fresh.base_url, fresh.http, mtime
 
     def _get(self, path: str, params: dict[str, Any] | None) -> Any:
         self._reload()

@@ -113,7 +113,7 @@ def test_non_2xx_subscriber_is_a_failure_and_url_is_redacted(monkeypatch, caplog
     (record,) = [r for r in caplog.records if "inc-0123456789ab" in r.getMessage()]
     assert record.levelno == logging.WARNING and f"HTTP {code}" in record.getMessage()
     assert "hunter2" not in caplog.text and "s3cret" not in caplog.text
-    assert "https://abhinav.example:8443/hook" in record.getMessage()
+    assert "https://abhinav.example " in record.getMessage()  # scheme and host only
 
 
 # -- build caps and deadline ---------------------------------------------------------------------
@@ -145,3 +145,86 @@ def test_build_deadline_skips_remaining_sections(sources, monkeypatch):
     assert time.monotonic() - started < 2
     assert "deadline" in meta["errors"].get("trace_pointers", "")
     assert incident["trace_pointers"] == []
+
+
+# == independent re-review (N3, N5, N6, N7, partial traces) =====================================
+
+
+def test_receiver_refuses_an_unsafe_reader_kubeconfig(tmp_path, monkeypatch, caplog):
+    import incident.app as app_module
+    from incident.config import Settings
+    from mcp_read.selfcheck import UnsafeConfiguration
+
+    cfg = tmp_path / "reader.kubeconfig"
+    cfg.write_text("apiVersion: v1\n")
+
+    def unsafe(path, namespaces=("boutique",)):
+        raise UnsafeConfiguration("it can patch deployments.apps in namespace boutique")
+
+    monkeypatch.setattr(app_module, "self_check", unsafe)
+    factory = app_module.default_sources_factory(Settings(reader_kubeconfig=cfg))
+    with caplog.at_level(logging.ERROR, logger="incident"):
+        assert factory().kube is None
+    assert "not read-only" in caplog.text or "patch deployments.apps" in caplog.text
+
+
+@pytest.mark.parametrize("url", ["http://h:abc/", "http://[::1]:9000/x/tok123", "notaurl"])
+def test_notify_redaction_never_crashes_and_drops_paths(monkeypatch, caplog, url):
+    monkeypatch.setattr(notify.requests, "post", lambda *a, **k: FakeResponse(204))
+    with caplog.at_level(logging.INFO, logger="incident"):
+        for th in notify.notify("inc-0123456789ab", "/p", (url,)):
+            th.join()
+    assert "tok123" not in caplog.text and "Traceback" not in caplog.text
+    assert "inc-0123456789ab" in caplog.text
+
+
+def test_deeply_nested_body_is_422_not_500(isolated_runs, sources):
+    app = create_app(settings(isolated_runs), sources_factory=lambda: sources)
+    with TestClient(app) as client:
+        resp = client.post(
+            "/alerts", content=b"[" * 200_000, headers={"content-type": "application/json"}
+        )
+        assert resp.status_code == 422
+
+
+def test_bad_strategy_id_does_not_half_register_a_batch(isolated_runs, sources):
+    calls = []
+
+    class FlakyStrategy(GroupKeyStrategy):
+        def assign(self, alert, registry, now):
+            calls.append(alert)
+            return "inc-0123456789ab" if len(calls) == 1 else "../escape"
+
+    set_strategy(FlakyStrategy())
+    try:
+        app = create_app(settings(isolated_runs), sources_factory=lambda: sources)
+        set_strategy(FlakyStrategy())
+        body = webhook()
+        body["alerts"].append({**body["alerts"][0], "fingerprint": "b" * 16})
+        with TestClient(app) as client:
+            resp = client.post("/alerts", json=body)
+            assert resp.status_code == 200
+            assert resp.json()["actions"] == ["created", "ignored"]
+    finally:
+        set_strategy(GroupKeyStrategy())
+
+
+def test_trace_deadline_keeps_partial_pointers(sources, monkeypatch):
+    ticks = iter([0.0] * 6 + [10_000.0] * 1000)
+    monkeypatch.setattr(builder.time, "monotonic", lambda: next(ticks))
+    alert = normalize_alert(
+        {
+            "status": "firing",
+            "labels": {"alertname": "X", "namespace": "boutique", "service": "cartservice"},
+            "startsAt": "2026-11-30T12:00:00Z",
+        }
+    )
+    pointers, dropped, partial = builder._collect_traces(
+        sources.jaeger,
+        {"cartservice", "frontend", "checkoutservice"},
+        now_utc().replace(year=2026),
+        now_utc(),
+        out_of_time=lambda: True,
+    )
+    assert partial and isinstance(pointers, list) and dropped == 0
+    del alert

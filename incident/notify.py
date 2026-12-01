@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 import threading
 from pathlib import Path
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urlsplit
 
 import requests
 
@@ -16,11 +16,15 @@ log = logging.getLogger("incident")
 
 
 def redact(url: str) -> str:
-    """scheme://host[:port]/path: no credentials, query or fragment in logs."""
-    parts = urlsplit(url)
-    host = parts.hostname or ""
-    netloc = f"{host}:{parts.port}" if parts.port else host
-    return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
+    """scheme://host only: no credentials, port, path, query or fragment in logs."""
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname or "?"
+    except ValueError:
+        return "<unparseable subscriber URL>"
+    if ":" in host:  # IPv6
+        host = f"[{host}]"
+    return f"{parts.scheme or '?'}://{host}"
 
 
 def _post(url: str, body: dict[str, str], timeout_s: float) -> None:
