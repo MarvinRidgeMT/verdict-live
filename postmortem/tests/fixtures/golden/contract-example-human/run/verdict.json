@@ -1,0 +1,26 @@
+{
+  "schema_version": "0.1",
+  "incident_id": "inc-3f9a1c0b7e2d",
+  "tier": "1",
+  "cause_set": [
+    { "cause": "memory_limit_too_low", "score": 0.81, "evidence_ids": ["ev-51d0c7a9e3b2", "ev-0a7e4c19d58f"] },
+    { "cause": "cpu_limit_too_low", "score": 0.12, "evidence_ids": ["ev-51d0c7a9e3b2"] }
+  ],
+  "coverage_level": 0.9,
+  "decision": "ask_human",
+  "fix": {
+    "patch": "--- a/platform/manifests/boutique/cartservice.yaml\n+++ b/platform/manifests/boutique/cartservice.yaml\n@@ -41,7 +41,7 @@ spec:\n             cpu: 200m\n             memory: 64Mi\n           limits:\n             cpu: 300m\n-            memory: 96Mi\n+            memory: 128Mi\n",
+    "target": { "kind": "Deployment", "name": "cartservice", "namespace": "boutique" }
+  },
+  "approval": { "required": true, "approved": null, "by": null, "at": null },
+  "claims": [
+    {
+      "text": "cartservice/server was terminated with reason OOMKilled (exit 137) six times in the window.",
+      "evidence_ids": ["ev-0a7e4c19d58f"]
+    },
+    {
+      "text": "The memory limit was lowered to 96Mi in commit e4d1a9c, eleven minutes before the first restart.",
+      "evidence_ids": ["ev-7c3b9e2d1f04"]
+    }
+  ]
+}
