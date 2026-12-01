@@ -18,9 +18,7 @@ SUMMARY_MAX_CHARS = 300  # contracts/runlog.schema.json result_summary.maxLength
 
 
 class GateLog:
-    def __init__(
-        self, path: str | Path, run_id: str, incident_id: str, tier: str = "1"
-    ) -> None:
+    def __init__(self, path: str | Path, run_id: str, incident_id: str, tier: str = "1") -> None:
         self.path = Path(path)
         self.run_id = run_id
         self.incident_id = incident_id
