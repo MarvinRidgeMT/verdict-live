@@ -53,14 +53,16 @@ class FakeTime:
 
 
 class Harness:
-    def __init__(self, tmp_path: Path, turn_budget: int = 10) -> None:
+    def __init__(self, tmp_path: Path, turn_budget: int = 10, **config: Any) -> None:
         self.runlog = tmp_path / "run.jsonl"
         self.patch_calls: list[dict] = []
+        self.time = FakeTime()
         self.config = LoopConfig(
             budget_s=600,
             turn_budget=turn_budget,
             write_tools=frozenset({"patch_deployment"}),
             read_tools=frozenset({"get_pods"}),
+            **config,
         )
         self.tools = {
             "get_pods": lambda args: {"pods": 3, "not_ready": 1},
@@ -81,7 +83,7 @@ class Harness:
             runlog_path=self.runlog,
             config=self.config,
             system_prompt="You are the Tier 1 on-call agent.",
-            now=FakeTime(),
+            now=self.time,
         )
 
     def lines(self) -> list[dict]:
@@ -181,6 +183,7 @@ def test_clock_fields_appear_in_every_turn_prompt(tmp_path: Path) -> None:
     h.run(model, FakeVerify(False))
 
     assert len(model.prompts) == 4
+    assert "turns_used=1/4" in model.prompts[0][1], "the header counts the current turn"
     for system, user in model.prompts:
         assert "## Stopping rules" in system
         for field in ("[clock]", "elapsed_s=", "budget_s=", "turns_used=", "last_verify="):
@@ -339,3 +342,112 @@ def test_empty_tool_name_does_not_crash_the_run_log(h: Harness) -> None:
 
     for line in h.lines():
         validate_runlog_line(line)
+
+
+# --- Codex round 1 -------------------------------------------------------------------
+
+
+def test_circular_tool_result_after_a_write_still_runs_verify(h: Harness) -> None:
+    loop_result: dict = {}
+    loop_result["self"] = loop_result
+    h.tools["patch_deployment"] = lambda args: loop_result
+    model = ScriptedModel([ModelTurn([PATCH], declare=draft())])
+    verify = FakeVerify(True)
+
+    verdict = h.run(model, verify)
+
+    assert verify.calls == 1
+    assert verdict["status"] == "fixed"
+
+
+def test_invalid_model_telemetry_hands_off_instead_of_crashing(h: Harness) -> None:
+    model = ScriptedModel([ModelTurn([READ], tokens_in=-5)])
+
+    verdict = h.run(model, FakeVerify())
+
+    assert verdict["decision"] == "ask_human"
+    assert h.refusals() == ["model_error_no_decision"]
+
+
+def test_tool_calls_per_turn_are_capped(tmp_path: Path) -> None:
+    h = Harness(tmp_path, max_tool_calls_per_turn=2)
+    model = ScriptedModel([ModelTurn([READ] * 5), ModelTurn(declare=draft())])
+
+    h.run(model, FakeVerify())
+
+    tool_lines = [ln for ln in h.lines() if ln["component"] == "tier1.tool"]
+    assert len(tool_lines) == 2
+    assert model.prompts[1][1].count('"skipped": "max_tool_calls_per_turn"') == 3
+
+
+def test_budget_running_out_mid_turn_skips_the_remaining_calls(h: Harness) -> None:
+    def slow_read(args: dict) -> dict:
+        h.time.t += 700  # past budget_s=600
+        return {"pods": 3}
+
+    h.tools["get_pods"] = slow_read
+    model = ScriptedModel([ModelTurn([READ, READ, PATCH])])
+
+    verdict = h.run(model, FakeVerify())
+
+    assert h.patch_calls == []
+    assert verdict["decision"] == "ask_human"
+    assert h.refusals() == ["budget_exhausted_no_decision"]
+
+
+def test_wrong_incident_verify_keeps_writes_blocked(h: Harness) -> None:
+    def wrong(incident_id: str) -> dict:
+        return make_verify(False, incident_id="inc-fedcba987654")
+
+    model = ScriptedModel([ModelTurn([PATCH]), ModelTurn([PATCH]), ModelTurn(declare=draft())])
+
+    h.run(model, wrong)  # type: ignore[arg-type]
+
+    assert len(h.patch_calls) == 1
+    assert '"verify": "invalid"' in model.prompts[1][1]
+    assert "one_change_per_verify_cycle" in h.refusals()
+
+
+def test_raising_signature_hook_is_an_invalid_verify_not_a_crash(h: Harness) -> None:
+    model = ScriptedModel(
+        [ModelTurn([PATCH]), ModelTurn(declare={**draft(), "decision": "ask_human"})]
+    )
+
+    verdict = run_tier1(
+        model=model,
+        tools=h.tools,
+        verify_fn=FakeVerify(True, True),
+        incident_id=INCIDENT_ID,
+        run_id=RUN_ID,
+        runlog_path=h.runlog,
+        config=h.config,
+        system_prompt="x",
+        now=h.time,
+        signature_ok=lambda r: 1 / 0,
+    )
+
+    assert verdict["status"] == "fix_applied_unverified"
+
+
+def test_tool_output_is_not_copied_into_the_run_log(h: Harness) -> None:
+    h.tools["get_pods"] = lambda args: {"note": "SENSITIVE-STRING-123"}
+    model = ScriptedModel([ModelTurn([READ]), ModelTurn(declare=draft())])
+
+    h.run(model, FakeVerify())
+
+    assert "SENSITIVE-STRING-123" not in h.runlog.read_text(encoding="utf-8")
+
+
+def test_unexpected_loop_error_still_returns_an_ask_human_verdict(h: Harness, monkeypatch) -> None:
+    import agent.stop_rules.loop as loop_mod
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("bug in the loop")
+
+    monkeypatch.setattr(loop_mod, "_run_tool", boom)
+    model = ScriptedModel([ModelTurn([READ])])
+
+    verdict = h.run(model, FakeVerify())
+
+    assert verdict["decision"] == "ask_human"
+    assert h.refusals() == ["loop_error_no_decision"]

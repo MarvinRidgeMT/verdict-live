@@ -24,6 +24,8 @@ class Reason(StrEnum):
     BUDGET_EXHAUSTED_NO_DECISION = "budget_exhausted_no_decision"
     # Rule 6: the model call failed before a declaration; loop emitted ask_human.
     MODEL_ERROR_NO_DECISION = "model_error_no_decision"
+    # Rule 6: an unexpected error inside the loop itself; loop emitted ask_human.
+    LOOP_ERROR_NO_DECISION = "loop_error_no_decision"
 
 
 RULE_OF: dict[Reason, int] = {
@@ -34,4 +36,5 @@ RULE_OF: dict[Reason, int] = {
     Reason.FIXED_CLAIM_WITHOUT_VERIFY: 1,
     Reason.BUDGET_EXHAUSTED_NO_DECISION: 6,
     Reason.MODEL_ERROR_NO_DECISION: 6,
+    Reason.LOOP_ERROR_NO_DECISION: 6,
 }

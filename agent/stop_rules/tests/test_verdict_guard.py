@@ -167,3 +167,17 @@ def test_malformed_claims_raise_validation_error_not_a_crash(gate, claims) -> No
 
     with pytest.raises(VerdictValidationError):
         finalize_verdict(_draft(claims=claims), gate=gate, log=gate.log)
+
+
+def test_schema_requires_verify_evidence_for_fixed_and_none_otherwise(gate) -> None:
+    fixed_without_ev = {**_draft(), "status": "fixed", "verify_evidence_id": None}
+    unverified_with_ev = {
+        **_draft(),
+        "status": "fix_applied_unverified",
+        "verify_evidence_id": PASS_EV,
+    }
+
+    for verdict in (fixed_without_ev, unverified_with_ev, {**_draft(), "status": "fixed"}):
+        with pytest.raises(VerdictValidationError):
+            validate_verdict(verdict)
+    validate_verdict({**_draft(), "status": "fixed", "verify_evidence_id": PASS_EV})

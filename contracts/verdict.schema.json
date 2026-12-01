@@ -105,6 +105,23 @@
       }
     }
   },
+  "allOf": [
+    {
+      "$comment": "status=fixed must name the passing verify; any other status must not (ADD-07).",
+      "if": { "required": ["status"], "properties": { "status": { "const": "fixed" } } },
+      "then": {
+        "required": ["verify_evidence_id"],
+        "properties": { "verify_evidence_id": { "$ref": "#/$defs/evidence_id" } }
+      }
+    },
+    {
+      "if": {
+        "required": ["status"],
+        "properties": { "status": { "enum": ["fix_applied_unverified", "no_fix_applied"] } }
+      },
+      "then": { "properties": { "verify_evidence_id": { "type": "null" } } }
+    }
+  ],
   "$defs": {
     "incident_id": { "type": "string", "pattern": "^inc-[0-9a-f]{12}$" },
     "evidence_id": { "type": "string", "pattern": "^ev-[0-9a-f]{12}$" }

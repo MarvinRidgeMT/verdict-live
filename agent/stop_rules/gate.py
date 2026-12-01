@@ -15,7 +15,7 @@ import json
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from enum import StrEnum
 from functools import cache
 from pathlib import Path
@@ -30,8 +30,6 @@ VERIFY_SCHEMA_PATH = Path(__file__).resolve().parents[2] / "contracts" / "verify
 
 SignatureCheck = Callable[[Mapping[str, Any]], bool]
 WallClock = Callable[[], datetime]
-# A verify must start after the write it checks. Allow for sub-second clock jitter only.
-VERIFY_CLOCK_SKEW = timedelta(seconds=1)
 
 
 def _utc_now() -> datetime:
@@ -44,33 +42,62 @@ def _verify_validator() -> Draft202012Validator:
     return Draft202012Validator(schema, format_checker=FormatChecker())
 
 
+class VerifyOutcome(StrEnum):
+    PASS = "pass"  # trustworthy result, every check passed
+    FAIL = "fail"  # trustworthy result, a check failed: a new change may be tried
+    INVALID = "invalid"  # untrustworthy result: nothing was verified, writes stay blocked
+
+
+def classify_verify(
+    result: Any,
+    incident_id: str,
+    signature_ok: SignatureCheck | None = None,
+    not_before: datetime | None = None,
+) -> VerifyOutcome:
+    """Classify one verify result. Only PASS can make a verdict `fixed`.
+
+    INVALID (writes stay blocked; never a new cycle):
+    - not a mapping, or fails contracts/verify.schema.json;
+    - names another incident;
+    - `started` is earlier than `not_before` (the write it should verify), so a stale
+      verify.json from an earlier cycle or run can't count. No clock tolerance: verify
+      always runs after the write on the same host;
+    - `signature_ok` (ADD-06) rejects it or raises. Until signing lands it is None.
+    `durable` (ADD-02): `pass: true` with `durable` not true is a FAIL.
+    """
+    if not isinstance(result, Mapping):
+        return VerifyOutcome.INVALID
+    if any(True for _ in _verify_validator().iter_errors(dict(result))):
+        return VerifyOutcome.INVALID
+    if result["incident_id"] != incident_id:
+        return VerifyOutcome.INVALID
+    if not_before is not None:
+        started = _started(result)
+        if started is None or started < _to_millis(not_before):
+            return VerifyOutcome.INVALID
+    if signature_ok is not None:
+        try:
+            if not signature_ok(result):
+                return VerifyOutcome.INVALID
+        except Exception:  # noqa: BLE001 - a broken signature check proves nothing
+            return VerifyOutcome.INVALID
+    if result["pass"] is True and result.get("durable", True) is True:
+        return VerifyOutcome.PASS
+    return VerifyOutcome.FAIL
+
+
 def verify_passed(
-    result: Mapping[str, Any],
+    result: Any,
     incident_id: str,
     signature_ok: SignatureCheck | None = None,
     not_before: datetime | None = None,
 ) -> bool:
-    """True only for a schema-valid, passing verify result for this incident.
+    return classify_verify(result, incident_id, signature_ok, not_before) is VerifyOutcome.PASS
 
-    - `started` must not be earlier than `not_before` (the write it verifies), so a stale
-      verify.json from an earlier cycle or run can't count.
-    - `durable` (ADD-02) must be true once the field is present.
-    - `signature_ok` (ADD-06) can veto; until signing lands, unsigned results count.
-    Anything malformed counts as not passed: `fixed` must never come from bad data.
-    """
-    if not isinstance(result, Mapping):
-        return False
-    if result.get("incident_id") != incident_id or result.get("pass") is not True:
-        return False
-    if "durable" in result and result["durable"] is not True:
-        return False
-    if any(True for _ in _verify_validator().iter_errors(dict(result))):
-        return False
-    if not_before is not None:
-        started = _started(result)
-        if started is None or started < not_before - VERIFY_CLOCK_SKEW:
-            return False
-    return signature_ok is None or bool(signature_ok(result))
+
+def _to_millis(t: datetime) -> datetime:
+    """Contract timestamps carry milliseconds; compare at that precision, not finer."""
+    return t.replace(microsecond=t.microsecond // 1000 * 1000)
 
 
 def _started(result: Mapping[str, Any]) -> datetime | None:
@@ -87,15 +114,19 @@ def _started(result: Mapping[str, Any]) -> datetime | None:
 class VerifyRecord:
     """One verify result as the loop saw it. `evidence_id` is its run-log line."""
 
-    result: Mapping[str, Any]
+    result: Any
     evidence_id: str
     captured_at: float
-    passed: bool
+    outcome: VerifyOutcome
+
+    @property
+    def passed(self) -> bool:
+        return self.outcome is VerifyOutcome.PASS
 
     @classmethod
     def from_result(
         cls,
-        result: Mapping[str, Any],
+        result: Any,
         incident_id: str,
         *,
         evidence_id: str,
@@ -107,7 +138,7 @@ class VerifyRecord:
             result=result,
             evidence_id=evidence_id,
             captured_at=time.monotonic() if captured_at is None else captured_at,
-            passed=verify_passed(result, incident_id, signature_ok, not_before),
+            outcome=classify_verify(result, incident_id, signature_ok, not_before),
         )
 
 
@@ -203,6 +234,9 @@ class StopRuleGate:
         self._state = GateState.AWAITING_VERIFY
 
     def record_verify(self, record: VerifyRecord) -> None:
-        """Call with every verify result. Pass -> resolved; fail -> a new cycle may start."""
+        """Call with every verify result. PASS -> resolved; FAIL -> a new cycle may start;
+        INVALID -> nothing was verified: state and last_verify are unchanged."""
+        if record.outcome is VerifyOutcome.INVALID:
+            return
         self._last_verify = record
         self._state = GateState.RESOLVED if record.passed else GateState.INVESTIGATING

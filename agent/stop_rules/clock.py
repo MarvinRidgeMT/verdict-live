@@ -26,7 +26,8 @@ class ClockSnapshot:
     last_verify_status: str  # "none" | "pass" | "fail"
     last_verify_age_s: float | None
     wrap_up: bool
-    exhausted: bool
+    exhausted: bool  # time or turns used up: no new turn may start
+    time_exhausted: bool  # time used up: stop running tool calls mid-turn too
 
 
 class Clock:
@@ -64,6 +65,7 @@ class Clock:
             last_verify_age_s=age,
             wrap_up=used >= WRAP_UP_FRACTION,
             exhausted=used >= 1.0,
+            time_exhausted=time_frac >= 1.0,
         )
 
 

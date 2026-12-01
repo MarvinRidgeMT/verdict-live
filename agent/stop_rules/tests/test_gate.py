@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from agent.stop_rules.gate import GateState, StopRuleGate, VerifyRecord
+from datetime import UTC, datetime, timedelta
+
+from agent.stop_rules.gate import GateState, StopRuleGate, VerifyOutcome, VerifyRecord
 from agent.stop_rules.gatelog import GateLog
-from agent.stop_rules.tests.factories import INCIDENT_ID, OTHER_INCIDENT_ID, make_verify
+from agent.stop_rules.tests.factories import INCIDENT_ID, OTHER_INCIDENT_ID, iso, make_verify
 
 WRITES = frozenset({"patch_deployment", "patch_configmap"})
 READS = frozenset({"get_pods", "get_events"})
@@ -181,3 +183,66 @@ def test_unparseable_started_fails_closed_instead_of_raising(gate_log) -> None:
     )
 
     assert rec.passed  # lowercase t/z is valid RFC 3339; parsed, not crashed
+
+
+# --- Codex round 1: an untrustworthy verify must not open a new cycle -----------------
+
+
+def _write_then_verify(gate: StopRuleGate, result: dict, **kw) -> VerifyRecord:
+    gate.check("patch_deployment", {})
+    gate.record_write()
+    rec = VerifyRecord.from_result(
+        result, INCIDENT_ID, evidence_id="ev-00000000000a", not_before=gate.last_write_at, **kw
+    )
+    gate.record_verify(rec)
+    return rec
+
+
+def test_wrong_incident_verify_is_invalid_and_keeps_writes_blocked(gate_log, refusals) -> None:
+    gate = _gate(gate_log)
+
+    rec = _write_then_verify(gate, make_verify(False, incident_id=OTHER_INCIDENT_ID))
+
+    assert rec.outcome is VerifyOutcome.INVALID
+    assert gate.state is GateState.AWAITING_VERIFY
+    assert not gate.check("patch_deployment", {}).allowed
+    assert refusals() == ["one_change_per_verify_cycle"]
+
+
+def test_malformed_stale_or_unsigned_verify_is_invalid(gate_log) -> None:
+    broken = make_verify(False)
+    broken["checks"] = []
+    stale = make_verify(False, started="2026-01-01T00:00:00.000Z")
+    cases = [
+        (broken, {}),
+        (stale, {}),
+        (make_verify(False), {"signature_ok": lambda r: False}),
+        (make_verify(True), {"signature_ok": lambda r: 1 / 0}),  # a raising hook
+        ("not a mapping", {}),
+    ]
+    for result, kw in cases:
+        gate = _gate(gate_log)
+        rec = _write_then_verify(gate, result, **kw)
+        assert rec.outcome is VerifyOutcome.INVALID, result
+        assert gate.state is GateState.AWAITING_VERIFY
+
+
+def test_valid_failing_verify_is_fail(gate_log) -> None:
+    gate = _gate(gate_log)
+
+    rec = _write_then_verify(gate, make_verify(False))
+
+    assert rec.outcome is VerifyOutcome.FAIL
+    assert gate.state is GateState.INVESTIGATING
+
+
+def test_verify_starting_even_slightly_before_the_write_is_invalid(gate_log) -> None:
+    write_at = datetime(2026, 12, 1, 12, 0, 0, tzinfo=UTC)
+    gate = StopRuleGate(
+        INCIDENT_ID, write_tools=WRITES, read_tools=READS, log=gate_log, wall_now=lambda: write_at
+    )
+    early = make_verify(True, started=iso(write_at - timedelta(milliseconds=500)))
+
+    rec = _write_then_verify(gate, early)
+
+    assert rec.outcome is VerifyOutcome.INVALID
