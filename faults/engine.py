@@ -88,7 +88,7 @@ def inject(variant_id: str, run_id: str | None = None, *, platform: Any = None,
             raise
         rec = rec.evolve(state="active", injected_at=iso(platform.now()))
         records.save(rec, runs_dir)
-        platform.runlog(run_id, "inject", True, int((time.monotonic() - started) * 1000),
+        platform.runlog(run_id, "apply_change", True, int((time.monotonic() - started) * 1000),
                         "change applied to the cluster")
     return rec
 
@@ -188,7 +188,7 @@ def _apply_commit(platform: Any, rec: InjectionRecord, step: Step, changes: list
     created = []
     for ch in changes:
         if ch.new_object is not None:
-            tree.add_object(ch.new_object, near=step.target)
+            tree.add_object(ch.new_object, near=ch.restart or step.target)
             created.append({"target": _plain_target(ch.target), "role": step.role})
         elif ch.ops:
             tree.apply_ops(ch.target, list(ch.ops))
@@ -314,7 +314,7 @@ def clear(run_id: str, *, platform: Any = None, runs_dir: Path | None = None,
         healthy = _wait_healthy(platform, health_timeout_s)
         rec = rec.evolve(state="cleared" if healthy else "dirty", cleared_at=iso(platform.now()))
         records.save(rec, runs_dir)
-        platform.runlog(run_id, "clear", healthy, int((time.monotonic() - started) * 1000),
+        platform.runlog(run_id, "restore_baseline", healthy, int((time.monotonic() - started) * 1000),
                         "cluster returned to baseline" if healthy else "cluster not healthy")
         if not healthy:
             raise InjectionError(f"cluster not healthy {health_timeout_s}s after clearing")

@@ -27,7 +27,7 @@ def test_commit_inject_then_clear_round_trip(platform, runs_dir):
     assert _limit(platform) == "48Mi"
     log = git_log(platform.repo, rec.branch)
     assert len(log) == 2 and log[0]["sha"] == rec.fault_commits()[0]
-    assert platform.runlogs[-1]["tool"] == "inject"
+    assert platform.runlogs[-1]["tool"] == "apply_change"
 
     clear(rec.run_id, platform=platform, runs_dir=runs_dir)
     restored = platform.kube.get(CART)
@@ -155,3 +155,25 @@ def test_sync_called_with_lock_held_env(monkeypatch, tmp_path):
     assert DefaultPlatform(repo=tmp_path, kube=None).sync(tmp_path / "wt")
     assert seen["cmd"][-1] == "sync" and seen["env"][LOCK_HELD_ENV] == "1"
     assert seen["env"]["VERDICT_SYNC_WAIT"] == "0"
+
+
+def test_resolved_ground_truth_fills_placeholders(platform, runs_dir, monkeypatch):
+    import faults
+    from faults.model import parse_ground_truth
+
+    v = variant(method="drift", target_choice="one", targets=[
+        {"kind": "Deployment", "namespace": "boutique", "name": "cartservice", "container": "server"},
+        {"kind": "Deployment", "namespace": "boutique", "name": "emailservice", "container": "server"}])
+    cat = catalog_with(v)
+    cat.ground_truth[v.id] = parse_ground_truth({
+        "id": v.id, "root_causes": [{"label": "memory_limit_too_low", "resource": "$chosen"}],
+        "acceptable_fixes": [{"class": "relabel_pods", "target": "Deployment/boutique/$chosen_name"},
+                             {"class": "revert_commit", "commit": "$fault_commit"}],
+        "correct_decisions": ["proceed"], "needs_restart": False, "verify_contract": "oom",
+        "k8s_af": "zalando-dns-2019"}, "t")
+    rec = inject(v.id, platform=platform, catalog=cat, runs_dir=runs_dir)
+    monkeypatch.setattr(faults, "load_catalog", lambda: cat)
+    gt = faults.resolved_ground_truth(rec.run_id, runs_dir)
+    name = rec.chosen_targets[0]["name"]
+    assert gt.root_causes[0].resource == f"Deployment/boutique/{name}"
+    assert gt.acceptable_fixes[0]["target"] == f"Deployment/boutique/{name}"

@@ -1,0 +1,21 @@
+id: benign-ads-restart
+family: benign_noise
+split: train
+method: drift
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: adservice
+  container: server
+params:
+  mode: restart
+onset_delay_s:
+- 0
+- 45
+decoy_commit: false
+distractor: null
+expected_alerts:
+- HighErrorRate
+- PodNotReady
+timeout_s: 420
+difficulty: easy

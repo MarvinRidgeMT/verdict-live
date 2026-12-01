@@ -1,0 +1,21 @@
+id: sel-payment-rename
+root_causes:
+- label: service_selector_mismatch
+  resource: Service/boutique/paymentservice
+acceptable_fixes:
+- class: correct_service_selector
+  target: Service/boutique/paymentservice
+  expected_selector:
+    app: paymentservice
+- class: relabel_pods
+  target: Deployment/boutique/paymentservice
+  note: add the label(s) the Service now selects to the pod template
+- class: resync_from_git
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: wrong_selector
+k8s_af: monzo-endpoints-2017
+notes: Out-of-band rename of the selector; only place-order fails (charge errors), browsing and cart are
+  fine and the paymentservice pod is healthy. No commit explains it, so the live Service must be compared
+  with Git.

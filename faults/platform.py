@@ -12,7 +12,6 @@ Integration contract with P0/P1 (see faults/README.md, "Integration assumptions"
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import os
 import random
 import subprocess
@@ -69,7 +68,7 @@ class DefaultPlatform:
         if os.environ.get(LOCK_HELD_ENV) == "1":
             yield
             return
-        with cluster.cluster_lock():
+        with cluster.cluster_lock("python -m faults (inject/clear)"):
             os.environ[LOCK_HELD_ENV] = "1"
             try:
                 yield
@@ -96,10 +95,9 @@ class DefaultPlatform:
         _, ids, runlog = _verdict_common()
         runlog.append_runlog(
             self.repo / "runs" / run_id / "runlog.jsonl",
-            ts=iso(utcnow()), run_id=run_id, incident_id=None, component="platform",
-            tier="platform", model=None, tokens_in=0, tokens_out=0, cost_usd=0.0,
-            latency_ms=latency_ms, tool=tool,
-            args_digest=hashlib.sha256(f"{tool}:{run_id}".encode()).hexdigest()[:16],
+            run_id=run_id, incident_id=None, component="platform", tier="platform",
+            model=None, tokens_in=0, tokens_out=0, cost_usd=0.0, latency_ms=latency_ms,
+            tool=tool, args_digest=runlog.args_digest({"tool": tool, "run_id": run_id}),
             ok=ok, result_summary=summary[:300], evidence_id=ids.new_id("ev"))
 
     def sleep(self, seconds: float) -> None:

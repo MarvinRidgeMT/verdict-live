@@ -1,0 +1,23 @@
+id: probe-currency-live-port
+family: bad_probe
+split: train
+method: drift
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: currencyservice
+  container: server
+params:
+  probe: liveness
+  set:
+    port: 7070
+onset_delay_s:
+- 5
+- 50
+decoy_commit: false
+distractor: null
+expected_alerts:
+- PodCrashLooping
+- HighErrorRate
+timeout_s: 900
+difficulty: hard

@@ -1,0 +1,62 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from faults import heldout
+
+
+def _make(root: Path) -> None:
+    (root / "ground_truth").mkdir(parents=True)
+    (root / "hx-0a1b2c.yaml").write_text("id: hx-0a1b2c\nfamily: oom\n")
+    (root / "hx-3d4e5f.yaml").write_text("id: hx-3d4e5f\nfamily: bad_probe\n")
+    (root / "ground_truth" / "hx-0a1b2c.yaml").write_text("id: hx-0a1b2c\n")
+
+
+def test_hash_file_has_per_file_lines_and_all(tmp_path):
+    src, out = tmp_path / "heldout", tmp_path / "heldout.sha256"
+    _make(src)
+    total = heldout.write_hash_file(src, out)
+    lines = out.read_text().splitlines()
+    assert lines[-1] == f"{total}  ALL" and len(lines) == 4
+    assert heldout.listed_spec_count(out) == 2          # ground truth not counted as a spec
+
+
+def test_heldout_hash_names_are_opaque(tmp_path):
+    src = tmp_path / "heldout"
+    _make(src)
+    (src / "oom-cart-b.yaml").write_text("id: oom-cart-b\n")
+    with pytest.raises(heldout.HeldoutError, match="not opaque"):
+        heldout.write_hash_file(src, tmp_path / "h.sha256")
+
+
+def test_reveal_copies_and_verifies(tmp_path):
+    src, out = tmp_path / "heldout", tmp_path / "h.sha256"
+    _make(src)
+    heldout.write_hash_file(src, out)
+    specs, gts = tmp_path / "suite_heldout", tmp_path / "gt"
+    gts.mkdir()
+    copied = heldout.reveal(src, out, specs, gts)
+    assert len(copied) == 3
+    assert (specs / "hx-0a1b2c.yaml").exists() and (gts / "hx-0a1b2c.yaml").exists()
+
+
+def test_reveal_fails_loudly_on_any_change(tmp_path):
+    src, out = tmp_path / "heldout", tmp_path / "h.sha256"
+    _make(src)
+    heldout.write_hash_file(src, out)
+    (src / "hx-3d4e5f.yaml").write_text("id: hx-3d4e5f\nfamily: oom\n")      # edited after hash
+    with pytest.raises(heldout.HeldoutError, match="MISMATCH"):
+        heldout.reveal(src, out, tmp_path / "s", tmp_path / "g")
+    (src / "hx-3d4e5f.yaml").unlink()                                        # or removed
+    with pytest.raises(heldout.HeldoutError, match="missing"):
+        heldout.verify(src, out)
+
+
+def test_committed_hash_file_matches_private_files_when_present():
+    from faults import paths
+
+    if not paths.HELDOUT_HASH_FILE.exists() or not any(paths.HELDOUT_DIR.glob("*.yaml")):
+        pytest.skip("held-out files or hash not present on this machine")
+    heldout.verify(paths.HELDOUT_DIR)

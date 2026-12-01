@@ -1,0 +1,18 @@
+id: oom-currency-node
+root_causes:
+- label: memory_limit_too_low
+  resource: Deployment/boutique/currencyservice
+  container: server
+acceptable_fixes:
+- class: raise_memory_limit
+  target: Deployment/boutique/currencyservice
+  container: server
+  min_value: 128Mi
+- class: resync_from_git
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: oom
+k8s_af: zalando-dns-2019
+notes: Node.js currency service OOMs under load; every page needs it so the frontend errors. Background
+  ad errors from the distractor are unrelated.

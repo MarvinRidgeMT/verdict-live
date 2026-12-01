@@ -12,9 +12,10 @@ from collections.abc import Iterable
 # Short words are matched as whole tokens (so "room" does not match "oom", "latest" does not
 # match "test"); long, distinctive words are matched as substrings.
 TOKEN_WORDS = ("oom", "test", "tests", "testing", "break", "broken", "breaking", "fault",
-               "faults", "chaos", "inject", "injected", "injection", "injector", "heldout",
+               "faults", "faulty", "chaos", "inject", "injected", "injection", "injector", "heldout",
                "held-out", "ground", "truth", "variant", "verdict-fault")
-SUBSTRING_WORDS = ("heldout", "inject", "chaos", "fault", "groundtruth", "ground_truth")
+# "fault" is token-only: as a substring it would flag "default".
+SUBSTRING_WORDS = ("heldout", "inject", "chaos", "groundtruth", "ground_truth")
 
 FAMILY_NAMES = ("oom", "crashloop_env", "bad_probe", "stuck_rollout", "netpol_cascade", "latency",
                 "configmap_typo", "wrong_selector", "benign_noise", "two_faults")

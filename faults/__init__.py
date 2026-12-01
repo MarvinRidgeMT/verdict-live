@@ -33,6 +33,8 @@ def _resolve(value: Any, chosen: list[str], fault_commits: list[str]) -> Any:
     if isinstance(value, str):
         if value == "$chosen":
             return chosen[0] if chosen else value
+        if "$chosen_name" in value and chosen:
+            return value.replace("$chosen_name", chosen[0].rsplit("/", 1)[-1])
         if value.startswith("$chosen:"):
             return chosen[int(value.split(":", 1)[1])]
         if value == "$fault_commit":

@@ -73,6 +73,8 @@ fix_classes:
     description: Restore the ConfigMap value AND restart the consuming Deployment.
   - class: correct_service_selector
     description: Restore the Service selector so it matches the pods.
+  - class: relabel_pods
+    description: Add the label the Service selects to the Deployment's pod template (endpoints return).
   - class: revert_commit
     description: git revert of the commit that introduced the problem, then sync.
   - class: resync_from_git
