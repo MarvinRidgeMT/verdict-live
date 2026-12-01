@@ -49,3 +49,5 @@ Never fill before step 1: the failures list prints held-out variant ids.
 - `docs/REPRODUCE.md`, `make demo`, `make results-check` and `make eval-full` come from PR #3 as well.
 - `.gitignore` ignores `runs/` and `results/raw/`. Failure links (`results/runs/<id>/`) and `make results` from a fresh clone only work once those folders are published (scrubbed with `make scrub-check`). Owners: P5 and P8.
 - `results/redteam.md` and `docs/redteam.md` arrive with PR #27.
+- README Safety claims that rest on open PRs (remove or reword any that don't merge by Dec 6): SIE policy guard (PR #26, `abhinav/sie-guard`), RBAC accounts and the ValidatingAdmissionPolicy (PR #11, `anish/verify`), signed verify results and the hash-chained run log (PR #23, `anish/audit-chain`).
+- Hand-typed values in the README that are not markers: N = 3 repeats and 2 for SIE off, and the bootstrap's 93% at a nominal 95%. All three come from `eval/verdict_eval/PREREGISTRATION.md` (PR #6); recheck them against it on Dec 6.

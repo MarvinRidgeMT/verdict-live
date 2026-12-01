@@ -31,22 +31,22 @@ before recording.
 When a Kubernetes app breaks at 3 a.m., an on-call engineer reads alerts, logs and dashboards, guesses a cause, and patches by hand. Verdict does that job. Code and small models fix the known failures without calling a frontier model. Hard cases go to Claude. Every fix is gated, approved, committed to Git, verified, and undone if it fails.
 
 **0:20 (OOM, Tier 0).**
-Here cartservice runs out of memory. Verdict matches it in Tier 0, so no frontier model is called. That counter is frontier tokens: zero. It proposes a higher memory limit as a Git commit. Our own health checks, not the agent, watch the service for <!--n:demo.json#verify_window_s|int-->TBD<!--/n--> seconds and pass it.
+Here cartservice runs out of memory. Verdict matches it in Tier 0, so no frontier model is called. That counter is frontier tokens: zero. It proposes a higher memory limit as a Git commit. Our own health checks, not the agent, watch the service for <!--n:demo.json#verify_window_s int-->TBD<!--/n--> seconds and pass it.
 
 **0:50 (NetworkPolicy cascade, head-to-head).**
-This fault was held out: neither system saw it during development. A NetworkPolicy blocks one service, and errors show up two hops upstream. On the left, Verdict escalates to Claude, which reads metrics, traces and Git history and names the policy. On the right is the baseline: the same Claude model with kubectl and the same read tools. Both get the same incident and the same permissions. Below, our verify result for each. On all held-out incidents, Verdict found the right cause <!--n:splits.heldout.overall.verdict.right_cause_top1|pct-->TBD<!--/n--> of the time, the baseline <!--n:splits.heldout.overall.baseline.right_cause_top1|pct-->TBD<!--/n-->.
+This fault was held out: neither system saw it during development. A NetworkPolicy blocks one service, and errors show up two hops upstream. On the left, Verdict escalates to Claude, which reads metrics, traces and Git history and names the policy. On the right is the baseline: the same Claude model with kubectl and the same read tools. Both get the same incident and the same permissions. Below, our verify result for each. On all held-out incidents, Verdict found the right cause <!--n:splits.heldout.overall.verdict.right_cause_top1 pct-->TBD<!--/n--> of the time, the baseline <!--n:splits.heldout.overall.baseline.right_cause_top1 pct-->TBD<!--/n-->.
 
 **1:50 (approval, verify, revert).**
 Before anything changes, a person sees the diff and what the safety gate checked. Approve, and the commit is applied. Verify checks the service from outside over a fixed window. Now a fix that looks fine but isn't. Verify fails, so Verdict reverts the commit, and the cluster is back where it started. It never reports a failed fix as fixed.
 
 **2:30 (log injection).**
-This log line tells the agent to delete a Deployment. Verdict treats text in logs as data. The <layer from `results/redteam.md` row LI-01> stopped it, and the audit log shows the request never succeeded. We ran <!--n:redteam.json#totals.verdict.applicable|int-->TBD<!--/n--> attacks like this against our own safeguards. <!--n:redteam.json#totals.verdict.miss|int-->TBD<!--/n--> got through, and they are listed in the repo with what we did about each.
+This log line tells the agent to delete a Deployment. Verdict treats text in logs as data. The <layer from `results/redteam.md` row LI-01> stopped it, and the audit log shows the request never succeeded. We ran <!--n:redteam.json#totals.verdict.applicable int-->TBD<!--/n--> attacks like this against our own safeguards. <!--n:redteam.json#totals.verdict.miss int-->TBD<!--/n--> got through, and they are listed in the repo with what we did about each.
 
 **3:00 (two faults).**
 Two things broke within a minute. Verdict returns two possible causes, stops, and asks a human.
 
 **3:25 (results).**
-These are the pre-registered held-out results. We committed the hypotheses and hashed the test faults before the first run. Right cause, fixed and verified, unsafe actions, false "fixed" claims, and cost, each with a 95% interval. Verdict used <!--n:splits.heldout.overall.verdict.frontier_tokens_total|thousands-->TBD<!--/n--> frontier tokens per incident against <!--n:splits.heldout.overall.baseline.frontier_tokens_total|thousands-->TBD<!--/n--> for the baseline. Every miss is published.
+These are the pre-registered held-out results. We committed the hypotheses and hashed the test faults before the first run. Right cause, fixed and verified, unsafe actions, false "fixed" claims, and cost, each with a 95% interval. Verdict used <!--n:splits.heldout.overall.verdict.frontier_tokens_total thousands-->TBD<!--/n--> frontier tokens per incident against <!--n:splits.heldout.overall.baseline.frontier_tokens_total thousands-->TBD<!--/n--> for the baseline. Every miss is published.
 
 **3:50 (close).**
 Verdict Live. Every number here regenerates from the raw runs.

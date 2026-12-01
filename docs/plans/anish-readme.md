@@ -127,3 +127,13 @@ Codex was at its usage limit (until 5:49 PM), so an independent Claude reviewer 
 - Added to Task 4: `results/runs/` and `results/raw/` are gitignored, so failure links and `make results` from a fresh clone need them published (cross-branch item, owner P5/P8); "team names match Luma"; run `check --strict --readme docs/demo/storyboard.md` too; variant ids for P8's `SCENARIOS` go to P8 as a request.
 - Security: fill numbers only after `make reveal-heldout` (failures carry held-out variant ids); take the pre-registration hash from the committed `faults/heldout.sha256` after `make heldout-verify` (not `make heldout-hash`, which rewrites it), not from the doc.
 - Task 5: humanizer runs on the whole README, not parts.
+
+## Code review (2026-12-01)
+
+Independent reviewer (code-reviewer agent; Codex still at its usage limit). Fixed:
+
+- HIGH: `summary.json#splits.train…` got past strict mode's held-out rule. The rule now applies to any source in summary.json, whatever its spelling (test added).
+- HIGH: strict mode passed a README with no markers. It now requires at least one number marker and the failures block.
+- HIGH: `|` inside markers split GitHub table cells. The separator is now a space (`<!--n:SOURCE FORMAT-->`). Checked with GitHub's Markdown API: the Results table renders 15 rows × 4 cells, no marker text visible.
+- MEDIUM: a malformed failures row raised KeyError; it is now a NumberError. Failures-block comparison ignores surrounding whitespace.
+- Not changed: "TBD inside a code fence is flagged" (harmless; the README has none). Hand-typed N and 93% stay as text, now listed in `docs/README-sources.md` to recheck.

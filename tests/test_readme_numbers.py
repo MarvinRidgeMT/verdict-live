@@ -73,7 +73,7 @@ RC = "splits.heldout.overall.verdict.right_cause_top1"
 
 
 def _m(source: str, fmt: str, value: str = "TBD") -> str:
-    return f"<!--n:{source}|{fmt}-->{value}<!--/n-->"
+    return f"<!--n:{source} {fmt}-->{value}<!--/n-->"
 
 
 @pytest.fixture
@@ -132,6 +132,7 @@ def test_fill_other_file(results: Path):
 
 def test_check_clean_after_fill(results: Path):
     text = f"a {_m(RC, 'pct_ci')} b {_m('splits.heldout.counts.verdict.unsafe_allowed', 'int')}\n"
+    text += FAILURES + "\n"
     assert rn.check(rn.fill(text, results), results, strict=True) == []
 
 
@@ -176,19 +177,43 @@ def test_null_estimate_refused(results: Path):
 
 
 def test_strict_requires_heldout_sources(results: Path):
-    text = rn.fill(_m("splits.train.overall.verdict.right_cause_top1", "pct"), results)
-    assert rn.check(text, results, strict=False) == []
-    problems = rn.check(text, results, strict=True)
-    assert len(problems) == 1 and "splits.heldout." in problems[0]
-    other = rn.fill(_m("redteam.json#totals.verdict.miss", "int"), results)
+    block = rn.fill(FAILURES, results)
+    for source in (
+        "splits.train.overall.verdict.right_cause_top1",
+        "summary.json#splits.train.overall.verdict.right_cause_top1",
+    ):
+        text = rn.fill(_m(source, "pct"), results) + "\n" + block
+        assert rn.check(text, results, strict=False) == []
+        problems = rn.check(text, results, strict=True)
+        assert len(problems) == 1 and "splits.heldout." in problems[0], problems
+    other = rn.fill(_m("redteam.json#totals.verdict.miss", "int") + "\n" + FAILURES, results)
     assert rn.check(other, results, strict=True) == []
+
+
+def test_strict_requires_markers_and_failures_block(results: Path):
+    problems = rn.check("Right cause 93%, nothing marked.\n", results, strict=True)
+    assert any("no number markers" in p for p in problems)
+    assert any("failures block" in p for p in problems)
+
+
+def test_separator_is_table_safe():
+    assert "|" not in _m(RC, "pct_ci")
+
+
+def test_malformed_failure_row_is_a_number_error(results: Path):
+    summary = json.loads((results / "summary.json").read_text())
+    summary["splits"]["heldout"]["failures"] = [{"system": "verdict", "run_id": "r"}]
+    (results / "summary.json").write_text(json.dumps(summary))
+    with pytest.raises(rn.NumberError):
+        rn.fill(FAILURES, results)
+    assert rn.check(FAILURES.replace("TBD", "x"), results, strict=False)
 
 
 FAILURES = "<!--block:failures-->\nTBD\n<!--/block-->"
 
 
 def test_failures_block_lists_verdict_misses_only(results: Path):
-    out = rn.fill(f"## Failures\n\n{FAILURES}\n\nafter\n", results)
+    out = rn.fill(f"{_m(RC, 'pct')}\n## Failures\n\n{FAILURES}\n\nafter\n", results)
     assert "[run-3f9a1c0b7e2d](results/runs/run-3f9a1c0b7e2d/)" in out
     assert "`hx-aaaaaa` (netpol_cascade): wrong cause" in out
     assert "run-000000000001" not in out
@@ -217,9 +242,9 @@ def test_strict_flags_tbd_and_train_only(results: Path):
 
 
 def test_malformed_marker_reported(results: Path):
-    problems = rn.check("line one\n<!--n:x|bogus-->1<!--/n-->\n", results, strict=False)
+    problems = rn.check("line one\n<!--n:x bogus-->1<!--/n-->\n", results, strict=False)
     assert len(problems) == 1 and "line 2" in problems[0]
-    problems = rn.check(f"<!--n:{RC}|pct_ci-->62% [50%, 74%]\n", results, strict=False)
+    problems = rn.check(f"<!--n:{RC} pct_ci-->62% [50%, 74%]\n", results, strict=False)
     assert len(problems) == 1 and "line 1" in problems[0]
 
 
@@ -231,7 +256,7 @@ def _cli(*args: str) -> subprocess.CompletedProcess:
 
 def test_cli_exit_codes(results: Path, tmp_path: Path):
     readme = tmp_path / "README.md"
-    readme.write_text(f"x {_m(RC, 'pct_ci', '61% [50%, 74%]')}\n")
+    readme.write_text(f"x {_m(RC, 'pct_ci', '61% [50%, 74%]')}\n{FAILURES}\n")
     base = ["--readme", str(readme), "--results", str(results)]
     assert _cli("check", *base).returncode == 1
     assert _cli("fill", *base).returncode == 0

@@ -3,7 +3,9 @@
 
 Every number the README quotes sits in a marker:
 
-    <!--n:SOURCE|FORMAT-->VALUE<!--/n-->
+    <!--n:SOURCE FORMAT-->VALUE<!--/n-->
+
+The separator is a space, not `|`, so markers are safe inside Markdown table cells.
 
 SOURCE is a dotted path into results/summary.json (for example
 `splits.heldout.overall.verdict.right_cause_top1`) or `FILE#PATH` for another JSON file
@@ -22,7 +24,8 @@ The published failures list is a block, regenerated from summary.json's held-out
 
 `check` exits 1 if any marked value differs from what its source gives. `--strict` (for the
 final README) also fails on any `TBD`, on any summary.json source outside `splits.heldout.`,
-and unless summary.json's headline split is held-out.
+when there are no markers or no failures block, and unless summary.json's headline split is
+held-out.
 Exit 2 is a usage error. Stdlib only.
 """
 
@@ -35,7 +38,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-MARKER_RE = re.compile(r"<!--n:([^|>\n]+)\|([a-z_]+)-->([^\n]*?)<!--/n-->")
+MARKER_RE = re.compile(r"<!--n:([^\s>]+) ([a-z_]+)-->([^\n]*?)<!--/n-->")
 FAILURES_RE = re.compile(r"<!--block:failures-->\n(.*?)\n<!--/block-->", re.DOTALL)
 OPEN_TAGS = ("<!--n:", "<!--block:")
 PLACEHOLDER = "TBD"
@@ -168,12 +171,15 @@ def render_failures(failures: Any) -> str:
     """The published list of Verdict's held-out misses, one linked line per run."""
     if not isinstance(failures, list):
         raise NumberError(f"{FAILURES_SOURCE} is {type(failures).__name__}, not a list")
-    lines = [
-        f"- [{f['run_id']}](results/{f['link']}) on `{f['variant_id']}` "
-        f"({f['family']}): {', '.join(f['why'])}"
-        for f in failures
-        if f.get("system") == FAILURE_SYSTEM
-    ]
+    try:
+        lines = [
+            f"- [{f['run_id']}](results/{f['link']}) on `{f['variant_id']}` "
+            f"({f['family']}): {', '.join(f['why'])}"
+            for f in failures
+            if f.get("system") == FAILURE_SYSTEM
+        ]
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise NumberError(f"{FAILURES_SOURCE}: malformed row ({exc!r})") from exc
     return "\n".join(lines) if lines else NO_FAILURES
 
 
@@ -191,13 +197,19 @@ def fill(text: str, results_dir: Path) -> str:
             value = render(resolve(source, results_dir, cache), fmt)
         except NumberError as exc:
             raise NumberError(f"{source}|{fmt}: {exc}") from exc
-        return f"<!--n:{source}|{fmt}-->{value}<!--/n-->"
+        return f"<!--n:{source} {fmt}-->{value}<!--/n-->"
 
     text = MARKER_RE.sub(repl, text)
     if FAILURES_RE.search(text):
         body = render_failures(resolve(FAILURES_SOURCE, results_dir, cache))
         text = FAILURES_RE.sub(lambda _: _block(body), text)
     return text
+
+
+def _summary_path(source: str) -> str | None:
+    """The path inside summary.json if `source` points there, else None."""
+    file_part, _, path = source.rpartition("#")
+    return path if file_part in ("", DEFAULT_FILE) else None
 
 
 def _line_of(text: str, pos: int) -> int:
@@ -233,7 +245,7 @@ def _check_failures(
         except NumberError as exc:
             problems.append(f"{where}: {exc}")
             continue
-        if m.group(1) != expected:
+        if m.group(1).strip() != expected.strip():
             problems.append(f"{where} differs from {FAILURES_SOURCE}; run fill")
     return problems
 
@@ -260,7 +272,11 @@ def check(text: str, results_dir: Path, strict: bool) -> list[str]:
             continue
         if value != expected:
             problems.append(f"{where}: README says {value!r}, results give {expected!r}")
-        if strict and "#" not in source and not source.startswith(HEADLINE_PREFIX):
+        if (
+            strict
+            and _summary_path(source) is not None
+            and not _summary_path(source).startswith(HEADLINE_PREFIX)
+        ):
             problems.append(f"{where}: headline numbers must come from {HEADLINE_PREFIX}*")
     problems += _check_failures(text, results_dir, cache, strict, covered)
     for tag in OPEN_TAGS:
@@ -269,6 +285,10 @@ def check(text: str, results_dir: Path, strict: bool) -> list[str]:
                 line = _line_of(text, m.start())
                 problems.append(f"line {line}: malformed or unclosed marker")
     if strict:
+        if not covered - {m.start() for m in FAILURES_RE.finditer(text)}:
+            problems.append("no number markers: every measured number must be marked")
+        if not FAILURES_RE.search(text):
+            problems.append("no failures block: the published failures list is required")
         outside = FAILURES_RE.sub("", MARKER_RE.sub("", text))
         if PLACEHOLDER in outside:
             problems.append(f"{PLACEHOLDER} left outside markers")
