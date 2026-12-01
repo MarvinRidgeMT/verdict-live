@@ -56,8 +56,8 @@ P2's offline wave produced 22 held-out variants, not 20. The family split below 
 ## Proposal (for pre-registration)
 
 1. Option C timings: verify window 60 s / timeout 300 s, settle 15 s, incident grace 60 s.
-2. **Headline N=3** on all 20 held-out variants (about 22.6 h on one laptop, about 11 h on two).
-3. **Ablation N=1–2** on held-out Verdict only (3.5–7 h).
+2. **Headline N=3** on all 22 held-out variants (about 25 h on one laptop, about 12.5 h on two).
+3. **Ablation N=1–2** on held-out Verdict only (3.9–7.8 h).
 4. If a second machine with a kind cluster is available, split the plan by variant across machines. This needs held-out files on each machine and per-machine results merged before `report`. It's the only way to keep N=5 for the headline.
 5. Ask P1 to shorten alert `for:` durations for eval.
 
