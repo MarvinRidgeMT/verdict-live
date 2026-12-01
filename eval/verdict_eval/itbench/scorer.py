@@ -7,24 +7,26 @@ the average over tasks x repeats. Sources:
   full recall ...")
 - https://artificialanalysis.ai/evaluations/itbench-aa (3 repeats, 100-turn cap)
 
-Matching is deterministic: kind (case-insensitive), namespace, and a full regex match of the
-name against the group's ``filter``. Artificial Analysis uses LLM-normalized entity matching
-(https://artificialanalysis.ai/methodology/intelligence-benchmarking), so our numbers can
-differ from theirs on how loosely a name is matched. ``lenient=True`` is a sensitivity check
-only: workload kinds are interchangeable, the filter needs to match a prefix, and a workload
-named N matches a pod filter ``N-.*``.
-"""
+Matching is deterministic: kind (case-insensitive), namespace (not for cluster-scoped kinds),
+and either the group's exact ``name`` or a full regex match against its ``filter``. Artificial
+Analysis uses LLM-normalized entity matching
+(https://artificialanalysis.ai/methodology/intelligence-benchmarking), so our numbers can differ
+from theirs on how loosely a name is matched. ``lenient=True`` is a sensitivity check only:
+workload kinds are interchangeable, the filter needs to match a prefix, and a workload named N
+matches a pod filter ``N-.*``."""
 
 from __future__ import annotations
 
 import random
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 from statistics import fmean
 from typing import Any
 
 from verdict_eval.itbench.gt import GroundTruth, Group
 
+CLUSTER_SCOPED_KINDS = frozenset({"namespace", "node"})
 WORKLOAD_KINDS = frozenset(
     {"pod", "deployment", "replicaset", "statefulset", "daemonset", "service"}
 )
@@ -79,13 +81,35 @@ def _matches(entity: Entity, group: Group, lenient: bool) -> bool:
     kind, gkind = entity.kind.lower(), group.kind.lower()
     if kind != gkind and not (lenient and kind in WORKLOAD_KINDS and gkind in WORKLOAD_KINDS):
         return False
-    if group.namespace and entity.namespace != group.namespace:
+    if (
+        group.namespace
+        and gkind not in CLUSTER_SCOPED_KINDS
+        and entity.namespace != group.namespace
+    ):
         return False
+    if group.name is not None and entity.name == group.name:
+        return True
+    patterns = [p for p in (_compile(f) for f in group.filters) if p is not None]
     if not lenient:
-        return any(re.fullmatch(f, entity.name) for f in group.filters)
+        return any(p.fullmatch(entity.name) for p in patterns)
     # A workload named N owns pods named N-<hash>, so N also matches a pod filter "N-.*".
     names = (entity.name, entity.name + "-")
-    return any(re.match(f, n) for f in group.filters for n in names)
+    return any(p.match(n) for p in patterns for n in names)
+
+
+@lru_cache(maxsize=1024)
+def _compile(pattern: str) -> re.Pattern[str] | None:
+    """A group filter as a regex. One public filter is ``*.*`` (not a valid regex); a leading
+    ``*`` is read as the wildcard it was meant to be (``.*``). Anything else invalid matches
+    nothing rather than crashing the scorer."""
+    for candidate in (pattern, ".*" + pattern[1:] if pattern.startswith("*") else None):
+        if candidate is None:
+            continue
+        try:
+            return re.compile(candidate)
+        except re.error:
+            continue
+    return None
 
 
 def score_repeat(

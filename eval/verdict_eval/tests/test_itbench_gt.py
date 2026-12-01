@@ -83,3 +83,13 @@ def test_load_all_reads_hf_layout(tmp_path):
     gts = load_all(tmp_path)
     assert sorted(gts) == ["Scenario-1", "Scenario-2"]
     assert gts["Scenario-2"].scenario == "Scenario-2"
+
+
+def test_exact_name_field_is_loaded(tmp_path):
+    text = (
+        "groups:\n  - id: flagd-config-1\n    kind: ConfigMap\n    name: flagd-config\n"
+        "    namespace: otel-demo\n    root_cause: true\n"
+    )
+    gt = load_ground_truth(_write(tmp_path, text), "Scenario-9")
+    assert gt.groups["flagd-config-1"].name == "flagd-config"
+    assert gt.groups["flagd-config-1"].filters == ()

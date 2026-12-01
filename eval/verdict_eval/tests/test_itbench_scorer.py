@@ -145,3 +145,29 @@ def test_aggregate_mean_and_ci():
 def test_aggregate_empty_raises():
     with pytest.raises(ValueError):
         aggregate([])
+
+
+CM_BY_NAME = Group("flagd-config-1", "ConfigMap", NS, (), True, name="flagd-config")
+
+
+def test_group_with_exact_name_and_no_filter_matches():
+    # 11 of the 40 public tasks name the root cause this way (ConfigMap, Namespace).
+    assert score_repeat(_gt([CM_BY_NAME]), _out(f"{NS}/ConfigMap/flagd-config"), 0).score == 1.0
+    assert score_repeat(_gt([CM_BY_NAME]), _out(f"{NS}/ConfigMap/flagd-configx"), 0).score == 0.0
+
+
+def test_invalid_regex_with_leading_star_means_any_name():
+    # Scenario-38 has the filter "*.*" (not a valid regex); its intent is "any name".
+    hpa = Group("hpa-1", "HorizontalPodAutoscaler", NS, ("*.*",), True)
+    assert score_repeat(_gt([hpa]), _out(f"{NS}/HorizontalPodAutoscaler/ad"), 0).score == 1.0
+
+
+def test_unusable_filter_never_crashes():
+    broken = Group("x-1", "Service", NS, ("(unclosed",), True)
+    assert score_repeat(_gt([broken]), _out(f"{NS}/Service/x"), 0).score == 0.0
+
+
+def test_namespace_group_ignores_entity_namespace_part():
+    ns_group = Group("otel-demo-namespace-1", "Namespace", NS, (), True, name="otel-demo")
+    for written in ("otel-demo/Namespace/otel-demo", "default/Namespace/otel-demo"):
+        assert score_repeat(_gt([ns_group]), _out(written), 0).score == 1.0
