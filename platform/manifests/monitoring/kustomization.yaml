@@ -1,0 +1,11 @@
+# Our own monitoring objects (applied by `make sync`). The kube-prometheus-stack
+# release is installed by Helm (`make monitoring`); rendered.yaml is its `helm template`
+# output, kept for review and deliberately NOT listed here.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+resources:
+  - namespace.yaml
+  - otel-collector.yaml
+  - jaeger.yaml
+  - rules.yaml
