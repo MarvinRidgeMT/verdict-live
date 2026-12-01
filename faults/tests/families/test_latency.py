@@ -10,17 +10,26 @@ from faults.families._common import PlanError
 from faults.manifests import ManifestTree
 from faults.model import Component, Target, parse_ground_truth, parse_variant
 from faults.ops import applied, parse_quantity
+from faults.testing import FIXTURE_MANIFESTS, catalog_with, variant
 from faults.validate import check_against_manifests, validate
 from faults.vocab import find_leaks
-from tests.faults.conftest import FIXTURE_MANIFESTS
-from tests.faults.helpers import catalog_with, variant
 
 NS = "boutique"
 CATALOG = Target("Deployment", NS, "productcatalogservice", "server")
 CURRENCY = Target("Deployment", NS, "currencyservice", "server")
-SERVICES = ("adservice", "cartservice", "checkoutservice", "currencyservice", "emailservice",
-            "frontend", "paymentservice", "productcatalogservice", "recommendationservice",
-            "shippingservice", "redis-cart")
+SERVICES = (
+    "adservice",
+    "cartservice",
+    "checkoutservice",
+    "currencyservice",
+    "emailservice",
+    "frontend",
+    "paymentservice",
+    "productcatalogservice",
+    "recommendationservice",
+    "shippingservice",
+    "redis-cart",
+)
 HELDOUT_IDS = ("hx-583a95", "hx-1b8f15", "hx-e8c3a2")
 TRAIN_IDS = ("lat-catalog-delay", "lat-currency-cpu", "lat-frontend-cpu", "lat-catalog-subtle")
 
@@ -44,29 +53,46 @@ def _lat_variant(**kw):
 
 # ------------------------------------------------------------------------------------ plan
 
+
 def test_extra_latency_plan_appends_env_var():
     tree = ManifestTree(FIXTURE_MANIFESTS)
-    [ch] = latency.plan(_comp(CATALOG, {"mode": "extra_latency", "value": "400ms"}), CATALOG,
-                        tree.get)
+    [ch] = latency.plan(
+        _comp(CATALOG, {"mode": "extra_latency", "value": "400ms"}), CATALOG, tree.get
+    )
     assert ch.change_kind == "delay_env" and ch.new_object is None and ch.restart is None
-    assert ch.ops == ({"op": "add", "path": "/spec/template/spec/containers/0/env/-",
-                       "value": {"name": "EXTRA_LATENCY", "value": "400ms"}},)
+    assert ch.ops == (
+        {
+            "op": "add",
+            "path": "/spec/template/spec/containers/0/env/-",
+            "value": {"name": "EXTRA_LATENCY", "value": "400ms"},
+        },
+    )
     after = applied(tree.get(CATALOG), list(ch.ops))
     assert _env(after) == {"PORT": "3550", "DISABLE_PROFILER": "1", "EXTRA_LATENCY": "400ms"}
     assert ch.context == {"svc": "productcatalogservice", "value": "400ms"}
 
 
 def test_extra_latency_plan_replaces_existing_value():
-    doc = applied(ManifestTree(FIXTURE_MANIFESTS).get(CATALOG),
-                  [{"op": "add", "path": "/spec/template/spec/containers/0/env/-",
-                    "value": {"name": "EXTRA_LATENCY", "value": "5ms"}}])
-    [ch] = latency.plan(_comp(CATALOG, {"mode": "extra_latency", "value": "1s"}), CATALOG,
-                        lambda t: doc)
-    assert ch.ops == ({"op": "replace", "path": "/spec/template/spec/containers/0/env/2/value",
-                       "value": "1s"},)
+    doc = applied(
+        ManifestTree(FIXTURE_MANIFESTS).get(CATALOG),
+        [
+            {
+                "op": "add",
+                "path": "/spec/template/spec/containers/0/env/-",
+                "value": {"name": "EXTRA_LATENCY", "value": "5ms"},
+            }
+        ],
+    )
+    [ch] = latency.plan(
+        _comp(CATALOG, {"mode": "extra_latency", "value": "1s"}), CATALOG, lambda t: doc
+    )
+    assert ch.ops == (
+        {"op": "replace", "path": "/spec/template/spec/containers/0/env/2/value", "value": "1s"},
+    )
     with pytest.raises(PlanError, match="already"):
-        latency.plan(_comp(CATALOG, {"mode": "extra_latency", "value": "5ms"}), CATALOG,
-                     lambda t: doc)
+        latency.plan(
+            _comp(CATALOG, {"mode": "extra_latency", "value": "5ms"}), CATALOG, lambda t: doc
+        )
 
 
 def test_extra_latency_plan_creates_env_list_when_missing():
@@ -78,52 +104,64 @@ def test_extra_latency_plan_creates_env_list_when_missing():
 
 def test_cpu_limit_plan_lowers_limit_and_request():
     tree = ManifestTree(FIXTURE_MANIFESTS)
-    [ch] = latency.plan(_comp(CURRENCY, {"mode": "cpu_limit", "cpu_limit": "30m"}), CURRENCY,
-                        tree.get)
+    [ch] = latency.plan(
+        _comp(CURRENCY, {"mode": "cpu_limit", "cpu_limit": "30m"}), CURRENCY, tree.get
+    )
     assert ch.change_kind == "cpu_down"
     res = _server(applied(tree.get(CURRENCY), list(ch.ops)))["resources"]
     assert res["limits"]["cpu"] == "30m" and res["requests"]["cpu"] == "30m"
     assert parse_quantity(res["requests"]["cpu"]) <= parse_quantity(res["limits"]["cpu"])
-    assert res["limits"]["memory"] == "128Mi"            # memory untouched
+    assert res["limits"]["memory"] == "128Mi"  # memory untouched
 
 
 def test_cpu_limit_plan_refuses_raise():
     tree = ManifestTree(FIXTURE_MANIFESTS)
     with pytest.raises(PlanError, match="not below"):
-        latency.plan(_comp(CURRENCY, {"mode": "cpu_limit", "cpu_limit": "500m"}), CURRENCY,
-                     tree.get)
+        latency.plan(
+            _comp(CURRENCY, {"mode": "cpu_limit", "cpu_limit": "500m"}), CURRENCY, tree.get
+        )
 
 
 # ---------------------------------------------------------------------------- check_params
 
-@pytest.mark.parametrize("params,targets,needle", [
-    ({"mode": "extra_latency", "value": "400ms"}, (CURRENCY,), "only read by"),
-    ({"mode": "extra_latency", "value": "400"}, (CATALOG,), "Go duration"),
-    ({"mode": "extra_latency", "value": "fast"}, (CATALOG,), "Go duration"),
-    ({"mode": "extra_latency", "value": "0s"}, (CATALOG,), "positive"),
-    ({"mode": "extra_latency"}, (CATALOG,), "Go duration"),
-    ({"mode": "extra_latency", "value": "1s", "cpu_limit": "1m"}, (CATALOG,), "unknown params"),
-    ({"mode": "cpu_limit", "cpu_limit": "lots"}, (CURRENCY,), "quantity"),
-    ({"mode": "cpu_limit", "cpu_limit": "128Mi"}, (CURRENCY,), "CPU quantity"),
-    ({"mode": "cpu_limit", "cpu_limit": "0m"}, (CURRENCY,), "positive"),
-    ({"mode": "cpu_limit"}, (CURRENCY,), "quantity"),
-    ({"mode": "cpu_limit", "cpu_limit": "30m", "value": "1s"}, (CURRENCY,), "unknown params"),
-    ({"mode": "sleep", "value": "1s"}, (CATALOG,), "params.mode"),
-    ({"value": "1s"}, (CATALOG,), "params.mode"),
-    ({"mode": "cpu_limit", "cpu_limit": "30m"}, (Target("Service", NS, "frontend"),),
-     "Deployments"),
-])
+
+@pytest.mark.parametrize(
+    "params,targets,needle",
+    [
+        ({"mode": "extra_latency", "value": "400ms"}, (CURRENCY,), "only read by"),
+        ({"mode": "extra_latency", "value": "400"}, (CATALOG,), "Go duration"),
+        ({"mode": "extra_latency", "value": "fast"}, (CATALOG,), "Go duration"),
+        ({"mode": "extra_latency", "value": "0s"}, (CATALOG,), "positive"),
+        ({"mode": "extra_latency"}, (CATALOG,), "Go duration"),
+        ({"mode": "extra_latency", "value": "1s", "cpu_limit": "1m"}, (CATALOG,), "unknown params"),
+        ({"mode": "cpu_limit", "cpu_limit": "lots"}, (CURRENCY,), "quantity"),
+        ({"mode": "cpu_limit", "cpu_limit": "128Mi"}, (CURRENCY,), "CPU quantity"),
+        ({"mode": "cpu_limit", "cpu_limit": "0m"}, (CURRENCY,), "positive"),
+        ({"mode": "cpu_limit"}, (CURRENCY,), "quantity"),
+        ({"mode": "cpu_limit", "cpu_limit": "30m", "value": "1s"}, (CURRENCY,), "unknown params"),
+        ({"mode": "sleep", "value": "1s"}, (CATALOG,), "params.mode"),
+        ({"value": "1s"}, (CATALOG,), "params.mode"),
+        (
+            {"mode": "cpu_limit", "cpu_limit": "30m"},
+            (Target("Service", NS, "frontend"),),
+            "Deployments",
+        ),
+    ],
+)
 def test_check_params_rejects(params, targets, needle):
     problems = latency.check_params(params, targets)
     assert any(needle in p for p in problems), problems
 
 
-@pytest.mark.parametrize("params,targets", [
-    ({"mode": "extra_latency", "value": "400ms"}, (CATALOG,)),
-    ({"mode": "extra_latency", "value": "1m30s"}, (CATALOG,)),
-    ({"mode": "cpu_limit", "cpu_limit": "30m"}, (CURRENCY,)),
-    ({"mode": "cpu_limit", "cpu_limit": "0.05"}, (CURRENCY,)),
-])
+@pytest.mark.parametrize(
+    "params,targets",
+    [
+        ({"mode": "extra_latency", "value": "400ms"}, (CATALOG,)),
+        ({"mode": "extra_latency", "value": "1m30s"}, (CATALOG,)),
+        ({"mode": "cpu_limit", "cpu_limit": "30m"}, (CURRENCY,)),
+        ({"mode": "cpu_limit", "cpu_limit": "0.05"}, (CURRENCY,)),
+    ],
+)
 def test_check_params_accepts(params, targets):
     assert latency.check_params(params, targets) == []
 
@@ -135,6 +173,7 @@ def test_cause_label_by_mode():
 
 
 # ------------------------------------------------------------------------------ messages
+
 
 def test_messages_are_clean_for_every_service():
     terms = list(latency.LABELS) + list(TRAIN_IDS) + list(HELDOUT_IDS)
@@ -149,9 +188,11 @@ def test_messages_are_clean_for_every_service():
 
 # ---------------------------------------------------------------------- engine round trip
 
+
 def test_commit_round_trip_extra_latency(platform, runs_dir):
-    v = _lat_variant(targets=[CATALOG.to_dict()],
-                     params={"mode": "extra_latency", "value": "400ms"})
+    v = _lat_variant(
+        targets=[CATALOG.to_dict()], params={"mode": "extra_latency", "value": "400ms"}
+    )
     baseline = platform.kube.get(CATALOG)
     rec = inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
     assert _env(platform.kube.get(CATALOG))["EXTRA_LATENCY"] == "400ms"
@@ -162,8 +203,11 @@ def test_commit_round_trip_extra_latency(platform, runs_dir):
 
 
 def test_drift_round_trip_cpu_limit(platform, runs_dir):
-    v = _lat_variant(method="drift", targets=[CURRENCY.to_dict()],
-                     params={"mode": "cpu_limit", "cpu_limit": "30m"})
+    v = _lat_variant(
+        method="drift",
+        targets=[CURRENCY.to_dict()],
+        params={"mode": "cpu_limit", "cpu_limit": "30m"},
+    )
     baseline = platform.kube.get(CURRENCY)
     rec = inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
     assert rec.commits == () and platform.syncs == []
@@ -175,11 +219,14 @@ def test_drift_round_trip_cpu_limit(platform, runs_dir):
 
 # ----------------------------------------------------------------------------- spec files
 
+
 def _spec_paths():
-    out = [(paths.TRAIN_DIR / f"{i}.yaml", paths.GROUND_TRUTH_DIR / f"{i}.yaml")
-           for i in TRAIN_IDS]
-    out += [(paths.HELDOUT_DIR / f"{i}.yaml", paths.HELDOUT_GT_DIR / f"{i}.yaml")
-            for i in HELDOUT_IDS if (paths.HELDOUT_DIR / f"{i}.yaml").exists()]
+    out = [(paths.TRAIN_DIR / f"{i}.yaml", paths.GROUND_TRUTH_DIR / f"{i}.yaml") for i in TRAIN_IDS]
+    out += [
+        (paths.HELDOUT_DIR / f"{i}.yaml", paths.HELDOUT_GT_DIR / f"{i}.yaml")
+        for i in HELDOUT_IDS
+        if (paths.HELDOUT_DIR / f"{i}.yaml").exists()
+    ]
     return out
 
 
@@ -206,8 +253,12 @@ def test_validate_reports_nothing_for_latency_ids():
 
 def test_variants_plan_against_fixture_manifests():
     cat = load_catalog()
-    sub = type(cat)(causes=cat.causes, causes_version=cat.causes_version,
-                    fix_classes=cat.fix_classes, stories=cat.stories,
-                    variants={k: v for k, v in cat.variants.items() if v.family == "latency"},
-                    ground_truth={})
+    sub = type(cat)(
+        causes=cat.causes,
+        causes_version=cat.causes_version,
+        fix_classes=cat.fix_classes,
+        stories=cat.stories,
+        variants={k: v for k, v in cat.variants.items() if v.family == "latency"},
+        ground_truth={},
+    )
     assert check_against_manifests(sub, FIXTURE_MANIFESTS) == []

@@ -11,8 +11,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from faults.families._common import (Change, GetDoc, check_quantity, deployment_targets,
-                                     need_doc, resource_ops)
+from faults.families._common import (
+    Change,
+    GetDoc,
+    check_quantity,
+    deployment_targets,
+    need_doc,
+    resource_ops,
+)
 from faults.model import Component, Target
 
 LABELS = ("memory_limit_too_low",)
@@ -48,5 +54,11 @@ def plan(component: Component, target: Target, getdoc: GetDoc) -> list[Change]:
     doc = need_doc(getdoc, target)
     limit = str(component.params["memory_limit"])
     ops = resource_ops(doc, target.container, "memory", limit=limit)
-    return [Change(target=target, ops=tuple(ops), change_kind="memory_down",
-                   context={"svc": target.name, "value": limit})]
+    return [
+        Change(
+            target=target,
+            ops=tuple(ops),
+            change_kind="memory_down",
+            context={"svc": target.name, "value": limit},
+        )
+    ]

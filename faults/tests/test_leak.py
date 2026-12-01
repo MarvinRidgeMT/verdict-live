@@ -13,15 +13,25 @@ import yaml
 from faults.authors import AUTHORS, message_pools, render_message
 from faults.catalog import load_catalog
 from faults.engine import inject
+from faults.testing import git_log
 from faults.vocab import find_leaks
-from tests.faults.conftest import git_log
 
 CATALOG = load_catalog()
 TRAIN_IDS = [v.id for v in CATALOG.select("train")]
 FORBIDDEN = sorted(set(CATALOG.variants) | set(CATALOG.causes))
-SERVICES = ("adservice", "cartservice", "checkoutservice", "currencyservice", "emailservice",
-            "frontend", "paymentservice", "productcatalogservice", "recommendationservice",
-            "redis-cart", "shippingservice")
+SERVICES = (
+    "adservice",
+    "cartservice",
+    "checkoutservice",
+    "currencyservice",
+    "emailservice",
+    "frontend",
+    "paymentservice",
+    "productcatalogservice",
+    "recommendationservice",
+    "redis-cart",
+    "shippingservice",
+)
 
 
 def _assert_clean(text: str, where: str) -> None:
@@ -41,8 +51,11 @@ def test_every_message_template_is_clean_for_every_service():
     for kind, templates in message_pools().items():
         for template in templates:
             for svc in SERVICES:
-                text = template.format_map(_Default(svc=svc, value="64Mi", tag="v0.10.7",
-                                                    dep="redis-cart", env="REDIS_ADDR"))
+                text = template.format_map(
+                    _Default(
+                        svc=svc, value="64Mi", tag="v0.10.7", dep="redis-cart", env="REDIS_ADDR"
+                    )
+                )
                 _assert_clean(text, f"template {kind!r}")
         _assert_clean(render_message(kind, {"svc": "cartservice"}, rng), kind)
     for a in AUTHORS:
@@ -60,8 +73,10 @@ def test_injection_exposes_nothing(variant_id, platform, runs_dir):
     _assert_clean(rec.branch, "branch name")
     for entry in git_log(platform.repo, rec.branch):
         _assert_clean(entry["message"] + " " + entry["author"], "commit")
-    touched = {f"{s['target']['kind']}/{s['target']['namespace']}/{s['target']['name']}"
-               for s in rec.snapshots}
+    touched = {
+        f"{s['target']['kind']}/{s['target']['namespace']}/{s['target']['name']}"
+        for s in rec.snapshots
+    }
     for ref in touched:
         obj = platform.kube.objects.get(ref)
         if obj is not None:

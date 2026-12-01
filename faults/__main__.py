@@ -30,14 +30,16 @@ def _cmd_validate(args: argparse.Namespace) -> int:
     if problems:
         return 1
     cat = load_catalog()
-    print(f"OK: {len(cat.variants)} variants, {len(cat.ground_truth)} ground truths "
-          f"(held-out files present: {cat.heldout_present})")
+    print(
+        f"OK: {len(cat.variants)} variants, {len(cat.ground_truth)} ground truths "
+        f"(held-out files present: {cat.heldout_present})"
+    )
     return 0
 
 
 def _cmd_inject(args: argparse.Namespace) -> int:
     rec = inject(args.variant_id, args.run_id)
-    print(rec.run_id)          # only the opaque run id; never the variant
+    print(rec.run_id)  # only the opaque run id; never the variant
     return 0
 
 

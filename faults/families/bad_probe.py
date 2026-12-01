@@ -12,8 +12,15 @@ from __future__ import annotations
 
 from typing import Any
 
-from faults.families._common import (Change, GetDoc, PlanError, container, container_path,
-                                     deployment_targets, need_doc)
+from faults.families._common import (
+    Change,
+    GetDoc,
+    PlanError,
+    container,
+    container_path,
+    deployment_targets,
+    need_doc,
+)
 from faults.model import Component, Target
 from faults.ops import Op, applied, set_path
 
@@ -23,8 +30,12 @@ PROBES = {"readiness": "readinessProbe", "liveness": "livenessProbe"}
 HANDLERS = ("grpc", "httpGet", "tcpSocket")
 TIMING_FIELDS = ("initialDelaySeconds", "timeoutSeconds", "periodSeconds", "failureThreshold")
 # Smallest value the API server accepts for each timing field.
-TIMING_MIN = {"initialDelaySeconds": 0, "timeoutSeconds": 1, "periodSeconds": 1,
-              "failureThreshold": 1}
+TIMING_MIN = {
+    "initialDelaySeconds": 0,
+    "timeoutSeconds": 1,
+    "periodSeconds": 1,
+    "failureThreshold": 1,
+}
 SET_KEYS = ("port", "path", *TIMING_FIELDS)
 MAX_PORT = 65535
 
@@ -111,8 +122,9 @@ def _change_kind(changes: dict[str, Any]) -> str:
     return "probe_timing"
 
 
-def _probe_ops(doc: dict[str, Any], cname: str | None, probe_key: str,
-               changes: dict[str, Any], ref: str) -> list[Op]:
+def _probe_ops(
+    doc: dict[str, Any], cname: str | None, probe_key: str, changes: dict[str, Any], ref: str
+) -> list[Op]:
     probe = container(doc, cname).get(probe_key)
     if not probe:
         raise PlanError(f"{ref}: container has no {probe_key}")
@@ -144,7 +156,12 @@ def plan(component: Component, target: Target, getdoc: GetDoc) -> list[Change]:
     which = component.params["probe"]
     changes = component.params["set"]
     ops = _probe_ops(doc, target.container, PROBES[which], changes, target.ref)
-    context = {"svc": target.name, "probe": which,
-               "port": str(changes.get("port", "")), "path": str(changes.get("path", ""))}
-    return [Change(target=target, ops=tuple(ops), change_kind=_change_kind(changes),
-                   context=context)]
+    context = {
+        "svc": target.name,
+        "probe": which,
+        "port": str(changes.get("port", "")),
+        "path": str(changes.get("path", "")),
+    }
+    return [
+        Change(target=target, ops=tuple(ops), change_kind=_change_kind(changes), context=context)
+    ]

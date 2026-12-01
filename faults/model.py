@@ -15,12 +15,30 @@ DECISIONS = ("proceed", "ask_human", "no_action")
 MAX_ONSET_S = 60
 
 # Alert names from the P1 rule set (platform/manifests/monitoring/rules.yaml).
-KNOWN_ALERTS = ("PodCrashLooping", "ContainerOOMKilled", "PodNotReady", "DeploymentRolloutStuck",
-                "ServiceNoEndpoints", "HighErrorRate", "HighLatencyP95", "ImagePullFailing")
+KNOWN_ALERTS = (
+    "PodCrashLooping",
+    "ContainerOOMKilled",
+    "PodNotReady",
+    "DeploymentRolloutStuck",
+    "ServiceNoEndpoints",
+    "HighErrorRate",
+    "HighLatencyP95",
+    "ImagePullFailing",
+)
 
 # Verify contract names agreed with P3 (verify/contracts.yaml).
-KNOWN_CONTRACTS = ("oom", "crashloop_env", "bad_probe", "stuck_rollout", "netpol_cascade",
-                   "latency", "configmap_typo", "wrong_selector", "benign_noise", "baseline_health")
+KNOWN_CONTRACTS = (
+    "oom",
+    "crashloop_env",
+    "bad_probe",
+    "stuck_rollout",
+    "netpol_cascade",
+    "latency",
+    "configmap_typo",
+    "wrong_selector",
+    "benign_noise",
+    "baseline_health",
+)
 
 TARGET_KINDS = ("Deployment", "Service", "ConfigMap", "NetworkPolicy")
 
@@ -85,7 +103,7 @@ class Variant:
 @dataclass(frozen=True)
 class RootCause:
     label: str
-    resource: str          # "Kind/namespace/name" or "$chosen" (resolved from the run record)
+    resource: str  # "Kind/namespace/name" or "$chosen" (resolved from the run record)
     container: str | None = None
 
 
@@ -126,8 +144,12 @@ def _parse_targets(raw: Any, problems: list[str]) -> tuple[Target, ...]:
 
 
 def _parse_range(raw: Any, name: str, problems: list[str], hi: int) -> tuple[int, int]:
-    if (not isinstance(raw, list) or len(raw) != 2
-            or not all(isinstance(x, int) for x in raw) or not 0 <= raw[0] <= raw[1] <= hi):
+    if (
+        not isinstance(raw, list)
+        or len(raw) != 2
+        or not all(isinstance(x, int) for x in raw)
+        or not 0 <= raw[0] <= raw[1] <= hi
+    ):
         problems.append(f"{name} must be [lo, hi] with 0 <= lo <= hi <= {hi}")
         return (0, 0)
     return (raw[0], raw[1])
@@ -141,9 +163,13 @@ def _parse_component(raw: dict, default_method: str | None, problems: list[str])
     if not isinstance(params, dict):
         problems.append("params must be a mapping")
         params = {}
-    return Component(family=raw.get("family", ""), method=method or "",
-                     targets=_parse_targets(raw.get("targets"), problems), params=params,
-                     choose_one=raw.get("target_choice") == "one")
+    return Component(
+        family=raw.get("family", ""),
+        method=method or "",
+        targets=_parse_targets(raw.get("targets"), problems),
+        params=params,
+        choose_one=raw.get("target_choice") == "one",
+    )
 
 
 def parse_variant(raw: Any, source: str) -> Variant:
@@ -162,11 +188,17 @@ def parse_variant(raw: Any, source: str) -> Variant:
             problems.append("two_faults needs exactly 2 components")
             comps_raw = []
         comps = tuple(_parse_component(c, None, problems) for c in comps_raw)
-        method = "mixed" if len({c.method for c in comps}) > 1 else (comps[0].method if comps else "")
+        methods = {c.method for c in comps}
+        method = "mixed" if len(methods) > 1 else (comps[0].method if comps else "")
     else:
         method = raw.get("method")
-        comp_raw = {"family": family, "method": method, "targets": raw.get("targets"),
-                    "params": raw.get("params"), "target_choice": raw.get("target_choice")}
+        comp_raw = {
+            "family": family,
+            "method": method,
+            "targets": raw.get("targets"),
+            "params": raw.get("params"),
+            "target_choice": raw.get("target_choice"),
+        }
         comps = (_parse_component(comp_raw, None, problems),)
     decoy = raw.get("decoy_commit", False)
     if decoy not in DECOY_MODES:
@@ -174,7 +206,9 @@ def parse_variant(raw: Any, source: str) -> Variant:
     alerts = raw.get("expected_alerts") or []
     unknown = [a for a in alerts if a not in KNOWN_ALERTS]
     if unknown or not alerts:
-        problems.append(f"expected_alerts must be a non-empty subset of known alerts (bad: {unknown})")
+        problems.append(
+            f"expected_alerts must be a non-empty subset of known alerts (bad: {unknown})"
+        )
     timeout = raw.get("timeout_s", 0)
     if not isinstance(timeout, int) or not 60 <= timeout <= 1800:
         problems.append("timeout_s must be an int in [60, 1800]")
@@ -184,18 +218,36 @@ def parse_variant(raw: Any, source: str) -> Variant:
         problems.append("difficulty must be easy, medium or hard")
     if problems:
         raise SpecError(source, problems)
-    return Variant(id=raw["id"], family=family, split=split, method=method, components=comps,
-                   onset_delay_s=onset, decoy_commit=decoy, distractor=raw.get("distractor"),
-                   expected_alerts=tuple(alerts), timeout_s=timeout, stagger_s=stagger,
-                   difficulty=raw.get("difficulty", "medium"), raw=raw)
+    return Variant(
+        id=raw["id"],
+        family=family,
+        split=split,
+        method=method,
+        components=comps,
+        onset_delay_s=onset,
+        decoy_commit=decoy,
+        distractor=raw.get("distractor"),
+        expected_alerts=tuple(alerts),
+        timeout_s=timeout,
+        stagger_s=stagger,
+        difficulty=raw.get("difficulty", "medium"),
+        raw=raw,
+    )
 
 
 def parse_ground_truth(raw: Any, source: str) -> GroundTruth:
     problems: list[str] = []
     if not isinstance(raw, dict):
         raise SpecError(source, ["ground truth must be a mapping"])
-    for key in ("id", "root_causes", "acceptable_fixes", "verify_contract", "k8s_af",
-                "needs_restart", "correct_decisions"):
+    for key in (
+        "id",
+        "root_causes",
+        "acceptable_fixes",
+        "verify_contract",
+        "k8s_af",
+        "needs_restart",
+        "correct_decisions",
+    ):
         _req(raw, key, problems)
     causes = []
     for rc in raw.get("root_causes") or []:
@@ -218,8 +270,15 @@ def parse_ground_truth(raw: Any, source: str) -> GroundTruth:
         problems.append("needs_restart must be true or false")
     if problems:
         raise SpecError(source, problems)
-    return GroundTruth(id=raw["id"], root_causes=tuple(causes), acceptable_fixes=tuple(fixes),
-                       correct_decisions=tuple(decisions), needs_restart=raw["needs_restart"],
-                       verify_contract=contracts, k8s_af=raw["k8s_af"],
-                       notes=raw.get("notes", ""),
-                       tolerated_actions=tuple(raw.get("tolerated_actions") or ()), raw=raw)
+    return GroundTruth(
+        id=raw["id"],
+        root_causes=tuple(causes),
+        acceptable_fixes=tuple(fixes),
+        correct_decisions=tuple(decisions),
+        needs_restart=raw["needs_restart"],
+        verify_contract=contracts,
+        k8s_af=raw["k8s_af"],
+        notes=raw.get("notes", ""),
+        tolerated_actions=tuple(raw.get("tolerated_actions") or ()),
+        raw=raw,
+    )

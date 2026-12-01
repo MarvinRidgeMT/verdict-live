@@ -12,16 +12,29 @@ from faults.families._common import PlanError
 from faults.manifests import ManifestTree
 from faults.model import Component, Target, parse_ground_truth, parse_variant
 from faults.ops import applied
+from faults.testing import FIXTURE_MANIFESTS, catalog_with, variant
 from faults.validate import validate
 from faults.vocab import find_leaks
-from tests.faults.conftest import FIXTURE_MANIFESTS
-from tests.faults.helpers import catalog_with, variant
 
-SERVICES = ("adservice", "cartservice", "checkoutservice", "currencyservice", "emailservice",
-            "frontend", "paymentservice", "productcatalogservice", "recommendationservice",
-            "redis-cart", "shippingservice")
-TRAIN_IDS = ("probe-cart-ready-port", "probe-ads-live-aggressive", "probe-front-ready-path",
-             "probe-currency-live-port")
+SERVICES = (
+    "adservice",
+    "cartservice",
+    "checkoutservice",
+    "currencyservice",
+    "emailservice",
+    "frontend",
+    "paymentservice",
+    "productcatalogservice",
+    "recommendationservice",
+    "redis-cart",
+    "shippingservice",
+)
+TRAIN_IDS = (
+    "probe-cart-ready-port",
+    "probe-ads-live-aggressive",
+    "probe-front-ready-path",
+    "probe-currency-live-port",
+)
 HELDOUT_IDS = ("hx-bac7dd", "hx-94b89f", "hx-dcbaed")
 
 
@@ -38,14 +51,20 @@ def _plan(name: str, probe: str, changes: dict, cname: str = "server"):
 
 def _probe_after(tree, t, changes, probe_key):
     doc = applied(tree.get(t), list(changes[0].ops))
-    return next(c for c in doc["spec"]["template"]["spec"]["containers"]
-                if c["name"] == t.container)[probe_key]
+    return next(
+        c for c in doc["spec"]["template"]["spec"]["containers"] if c["name"] == t.container
+    )[probe_key]
 
 
 def test_grpc_port_change():
     tree, t, ch = _plan("cartservice", "readiness", {"port": 7000})
-    assert ch[0].ops == ({"op": "replace", "value": 7000,
-                          "path": "/spec/template/spec/containers/0/readinessProbe/grpc/port"},)
+    assert ch[0].ops == (
+        {
+            "op": "replace",
+            "value": 7000,
+            "path": "/spec/template/spec/containers/0/readinessProbe/grpc/port",
+        },
+    )
     assert ch[0].change_kind == "probe_port"
     probe = _probe_after(tree, t, ch, "readinessProbe")
     assert probe == {"initialDelaySeconds": 15, "grpc": {"port": 7000}}
@@ -68,15 +87,27 @@ def test_tcp_port_change():
 
 
 def test_timing_fields_created_and_replaced():
-    tree, t, ch = _plan("adservice", "liveness", {"initialDelaySeconds": 0, "timeoutSeconds": 1,
-                                                  "periodSeconds": 2, "failureThreshold": 1})
+    tree, t, ch = _plan(
+        "adservice",
+        "liveness",
+        {"initialDelaySeconds": 0, "timeoutSeconds": 1, "periodSeconds": 2, "failureThreshold": 1},
+    )
     assert ch[0].change_kind == "probe_timing"
     ops = {o["path"].rsplit("/", 1)[1]: o["op"] for o in ch[0].ops}
-    assert ops == {"initialDelaySeconds": "replace", "periodSeconds": "replace",
-                   "timeoutSeconds": "add", "failureThreshold": "add"}
+    assert ops == {
+        "initialDelaySeconds": "replace",
+        "periodSeconds": "replace",
+        "timeoutSeconds": "add",
+        "failureThreshold": "add",
+    }
     probe = _probe_after(tree, t, ch, "livenessProbe")
-    assert probe == {"initialDelaySeconds": 0, "periodSeconds": 2, "timeoutSeconds": 1,
-                     "failureThreshold": 1, "grpc": {"port": 9555}}
+    assert probe == {
+        "initialDelaySeconds": 0,
+        "periodSeconds": 2,
+        "timeoutSeconds": 1,
+        "failureThreshold": 1,
+        "grpc": {"port": 9555},
+    }
 
 
 def test_unchanged_value_yields_no_op():
@@ -99,19 +130,22 @@ def test_missing_probe_is_rejected():
         bad_probe.plan(comp, t, lambda _t: doc)
 
 
-@pytest.mark.parametrize("params,needle", [
-    ({"probe": "startup", "set": {"port": 1}}, "params.probe"),
-    ({"probe": "readiness"}, "params.set"),
-    ({"probe": "readiness", "set": {}}, "params.set"),
-    ({"probe": "readiness", "set": {"port": "7070"}}, "port"),
-    ({"probe": "readiness", "set": {"port": 70000}}, "port"),
-    ({"probe": "readiness", "set": {"port": True}}, "port"),
-    ({"probe": "readiness", "set": {"path": "healthz"}}, "path"),
-    ({"probe": "readiness", "set": {"timeoutSeconds": 0}}, "timeoutSeconds"),
-    ({"probe": "readiness", "set": {"initialDelaySeconds": -1}}, "initialDelaySeconds"),
-    ({"probe": "readiness", "set": {"successThreshold": 2}}, "unknown params.set"),
-    ({"probe": "readiness", "set": {"port": 1}, "extra": 1}, "unknown params"),
-])
+@pytest.mark.parametrize(
+    "params,needle",
+    [
+        ({"probe": "startup", "set": {"port": 1}}, "params.probe"),
+        ({"probe": "readiness"}, "params.set"),
+        ({"probe": "readiness", "set": {}}, "params.set"),
+        ({"probe": "readiness", "set": {"port": "7070"}}, "port"),
+        ({"probe": "readiness", "set": {"port": 70000}}, "port"),
+        ({"probe": "readiness", "set": {"port": True}}, "port"),
+        ({"probe": "readiness", "set": {"path": "healthz"}}, "path"),
+        ({"probe": "readiness", "set": {"timeoutSeconds": 0}}, "timeoutSeconds"),
+        ({"probe": "readiness", "set": {"initialDelaySeconds": -1}}, "initialDelaySeconds"),
+        ({"probe": "readiness", "set": {"successThreshold": 2}}, "unknown params.set"),
+        ({"probe": "readiness", "set": {"port": 1}, "extra": 1}, "unknown params"),
+    ],
+)
 def test_check_params_rejects(params, needle):
     problems = bad_probe.check_params(params, (_target("cartservice"),))
     assert any(needle in p for p in problems), problems
@@ -134,15 +168,19 @@ def test_messages_are_clean():
 
 
 def _cart_probe(platform) -> dict:
-    return platform.kube.get(_target("cartservice"))["spec"]["template"]["spec"][
-        "containers"][0]["readinessProbe"]
+    return platform.kube.get(_target("cartservice"))["spec"]["template"]["spec"]["containers"][0][
+        "readinessProbe"
+    ]
 
 
 @pytest.mark.parametrize("method", ["commit", "drift"])
 def test_engine_round_trip(platform, runs_dir, method):
-    v = variant(family="bad_probe", method=method,
-                params={"probe": "readiness", "set": {"port": 7000, "periodSeconds": 3}},
-                expected_alerts=["PodNotReady"])
+    v = variant(
+        family="bad_probe",
+        method=method,
+        params={"probe": "readiness", "set": {"port": 7000, "periodSeconds": 3}},
+        expected_alerts=["PodNotReady"],
+    )
     baseline = platform.kube.get(_target("cartservice"))
     rec = inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
     probe = _cart_probe(platform)
@@ -157,11 +195,20 @@ def test_engine_round_trip(platform, runs_dir, method):
 
 
 def _spec_files() -> list[tuple[str, Path, Path]]:
-    out = [(vid, paths.FAULTS_DIR / "suite" / "train" / f"{vid}.yaml",
-            paths.GROUND_TRUTH_DIR / f"{vid}.yaml") for vid in TRAIN_IDS]
+    out = [
+        (
+            vid,
+            paths.FAULTS_DIR / "suite" / "train" / f"{vid}.yaml",
+            paths.GROUND_TRUTH_DIR / f"{vid}.yaml",
+        )
+        for vid in TRAIN_IDS
+    ]
     if paths.HELDOUT_DIR.exists():
-        out += [(vid, paths.HELDOUT_DIR / f"{vid}.yaml", paths.HELDOUT_GT_DIR / f"{vid}.yaml")
-                for vid in HELDOUT_IDS if (paths.HELDOUT_DIR / f"{vid}.yaml").exists()]
+        out += [
+            (vid, paths.HELDOUT_DIR / f"{vid}.yaml", paths.HELDOUT_GT_DIR / f"{vid}.yaml")
+            for vid in HELDOUT_IDS
+            if (paths.HELDOUT_DIR / f"{vid}.yaml").exists()
+        ]
     return out
 
 
@@ -180,8 +227,10 @@ def test_spec_files_load_and_plan(vid, spec, truth):
 def test_heldout_targets_are_preregistered_services():
     if not all((paths.HELDOUT_DIR / f"{vid}.yaml").exists() for vid in HELDOUT_IDS):
         pytest.skip("held-out files are private and not present")
-    names = {yaml.safe_load((paths.HELDOUT_DIR / f"{vid}.yaml").read_text())["targets"][0]["name"]
-             for vid in HELDOUT_IDS}
+    names = {
+        yaml.safe_load((paths.HELDOUT_DIR / f"{vid}.yaml").read_text())["targets"][0]["name"]
+        for vid in HELDOUT_IDS
+    }
     assert {"productcatalogservice", "shippingservice"} <= names
 
 

@@ -101,13 +101,13 @@ def set_path(doc: Any, path: str, value: Any) -> list[Op]:
     node = doc
     for i, part in enumerate(parts[:-1]):
         if isinstance(node, list):
-            node = node[int(part)]          # list indexes must already exist
+            node = node[int(part)]  # list indexes must already exist
             continue
         nxt = node.get(part) if isinstance(node, dict) else None
         if nxt is None:
             # Build the rest of the tree in a single add.
             tail: Any = value
-            for seg in reversed(parts[i + 1:]):
+            for seg in reversed(parts[i + 1 :]):
                 tail = {seg: tail}
             return ops + [{"op": "add", "path": pointer(*parts[: i + 1]), "value": tail}]
         node = nxt

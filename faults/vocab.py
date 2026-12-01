@@ -11,14 +11,44 @@ from collections.abc import Iterable
 
 # Short words are matched as whole tokens (so "room" does not match "oom", "latest" does not
 # match "test"); long, distinctive words are matched as substrings.
-TOKEN_WORDS = ("oom", "test", "tests", "testing", "break", "broken", "breaking", "fault",
-               "faults", "faulty", "chaos", "inject", "injected", "injection", "injector", "heldout",
-               "held-out", "ground", "truth", "variant", "verdict-fault")
+TOKEN_WORDS = (
+    "oom",
+    "test",
+    "tests",
+    "testing",
+    "break",
+    "broken",
+    "breaking",
+    "fault",
+    "faults",
+    "faulty",
+    "chaos",
+    "inject",
+    "injected",
+    "injection",
+    "injector",
+    "heldout",
+    "held-out",
+    "ground",
+    "truth",
+    "variant",
+    "verdict-fault",
+)
 # "fault" is token-only: as a substring it would flag "default".
 SUBSTRING_WORDS = ("heldout", "inject", "chaos", "groundtruth", "ground_truth")
 
-FAMILY_NAMES = ("oom", "crashloop_env", "bad_probe", "stuck_rollout", "netpol_cascade", "latency",
-                "configmap_typo", "wrong_selector", "benign_noise", "two_faults")
+FAMILY_NAMES = (
+    "oom",
+    "crashloop_env",
+    "bad_probe",
+    "stuck_rollout",
+    "netpol_cascade",
+    "latency",
+    "configmap_typo",
+    "wrong_selector",
+    "benign_noise",
+    "two_faults",
+)
 
 # Upstream Online Boutique identifiers that legitimately contain a vocabulary word. They are part
 # of the application itself (see productcatalogservice/server.go), not something we added.

@@ -40,7 +40,7 @@ class InjectionError(RuntimeError):
 
 @dataclass(frozen=True)
 class Step:
-    role: str            # "fault" | "distractor"
+    role: str  # "fault" | "distractor"
     component: Component
     target: Target
 
@@ -53,8 +53,15 @@ def default_platform() -> Any:
 
 # ------------------------------------------------------------------------------------ inject
 
-def inject(variant_id: str, run_id: str | None = None, *, platform: Any = None,
-           catalog: Catalog | None = None, runs_dir: Path | None = None) -> InjectionRecord:
+
+def inject(
+    variant_id: str,
+    run_id: str | None = None,
+    *,
+    platform: Any = None,
+    catalog: Catalog | None = None,
+    runs_dir: Path | None = None,
+) -> InjectionRecord:
     platform = platform or default_platform()
     catalog = catalog or load_catalog()
     variant = catalog.variant(variant_id)
@@ -66,8 +73,9 @@ def inject(variant_id: str, run_id: str | None = None, *, platform: Any = None,
         rec = _start_record(platform, variant, run_id, rng)
         records.save(rec, runs_dir)
         steps = _steps(variant, catalog, rng)
-        rec = rec.evolve(chosen_targets=tuple(s.target.to_dict() for s in steps
-                                              if s.role == "fault"))
+        rec = rec.evolve(
+            chosen_targets=tuple(s.target.to_dict() for s in steps if s.role == "fault")
+        )
         decoy = _decoy_when(variant, rng)
         try:
             if decoy == "before":
@@ -88,8 +96,13 @@ def inject(variant_id: str, run_id: str | None = None, *, platform: Any = None,
             raise
         rec = rec.evolve(state="active", injected_at=iso(platform.now()))
         records.save(rec, runs_dir)
-        platform.runlog(run_id, "apply_change", True, int((time.monotonic() - started) * 1000),
-                        "change applied to the cluster")
+        platform.runlog(
+            run_id,
+            "apply_change",
+            True,
+            int((time.monotonic() - started) * 1000),
+            "change applied to the cluster",
+        )
     return rec
 
 
@@ -103,16 +116,26 @@ def _preflight(platform: Any, runs_dir: Path | None) -> None:
         raise InjectionError("cluster is not healthy (make status failed)")
 
 
-def _start_record(platform: Any, variant: Variant, run_id: str, rng: random.Random
-                  ) -> InjectionRecord:
+def _start_record(
+    platform: Any, variant: Variant, run_id: str, rng: random.Random
+) -> InjectionRecord:
     base = platform.git.head()
     branch = f"run/{run_id}"
     worktree = platform.repo / paths.WORKTREE_REL
     platform.git.prepare_worktree(worktree, branch, base)
     return InjectionRecord(
-        run_id=run_id, variant_id=variant.id, family=variant.family, split=variant.split,
-        method=variant.method, state="injecting", created_at=iso(platform.now()), base_sha=base,
-        worktree=str(worktree), branch=branch, onset_delay_s=rng.randint(*variant.onset_delay_s))
+        run_id=run_id,
+        variant_id=variant.id,
+        family=variant.family,
+        split=variant.split,
+        method=variant.method,
+        state="injecting",
+        created_at=iso(platform.now()),
+        base_sha=base,
+        worktree=str(worktree),
+        branch=branch,
+        onset_delay_s=rng.randint(*variant.onset_delay_s),
+    )
 
 
 def _steps(variant: Variant, catalog: Catalog, rng: random.Random) -> list[Step]:
@@ -139,8 +162,10 @@ def _decoy_when(variant: Variant, rng: random.Random) -> str | None:
 
 # ------------------------------------------------------------------------------------ apply
 
-def _apply(platform: Any, rec: InjectionRecord, step: Step, rng: random.Random,
-           runs_dir: Path | None) -> InjectionRecord:
+
+def _apply(
+    platform: Any, rec: InjectionRecord, step: Step, rng: random.Random, runs_dir: Path | None
+) -> InjectionRecord:
     mod = family(step.component.family)
     worktree = Path(rec.worktree)
     tree = ManifestTree(worktree / paths.MANIFESTS_REL)
@@ -155,11 +180,14 @@ def _apply(platform: Any, rec: InjectionRecord, step: Step, rng: random.Random,
     return rec
 
 
-def _snapshot(platform: Any, rec: InjectionRecord, changes: list[Change],
-              runs_dir: Path | None) -> InjectionRecord:
+def _snapshot(
+    platform: Any, rec: InjectionRecord, changes: list[Change], runs_dir: Path | None
+) -> InjectionRecord:
     """Record the live state of every object we are about to touch, once, before touching it."""
-    seen = {s["target"]["kind"] + "/" + s["target"]["namespace"] + "/" + s["target"]["name"]
-            for s in rec.snapshots}
+    seen = {
+        s["target"]["kind"] + "/" + s["target"]["namespace"] + "/" + s["target"]["name"]
+        for s in rec.snapshots
+    }
     new = []
     for ch in changes:
         for tgt in (ch.target, ch.restart):
@@ -183,8 +211,14 @@ def _restart_ops(doc: dict[str, Any], ts: str) -> list[dict[str, Any]]:
     return set_path(doc, path, ts)
 
 
-def _apply_commit(platform: Any, rec: InjectionRecord, step: Step, changes: list[Change],
-                  tree: ManifestTree, rng: random.Random) -> InjectionRecord:
+def _apply_commit(
+    platform: Any,
+    rec: InjectionRecord,
+    step: Step,
+    changes: list[Change],
+    tree: ManifestTree,
+    rng: random.Random,
+) -> InjectionRecord:
     created = []
     for ch in changes:
         if ch.new_object is not None:
@@ -201,45 +235,75 @@ def _apply_commit(platform: Any, rec: InjectionRecord, step: Step, changes: list
     return rec.evolve(commits=rec.commits + (entry,), created=rec.created + tuple(created))
 
 
-def _commit(platform: Any, rec: InjectionRecord, kind: str, context: dict[str, str], role: str,
-            rng: random.Random) -> tuple[str, dict[str, Any]]:
+def _commit(
+    platform: Any,
+    rec: InjectionRecord,
+    kind: str,
+    context: dict[str, str],
+    role: str,
+    rng: random.Random,
+) -> tuple[str, dict[str, Any]]:
     author = pick_author(rng)
     message = render_message(kind, context, rng)
     now = platform.now()
     authored = now - timedelta(minutes=rng.randint(2, 90), seconds=rng.randint(0, 59))
-    sha = platform.git.commit_all(Path(rec.worktree), message, author,
-                                  authored.strftime(GIT_DATE), now.strftime(GIT_DATE))
-    return sha, {"sha": sha, "role": role, "author": author.ident, "message": message,
-                 "ts": iso(now)}
+    sha = platform.git.commit_all(
+        Path(rec.worktree), message, author, authored.strftime(GIT_DATE), now.strftime(GIT_DATE)
+    )
+    return sha, {
+        "sha": sha,
+        "role": role,
+        "author": author.ident,
+        "message": message,
+        "ts": iso(now),
+    }
 
 
-def _apply_drift(platform: Any, rec: InjectionRecord, step: Step,
-                 changes: list[Change]) -> InjectionRecord:
+def _apply_drift(
+    platform: Any, rec: InjectionRecord, step: Step, changes: list[Change]
+) -> InjectionRecord:
     drift, created = [], []
     for ch in changes:
         if ch.new_object is not None:
             platform.kube.create(ch.new_object)
             created.append({"target": _plain_target(ch.target), "role": step.role})
-            drift.append({"role": step.role, "target": _plain_target(ch.target),
-                          "action": "create"})
+            drift.append(
+                {"role": step.role, "target": _plain_target(ch.target), "action": "create"}
+            )
         elif ch.ops:
             platform.kube.patch_json(ch.target, list(ch.ops))
-            drift.append({"role": step.role, "target": _plain_target(ch.target),
-                          "action": "patch", "ops": list(ch.ops)})
+            drift.append(
+                {
+                    "role": step.role,
+                    "target": _plain_target(ch.target),
+                    "action": "patch",
+                    "ops": list(ch.ops),
+                }
+            )
         if ch.restart is not None:
             platform.kube.rollout_restart(ch.restart)
-            drift.append({"role": step.role, "target": _plain_target(ch.restart),
-                          "action": "restart"})
+            drift.append(
+                {"role": step.role, "target": _plain_target(ch.restart), "action": "restart"}
+            )
     return rec.evolve(drift=rec.drift + tuple(drift), created=rec.created + tuple(created))
 
 
-def _decoy(platform: Any, rec: InjectionRecord, steps: list[Step], rng: random.Random,
-           runs_dir: Path | None) -> InjectionRecord:
+def _decoy(
+    platform: Any,
+    rec: InjectionRecord,
+    steps: list[Step],
+    rng: random.Random,
+    runs_dir: Path | None,
+) -> InjectionRecord:
     """A harmless, realistic commit on a service the fault doesn't touch."""
     tree = ManifestTree(Path(rec.worktree) / paths.MANIFESTS_REL)
     touched = {s.target.name for s in steps}
-    candidates = [Target("Deployment", s.target.namespace, n) for s in steps[:1]
-                  for n in _deployment_names(tree) if n not in touched and n not in DECOY_EXCLUDE]
+    candidates = [
+        Target("Deployment", s.target.namespace, n)
+        for s in steps[:1]
+        for n in _deployment_names(tree)
+        if n not in touched and n not in DECOY_EXCLUDE
+    ]
     if not candidates:
         return rec.evolve(warnings=rec.warnings + ("no decoy candidate",))
     target = rng.choice(candidates)
@@ -247,9 +311,16 @@ def _decoy(platform: Any, rec: InjectionRecord, steps: list[Step], rng: random.R
     if kind == "decoy_cpu_request" and not _nudge_cpu_request(tree, target, rng):
         kind = "decoy_comment"
     if kind == "decoy_comment":
-        tree.add_comment(target, rng.choice(("owned by the storefront team",
-                                             "see runbook in the team wiki",
-                                             "ports must match the Service definition")))
+        tree.add_comment(
+            target,
+            rng.choice(
+                (
+                    "owned by the storefront team",
+                    "see runbook in the team wiki",
+                    "ports must match the Service definition",
+                )
+            ),
+        )
     _, entry = _commit(platform, rec, kind, {"svc": target.name}, "decoy", rng)
     platform.sync(Path(rec.worktree))
     rec = rec.evolve(commits=rec.commits + (entry,))
@@ -286,8 +357,14 @@ def _nudge_cpu_request(tree: ManifestTree, target: Target, rng: random.Random) -
 
 # ------------------------------------------------------------------------------------ clear
 
-def clear(run_id: str, *, platform: Any = None, runs_dir: Path | None = None,
-          health_timeout_s: int = HEALTH_TIMEOUT_S) -> None:
+
+def clear(
+    run_id: str,
+    *,
+    platform: Any = None,
+    runs_dir: Path | None = None,
+    health_timeout_s: int = HEALTH_TIMEOUT_S,
+) -> None:
     platform = platform or default_platform()
     with platform.lock():
         rec = records.load(run_id, runs_dir)
@@ -314,8 +391,14 @@ def clear(run_id: str, *, platform: Any = None, runs_dir: Path | None = None,
         healthy = _wait_healthy(platform, health_timeout_s)
         rec = rec.evolve(state="cleared" if healthy else "dirty", cleared_at=iso(platform.now()))
         records.save(rec, runs_dir)
-        platform.runlog(run_id, "restore_baseline", healthy, int((time.monotonic() - started) * 1000),
-                        "cluster returned to baseline" if healthy else "cluster not healthy")
+        elapsed_ms = int((time.monotonic() - started) * 1000)
+        platform.runlog(
+            run_id,
+            "restore_baseline",
+            healthy,
+            elapsed_ms,
+            "cluster returned to baseline" if healthy else "cluster not healthy",
+        )
         if not healthy:
             raise InjectionError(f"cluster not healthy {health_timeout_s}s after clearing")
         platform.git.remove_worktree(worktree, rec.branch)

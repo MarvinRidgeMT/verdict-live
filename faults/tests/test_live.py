@@ -2,7 +2,8 @@
 inject → an expected alert fires within timeout → clear → healthy. Records time-to-alert in
 faults/.runs/time_to_alert.jsonl for the README table.
 
-Run one variant per family:  RUN_LIVE=1 scripts/with-cluster-lock uv run pytest tests/faults/test_live.py
+Run one variant per family:
+    RUN_LIVE=1 uv run pytest faults/tests/test_live.py
 """
 
 from __future__ import annotations
@@ -52,6 +53,17 @@ def test_round_trip(variant_id):
     out = paths.RUNS_DIR / "time_to_alert.jsonl"
     out.parent.mkdir(parents=True, exist_ok=True)
     with out.open("a") as fh:
-        fh.write(json.dumps({"variant": variant_id, "seconds": fired, "alerts": sorted(seen),
-                             "onset_delay_s": rec.onset_delay_s}) + "\n")
-    assert fired is not None, f"none of {v.expected_alerts} fired within {v.timeout_s}s (saw {seen})"
+        fh.write(
+            json.dumps(
+                {
+                    "variant": variant_id,
+                    "seconds": fired,
+                    "alerts": sorted(seen),
+                    "onset_delay_s": rec.onset_delay_s,
+                }
+            )
+            + "\n"
+        )
+    assert fired is not None, (
+        f"none of {v.expected_alerts} fired within {v.timeout_s}s (saw {seen})"
+    )

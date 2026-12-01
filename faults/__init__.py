@@ -21,8 +21,14 @@ from faults.engine import InjectionError, clear, inject
 from faults.model import GroundTruth
 from faults.records import InjectionRecord, active, load
 
-__all__ = ["InjectionError", "InjectionRecord", "active_runs", "clear", "inject",
-           "resolved_ground_truth"]
+__all__ = [
+    "InjectionError",
+    "InjectionRecord",
+    "active_runs",
+    "clear",
+    "inject",
+    "resolved_ground_truth",
+]
 
 
 def active_runs(runs_dir: Path | None = None) -> list[InjectionRecord]:

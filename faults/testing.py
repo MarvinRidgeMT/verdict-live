@@ -1,4 +1,7 @@
-"""Fakes for unit tests: an in-memory cluster, a platform adapter and a real temporary git repo.
+"""Test doubles for the fault suite: an in-memory cluster, a platform adapter and spec builders.
+
+Lives in the package (not in faults/tests/) so test modules can import it under pytest's
+importlib mode. Nothing here touches a real cluster.
 
 FakePlatform.sync() behaves like P1's server-side apply: every object in the worktree's
 platform/manifests replaces the live object of the same kind/namespace/name and gets the
@@ -18,27 +21,14 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-import pytest
 import yaml
 
+from faults.catalog import Catalog, load_catalog
 from faults.gitrepo import Git
-from faults.model import Target
+from faults.model import Target, Variant, parse_variant
 from faults.ops import apply_ops
 
-FIXTURE_MANIFESTS = Path(__file__).parent / "fixtures" / "manifests"
-
-
-def pytest_configure(config: pytest.Config) -> None:
-    config.addinivalue_line("markers", "live: needs the kind-verdict cluster (RUN_LIVE=1)")
-
-
-def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    if os.environ.get("RUN_LIVE") == "1":
-        return
-    skip = pytest.mark.skip(reason="live test; set RUN_LIVE=1 with the cluster up")
-    for item in items:
-        if "live" in item.keywords:
-            item.add_marker(skip)
+FIXTURE_MANIFESTS = Path(__file__).parent / "tests" / "fixtures" / "manifests"
 
 
 def _ref(kind: str, ns: str, name: str) -> str:
@@ -52,8 +42,9 @@ class FakeKube:
 
     def put(self, doc: dict[str, Any]) -> None:
         meta = doc["metadata"]
-        self.objects[_ref(doc["kind"], meta.get("namespace", "boutique"), meta["name"])] = \
+        self.objects[_ref(doc["kind"], meta.get("namespace", "boutique"), meta["name"])] = (
             copy.deepcopy(doc)
+        )
 
     def get(self, target: Target) -> dict[str, Any] | None:
         obj = self.objects.get(target.ref)
@@ -82,7 +73,8 @@ class FakeKube:
         self.calls.append(("restart", target.ref))
         tmpl = self.objects[target.ref]["spec"]["template"]
         tmpl.setdefault("metadata", {}).setdefault("annotations", {})[
-            "kubectl.kubernetes.io/restartedAt"] = "2026-11-30T12:00:00Z"
+            "kubectl.kubernetes.io/restartedAt"
+        ] = "2026-11-30T12:00:00Z"
 
 
 class FakePlatform:
@@ -97,7 +89,6 @@ class FakePlatform:
         self.runlogs: list[dict[str, Any]] = []
         self.lock_depth = 0
         self._now = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
-        self._ids = 0
 
     @contextlib.contextmanager
     def lock(self) -> Iterator[None]:
@@ -125,8 +116,15 @@ class FakePlatform:
                 self.kube.put(doc)
         return True
 
+    def baseline(self) -> FakePlatform:
+        """Bring the fake cluster to the Git state, as `make cluster-up` would."""
+        self.lock_depth += 1
+        self.sync(self.repo)
+        self.lock_depth -= 1
+        self.syncs.clear()
+        return self
+
     def new_run_id(self) -> str:
-        self._ids += 1
         return f"run-{self.rng.getrandbits(48):012x}"
 
     def runlog(self, run_id: str, tool: str, ok: bool, latency_ms: int, summary: str) -> None:
@@ -142,15 +140,20 @@ class FakePlatform:
 
 
 def _git(repo: Path, *args: str) -> str:
-    env = {**os.environ, "GIT_AUTHOR_NAME": "Setup", "GIT_AUTHOR_EMAIL": "setup@shop.example.com",
-           "GIT_COMMITTER_NAME": "Setup", "GIT_COMMITTER_EMAIL": "setup@shop.example.com"}
-    return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True,
-                          env=env).stdout.strip()
+    env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "Setup",
+        "GIT_AUTHOR_EMAIL": "setup@shop.example.com",
+        "GIT_COMMITTER_NAME": "Setup",
+        "GIT_COMMITTER_EMAIL": "setup@shop.example.com",
+    }
+    return subprocess.run(
+        ["git", *args], cwd=repo, check=True, capture_output=True, text=True, env=env
+    ).stdout.strip()
 
 
-@pytest.fixture
-def repo(tmp_path: Path) -> Path:
-    root = tmp_path / "repo"
+def make_repo(root: Path) -> Path:
+    """A throwaway git repo holding the fixture manifests under platform/manifests."""
     shutil.copytree(FIXTURE_MANIFESTS, root / "platform" / "manifests")
     (root / ".gitignore").write_text(".worktrees/\n")
     _git(root, "init", "-q", "-b", "main")
@@ -159,22 +162,44 @@ def repo(tmp_path: Path) -> Path:
     return root
 
 
-@pytest.fixture
-def platform(repo: Path) -> FakePlatform:
-    fp = FakePlatform(repo)
-    # Bring the fake cluster to the baseline state, as `make cluster-up` would.
-    fp.lock_depth += 1
-    fp.sync(repo)
-    fp.lock_depth -= 1
-    fp.syncs.clear()
-    return fp
-
-
-@pytest.fixture
-def runs_dir(tmp_path: Path) -> Path:
-    return tmp_path / "runs"
-
-
 def git_log(repo: Path, rev: str) -> list[dict[str, str]]:
     out = _git(repo, "log", "--format=%H%x1f%an <%ae>%x1f%s", rev)
-    return [dict(zip(("sha", "author", "message"), line.split("\x1f"))) for line in out.splitlines()]
+    keys = ("sha", "author", "message")
+    return [dict(zip(keys, line.split("\x1f"), strict=True)) for line in out.splitlines()]
+
+
+def variant(**overrides: Any) -> Variant:
+    raw: dict[str, Any] = {
+        "id": "v-sample",
+        "family": "oom",
+        "split": "train",
+        "method": "commit",
+        "targets": [
+            {
+                "kind": "Deployment",
+                "namespace": "boutique",
+                "name": "cartservice",
+                "container": "server",
+            }
+        ],
+        "params": {"memory_limit": "48Mi"},
+        "onset_delay_s": [0, 0],
+        "decoy_commit": False,
+        "distractor": None,
+        "expected_alerts": ["ContainerOOMKilled"],
+        "timeout_s": 600,
+    }
+    raw.update(overrides)
+    return parse_variant(raw, "sample")
+
+
+def catalog_with(*variants: Variant) -> Catalog:
+    base = load_catalog(include_heldout=False)
+    return Catalog(
+        causes=base.causes,
+        causes_version=base.causes_version,
+        fix_classes=base.fix_classes,
+        stories=base.stories,
+        variants={v.id: v for v in variants},
+        ground_truth={},
+    )

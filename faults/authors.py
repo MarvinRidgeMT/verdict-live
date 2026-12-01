@@ -1,6 +1,6 @@
 """Realistic authors and commit messages. One is picked at random per run.
 
-Every template is rendered for every service in tests/faults/test_leak.py and must be free of the
+Every template is rendered for every service in faults/tests/test_leak.py and must be free of the
 fault vocabulary (see faults/vocab.py).
 """
 

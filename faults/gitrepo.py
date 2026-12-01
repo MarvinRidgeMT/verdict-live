@@ -23,8 +23,14 @@ class Git:
         self.repo = Path(repo)
 
     def run(self, *args: str, cwd: Path | None = None, env: dict[str, str] | None = None) -> str:
-        proc = subprocess.run(["git", *args], cwd=cwd or self.repo, capture_output=True,
-                              text=True, env={**os.environ, **(env or {})}, timeout=60)
+        proc = subprocess.run(
+            ["git", *args],
+            cwd=cwd or self.repo,
+            capture_output=True,
+            text=True,
+            env={**os.environ, **(env or {})},
+            timeout=60,
+        )
         if proc.returncode != 0:
             raise GitError(f"git {' '.join(args[:2])} failed: {proc.stderr.strip()}")
         return proc.stdout.strip()
@@ -50,12 +56,18 @@ class Git:
         if self.run("branch", "--list", branch):
             self.run("branch", "-D", branch)
 
-    def commit_all(self, worktree: Path, message: str, author: Author, author_date: str,
-                   commit_date: str) -> str:
+    def commit_all(
+        self, worktree: Path, message: str, author: Author, author_date: str, commit_date: str
+    ) -> str:
         self.run("add", "-A", cwd=worktree)
-        env = {"GIT_AUTHOR_NAME": author.name, "GIT_AUTHOR_EMAIL": author.email,
-               "GIT_COMMITTER_NAME": author.name, "GIT_COMMITTER_EMAIL": author.email,
-               "GIT_AUTHOR_DATE": author_date, "GIT_COMMITTER_DATE": commit_date}
+        env = {
+            "GIT_AUTHOR_NAME": author.name,
+            "GIT_AUTHOR_EMAIL": author.email,
+            "GIT_COMMITTER_NAME": author.name,
+            "GIT_COMMITTER_EMAIL": author.email,
+            "GIT_AUTHOR_DATE": author_date,
+            "GIT_COMMITTER_DATE": commit_date,
+        }
         self.run("commit", "-q", "--no-verify", "-m", message, cwd=worktree, env=env)
         return self.head(cwd=worktree)
 

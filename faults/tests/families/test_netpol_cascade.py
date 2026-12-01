@@ -13,34 +13,56 @@ from faults.families import netpol_cascade as fam
 from faults.manifests import ManifestTree
 from faults.model import Component, Target, parse_ground_truth, parse_variant
 from faults.ops import applied
+from faults.testing import FIXTURE_MANIFESTS, catalog_with, variant
 from faults.validate import validate
 from faults.vocab import find_leaks
-from tests.faults.conftest import FIXTURE_MANIFESTS
-from tests.faults.helpers import catalog_with, variant
 
 NS = "boutique"
-SERVICES = ("adservice", "cartservice", "checkoutservice", "currencyservice", "emailservice",
-            "frontend", "paymentservice", "productcatalogservice", "recommendationservice",
-            "redis-cart", "shippingservice")
+SERVICES = (
+    "adservice",
+    "cartservice",
+    "checkoutservice",
+    "currencyservice",
+    "emailservice",
+    "frontend",
+    "paymentservice",
+    "productcatalogservice",
+    "recommendationservice",
+    "redis-cart",
+    "shippingservice",
+)
 REDIS_POLICY = Target("NetworkPolicy", NS, "redis-cart")
 REDIS_DEP = Target("Deployment", NS, "redis-cart")
 CURRENCY_POLICY = Target("NetworkPolicy", NS, "currencyservice")
 CURRENCY_DEP = Target("Deployment", NS, "currencyservice")
-REDIS_PARAMS = {"pod_selector": {"app": "redis-cart"}, "allow_from": [{"app": "cart"}],
-                "ports": [6379]}
-CURRENCY_PARAMS = {"pod_selector": {"app": "currencyservice"},
-                   "allow_from": [{"app": "checkoutservice"}], "ports": [7000]}
+REDIS_PARAMS = {
+    "pod_selector": {"app": "redis-cart"},
+    "allow_from": [{"app": "cart"}],
+    "ports": [6379],
+}
+CURRENCY_PARAMS = {
+    "pod_selector": {"app": "currencyservice"},
+    "allow_from": [{"app": "checkoutservice"}],
+    "ports": [7000],
+}
 
 # Upstream network-policies component (kustomize/components/network-policies), cartservice.
 UPSTREAM_CART_POLICY = {
-    "apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
+    "apiVersion": "networking.k8s.io/v1",
+    "kind": "NetworkPolicy",
     "metadata": {"name": "cartservice", "namespace": NS},
     "spec": {
         "podSelector": {"matchLabels": {"app": "cartservice"}},
         "policyTypes": ["Ingress", "Egress"],
-        "ingress": [{"from": [{"podSelector": {"matchLabels": {"app": "frontend"}}},
-                              {"podSelector": {"matchLabels": {"app": "checkoutservice"}}}],
-                     "ports": [{"port": 7070, "protocol": "TCP"}]}],
+        "ingress": [
+            {
+                "from": [
+                    {"podSelector": {"matchLabels": {"app": "frontend"}}},
+                    {"podSelector": {"matchLabels": {"app": "checkoutservice"}}},
+                ],
+                "ports": [{"port": 7070, "protocol": "TCP"}],
+            }
+        ],
         "egress": [{}],
     },
 }
@@ -51,41 +73,58 @@ def _component(params, target, method="commit") -> Component:
 
 
 def _netpol_variant(**overrides):
-    raw = {"family": "netpol_cascade",
-           "targets": [{"kind": "NetworkPolicy", "namespace": NS, "name": "redis-cart"}],
-           "params": REDIS_PARAMS, "expected_alerts": ["HighErrorRate"]}
+    raw = {
+        "family": "netpol_cascade",
+        "targets": [{"kind": "NetworkPolicy", "namespace": NS, "name": "redis-cart"}],
+        "params": REDIS_PARAMS,
+        "expected_alerts": ["HighErrorRate"],
+    }
     raw.update(overrides)
     return variant(**raw)
 
 
 # ------------------------------------------------------------------------------------ plan
 
+
 def test_plan_creates_policy_when_absent():
     tree = ManifestTree(FIXTURE_MANIFESTS)
     [ch] = fam.plan(_component(REDIS_PARAMS, REDIS_POLICY), REDIS_POLICY, tree.get)
     assert ch.ops == () and ch.change_kind == "netpol_tighten"
     assert ch.context == {"svc": "redis-cart"}
-    assert ch.restart == REDIS_DEP            # guarded pods are rolled to drop old connections
+    assert ch.restart == REDIS_DEP  # guarded pods are rolled to drop old connections
     doc = ch.new_object
     assert doc["apiVersion"] == "networking.k8s.io/v1" and doc["kind"] == "NetworkPolicy"
-    assert doc["metadata"] == {"name": "redis-cart", "namespace": NS}     # no labels/annotations
+    assert doc["metadata"] == {"name": "redis-cart", "namespace": NS}  # no labels/annotations
     assert doc["spec"] == {
         "podSelector": {"matchLabels": {"app": "redis-cart"}},
         "policyTypes": ["Ingress"],
-        "ingress": [{"from": [{"podSelector": {"matchLabels": {"app": "cart"}}}],
-                     "ports": [{"protocol": "TCP", "port": 6379}]}],
+        "ingress": [
+            {
+                "from": [{"podSelector": {"matchLabels": {"app": "cart"}}}],
+                "ports": [{"protocol": "TCP", "port": 6379}],
+            }
+        ],
     }
 
 
 def test_plan_lists_every_caller_in_one_rule():
-    params = {"pod_selector": {"app": "productcatalogservice"},
-              "allow_from": [{"app": "frontend"}, {"app": "checkoutservice"},
-                             {"app": "recommendationservice"}], "ports": [3555]}
+    params = {
+        "pod_selector": {"app": "productcatalogservice"},
+        "allow_from": [
+            {"app": "frontend"},
+            {"app": "checkoutservice"},
+            {"app": "recommendationservice"},
+        ],
+        "ports": [3555],
+    }
     t = Target("NetworkPolicy", NS, "productcatalogservice")
     [ch] = fam.plan(_component(params, t), t, ManifestTree(FIXTURE_MANIFESTS).get)
     [rule] = ch.new_object["spec"]["ingress"]
-    assert [f["podSelector"]["matchLabels"]["app"] for f in rule["from"]] == \
-        ["frontend", "checkoutservice", "recommendationservice"]
+    assert [f["podSelector"]["matchLabels"]["app"] for f in rule["from"]] == [
+        "frontend",
+        "checkoutservice",
+        "recommendationservice",
+    ]
     assert rule["ports"] == [{"protocol": "TCP", "port": 3555}]
 
 
@@ -96,56 +135,71 @@ def test_plan_replaces_spec_of_existing_upstream_policy():
     def getdoc(t):
         return copy.deepcopy(UPSTREAM_CART_POLICY) if t == target else tree.get(t)
 
-    params = {"pod_selector": {"app": "cartservice"}, "allow_from": [{"app": "frontend"}],
-              "ports": [7070]}
+    params = {
+        "pod_selector": {"app": "cartservice"},
+        "allow_from": [{"app": "frontend"}],
+        "ports": [7070],
+    }
     [ch] = fam.plan(_component(params, target), target, getdoc)
     assert ch.new_object is None
     assert [op["path"] for op in ch.ops] == ["/spec"] and ch.ops[0]["op"] == "replace"
     after = applied(UPSTREAM_CART_POLICY, list(ch.ops))
     assert after["metadata"] == UPSTREAM_CART_POLICY["metadata"]
-    assert after["spec"]["egress"] == [{}]                      # egress untouched
+    assert after["spec"]["egress"] == [{}]  # egress untouched
     assert after["spec"]["policyTypes"] == ["Ingress", "Egress"]
-    assert after["spec"]["ingress"] == [{
-        "from": [{"podSelector": {"matchLabels": {"app": "frontend"}}}],
-        "ports": [{"protocol": "TCP", "port": 7070}]}]
+    assert after["spec"]["ingress"] == [
+        {
+            "from": [{"podSelector": {"matchLabels": {"app": "frontend"}}}],
+            "ports": [{"protocol": "TCP", "port": 7070}],
+        }
+    ]
     assert ch.restart == Target("Deployment", NS, "cartservice")
 
 
 def test_plan_existing_policy_already_matching_is_a_noop():
     target = Target("NetworkPolicy", NS, "cartservice")
-    params = {"pod_selector": {"app": "cartservice"},
-              "allow_from": [{"app": "frontend"}, {"app": "checkoutservice"}], "ports": [7070]}
+    params = {
+        "pod_selector": {"app": "cartservice"},
+        "allow_from": [{"app": "frontend"}, {"app": "checkoutservice"}],
+        "ports": [7070],
+    }
     current = copy.deepcopy(UPSTREAM_CART_POLICY)
     current["spec"]["ingress"][0]["ports"] = [{"protocol": "TCP", "port": 7070}]
-    [ch] = fam.plan(_component(params, target), target,
-                    lambda t: copy.deepcopy(current) if t == target else None)
+    [ch] = fam.plan(
+        _component(params, target),
+        target,
+        lambda t: copy.deepcopy(current) if t == target else None,
+    )
     assert ch.ops == () and ch.new_object is None and ch.restart is None
 
 
 def test_plan_skips_restart_when_no_matching_deployment():
     t = Target("NetworkPolicy", NS, "allow-to-legacy")
-    params = {"pod_selector": {"app": "legacy"}, "allow_from": [{"app": "frontend"}],
-              "ports": [80]}
+    params = {"pod_selector": {"app": "legacy"}, "allow_from": [{"app": "frontend"}], "ports": [80]}
     [ch] = fam.plan(_component(params, t), t, ManifestTree(FIXTURE_MANIFESTS).get)
     assert ch.restart is None and ch.new_object is not None
 
 
 # ------------------------------------------------------------------------------ check_params
 
-@pytest.mark.parametrize("params,targets,needle", [
-    (REDIS_PARAMS, (REDIS_DEP,), "NetworkPolicy"),
-    (REDIS_PARAMS, (REDIS_POLICY, CURRENCY_POLICY), "exactly one"),
-    ({**REDIS_PARAMS, "pod_selector": {}}, (REDIS_POLICY,), "pod_selector"),
-    ({**REDIS_PARAMS, "pod_selector": "redis-cart"}, (REDIS_POLICY,), "pod_selector"),
-    ({**REDIS_PARAMS, "allow_from": []}, (REDIS_POLICY,), "allow_from"),
-    ({**REDIS_PARAMS, "allow_from": ["cartservice"]}, (REDIS_POLICY,), "allow_from"),
-    ({**REDIS_PARAMS, "ports": []}, (REDIS_POLICY,), "ports"),
-    ({**REDIS_PARAMS, "ports": ["6379"]}, (REDIS_POLICY,), "ports"),
-    ({**REDIS_PARAMS, "ports": [70000]}, (REDIS_POLICY,), "ports"),
-    ({**REDIS_PARAMS, "ports": [True]}, (REDIS_POLICY,), "ports"),
-    ({**REDIS_PARAMS, "egress": []}, (REDIS_POLICY,), "unknown params"),
-    ({"allow_from": [{"app": "x"}], "ports": [1]}, (REDIS_POLICY,), "pod_selector"),
-])
+
+@pytest.mark.parametrize(
+    "params,targets,needle",
+    [
+        (REDIS_PARAMS, (REDIS_DEP,), "NetworkPolicy"),
+        (REDIS_PARAMS, (REDIS_POLICY, CURRENCY_POLICY), "exactly one"),
+        ({**REDIS_PARAMS, "pod_selector": {}}, (REDIS_POLICY,), "pod_selector"),
+        ({**REDIS_PARAMS, "pod_selector": "redis-cart"}, (REDIS_POLICY,), "pod_selector"),
+        ({**REDIS_PARAMS, "allow_from": []}, (REDIS_POLICY,), "allow_from"),
+        ({**REDIS_PARAMS, "allow_from": ["cartservice"]}, (REDIS_POLICY,), "allow_from"),
+        ({**REDIS_PARAMS, "ports": []}, (REDIS_POLICY,), "ports"),
+        ({**REDIS_PARAMS, "ports": ["6379"]}, (REDIS_POLICY,), "ports"),
+        ({**REDIS_PARAMS, "ports": [70000]}, (REDIS_POLICY,), "ports"),
+        ({**REDIS_PARAMS, "ports": [True]}, (REDIS_POLICY,), "ports"),
+        ({**REDIS_PARAMS, "egress": []}, (REDIS_POLICY,), "unknown params"),
+        ({"allow_from": [{"app": "x"}], "ports": [1]}, (REDIS_POLICY,), "pod_selector"),
+    ],
+)
 def test_check_params_rejects_bad_params(params, targets, needle):
     problems = fam.check_params(params, targets)
     assert any(needle in p for p in problems), problems
@@ -159,6 +213,7 @@ def test_check_params_accepts_good_params():
 
 # ---------------------------------------------------------------------------------- engine
 
+
 def test_commit_creates_policy_then_clear_deletes_it(platform, runs_dir):
     v = _netpol_variant(method="commit")
     baseline_dep = platform.kube.get(REDIS_DEP)
@@ -168,14 +223,14 @@ def test_commit_creates_policy_then_clear_deletes_it(platform, runs_dir):
     live = platform.kube.get(REDIS_POLICY)
     assert live is not None
     assert live["spec"]["ingress"][0]["from"] == [{"podSelector": {"matchLabels": {"app": "cart"}}}]
-    assert live["metadata"]["annotations"].keys() == {"verdict/commit"}   # only the sync stamp
+    assert live["metadata"]["annotations"].keys() == {"verdict/commit"}  # only the sync stamp
     dep_tmpl = platform.kube.get(REDIS_DEP)["spec"]["template"]
     assert "kubectl.kubernetes.io/restartedAt" in dep_tmpl["metadata"]["annotations"]
     [entry] = rec.commits
     assert find_leaks(entry["message"], [v.id, "networkpolicy_blocks_dependency"]) == []
     assert "redis-cart" in entry["message"]
     wt = Path(rec.worktree) / paths.MANIFESTS_REL
-    assert ManifestTree(wt).get(REDIS_POLICY) is not None                # in Git
+    assert ManifestTree(wt).get(REDIS_POLICY) is not None  # in Git
 
     clear(rec.run_id, platform=platform, runs_dir=runs_dir)
     assert platform.kube.get(REDIS_POLICY) is None
@@ -183,9 +238,11 @@ def test_commit_creates_policy_then_clear_deletes_it(platform, runs_dir):
 
 
 def test_drift_creates_policy_without_commit_then_clear(platform, runs_dir):
-    v = _netpol_variant(method="drift", params=CURRENCY_PARAMS,
-                        targets=[{"kind": "NetworkPolicy", "namespace": NS,
-                                  "name": "currencyservice"}])
+    v = _netpol_variant(
+        method="drift",
+        params=CURRENCY_PARAMS,
+        targets=[{"kind": "NetworkPolicy", "namespace": NS, "name": "currencyservice"}],
+    )
     baseline_dep = platform.kube.get(CURRENCY_DEP)
     rec = inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
 
@@ -203,10 +260,15 @@ def test_drift_creates_policy_without_commit_then_clear(platform, runs_dir):
 def test_drift_replaces_existing_policy_and_clear_restores_it(platform, runs_dir):
     platform.kube.put(UPSTREAM_CART_POLICY)
     target = Target("NetworkPolicy", NS, "cartservice")
-    v = _netpol_variant(method="drift",
-                        targets=[{"kind": "NetworkPolicy", "namespace": NS, "name": "cartservice"}],
-                        params={"pod_selector": {"app": "cartservice"},
-                                "allow_from": [{"app": "frontend"}], "ports": [7070]})
+    v = _netpol_variant(
+        method="drift",
+        targets=[{"kind": "NetworkPolicy", "namespace": NS, "name": "cartservice"}],
+        params={
+            "pod_selector": {"app": "cartservice"},
+            "allow_from": [{"app": "frontend"}],
+            "ports": [7070],
+        },
+    )
     rec = inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
     assert [c[0] for c in platform.kube.calls] == ["patch", "restart"]
     live = platform.kube.get(target)
@@ -217,6 +279,7 @@ def test_drift_replaces_existing_policy_and_clear_restores_it(platform, runs_dir
 
 
 # ---------------------------------------------------------------------------------- leaks
+
 
 def test_messages_are_clean_for_every_service():
     for templates in fam.MESSAGES.values():
@@ -229,9 +292,11 @@ def test_messages_are_clean_for_every_service():
 
 # ---------------------------------------------------------------------------------- specs
 
+
 def _my_spec_files() -> list[tuple[Path, Path]]:
-    out = [(p, paths.GROUND_TRUTH_DIR / p.name)
-           for p in sorted(paths.TRAIN_DIR.glob("netpol-*.yaml"))]
+    out = [
+        (p, paths.GROUND_TRUTH_DIR / p.name) for p in sorted(paths.TRAIN_DIR.glob("netpol-*.yaml"))
+    ]
     for p in sorted(paths.HELDOUT_DIR.glob("hx-*.yaml")):
         if yaml.safe_load(p.read_text()).get("family") == "netpol_cascade":
             out.append((p, paths.HELDOUT_GT_DIR / p.name))

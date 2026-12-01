@@ -6,9 +6,9 @@ from __future__ import annotations
 import copy
 
 from faults.catalog import load_catalog
+from faults.families import available
 from faults.model import parse_ground_truth
 from faults.validate import _check_truth, validate
-from faults.families import available
 
 
 def test_suite_validates():
@@ -17,7 +17,7 @@ def test_suite_validates():
 
 
 def test_suite_validates_against_fixture_manifests():
-    from tests.faults.conftest import FIXTURE_MANIFESTS
+    from faults.testing import FIXTURE_MANIFESTS
 
     problems = validate(manifests=FIXTURE_MANIFESTS)
     assert problems == [], "\n".join(problems)

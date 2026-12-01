@@ -20,7 +20,7 @@ def test_hash_file_has_per_file_lines_and_all(tmp_path):
     total = heldout.write_hash_file(src, out)
     lines = out.read_text().splitlines()
     assert lines[-1] == f"{total}  ALL" and len(lines) == 4
-    assert heldout.listed_spec_count(out) == 2          # ground truth not counted as a spec
+    assert heldout.listed_spec_count(out) == 2  # ground truth not counted as a spec
 
 
 def test_heldout_hash_names_are_opaque(tmp_path):
@@ -46,10 +46,10 @@ def test_reveal_fails_loudly_on_any_change(tmp_path):
     src, out = tmp_path / "heldout", tmp_path / "h.sha256"
     _make(src)
     heldout.write_hash_file(src, out)
-    (src / "hx-3d4e5f.yaml").write_text("id: hx-3d4e5f\nfamily: oom\n")      # edited after hash
+    (src / "hx-3d4e5f.yaml").write_text("id: hx-3d4e5f\nfamily: oom\n")  # edited after hash
     with pytest.raises(heldout.HeldoutError, match="MISMATCH"):
         heldout.reveal(src, out, tmp_path / "s", tmp_path / "g")
-    (src / "hx-3d4e5f.yaml").unlink()                                        # or removed
+    (src / "hx-3d4e5f.yaml").unlink()  # or removed
     with pytest.raises(heldout.HeldoutError, match="missing"):
         heldout.verify(src, out)
 

@@ -80,8 +80,9 @@ def check_params(params: dict[str, Any], targets: tuple[Target, ...]) -> list[st
     return problems
 
 
-def _resulting_selector(current: dict[str, str], mode: str, selector: dict[str, str]
-                        ) -> dict[str, str]:
+def _resulting_selector(
+    current: dict[str, str], mode: str, selector: dict[str, str]
+) -> dict[str, str]:
     return {**current, **selector} if mode == "add" else dict(selector)
 
 
@@ -115,6 +116,11 @@ def plan(component: Component, target: Target, getdoc: GetDoc) -> list[Change]:
     if labels is not None and all(labels.get(k) == v for k, v in new.items()):
         raise PlanError(f"selector {new} still matches the {target.name} pods")
     rendered = ",".join(f"{k}={v}" for k, v in new.items())
-    return [Change(target=target, ops=tuple(_ops(doc, mode, selector)),
-                   change_kind="selector_change",
-                   context={"svc": target.name, "selector": rendered})]
+    return [
+        Change(
+            target=target,
+            ops=tuple(_ops(doc, mode, selector)),
+            change_kind="selector_change",
+            context={"svc": target.name, "selector": rendered},
+        )
+    ]

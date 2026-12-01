@@ -17,9 +17,18 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from faults.families._common import (Change, GetDoc, PlanError, check_quantity, container,
-                                     container_path, deployment_targets, env_index, need_doc,
-                                     resource_ops)
+from faults.families._common import (
+    Change,
+    GetDoc,
+    PlanError,
+    check_quantity,
+    container,
+    container_path,
+    deployment_targets,
+    env_index,
+    need_doc,
+    resource_ops,
+)
 from faults.model import Component, Target
 from faults.ops import Op, parse_quantity, set_path
 
@@ -75,8 +84,10 @@ def _check_delay(params: dict[str, Any], targets: tuple[Target, ...], problems: 
         if go_duration_seconds(params["value"]) <= 0:
             problems.append("params.value must be a positive duration")
     except (KeyError, ValueError):
-        problems.append("params.value must be a Go duration such as '400ms' "
-                        "(an unparsable value crashes the service instead)")
+        problems.append(
+            "params.value must be a Go duration such as '400ms' "
+            "(an unparsable value crashes the service instead)"
+        )
     bad = sorted({t.name for t in targets} - set(DELAY_SERVICES))
     if bad:
         problems.append(f"{DELAY_ENV} is only read by {list(DELAY_SERVICES)}; got {bad}")
@@ -121,8 +132,13 @@ def delay_env_ops(doc: dict[str, Any], cname: str | None, value: str) -> list[Op
     if current.get("value") == value and "valueFrom" not in current:
         raise PlanError(f"{DELAY_ENV} is already {value!r}")
     if "valueFrom" in current:
-        return [{"op": "replace", "path": container_path(doc, cname, "env", idx),
-                 "value": {"name": DELAY_ENV, "value": value}}]
+        return [
+            {
+                "op": "replace",
+                "path": container_path(doc, cname, "env", idx),
+                "value": {"name": DELAY_ENV, "value": value},
+            }
+        ]
     return set_path(doc, container_path(doc, cname, "env", idx, "value"), value)
 
 
@@ -148,6 +164,11 @@ def plan(component: Component, target: Target, getdoc: GetDoc) -> list[Change]:
         kind = "cpu_down"
     else:
         raise PlanError(f"unknown mode {params.get('mode')!r}")
-    return [Change(target=target, ops=tuple(ops), change_kind=kind,
-                   context={"svc": target.name, "value": value})]
-
+    return [
+        Change(
+            target=target,
+            ops=tuple(ops),
+            change_kind=kind,
+            context={"svc": target.name, "value": value},
+        )
+    ]

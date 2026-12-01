@@ -1,6 +1,5 @@
-# Fault suite make targets. The top-level Makefile (P0) includes this file:
+# Fault suite make targets, included from the top-level Makefile:
 #   include faults/faults.mk
-# Until then: make -f faults/faults.mk <target>
 
 FAULTS_PY ?= uv run python
 # inject/clear take the cluster lock themselves (faults/platform.py); don't wrap them in
@@ -16,7 +15,7 @@ faults-validate: ## Schema-check every variant, ground truth, label and k8s.af r
 	$(FAULTS_PY) -m faults validate $(if $(MANIFESTS),--manifests $(MANIFESTS))
 
 faults-test: ## Unit tests for the fault suite (no cluster needed)
-	$(FAULTS_PY) -m pytest tests/faults -q
+	$(FAULTS_PY) -m pytest faults -q
 
 faults-inject: ## Inject a variant (ID=...); prints only the opaque run id
 	$(FAULTS_PY) -m faults inject $(ID)

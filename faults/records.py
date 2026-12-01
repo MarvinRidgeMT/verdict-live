@@ -6,7 +6,7 @@ This is the only place that links an opaque run id to a variant id.
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -31,11 +31,11 @@ class InjectionRecord:
     injected_at: str | None = None
     cleared_at: str | None = None
     final_sha: str | None = None
-    chosen_targets: tuple[dict[str, Any], ...] = ()   # one per fault component, in order
-    commits: tuple[dict[str, Any], ...] = ()          # {sha, role, author, message, ts}
-    drift: tuple[dict[str, Any], ...] = ()            # {role, target, action}
-    created: tuple[dict[str, Any], ...] = ()          # objects that didn't exist at base
-    snapshots: tuple[dict[str, Any], ...] = ()        # {target, object|None} before first change
+    chosen_targets: tuple[dict[str, Any], ...] = ()  # one per fault component, in order
+    commits: tuple[dict[str, Any], ...] = ()  # {sha, role, author, message, ts}
+    drift: tuple[dict[str, Any], ...] = ()  # {role, target, action}
+    created: tuple[dict[str, Any], ...] = ()  # objects that didn't exist at base
+    snapshots: tuple[dict[str, Any], ...] = ()  # {target, object|None} before first change
     warnings: tuple[str, ...] = ()
 
     def evolve(self, **changes: Any) -> InjectionRecord:

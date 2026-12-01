@@ -103,8 +103,10 @@ def _check_counts(cat: Catalog) -> list[str]:
     if not cat.heldout_present:
         listed = heldout.listed_spec_count()
         if listed < MIN_HELDOUT * len(FAMILY_IDS):
-            p.append(f"heldout.sha256 lists {listed} held-out specs "
-                     f"(need >= {MIN_HELDOUT * len(FAMILY_IDS)})")
+            p.append(
+                f"heldout.sha256 lists {listed} held-out specs "
+                f"(need >= {MIN_HELDOUT * len(FAMILY_IDS)})"
+            )
     orphans = set(cat.ground_truth) - set(cat.variants)
     p += [f"ground truth {o!r} has no variant" for o in sorted(orphans)]
     return p

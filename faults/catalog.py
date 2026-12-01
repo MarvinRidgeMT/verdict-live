@@ -34,9 +34,14 @@ class Catalog:
         return self.variants[variant_id]
 
     def select(self, split: str | None = None, family: str | None = None) -> list[Variant]:
-        return sorted((v for v in self.variants.values()
-                       if (split is None or v.split == split)
-                       and (family is None or v.family == family)), key=lambda v: v.id)
+        return sorted(
+            (
+                v
+                for v in self.variants.values()
+                if (split is None or v.split == split) and (family is None or v.family == family)
+            ),
+            key=lambda v: v.id,
+        )
 
 
 def _spec_files(directory: Path) -> list[Path]:
@@ -45,8 +50,10 @@ def _spec_files(directory: Path) -> list[Path]:
 
 def heldout_spec_dirs() -> list[tuple[Path, Path]]:
     """(spec dir, ground-truth dir) pairs that may hold held-out files."""
-    return [(paths.HELDOUT_DIR, paths.HELDOUT_GT_DIR),
-            (paths.REVEALED_HELDOUT_DIR, paths.GROUND_TRUTH_DIR)]
+    return [
+        (paths.HELDOUT_DIR, paths.HELDOUT_GT_DIR),
+        (paths.REVEALED_HELDOUT_DIR, paths.GROUND_TRUTH_DIR),
+    ]
 
 
 def load_catalog(include_heldout: bool = True) -> Catalog:
@@ -96,4 +103,8 @@ def load_catalog(include_heldout: bool = True) -> Catalog:
         causes_version=str(causes_doc["version"]),
         fix_classes={f["class"]: f for f in causes_doc["fix_classes"]},
         stories={s["id"]: s for s in stories_doc["stories"]},
-        variants=variants, ground_truth=truths, errors=errors, heldout_present=heldout_present)
+        variants=variants,
+        ground_truth=truths,
+        errors=errors,
+        heldout_present=heldout_present,
+    )

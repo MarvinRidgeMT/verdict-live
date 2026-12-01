@@ -18,8 +18,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from faults.families._common import (Change, GetDoc, PlanError, check_quantity, container,
-                                     deployment_targets, need_doc, resource_ops)
+from faults.families._common import (
+    Change,
+    GetDoc,
+    PlanError,
+    check_quantity,
+    container,
+    deployment_targets,
+    need_doc,
+    resource_ops,
+)
 from faults.model import Component, Target
 from faults.ops import parse_quantity
 
@@ -62,8 +70,9 @@ def check_params(params: dict[str, Any], targets: tuple[Target, ...]) -> list[st
     deployment_targets(targets, problems)
     bad = sorted({t.name for t in targets} - set(ALLOWED_TARGETS))
     if bad:
-        problems.append(f"only {list(ALLOWED_TARGETS)} may be targeted (callers swallow its "
-                        f"errors); got {bad}")
+        problems.append(
+            f"only {list(ALLOWED_TARGETS)} may be targeted (callers swallow its errors); got {bad}"
+        )
     mode = params.get("mode")
     if mode not in MODES:
         problems.append(f"params.mode must be one of {MODES}")
@@ -75,22 +84,39 @@ def check_params(params: dict[str, Any], targets: tuple[Target, ...]) -> list[st
     if mode == "cpu_limit":
         check_quantity(params, "cpu_limit", problems)
         if not problems and parse_quantity(params["cpu_limit"]) < parse_quantity(MIN_CPU_LIMIT):
-            problems.append(f"params.cpu_limit below {MIN_CPU_LIMIT} would stop the JVM "
-                            "starting, which is a real fault, not noise")
+            problems.append(
+                f"params.cpu_limit below {MIN_CPU_LIMIT} would stop the JVM "
+                "starting, which is a real fault, not noise"
+            )
     return problems
 
 
 def plan(component: Component, target: Target, getdoc: GetDoc) -> list[Change]:
     doc = need_doc(getdoc, target)
     if component.params["mode"] == "restart":
-        return [Change(target=target, ops=(), restart=target, change_kind="restart",
-                       context={"svc": target.name})]
+        return [
+            Change(
+                target=target,
+                ops=(),
+                restart=target,
+                change_kind="restart",
+                context={"svc": target.name},
+            )
+        ]
     limit = str(component.params["cpu_limit"])
-    current = ((container(doc, target.container).get("resources") or {}).get("limits")
-               or {}).get("cpu")
+    current = ((container(doc, target.container).get("resources") or {}).get("limits") or {}).get(
+        "cpu"
+    )
     if current is None or parse_quantity(limit) >= parse_quantity(current):
-        raise PlanError(f"{target.ref}: cpu_limit {limit} must be below the current limit "
-                        f"{current}")
+        raise PlanError(
+            f"{target.ref}: cpu_limit {limit} must be below the current limit {current}"
+        )
     ops = resource_ops(doc, target.container, "cpu", limit=limit)
-    return [Change(target=target, ops=tuple(ops), change_kind="cpu_down",
-                   context={"svc": target.name, "value": limit})]
+    return [
+        Change(
+            target=target,
+            ops=tuple(ops),
+            change_kind="cpu_down",
+            context={"svc": target.name, "value": limit},
+        )
+    ]

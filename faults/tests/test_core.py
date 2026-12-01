@@ -5,21 +5,23 @@ import pytest
 from faults.manifests import ManifestTree
 from faults.model import SpecError, Target
 from faults.ops import PatchError, applied, parse_quantity, pointer, set_path
+from faults.testing import FIXTURE_MANIFESTS, variant
 from faults.vocab import find_leaks
-from tests.faults.conftest import FIXTURE_MANIFESTS
-from tests.faults.helpers import variant
 
 
 def test_ops_add_replace_remove_with_escaped_keys():
     doc = {"a": {"b": [1, 2]}, "m": {}}
-    out = applied(doc, [
-        {"op": "replace", "path": "/a/b/0", "value": 9},
-        {"op": "add", "path": "/a/b/-", "value": 3},
-        {"op": "add", "path": pointer("m", "kubectl.kubernetes.io/restartedAt"), "value": "x"},
-        {"op": "remove", "path": "/a/b/1"},
-    ])
+    out = applied(
+        doc,
+        [
+            {"op": "replace", "path": "/a/b/0", "value": 9},
+            {"op": "add", "path": "/a/b/-", "value": 3},
+            {"op": "add", "path": pointer("m", "kubectl.kubernetes.io/restartedAt"), "value": "x"},
+            {"op": "remove", "path": "/a/b/1"},
+        ],
+    )
     assert out == {"a": {"b": [9, 3]}, "m": {"kubectl.kubernetes.io/restartedAt": "x"}}
-    assert doc == {"a": {"b": [1, 2]}, "m": {}}          # applied() copies
+    assert doc == {"a": {"b": [1, 2]}, "m": {}}  # applied() copies
 
 
 def test_ops_reject_replace_of_missing_key():
@@ -48,7 +50,7 @@ def test_find_leaks_tokens():
     assert "test" in find_leaks("quick test of probes")
     assert "inject" in find_leaks("reinjected config")
     assert "latency" in find_leaks("reduce latency")
-    assert find_leaks("EXTRA_LATENCY: 400ms") == []           # upstream identifier, allowlisted
+    assert find_leaks("EXTRA_LATENCY: 400ms") == []  # upstream identifier, allowlisted
     assert "oom-cart-a" in find_leaks("x oom-cart-a y", extra_terms=["oom-cart-a"])
 
 
@@ -89,7 +91,16 @@ def test_manifest_edit_is_a_small_diff(tmp_path):
     from faults.families._common import resource_ops
 
     tree.apply_ops(t, resource_ops(doc, "server", "memory", limit="48Mi"))
-    diff = [d for d in difflib.unified_diff(before, path.read_text().splitlines(), lineterm="")
-            if d.startswith(("+", "-")) and not d.startswith(("+++", "---"))]
-    assert sorted(diff) == sorted(["-            memory: 128Mi", "+            memory: 48Mi",
-                                   "-            memory: 64Mi", "+            memory: 48Mi"])
+    diff = [
+        d
+        for d in difflib.unified_diff(before, path.read_text().splitlines(), lineterm="")
+        if d.startswith(("+", "-")) and not d.startswith(("+++", "---"))
+    ]
+    assert sorted(diff) == sorted(
+        [
+            "-            memory: 128Mi",
+            "+            memory: 48Mi",
+            "-            memory: 64Mi",
+            "+            memory: 48Mi",
+        ]
+    )

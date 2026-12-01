@@ -68,8 +68,14 @@ def env_index(cont: dict[str, Any], env_name: str) -> int | None:
     return None
 
 
-def resource_ops(doc: dict[str, Any], cname: str | None, resource: str, *, limit: str | None = None,
-                 request: str | None = None) -> list[Op]:
+def resource_ops(
+    doc: dict[str, Any],
+    cname: str | None,
+    resource: str,
+    *,
+    limit: str | None = None,
+    request: str | None = None,
+) -> list[Op]:
     """Set a limit and/or request, keeping request <= limit so the API server accepts it."""
     cont = container(doc, cname)
     res = cont.get("resources") or {}
@@ -79,9 +85,9 @@ def resource_ops(doc: dict[str, Any], cname: str | None, resource: str, *, limit
     new_req = request if request is not None else cur_req
     if new_lim is not None and new_req is not None:
         if limit is not None and parse_quantity(new_req) > parse_quantity(new_lim):
-            new_req = new_lim        # lowering a limit drags the request down with it
+            new_req = new_lim  # lowering a limit drags the request down with it
         elif request is not None and parse_quantity(new_req) > parse_quantity(new_lim):
-            new_lim = new_req        # raising a request drags the limit up with it
+            new_lim = new_req  # raising a request drags the limit up with it
     ops: list[Op] = []
     work = doc
     for sub, value, old in (("limits", new_lim, cur_lim), ("requests", new_req, cur_req)):

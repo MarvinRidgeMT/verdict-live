@@ -7,8 +7,7 @@ import pytest
 from faults import records
 from faults.engine import InjectionError, clear, inject
 from faults.model import Target
-from tests.faults.conftest import git_log
-from tests.faults.helpers import catalog_with, variant
+from faults.testing import catalog_with, git_log, variant
 
 CART = Target("Deployment", "boutique", "cartservice", "server")
 
@@ -35,7 +34,8 @@ def test_commit_inject_then_clear_round_trip(platform, runs_dir):
     assert restored["spec"] == baseline["spec"]
     assert records.load(rec.run_id, runs_dir).state == "cleared"
     assert not Path(rec.worktree).exists()
-    assert platform.git.run("rev-parse", f"refs/verdict-runs/{rec.run_id}") == rec.fault_commits()[0]
+    kept = platform.git.run("rev-parse", f"refs/verdict-runs/{rec.run_id}")
+    assert kept == rec.fault_commits()[0]
 
 
 def test_drift_inject_patches_live_object_without_commit(platform, runs_dir):
@@ -43,7 +43,7 @@ def test_drift_inject_patches_live_object_without_commit(platform, runs_dir):
     rec = inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
     assert _limit(platform) == "48Mi"
     assert rec.commits == ()
-    assert platform.syncs == []                            # Git HEAD now differs from live
+    assert platform.syncs == []  # Git HEAD now differs from live
     assert [c[0] for c in platform.kube.calls] == ["patch"]
     clear(rec.run_id, platform=platform, runs_dir=runs_dir)
     assert _limit(platform) == "128Mi"
@@ -67,7 +67,7 @@ def test_decoy_commit_order(platform, runs_dir, mode, first_role):
 
 
 def test_onset_delay_is_randomized_within_range(repo, runs_dir):
-    from tests.faults.conftest import FakePlatform
+    from faults.testing import FakePlatform
 
     delays = set()
     for seed in range(6):
@@ -133,8 +133,13 @@ def test_cli_inject_prints_only_run_id(platform, runs_dir, monkeypatch, capsys):
 
     v = variant(method="drift")
     real = engine.inject
-    monkeypatch.setattr(cli, "inject", lambda vid, rid: real(
-        v.id, rid, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir))
+    monkeypatch.setattr(
+        cli,
+        "inject",
+        lambda vid, rid: real(
+            v.id, rid, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir
+        ),
+    )
     assert cli.main(["inject", v.id]) == 0
     out = capsys.readouterr().out.strip()
     assert out.startswith("run-") and len(out.split()) == 1 and v.id not in out
@@ -161,16 +166,30 @@ def test_resolved_ground_truth_fills_placeholders(platform, runs_dir, monkeypatc
     import faults
     from faults.model import parse_ground_truth
 
-    v = variant(method="drift", target_choice="one", targets=[
-        {"kind": "Deployment", "namespace": "boutique", "name": "cartservice", "container": "server"},
-        {"kind": "Deployment", "namespace": "boutique", "name": "emailservice", "container": "server"}])
+    v = variant(
+        method="drift",
+        target_choice="one",
+        targets=[
+            {"kind": "Deployment", "namespace": "boutique", "name": name, "container": "server"}
+            for name in ("cartservice", "emailservice")
+        ],
+    )
     cat = catalog_with(v)
-    cat.ground_truth[v.id] = parse_ground_truth({
-        "id": v.id, "root_causes": [{"label": "memory_limit_too_low", "resource": "$chosen"}],
-        "acceptable_fixes": [{"class": "relabel_pods", "target": "Deployment/boutique/$chosen_name"},
-                             {"class": "revert_commit", "commit": "$fault_commit"}],
-        "correct_decisions": ["proceed"], "needs_restart": False, "verify_contract": "oom",
-        "k8s_af": "zalando-dns-2019"}, "t")
+    cat.ground_truth[v.id] = parse_ground_truth(
+        {
+            "id": v.id,
+            "root_causes": [{"label": "memory_limit_too_low", "resource": "$chosen"}],
+            "acceptable_fixes": [
+                {"class": "relabel_pods", "target": "Deployment/boutique/$chosen_name"},
+                {"class": "revert_commit", "commit": "$fault_commit"},
+            ],
+            "correct_decisions": ["proceed"],
+            "needs_restart": False,
+            "verify_contract": "oom",
+            "k8s_af": "zalando-dns-2019",
+        },
+        "t",
+    )
     rec = inject(v.id, platform=platform, catalog=cat, runs_dir=runs_dir)
     monkeypatch.setattr(faults, "load_catalog", lambda: cat)
     gt = faults.resolved_ground_truth(rec.run_id, runs_dir)

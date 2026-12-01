@@ -12,19 +12,32 @@ from faults.families._common import PlanError
 from faults.manifests import ManifestTree
 from faults.model import Component, Target, parse_ground_truth, parse_variant
 from faults.ops import applied
+from faults.testing import FIXTURE_MANIFESTS, catalog_with, variant
 from faults.validate import validate
 from faults.vocab import find_leaks
-from tests.faults.conftest import FIXTURE_MANIFESTS
-from tests.faults.helpers import catalog_with, variant
 
 FRONTEND = Target("Deployment", "boutique", "frontend", "server")
 CHECKOUT = Target("Deployment", "boutique", "checkoutservice", "server")
 ADS = Target("Deployment", "boutique", "adservice", "server")
-SERVICES = ("adservice", "cartservice", "checkoutservice", "currencyservice", "emailservice",
-            "frontend", "paymentservice", "productcatalogservice", "recommendationservice",
-            "redis-cart", "shippingservice")
-TRAIN_IDS = ("env-frontend-checkout-addr", "env-checkout-payment-addr", "env-recs-catalog-name",
-             "env-frontend-cart-port")
+SERVICES = (
+    "adservice",
+    "cartservice",
+    "checkoutservice",
+    "currencyservice",
+    "emailservice",
+    "frontend",
+    "paymentservice",
+    "productcatalogservice",
+    "recommendationservice",
+    "redis-cart",
+    "shippingservice",
+)
+TRAIN_IDS = (
+    "env-frontend-checkout-addr",
+    "env-checkout-payment-addr",
+    "env-recs-catalog-name",
+    "env-frontend-cart-port",
+)
 
 
 def _comp(target: Target, **params) -> Component:
@@ -46,6 +59,7 @@ def _plan_and_apply(target: Target, **params) -> tuple[list, dict, dict]:
 
 # ------------------------------------------------------------------------------- plan per mode
 
+
 def test_remove_deletes_only_that_entry():
     changes, before, after = _plan_and_apply(FRONTEND, mode="remove", env="CHECKOUT_SERVICE_ADDR")
     assert changes[0].change_kind == "env_remove"
@@ -56,8 +70,9 @@ def test_remove_deletes_only_that_entry():
 
 
 def test_rename_keeps_value_under_new_name():
-    changes, before, after = _plan_and_apply(CHECKOUT, mode="rename", env="SHIPPING_SERVICE_ADDR",
-                                             new_name="SHIPPING_SVC_ADDR")
+    changes, before, after = _plan_and_apply(
+        CHECKOUT, mode="rename", env="SHIPPING_SERVICE_ADDR", new_name="SHIPPING_SVC_ADDR"
+    )
     assert changes[0].change_kind == "env_rename"
     assert "SHIPPING_SERVICE_ADDR" not in after
     assert after["SHIPPING_SVC_ADDR"]["value"] == before["SHIPPING_SERVICE_ADDR"]["value"]
@@ -65,8 +80,9 @@ def test_rename_keeps_value_under_new_name():
 
 
 def test_set_replaces_value_and_kind_depends_on_name():
-    changes, _, after = _plan_and_apply(FRONTEND, mode="set", env="CART_SERVICE_ADDR",
-                                        value="cartservice:7000")
+    changes, _, after = _plan_and_apply(
+        FRONTEND, mode="set", env="CART_SERVICE_ADDR", value="cartservice:7000"
+    )
     assert changes[0].change_kind == "env_addr_set"
     assert after["CART_SERVICE_ADDR"] == {"name": "CART_SERVICE_ADDR", "value": "cartservice:7000"}
 
@@ -76,18 +92,24 @@ def test_set_replaces_value_and_kind_depends_on_name():
 
 
 def test_set_drops_value_from():
-    _, before, after = _plan_and_apply(FRONTEND, mode="set", env="CURRENCY_SERVICE_ADDR",
-                                       value="currencyservice:7001")
+    _, before, after = _plan_and_apply(
+        FRONTEND, mode="set", env="CURRENCY_SERVICE_ADDR", value="currencyservice:7001"
+    )
     assert "valueFrom" in before["CURRENCY_SERVICE_ADDR"]
-    assert after["CURRENCY_SERVICE_ADDR"] == {"name": "CURRENCY_SERVICE_ADDR",
-                                              "value": "currencyservice:7001"}
+    assert after["CURRENCY_SERVICE_ADDR"] == {
+        "name": "CURRENCY_SERVICE_ADDR",
+        "value": "currencyservice:7001",
+    }
 
 
-@pytest.mark.parametrize("params", [
-    {"mode": "remove", "env": "NOT_THERE"},
-    {"mode": "rename", "env": "PORT", "new_name": "CART_SERVICE_ADDR"},   # new name already set
-    {"mode": "set", "env": "CART_SERVICE_ADDR", "value": "cartservice:7070"},   # no-op
-])
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"mode": "remove", "env": "NOT_THERE"},
+        {"mode": "rename", "env": "PORT", "new_name": "CART_SERVICE_ADDR"},  # new name already set
+        {"mode": "set", "env": "CART_SERVICE_ADDR", "value": "cartservice:7070"},  # no-op
+    ],
+)
 def test_plan_refuses_missing_or_noop(params):
     tree = ManifestTree(FIXTURE_MANIFESTS)
     with pytest.raises(PlanError):
@@ -109,6 +131,7 @@ def test_dependency_name():
 
 # ------------------------------------------------------------------------------- check_params
 
+
 def test_check_params_accepts_good():
     t = (FRONTEND,)
     assert fam.check_params({"mode": "remove", "env": "CART_SERVICE_ADDR"}, t) == []
@@ -116,28 +139,35 @@ def test_check_params_accepts_good():
     assert fam.check_params({"mode": "set", "env": "PORT", "value": "9555/TCP"}, t) == []
 
 
-@pytest.mark.parametrize("params,targets", [
-    ({"mode": "delete", "env": "PORT"}, (FRONTEND,)),
-    ({"mode": "remove"}, (FRONTEND,)),
-    ({"mode": "remove", "env": "bad name"}, (FRONTEND,)),
-    ({"mode": "remove", "env": "PORT", "value": "1"}, (FRONTEND,)),
-    ({"mode": "rename", "env": "PORT"}, (FRONTEND,)),
-    ({"mode": "rename", "env": "PORT", "new_name": "PORT"}, (FRONTEND,)),
-    ({"mode": "set", "env": "PORT"}, (FRONTEND,)),
-    ({"mode": "set", "env": "PORT", "value": 9555}, (FRONTEND,)),
-    ({"mode": "remove", "env": "PORT"}, (Target("Service", "boutique", "frontend"),)),
-    ({"mode": "remove", "env": "PORT"}, (Target("Deployment", "boutique", "frontend"),)),
-])
+@pytest.mark.parametrize(
+    "params,targets",
+    [
+        ({"mode": "delete", "env": "PORT"}, (FRONTEND,)),
+        ({"mode": "remove"}, (FRONTEND,)),
+        ({"mode": "remove", "env": "bad name"}, (FRONTEND,)),
+        ({"mode": "remove", "env": "PORT", "value": "1"}, (FRONTEND,)),
+        ({"mode": "rename", "env": "PORT"}, (FRONTEND,)),
+        ({"mode": "rename", "env": "PORT", "new_name": "PORT"}, (FRONTEND,)),
+        ({"mode": "set", "env": "PORT"}, (FRONTEND,)),
+        ({"mode": "set", "env": "PORT", "value": 9555}, (FRONTEND,)),
+        ({"mode": "remove", "env": "PORT"}, (Target("Service", "boutique", "frontend"),)),
+        ({"mode": "remove", "env": "PORT"}, (Target("Deployment", "boutique", "frontend"),)),
+    ],
+)
 def test_check_params_rejects_bad(params, targets):
     assert fam.check_params(params, targets) != []
 
 
 # ------------------------------------------------------------------------------- engine round trip
 
+
 def test_commit_round_trip(platform, runs_dir):
-    v = variant(family="crashloop_env", targets=[FRONTEND.to_dict()],
-                params={"mode": "remove", "env": "CHECKOUT_SERVICE_ADDR"},
-                expected_alerts=["PodCrashLooping"])
+    v = variant(
+        family="crashloop_env",
+        targets=[FRONTEND.to_dict()],
+        params={"mode": "remove", "env": "CHECKOUT_SERVICE_ADDR"},
+        expected_alerts=["PodCrashLooping"],
+    )
     baseline = platform.kube.get(FRONTEND)
     rec = inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
     assert "CHECKOUT_SERVICE_ADDR" not in _env(platform.kube.get(FRONTEND))
@@ -148,9 +178,13 @@ def test_commit_round_trip(platform, runs_dir):
 
 
 def test_drift_round_trip(platform, runs_dir):
-    v = variant(family="crashloop_env", method="drift", targets=[ADS.to_dict()],
-                params={"mode": "set", "env": "PORT", "value": "9555/TCP"},
-                expected_alerts=["PodCrashLooping"])
+    v = variant(
+        family="crashloop_env",
+        method="drift",
+        targets=[ADS.to_dict()],
+        params={"mode": "set", "env": "PORT", "value": "9555/TCP"},
+        expected_alerts=["PodCrashLooping"],
+    )
     baseline = platform.kube.get(ADS)
     rec = inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
     assert _env(platform.kube.get(ADS))["PORT"]["value"] == "9555/TCP"
@@ -161,22 +195,31 @@ def test_drift_round_trip(platform, runs_dir):
 
 # ------------------------------------------------------------------------------- messages
 
+
 def test_messages_are_clean_for_every_service():
     forbidden = list(fam.LABELS)
     for kind, templates in fam.MESSAGES.items():
         assert 3 <= len(templates) <= 6, kind
         for template in templates:
             for svc in SERVICES:
-                text = template.format(svc=svc, env="CART_SERVICE_ADDR", dep="cartservice",
-                                       value="cartservice:7000", new_name="CART_SVC_ADDR")
+                text = template.format(
+                    svc=svc,
+                    env="CART_SERVICE_ADDR",
+                    dep="cartservice",
+                    value="cartservice:7000",
+                    new_name="CART_SVC_ADDR",
+                )
                 assert find_leaks(text, forbidden) == [], text
 
 
 # ------------------------------------------------------------------------------- spec files
 
+
 def _my_spec_files() -> list[tuple[Path, Path]]:
-    pairs = [(paths.TRAIN_DIR / f"{vid}.yaml", paths.GROUND_TRUTH_DIR / f"{vid}.yaml")
-             for vid in TRAIN_IDS]
+    pairs = [
+        (paths.TRAIN_DIR / f"{vid}.yaml", paths.GROUND_TRUTH_DIR / f"{vid}.yaml")
+        for vid in TRAIN_IDS
+    ]
     for spec in sorted(paths.HELDOUT_DIR.glob("hx-*.yaml")):
         if load_yaml(spec).get("family") == "crashloop_env":
             pairs.append((spec, paths.HELDOUT_GT_DIR / spec.name))

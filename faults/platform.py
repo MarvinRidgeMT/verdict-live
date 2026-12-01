@@ -47,8 +47,10 @@ def _verdict_common() -> Any:
         import verdict_common.ids as ids
         import verdict_common.runlog as runlog
     except ImportError as exc:  # pragma: no cover - depends on P0 being merged
-        raise PlatformNotReady("verdict_common (P0, branch anish/setup) is not on this branch; "
-                               "merge origin/anish/setup first") from exc
+        raise PlatformNotReady(
+            "verdict_common (P0, branch anish/setup) is not on this branch; "
+            "merge origin/anish/setup first"
+        ) from exc
     return cluster, ids, runlog
 
 
@@ -77,8 +79,9 @@ class DefaultPlatform:
 
     def _make(self, target: str, cwd: Path, extra_env: dict[str, str] | None = None) -> bool:
         env = {**os.environ, LOCK_HELD_ENV: "1", **(extra_env or {})}
-        proc = subprocess.run(["make", "-C", str(cwd), target], env=env, capture_output=True,
-                              text=True, timeout=900)
+        proc = subprocess.run(
+            ["make", "-C", str(cwd), target], env=env, capture_output=True, text=True, timeout=900
+        )
         return proc.returncode == 0
 
     def cluster_healthy(self) -> bool:
@@ -95,10 +98,21 @@ class DefaultPlatform:
         _, ids, runlog = _verdict_common()
         runlog.append_runlog(
             self.repo / "runs" / run_id / "runlog.jsonl",
-            run_id=run_id, incident_id=None, component="platform", tier="platform",
-            model=None, tokens_in=0, tokens_out=0, cost_usd=0.0, latency_ms=latency_ms,
-            tool=tool, args_digest=runlog.args_digest({"tool": tool, "run_id": run_id}),
-            ok=ok, result_summary=summary[:300], evidence_id=ids.new_id("ev"))
+            run_id=run_id,
+            incident_id=None,
+            component="platform",
+            tier="platform",
+            model=None,
+            tokens_in=0,
+            tokens_out=0,
+            cost_usd=0.0,
+            latency_ms=latency_ms,
+            tool=tool,
+            args_digest=runlog.args_digest({"tool": tool, "run_id": run_id}),
+            ok=ok,
+            result_summary=summary[:300],
+            evidence_id=ids.new_id("ev"),
+        )
 
     def sleep(self, seconds: float) -> None:
         time.sleep(seconds)

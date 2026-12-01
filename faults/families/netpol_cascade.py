@@ -47,9 +47,11 @@ def cause_label(params: dict[str, Any]) -> str:
 
 
 def _is_label_map(value: Any) -> bool:
-    return (isinstance(value, dict) and bool(value)
-            and all(isinstance(k, str) and isinstance(v, str) and k and v
-                    for k, v in value.items()))
+    return (
+        isinstance(value, dict)
+        and bool(value)
+        and all(isinstance(k, str) and isinstance(v, str) and k and v for k, v in value.items())
+    )
 
 
 def check_params(params: dict[str, Any], targets: tuple[Target, ...]) -> list[str]:
@@ -62,9 +64,13 @@ def check_params(params: dict[str, Any], targets: tuple[Target, ...]) -> list[st
     if not isinstance(allow, list) or not allow or not all(_is_label_map(a) for a in allow):
         problems.append("params.allow_from must be a non-empty list of label maps")
     ports = params.get("ports")
-    if (not isinstance(ports, list) or not ports
-            or not all(isinstance(p, int) and not isinstance(p, bool) and 1 <= p <= MAX_PORT
-                       for p in ports)):
+    if (
+        not isinstance(ports, list)
+        or not ports
+        or not all(
+            isinstance(p, int) and not isinstance(p, bool) and 1 <= p <= MAX_PORT for p in ports
+        )
+    ):
         problems.append(f"params.ports must be a non-empty list of ints in 1..{MAX_PORT}")
     extra = set(params) - PARAM_KEYS
     if extra:
@@ -73,10 +79,12 @@ def check_params(params: dict[str, Any], targets: tuple[Target, ...]) -> list[st
 
 
 def _ingress(params: dict[str, Any]) -> list[dict[str, Any]]:
-    return [{
-        "from": [{"podSelector": {"matchLabels": dict(sel)}} for sel in params["allow_from"]],
-        "ports": [{"protocol": "TCP", "port": int(p)} for p in params["ports"]],
-    }]
+    return [
+        {
+            "from": [{"podSelector": {"matchLabels": dict(sel)}} for sel in params["allow_from"]],
+            "ports": [{"protocol": "TCP", "port": int(p)} for p in params["ports"]],
+        }
+    ]
 
 
 def desired_spec(params: dict[str, Any], current: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -120,11 +128,29 @@ def plan(component: Component, target: Target, getdoc: GetDoc) -> list[Change]:
     context = {"svc": svc}
     existing = getdoc(target)
     if existing is None:
-        return [Change(target=target, new_object=build_policy(target, params), restart=restart,
-                       change_kind="netpol_tighten", context=context)]
+        return [
+            Change(
+                target=target,
+                new_object=build_policy(target, params),
+                restart=restart,
+                change_kind="netpol_tighten",
+                context=context,
+            )
+        ]
     spec = desired_spec(params, existing.get("spec"))
-    ops = () if existing.get("spec") == spec else (
-        {"op": "replace" if "spec" in existing else "add", "path": pointer("spec"),
-         "value": spec},)
-    return [Change(target=target, ops=ops, restart=restart, change_kind="netpol_tighten",
-                   context=context)]
+    ops = (
+        ()
+        if existing.get("spec") == spec
+        else (
+            {
+                "op": "replace" if "spec" in existing else "add",
+                "path": pointer("spec"),
+                "value": spec,
+            },
+        )
+    )
+    return [
+        Change(
+            target=target, ops=ops, restart=restart, change_kind="netpol_tighten", context=context
+        )
+    ]

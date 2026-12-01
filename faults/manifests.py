@@ -27,9 +27,9 @@ def _yaml_for(text: str) -> YAML:
     y.width = 4096
     m = _SEQ_BLOCK.search(text)
     if m and len(m.group("dash")) == len(m.group("key")):
-        y.indent(mapping=2, sequence=2, offset=0)      # "key:\n- item"
+        y.indent(mapping=2, sequence=2, offset=0)  # "key:\n- item"
     else:
-        y.indent(mapping=2, sequence=4, offset=2)      # "key:\n  - item"
+        y.indent(mapping=2, sequence=4, offset=2)  # "key:\n  - item"
     return y
 
 
@@ -42,8 +42,11 @@ def _matches(doc: Any, target: Target) -> bool:
         return False
     meta = doc.get("metadata") or {}
     ns = meta.get("namespace")
-    return (doc.get("kind") == target.kind and meta.get("name") == target.name
-            and (ns is None or ns == target.namespace))
+    return (
+        doc.get("kind") == target.kind
+        and meta.get("name") == target.name
+        and (ns is None or ns == target.namespace)
+    )
 
 
 class ManifestTree:
@@ -53,8 +56,11 @@ class ManifestTree:
         self.root = Path(root)
 
     def files(self) -> list[Path]:
-        return sorted(p for p in self.root.rglob("*.yaml")
-                      if p.name not in ("kustomization.yaml", "kustomization.yml"))
+        return sorted(
+            p
+            for p in self.root.rglob("*.yaml")
+            if p.name not in ("kustomization.yaml", "kustomization.yml")
+        )
 
     def _load(self, path: Path) -> tuple[YAML, list[Any], str]:
         text = path.read_text()

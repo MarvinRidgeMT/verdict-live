@@ -18,8 +18,17 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from faults.families._common import (Change, GetDoc, PlanError, check_quantity, container,
-                                     container_path, deployment_targets, need_doc, resource_ops)
+from faults.families._common import (
+    Change,
+    GetDoc,
+    PlanError,
+    check_quantity,
+    container,
+    container_path,
+    deployment_targets,
+    need_doc,
+    resource_ops,
+)
 from faults.model import Component, Target
 from faults.ops import Op, applied, pointer, set_path
 
@@ -32,7 +41,7 @@ MODE_LABELS = {
 }
 
 MODE_PARAMS = {
-    "image_tag": ({"tag"}, set()),                 # (required, optional)
+    "image_tag": ({"tag"}, set()),  # (required, optional)
     "requests": (set(), {"cpu", "memory"}),
     "paused": ({"cpu_request"}, set()),
 }
@@ -105,7 +114,7 @@ def split_image(ref: str) -> tuple[str, str | None]:
     ref = ref.split("@", 1)[0]
     slash, colon = ref.rfind("/"), ref.rfind(":")
     if colon > slash:
-        return ref[:colon], ref[colon + 1:]
+        return ref[:colon], ref[colon + 1 :]
     return ref, None
 
 
@@ -128,8 +137,12 @@ def _plan_image(doc: dict[str, Any], target: Target, tag: str) -> Change:
     if old_tag == tag and "@" not in current:
         raise PlanError(f"{target.ref} already uses tag {tag}")
     ops = set_path(doc, container_path(doc, target.container, "image"), f"{repo}:{tag}")
-    return Change(target=target, ops=tuple(ops), change_kind="image_bump",
-                  context={"svc": target.name, "tag": tag})
+    return Change(
+        target=target,
+        ops=tuple(ops),
+        change_kind="image_bump",
+        context={"svc": target.name, "tag": tag},
+    )
 
 
 def _plan_requests(doc: dict[str, Any], target: Target, params: dict[str, Any]) -> Change:
@@ -146,16 +159,25 @@ def _plan_requests(doc: dict[str, Any], target: Target, params: dict[str, Any]) 
         parts.append(f"{resource} {value}")
     if not ops:
         raise PlanError(f"{target.ref} already has these requests")
-    return Change(target=target, ops=tuple(ops), change_kind="requests_up",
-                  context={"svc": target.name, "value": ", ".join(parts)})
+    return Change(
+        target=target,
+        ops=tuple(ops),
+        change_kind="requests_up",
+        context={"svc": target.name, "value": ", ".join(parts)},
+    )
 
 
 def _plan_paused(doc: dict[str, Any], target: Target, cpu_request: str) -> Change:
     # Pausing alone changes nothing visible; the template change is what then never rolls out.
     pause_ops = set_path(doc, pointer("spec", "paused"), True)
-    request_ops = resource_ops(applied(doc, pause_ops), target.container, "cpu",
-                               request=cpu_request)
+    request_ops = resource_ops(
+        applied(doc, pause_ops), target.container, "cpu", request=cpu_request
+    )
     if not request_ops:
         raise PlanError(f"{target.ref} cpu request is already {cpu_request}; template unchanged")
-    return Change(target=target, ops=tuple(pause_ops + request_ops), change_kind="pause_rollout",
-                  context={"svc": target.name, "value": cpu_request})
+    return Change(
+        target=target,
+        ops=tuple(pause_ops + request_ops),
+        change_kind="pause_rollout",
+        context={"svc": target.name, "value": cpu_request},
+    )

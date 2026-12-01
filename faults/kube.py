@@ -12,8 +12,14 @@ from faults.model import Target
 from faults.ops import Op
 
 CONTEXT = "kind-verdict"
-_STRIP_META = ("resourceVersion", "uid", "creationTimestamp", "generation", "managedFields",
-               "selfLink")
+_STRIP_META = (
+    "resourceVersion",
+    "uid",
+    "creationTimestamp",
+    "generation",
+    "managedFields",
+    "selfLink",
+)
 
 
 class Kube(Protocol):
@@ -40,13 +46,13 @@ class KubectlKube:
         self.context = context
         self.kubeconfig = kubeconfig
 
-    def _run(self, args: list[str], stdin: str | None = None, check: bool = True
-             ) -> subprocess.CompletedProcess[str]:
+    def _run(
+        self, args: list[str], stdin: str | None = None, check: bool = True
+    ) -> subprocess.CompletedProcess[str]:
         cmd = ["kubectl", "--context", self.context]
         if self.kubeconfig:
             cmd += ["--kubeconfig", self.kubeconfig]
-        proc = subprocess.run(cmd + args, input=stdin, capture_output=True, text=True,
-                              timeout=120)
+        proc = subprocess.run(cmd + args, input=stdin, capture_output=True, text=True, timeout=120)
         if check and proc.returncode != 0:
             raise KubeError(f"kubectl {' '.join(args[:3])} failed: {proc.stderr.strip()}")
         return proc

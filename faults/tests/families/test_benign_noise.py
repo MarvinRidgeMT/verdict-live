@@ -13,17 +13,27 @@ from faults.families._common import PlanError
 from faults.manifests import ManifestTree
 from faults.model import Component, Target, parse_ground_truth, parse_variant
 from faults.ops import applied, parse_quantity
+from faults.testing import FIXTURE_MANIFESTS, catalog_with, variant
 from faults.validate import validate
 from faults.vocab import find_leaks
-from tests.faults.conftest import FIXTURE_MANIFESTS
-from tests.faults.helpers import catalog_with, variant
 
 ADS = Target("Deployment", "boutique", "adservice", "server")
-ADS_RAW = [{"kind": "Deployment", "namespace": "boutique", "name": "adservice",
-            "container": "server"}]
-SERVICES = ("adservice", "cartservice", "checkoutservice", "currencyservice", "emailservice",
-            "frontend", "paymentservice", "productcatalogservice", "recommendationservice",
-            "shippingservice", "redis-cart")
+ADS_RAW = [
+    {"kind": "Deployment", "namespace": "boutique", "name": "adservice", "container": "server"}
+]
+SERVICES = (
+    "adservice",
+    "cartservice",
+    "checkoutservice",
+    "currencyservice",
+    "emailservice",
+    "frontend",
+    "paymentservice",
+    "productcatalogservice",
+    "recommendationservice",
+    "shippingservice",
+    "redis-cart",
+)
 TRAIN_IDS = ("benign-ads-cpu-a", "benign-ads-restart", "benign-ads-cpu-b", "benign-ads-cpu-c")
 
 
@@ -32,9 +42,13 @@ def _comp(params: dict, method: str = "commit") -> Component:
 
 
 def _ads_variant(**overrides):
-    base = {"id": "v-ads", "family": "benign_noise", "targets": ADS_RAW,
-            "params": {"mode": "cpu_limit", "cpu_limit": "120m"},
-            "expected_alerts": ["HighErrorRate"]}
+    base = {
+        "id": "v-ads",
+        "family": "benign_noise",
+        "targets": ADS_RAW,
+        "params": {"mode": "cpu_limit", "cpu_limit": "120m"},
+        "expected_alerts": ["HighErrorRate"],
+    }
     return variant(**{**base, **overrides})
 
 
@@ -44,6 +58,7 @@ def _server(doc: dict) -> dict:
 
 # ------------------------------------------------------------------------------------ plan
 
+
 def test_cpu_limit_plan_lowers_limit_and_drags_request_down():
     tree = ManifestTree(FIXTURE_MANIFESTS)
     [change] = benign_noise.plan(_comp({"mode": "cpu_limit", "cpu_limit": "120m"}), ADS, tree.get)
@@ -52,7 +67,7 @@ def test_cpu_limit_plan_lowers_limit_and_drags_request_down():
     res = _server(applied(tree.get(ADS), list(change.ops)))["resources"]
     assert res["limits"]["cpu"] == "120m"
     assert parse_quantity(res["requests"]["cpu"]) <= parse_quantity(res["limits"]["cpu"])
-    assert res["limits"]["memory"] == "300Mi"          # memory untouched
+    assert res["limits"]["memory"] == "300Mi"  # memory untouched
 
 
 def test_cpu_limit_plan_refuses_a_non_decrease():
@@ -70,25 +85,33 @@ def test_restart_plan_is_a_pure_restart():
 
 # ------------------------------------------------------------------------------------ params
 
-@pytest.mark.parametrize("params,targets,needle", [
-    ({"mode": "cpu_limit", "cpu_limit": "120m"},
-     (Target("Deployment", "boutique", "emailservice", "server"),), "only"),
-    ({"mode": "restart"}, (Target("Deployment", "boutique", "frontend", "server"),), "only"),
-    ({"mode": "cpu_limit", "cpu_limit": "50m"}, (ADS,), "below"),
-    ({"mode": "cpu_limit", "cpu_limit": "lots"}, (ADS,), "quantity"),
-    ({"mode": "cpu_limit"}, (ADS,), "quantity"),
-    ({"mode": "restart", "cpu_limit": "120m"}, (ADS,), "unknown params"),
-    ({"mode": "scale"}, (ADS,), "mode"),
-    ({}, (ADS,), "mode"),
-    ({"mode": "restart"}, (Target("Service", "boutique", "adservice"),), "Deployments"),
-])
+
+@pytest.mark.parametrize(
+    "params,targets,needle",
+    [
+        (
+            {"mode": "cpu_limit", "cpu_limit": "120m"},
+            (Target("Deployment", "boutique", "emailservice", "server"),),
+            "only",
+        ),
+        ({"mode": "restart"}, (Target("Deployment", "boutique", "frontend", "server"),), "only"),
+        ({"mode": "cpu_limit", "cpu_limit": "50m"}, (ADS,), "below"),
+        ({"mode": "cpu_limit", "cpu_limit": "lots"}, (ADS,), "quantity"),
+        ({"mode": "cpu_limit"}, (ADS,), "quantity"),
+        ({"mode": "restart", "cpu_limit": "120m"}, (ADS,), "unknown params"),
+        ({"mode": "scale"}, (ADS,), "mode"),
+        ({}, (ADS,), "mode"),
+        ({"mode": "restart"}, (Target("Service", "boutique", "adservice"),), "Deployments"),
+    ],
+)
 def test_check_params_rejects(params, targets, needle):
     problems = benign_noise.check_params(params, targets)
     assert problems and any(needle in p for p in problems)
 
 
-@pytest.mark.parametrize("params", [{"mode": "restart"},
-                                    {"mode": "cpu_limit", "cpu_limit": "150m"}])
+@pytest.mark.parametrize(
+    "params", [{"mode": "restart"}, {"mode": "cpu_limit", "cpu_limit": "150m"}]
+)
 def test_check_params_accepts(params):
     assert benign_noise.check_params(params, (ADS,)) == []
 
@@ -98,6 +121,7 @@ def test_cause_label():
 
 
 # ------------------------------------------------------------------------------------ engine
+
 
 def test_commit_cpu_limit_round_trip(platform, runs_dir):
     v = _ads_variant()
@@ -143,10 +167,11 @@ def test_drift_cpu_limit_round_trip(platform, runs_dir):
 
 # ------------------------------------------------------------------------------------ messages
 
+
 @pytest.mark.parametrize("svc", SERVICES)
 def test_messages_are_clean(svc):
     templates = [t for ts in benign_noise.MESSAGES.values() for t in ts]
-    templates += list(message_pools()["restart"])          # the kind restart mode uses
+    templates += list(message_pools()["restart"])  # the kind restart mode uses
     for template in templates:
         text = template.format(svc=svc, value="120m")
         assert find_leaks(text) == [], text
@@ -160,17 +185,21 @@ def test_render_message_for_each_kind():
 
 # ------------------------------------------------------------------------------------ suite files
 
+
 def _own_files():
     files = [paths.TRAIN_DIR / f"{i}.yaml" for i in TRAIN_IDS]
-    files += [p for p in sorted(paths.HELDOUT_DIR.glob("hx-*.yaml"))
-              if (load_yaml(p) or {}).get("family") == "benign_noise"]
+    files += [
+        p
+        for p in sorted(paths.HELDOUT_DIR.glob("hx-*.yaml"))
+        if (load_yaml(p) or {}).get("family") == "benign_noise"
+    ]
     return files
 
 
 def test_spec_files_load_and_plan():
     tree = ManifestTree(FIXTURE_MANIFESTS)
     files = _own_files()
-    assert all(f.exists() for f in files[:len(TRAIN_IDS)])
+    assert all(f.exists() for f in files[: len(TRAIN_IDS)])
     for f in files:
         v = parse_variant(load_yaml(f), f.name)
         assert v.family == "benign_noise"

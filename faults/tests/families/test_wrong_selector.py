@@ -12,15 +12,24 @@ from faults.families._common import PlanError
 from faults.manifests import ManifestTree
 from faults.model import Component, Target, parse_ground_truth, parse_variant
 from faults.ops import applied
+from faults.testing import FIXTURE_MANIFESTS, catalog_with, variant
 from faults.validate import validate
 from faults.vocab import find_leaks
-from tests.faults.conftest import FIXTURE_MANIFESTS
-from tests.faults.helpers import catalog_with, variant
 
 NS = "boutique"
-SERVICES = ("adservice", "cartservice", "checkoutservice", "currencyservice", "emailservice",
-            "frontend", "paymentservice", "productcatalogservice", "recommendationservice",
-            "redis-cart", "shippingservice")
+SERVICES = (
+    "adservice",
+    "cartservice",
+    "checkoutservice",
+    "currencyservice",
+    "emailservice",
+    "frontend",
+    "paymentservice",
+    "productcatalogservice",
+    "recommendationservice",
+    "redis-cart",
+    "shippingservice",
+)
 
 
 def svc(name: str) -> Target:
@@ -31,17 +40,29 @@ def svc_dict(name: str) -> dict[str, str]:
     return {"kind": "Service", "namespace": NS, "name": name}
 
 
-def comp(mode: str, selector: dict[str, str], *names: str, method: str = "commit",
-         choose_one: bool = False) -> Component:
-    return Component(family="wrong_selector", method=method,
-                     targets=tuple(svc(n) for n in names),
-                     params={"mode": mode, "selector": selector}, choose_one=choose_one)
+def comp(
+    mode: str,
+    selector: dict[str, str],
+    *names: str,
+    method: str = "commit",
+    choose_one: bool = False,
+) -> Component:
+    return Component(
+        family="wrong_selector",
+        method=method,
+        targets=tuple(svc(n) for n in names),
+        params={"mode": mode, "selector": selector},
+        choose_one=choose_one,
+    )
 
 
 def sel_variant(**overrides):
-    base = {"family": "wrong_selector", "targets": [svc_dict("productcatalogservice")],
-            "params": {"mode": "add", "selector": {"version": "v2"}},
-            "expected_alerts": ["ServiceNoEndpoints", "HighErrorRate"]}
+    base = {
+        "family": "wrong_selector",
+        "targets": [svc_dict("productcatalogservice")],
+        "params": {"mode": "add", "selector": {"version": "v2"}},
+        "expected_alerts": ["ServiceNoEndpoints", "HighErrorRate"],
+    }
     base.update(overrides)
     return variant(**base)
 
@@ -61,6 +82,7 @@ def tree() -> ManifestTree:
 
 # ------------------------------------------------------------------------------------ plan
 
+
 def test_add_mode_appends_key_and_matches_no_pods(tree):
     c = comp("add", {"version": "v2"}, "productcatalogservice")
     [ch] = fam.plan(c, svc("productcatalogservice"), tree.get)
@@ -70,15 +92,18 @@ def test_add_mode_appends_key_and_matches_no_pods(tree):
     assert after["spec"]["selector"] == {"app": "productcatalogservice", "version": "v2"}
     labels = pod_labels(tree.get, "productcatalogservice")
     assert not all(labels.get(k) == v for k, v in after["spec"]["selector"].items())
-    assert ch.context == {"svc": "productcatalogservice",
-                          "selector": "app=productcatalogservice,version=v2"}
+    assert ch.context == {
+        "svc": "productcatalogservice",
+        "selector": "app=productcatalogservice,version=v2",
+    }
 
 
 def test_set_mode_replaces_selector(tree):
     c = comp("set", {"app": "payment-service"}, "paymentservice")
     [ch] = fam.plan(c, svc("paymentservice"), tree.get)
-    assert list(ch.ops) == [{"op": "replace", "path": "/spec/selector",
-                             "value": {"app": "payment-service"}}]
+    assert list(ch.ops) == [
+        {"op": "replace", "path": "/spec/selector", "value": {"app": "payment-service"}}
+    ]
     after = applied(tree.get(svc("paymentservice")), list(ch.ops))
     assert after["spec"]["selector"] == {"app": "payment-service"}
     assert pod_labels(tree.get, "paymentservice") == {"app": "paymentservice"}
@@ -93,11 +118,16 @@ def test_add_mode_with_prefixed_key(tree):
 
 
 def test_plan_refuses_selector_that_still_matches_pods():
-    service = {"kind": "Service", "metadata": {"name": "cartservice"},
-               "spec": {"selector": {"app": "cartservice"}}}
-    deployment = {"kind": "Deployment", "metadata": {"name": "cartservice"},
-                  "spec": {"template": {"metadata": {"labels": {"app": "cartservice",
-                                                                "tier": "backend"}}}}}
+    service = {
+        "kind": "Service",
+        "metadata": {"name": "cartservice"},
+        "spec": {"selector": {"app": "cartservice"}},
+    }
+    deployment = {
+        "kind": "Deployment",
+        "metadata": {"name": "cartservice"},
+        "spec": {"template": {"metadata": {"labels": {"app": "cartservice", "tier": "backend"}}}},
+    }
 
     def getdoc(t: Target):
         return service if t.kind == "Service" else deployment
@@ -113,40 +143,67 @@ def test_plan_refuses_missing_service(tree):
 
 # ------------------------------------------------------------------------------ check_params
 
-@pytest.mark.parametrize("params,targets,needle", [
-    ({"mode": "add", "selector": {"version": "v2"}},
-     (Target("Deployment", NS, "cartservice"),), "Services"),
-    ({"mode": "replace", "selector": {"version": "v2"}}, (svc("cartservice"),), "mode"),
-    ({"mode": "add"}, (svc("cartservice"),), "selector"),
-    ({"mode": "add", "selector": {}}, (svc("cartservice"),), "selector"),
-    ({"mode": "add", "selector": {"bad key!": "x"}}, (svc("cartservice"),), "label key"),
-    ({"mode": "add", "selector": {"version": "v 2"}}, (svc("cartservice"),), "label value"),
-    ({"mode": "add", "selector": {"app": "cart"}}, (svc("cartservice"),), "mode set"),
-    ({"mode": "set", "selector": {"app": "cartservice"}}, (svc("cartservice"),), "still matches"),
-    ({"mode": "add", "selector": {"version": "v2"}, "extra": 1}, (svc("cartservice"),), "unknown"),
-])
+
+@pytest.mark.parametrize(
+    "params,targets,needle",
+    [
+        (
+            {"mode": "add", "selector": {"version": "v2"}},
+            (Target("Deployment", NS, "cartservice"),),
+            "Services",
+        ),
+        ({"mode": "replace", "selector": {"version": "v2"}}, (svc("cartservice"),), "mode"),
+        ({"mode": "add"}, (svc("cartservice"),), "selector"),
+        ({"mode": "add", "selector": {}}, (svc("cartservice"),), "selector"),
+        ({"mode": "add", "selector": {"bad key!": "x"}}, (svc("cartservice"),), "label key"),
+        ({"mode": "add", "selector": {"version": "v 2"}}, (svc("cartservice"),), "label value"),
+        ({"mode": "add", "selector": {"app": "cart"}}, (svc("cartservice"),), "mode set"),
+        (
+            {"mode": "set", "selector": {"app": "cartservice"}},
+            (svc("cartservice"),),
+            "still matches",
+        ),
+        (
+            {"mode": "add", "selector": {"version": "v2"}, "extra": 1},
+            (svc("cartservice"),),
+            "unknown",
+        ),
+    ],
+)
 def test_check_params_rejects_bad_params(params, targets, needle):
     problems = fam.check_params(params, targets)
     assert any(needle in p for p in problems), problems
 
 
 def test_check_params_accepts_good_params():
-    assert fam.check_params({"mode": "set", "selector": {"app": "payment-service"}},
-                            (svc("paymentservice"),)) == []
-    assert fam.check_params({"mode": "add", "selector": {"release": "stable"}},
-                            (svc("checkoutservice"), svc("paymentservice"))) == []
+    assert (
+        fam.check_params(
+            {"mode": "set", "selector": {"app": "payment-service"}}, (svc("paymentservice"),)
+        )
+        == []
+    )
+    assert (
+        fam.check_params(
+            {"mode": "add", "selector": {"release": "stable"}},
+            (svc("checkoutservice"), svc("paymentservice")),
+        )
+        == []
+    )
     assert fam.cause_label({}) == "service_selector_mismatch"
     assert fam.LABELS == ("service_selector_mismatch",)
 
 
 # ------------------------------------------------------------------------------------ engine
 
+
 def test_commit_round_trip(platform, runs_dir):
     v = sel_variant()
     baseline = platform.kube.get(svc("productcatalogservice"))
     rec = inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
-    assert selector(platform, "productcatalogservice") == {"app": "productcatalogservice",
-                                                           "version": "v2"}
+    assert selector(platform, "productcatalogservice") == {
+        "app": "productcatalogservice",
+        "version": "v2",
+    }
     assert len(rec.fault_commits()) == 1
     assert find_leaks(rec.commits[0]["message"]) == []
     clear(rec.run_id, platform=platform, runs_dir=runs_dir)
@@ -154,8 +211,11 @@ def test_commit_round_trip(platform, runs_dir):
 
 
 def test_drift_round_trip(platform, runs_dir):
-    v = sel_variant(method="drift", targets=[svc_dict("paymentservice")],
-                    params={"mode": "set", "selector": {"app": "payment-service"}})
+    v = sel_variant(
+        method="drift",
+        targets=[svc_dict("paymentservice")],
+        params={"mode": "set", "selector": {"app": "payment-service"}},
+    )
     baseline = platform.kube.get(svc("paymentservice"))
     rec = inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
     assert selector(platform, "paymentservice") == {"app": "payment-service"}
@@ -168,9 +228,12 @@ def test_drift_round_trip(platform, runs_dir):
 
 
 def test_target_choice_one_picks_a_single_target(platform, runs_dir):
-    v = sel_variant(method="drift", target_choice="one",
-                    targets=[svc_dict("checkoutservice"), svc_dict("paymentservice")],
-                    params={"mode": "add", "selector": {"release": "stable"}})
+    v = sel_variant(
+        method="drift",
+        target_choice="one",
+        targets=[svc_dict("checkoutservice"), svc_dict("paymentservice")],
+        params={"mode": "add", "selector": {"release": "stable"}},
+    )
     rec = inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
     assert len(rec.chosen_targets) == 1
     chosen = rec.chosen_targets[0]["name"]
@@ -183,6 +246,7 @@ def test_target_choice_one_picks_a_single_target(platform, runs_dir):
 
 # ------------------------------------------------------------------------------------ leaks
 
+
 def test_messages_are_leak_free():
     for templates in fam.MESSAGES.values():
         assert 3 <= len(templates) <= 6
@@ -194,8 +258,10 @@ def test_messages_are_leak_free():
 
 # ------------------------------------------------------------------------------------ specs
 
+
 def _own_files() -> list[tuple[Path, Path]]:
-    pairs = [(p, paths.GROUND_TRUTH_DIR / p.name) for p in sorted(paths.TRAIN_DIR.glob("sel-*.yaml"))]
+    specs = sorted(paths.TRAIN_DIR.glob("sel-*.yaml"))
+    pairs = [(p, paths.GROUND_TRUTH_DIR / p.name) for p in specs]
     for p in sorted(paths.HELDOUT_DIR.glob("hx-*.yaml")):
         if load_yaml(p).get("family") == "wrong_selector":
             pairs.append((p, paths.HELDOUT_GT_DIR / p.name))
@@ -220,8 +286,9 @@ def test_own_spec_files_load_and_plan():
 
 
 def test_heldout_targets_are_pre_registered():
-    held = {load_yaml(p)["targets"][0]["name"] for p, _ in _own_files()
-            if p.parent == paths.HELDOUT_DIR}
+    held = {
+        load_yaml(p)["targets"][0]["name"] for p, _ in _own_files() if p.parent == paths.HELDOUT_DIR
+    }
     if not held:
         pytest.skip("held-out specs are not present on this machine")
     assert {"currencyservice", "shippingservice"} <= held
@@ -232,4 +299,3 @@ def test_validate_reports_nothing_for_own_ids():
     problems = validate(manifests=FIXTURE_MANIFESTS)
     mine = [p for p in problems if any(i in p for i in ids)]
     assert mine == []
-

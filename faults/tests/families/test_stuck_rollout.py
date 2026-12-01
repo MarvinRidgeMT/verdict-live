@@ -9,14 +9,23 @@ from faults.families import stuck_rollout as fam
 from faults.manifests import ManifestTree
 from faults.model import Component, Target, parse_ground_truth, parse_variant
 from faults.ops import applied, parse_quantity
+from faults.testing import FIXTURE_MANIFESTS, catalog_with, variant
 from faults.validate import validate
 from faults.vocab import find_leaks
-from tests.faults.conftest import FIXTURE_MANIFESTS
-from tests.faults.helpers import catalog_with, variant
 
-SERVICES = ("adservice", "cartservice", "checkoutservice", "currencyservice", "emailservice",
-            "frontend", "paymentservice", "productcatalogservice", "recommendationservice",
-            "redis-cart", "shippingservice")
+SERVICES = (
+    "adservice",
+    "cartservice",
+    "checkoutservice",
+    "currencyservice",
+    "emailservice",
+    "frontend",
+    "paymentservice",
+    "productcatalogservice",
+    "recommendationservice",
+    "redis-cart",
+    "shippingservice",
+)
 OB = "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo"
 
 
@@ -38,6 +47,7 @@ def _cont(doc: dict) -> dict:
 
 # ------------------------------------------------------------------------------------ plan
 
+
 def test_image_tag_replaces_only_the_tag():
     doc, (ch,) = _plan("paymentservice", {"mode": "image_tag", "tag": "0.10.7"})
     after = applied(doc, list(ch.ops))
@@ -52,12 +62,15 @@ def test_image_tag_on_redis_container():
     assert _cont(applied(doc, list(ch.ops)))["image"] == "redis:7.2.4-alpne"
 
 
-@pytest.mark.parametrize("ref,expected", [
-    ("redis:7.2.4-alpine", ("redis", "7.2.4-alpine")),
-    ("busybox:1.38.0@sha256:abc", ("busybox", "1.38.0")),
-    ("localhost:5000/shop/app", ("localhost:5000/shop/app", None)),
-    ("localhost:5000/shop/app:v1", ("localhost:5000/shop/app", "v1")),
-])
+@pytest.mark.parametrize(
+    "ref,expected",
+    [
+        ("redis:7.2.4-alpine", ("redis", "7.2.4-alpine")),
+        ("busybox:1.38.0@sha256:abc", ("busybox", "1.38.0")),
+        ("localhost:5000/shop/app", ("localhost:5000/shop/app", None)),
+        ("localhost:5000/shop/app:v1", ("localhost:5000/shop/app", "v1")),
+    ],
+)
 def test_split_image(ref, expected):
     assert fam.split_image(ref) == expected
 
@@ -102,19 +115,23 @@ def test_paused_without_template_change_is_rejected():
 
 # ---------------------------------------------------------------------------- check_params
 
-@pytest.mark.parametrize("params", [
-    {},
-    {"mode": "rollback"},
-    {"mode": "image_tag"},
-    {"mode": "image_tag", "tag": ""},
-    {"mode": "image_tag", "tag": "bad tag"},
-    {"mode": "image_tag", "tag": "v1", "cpu": "1"},
-    {"mode": "requests"},
-    {"mode": "requests", "cpu": "lots"},
-    {"mode": "requests", "storage": "1Gi"},
-    {"mode": "paused"},
-    {"mode": "paused", "cpu_request": "x"},
-])
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {},
+        {"mode": "rollback"},
+        {"mode": "image_tag"},
+        {"mode": "image_tag", "tag": ""},
+        {"mode": "image_tag", "tag": "bad tag"},
+        {"mode": "image_tag", "tag": "v1", "cpu": "1"},
+        {"mode": "requests"},
+        {"mode": "requests", "cpu": "lots"},
+        {"mode": "requests", "storage": "1Gi"},
+        {"mode": "paused"},
+        {"mode": "paused", "cpu_request": "x"},
+    ],
+)
 def test_check_params_rejects_bad_params(params):
     assert fam.check_params(params, (_target("frontend"),))
 
@@ -124,17 +141,21 @@ def test_check_params_rejects_non_deployment():
     assert fam.check_params({"mode": "image_tag", "tag": "v1"}, (t,))
 
 
-@pytest.mark.parametrize("params", [
-    {"mode": "image_tag", "tag": "v0.10.7-rc1"},
-    {"mode": "requests", "cpu": "2000"},
-    {"mode": "requests", "cpu": "4", "memory": "12Gi"},
-    {"mode": "paused", "cpu_request": "125m"},
-])
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"mode": "image_tag", "tag": "v0.10.7-rc1"},
+        {"mode": "requests", "cpu": "2000"},
+        {"mode": "requests", "cpu": "4", "memory": "12Gi"},
+        {"mode": "paused", "cpu_request": "125m"},
+    ],
+)
 def test_check_params_accepts_good_params(params):
     assert fam.check_params(params, (_target("frontend"),)) == []
 
 
 # ------------------------------------------------------------------------------ messages
+
 
 def test_messages_do_not_leak():
     assert set(fam.MESSAGES) == {"image_bump", "requests_up", "pause_rollout"}
@@ -148,11 +169,15 @@ def test_messages_do_not_leak():
 
 # -------------------------------------------------------------------------------- engine
 
+
 def test_engine_commit_image_tag_round_trip(platform, runs_dir):
     t = _target("paymentservice")
-    v = variant(family="stuck_rollout", targets=[t.to_dict()],
-                params={"mode": "image_tag", "tag": "0.10.7"},
-                expected_alerts=["ImagePullFailing"])
+    v = variant(
+        family="stuck_rollout",
+        targets=[t.to_dict()],
+        params={"mode": "image_tag", "tag": "0.10.7"},
+        expected_alerts=["ImagePullFailing"],
+    )
     baseline = platform.kube.get(t)
     rec = inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
     assert _cont(platform.kube.get(t))["image"] == f"{OB}/paymentservice:0.10.7"
@@ -164,9 +189,13 @@ def test_engine_commit_image_tag_round_trip(platform, runs_dir):
 
 def test_engine_drift_paused_round_trip(platform, runs_dir):
     t = _target("frontend")
-    v = variant(family="stuck_rollout", method="drift", targets=[t.to_dict()],
-                params={"mode": "paused", "cpu_request": "120m"},
-                expected_alerts=["DeploymentRolloutStuck"])
+    v = variant(
+        family="stuck_rollout",
+        method="drift",
+        targets=[t.to_dict()],
+        params={"mode": "paused", "cpu_request": "120m"},
+        expected_alerts=["DeploymentRolloutStuck"],
+    )
     baseline = platform.kube.get(t)
     rec = inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
     live = platform.kube.get(t)
@@ -179,11 +208,15 @@ def test_engine_drift_paused_round_trip(platform, runs_dir):
 
 # --------------------------------------------------------------------------- spec files
 
+
 def _my_spec_files():
     files = sorted(paths.TRAIN_DIR.glob("rollout-*.yaml"))
     if paths.HELDOUT_DIR.exists():
-        files += [p for p in sorted(paths.HELDOUT_DIR.glob("hx-*.yaml"))
-                  if load_yaml(p).get("family") == "stuck_rollout"]
+        files += [
+            p
+            for p in sorted(paths.HELDOUT_DIR.glob("hx-*.yaml"))
+            if load_yaml(p).get("family") == "stuck_rollout"
+        ]
     return files
 
 

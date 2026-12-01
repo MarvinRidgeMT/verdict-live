@@ -69,15 +69,22 @@ def verify(root: Path, hash_file: Path | None = None) -> None:
     problems = []
     for rel in sorted(set(expected) | set(actual)):
         if expected.get(rel) != actual.get(rel):
-            problems.append(f"{rel}: expected {expected.get(rel, 'missing')}, "
-                            f"got {actual.get(rel, 'missing')}")
+            problems.append(
+                f"{rel}: expected {expected.get(rel, 'missing')}, got {actual.get(rel, 'missing')}"
+            )
     if problems:
-        raise HeldoutError("HELD-OUT HASH MISMATCH - the suite changed after pre-registration:\n  "
-                           + "\n  ".join(problems))
+        raise HeldoutError(
+            "HELD-OUT HASH MISMATCH - the suite changed after pre-registration:\n  "
+            + "\n  ".join(problems)
+        )
 
 
-def reveal(source: Path | None = None, hash_file: Path | None = None,
-           spec_dest: Path | None = None, gt_dest: Path | None = None) -> list[str]:
+def reveal(
+    source: Path | None = None,
+    hash_file: Path | None = None,
+    spec_dest: Path | None = None,
+    gt_dest: Path | None = None,
+) -> list[str]:
     """Verify, copy specs to suite/heldout/ and ground truth to ground_truth/, verify again."""
     source = source or paths.HELDOUT_DIR
     spec_dest = spec_dest or paths.REVEALED_HELDOUT_DIR

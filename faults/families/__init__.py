@@ -5,8 +5,18 @@ from __future__ import annotations
 import importlib
 from types import ModuleType
 
-FAMILY_IDS = ("oom", "crashloop_env", "bad_probe", "stuck_rollout", "netpol_cascade", "latency",
-              "configmap_typo", "wrong_selector", "benign_noise", "two_faults")
+FAMILY_IDS = (
+    "oom",
+    "crashloop_env",
+    "bad_probe",
+    "stuck_rollout",
+    "netpol_cascade",
+    "latency",
+    "configmap_typo",
+    "wrong_selector",
+    "benign_noise",
+    "two_faults",
+)
 
 _REQUIRED = ("LABELS", "MESSAGES", "cause_label", "check_params", "plan")
 

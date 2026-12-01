@@ -12,7 +12,7 @@ skeptical judge:
    pinned Online Boutique **v0.10.7** source and manifests, not written from memory. The faults
    are not tuned to make our agent win: some are deliberately easy for a plain Claude + kubectl
    baseline (`difficulty: easy`), and some are traps for any system (benign noise, two causes).
-2. **Can the answer leak?** No. See [No-leak rules](#no-leak-rules); `tests/faults/test_leak.py`
+2. **Can the answer leak?** No. See [No-leak rules](#no-leak-rules); `faults/tests/test_leak.py`
    enforces them.
 3. **Was the eval pre-registered?** Yes: the held-out specs are hashed and the hash is committed
    before any baseline run. See [Held-out protocol](#held-out-protocol).
@@ -146,8 +146,9 @@ before each change.
 
 ```python
 import faults
-rec = faults.inject("oom-cart-fast")           # InjectionRecord; pass only rec.run_id onwards
-faults.clear(rec.run_id)                       # baseline restored and healthy, or InjectionError
+
+rec = faults.inject("oom-cart-fast")  # InjectionRecord; pass only rec.run_id onwards
+faults.clear(rec.run_id)  # baseline restored and healthy, or InjectionError
 gt = faults.resolved_ground_truth(rec.run_id)  # ground truth with $chosen / $fault_commit filled
 faults.active_runs()
 ```
@@ -191,8 +192,8 @@ or a missing ConfigMap shows up as an error instead of a silent no-op.
    what only errors). Write what you checked in the module docstring.
 3. Add the spec to `suite/train/` (descriptive id) or `heldout/` (`hx-` + 6 random hex), plus the
    ground truth. List every reasonable fix.
-4. Add commit messages that pass `find_leaks`, and unit tests in `tests/faults/families/`.
-5. `python -m faults validate && uv run pytest tests/faults`. Changing a held-out file after the
+4. Add commit messages that pass `find_leaks`, and unit tests in `faults/tests/families/`.
+5. `python -m faults validate && uv run pytest faults`. Changing a held-out file after the
    hash is committed breaks pre-registration: record it under Deviations in
    `verdict_eval/PREREGISTRATION.md`.
 
@@ -239,7 +240,7 @@ codes against their specs and keeps all contact behind `faults/platform.py`:
 
 ## Time to alert
 
-Measured by `tests/faults/test_live.py` (`RUN_LIVE=1`, under the lock), median of 3 runs per
+Measured by `faults/tests/test_live.py` (`RUN_LIVE=1`, under the lock), median of 3 runs per
 variant. **Not measured yet**: the cluster (P1) was not up when this suite was written.
 
 | Family | Variant | Median time-to-alert | Notes |

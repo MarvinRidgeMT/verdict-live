@@ -18,8 +18,16 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from faults.families._common import (Change, GetDoc, PlanError, container, container_path,
-                                     deployment_targets, env_index, need_doc)
+from faults.families._common import (
+    Change,
+    GetDoc,
+    PlanError,
+    container,
+    container_path,
+    deployment_targets,
+    env_index,
+    need_doc,
+)
 from faults.model import Component, Target
 from faults.ops import Op
 
@@ -27,8 +35,11 @@ LABELS = ("missing_env_var", "wrong_env_value")
 
 MODES = ("remove", "rename", "set")
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-_ALLOWED = {"remove": {"mode", "env"}, "rename": {"mode", "env", "new_name"},
-            "set": {"mode", "env", "value"}}
+_ALLOWED = {
+    "remove": {"mode", "env"},
+    "rename": {"mode", "env", "new_name"},
+    "set": {"mode", "env", "value"},
+}
 
 # Commit messages per change kind. {svc} is the Deployment, {env} the variable, {dep} the service an
 # *_ADDR variable points to, {value} the new value and {new_name} the new variable name.

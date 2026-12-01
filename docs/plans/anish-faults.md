@@ -52,7 +52,7 @@ merge), and don't write P0-owned files (`CLAUDE.md`, `contracts/`, `verdict_comm
 **Produces:** `find_leaks(text, extra_terms) -> list[str]`; `apply_ops/applied/set_path/pointer`;
 `parse_quantity`; `Variant`, `Component`, `Target`, `GroundTruth`, `RootCause`, `SpecError`;
 `load_catalog(include_heldout=True) -> Catalog`; `Change`, `PlanError`, `GetDoc`, `resource_ops`.
-- [ ] Tests `tests/faults/test_core.py`: ops round-trip (add/replace/remove, `~1` escapes),
+- [ ] Tests `faults/tests/test_core.py`: ops round-trip (add/replace/remove, `~1` escapes),
   `parse_quantity("128Mi") == 134217728`, `find_leaks` token and substring cases, plus the allowlisted
   `EXTRA_LATENCY`.
 
@@ -71,8 +71,8 @@ Params by family. Each value is chosen from these mechanisms, all verified in v0
 - configmap_typo `{env, value}`: the ConfigMap/key is resolved through the Deployment's `configMapKeyRef`, and the change carries `restart`.
 - wrong_selector `{mode: add|set, selector}`.
 - benign_noise `{mode: cpu_limit|restart}`: adservice misses the frontend's 100 ms ad deadline, and the frontend swallows the error.
-- [ ] `tests/faults/test_families.py`: one plan test per family against fixture manifests
-  (`tests/faults/fixtures/manifests`, upstream v0.10.7 with P1's `cartservice-config`), including
+- [ ] `faults/tests/test_families.py`: one plan test per family against fixture manifests
+  (`faults/tests/fixtures/manifests`, upstream v0.10.7 with P1's `cartservice-config`), including
   `test_oom_lowers_request_with_limit` and `test_configmap_resolves_backing_key`.
 
 ### Task 3: Engine and adapters
@@ -94,13 +94,13 @@ Flow:
 2. Keep the hidden ref `refs/verdict-runs/<run_id>` on the final sha, then `git reset --hard base` on
    the run branch and sync.
 3. Restart the deployments that need it, then poll `make status`.
-- [ ] `tests/faults/test_engine.py`, with `FakeKube` and `FakePlatform` and a real temporary git
+- [ ] `faults/tests/test_engine.py`, with `FakeKube` and `FakePlatform` and a real temporary git
   repo: commit round-trip, drift round-trip, decoy ordering, two-fault stagger,
   `test_clear_after_partial_inject_restores_snapshot`, `test_sync_called_with_lock_held_env`, and
   that `inject` prints only the run id.
 
 ### Task 4: Leak test
-- [ ] `tests/faults/test_leak.py`: inject every train variant against the fakes and run `find_leaks` (with
+- [ ] `faults/tests/test_leak.py`: inject every train variant against the fakes and run `find_leaks` (with
   every variant id and cause label as extra terms) over the commit messages, authors, branch-visible
   object YAML after injection and kubectl patch bodies. Render every message template for every
   service. All must come back clean.
@@ -120,7 +120,7 @@ Flow:
   held-out ids are opaque; optional `--manifests DIR` cross-check.
 - [ ] `heldout-hash` writes one sha256 per file plus `ALL`. `reveal-heldout` checks the hashes,
   copies into `suite/heldout` and `ground_truth`, re-checks, and fails loudly on any mismatch.
-- [ ] `tests/faults/test_validate.py` (CI), `tests/faults/test_heldout.py`.
+- [ ] `faults/tests/test_validate.py` (CI), `faults/tests/test_heldout.py`.
 
 ### Task 7: Docs, backup, PR
 - [ ] `faults/README.md`: design, rules, how to add a fault, held-out protocol, P0/P1 integration
@@ -128,5 +128,5 @@ Flow:
   `~/verdict-private/heldout-<date>.tar.gz` and record its sha256. Then commit, push, and run `gh pr create`.
 
 ### Task 8 (blocked on P1): live round-trips
-- [ ] `tests/faults/test_live.py` (`@pytest.mark.live`): inject → expected alert within `timeout_s` →
+- [ ] `faults/tests/test_live.py` (`@pytest.mark.live`): inject → expected alert within `timeout_s` →
   clear → `make status` green. Record median time-to-alert in the README.
