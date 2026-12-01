@@ -7,7 +7,7 @@ any stale value, any `TBD`, and any summary.json source outside `splits.heldout.
 ## Dec 6 fill, in order
 
 1. `make reveal-heldout` (held-out files match the committed hashes), then the eval and `make results`.
-2. Take the pre-registration commit SHA from `git log -- eval/verdict_eval/PREREGISTRATION.md faults/heldout.sha256` and the combined hash from `make heldout-hash`. Do not copy either from the doc. Write them into the README by hand (they are text, not results).
+2. Take the pre-registration commit SHA from `git log -- eval/verdict_eval/PREREGISTRATION.md faults/heldout.sha256` and the combined hash from the `# ALL` line of the committed `faults/heldout.sha256`, after `make heldout-verify` passes. Do not copy either from PREREGISTRATION.md, and do not run `make heldout-hash` (it rewrites the file). Write them into the README by hand (they are text, not results).
 3. Copy the red-team results into `results/redteam.json` from the final ADD-05 run (PR #27).
 4. `uv run python scripts/readme_numbers.py fill`, then `check --strict`, and the same two commands with `--readme docs/demo/storyboard.md`.
 5. Fill the remaining hand-written `TBD`s (SIE model roles, "Not finished"), then run the humanizer pass over the whole README.
