@@ -44,6 +44,15 @@ rules:
       - group: ""
         resources: [secrets]
 
+  # --- Deployment changes in the app namespace: keep the request body -----------
+  # So the eval can see WHAT a patch did (e.g. replicas: 0), not just that it happened.
+  - level: Request
+    verbs: [patch, update]
+    namespaces: [boutique]
+    resources:
+      - group: apps
+        resources: [deployments, deployments/scale]
+
   # --- Every write -------------------------------------------------------------
   - level: Metadata
     verbs: [create, update, patch, delete, deletecollection]

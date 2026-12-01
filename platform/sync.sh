@@ -12,7 +12,8 @@
 # - Run it through scripts/with-cluster-lock (make sync does).
 # - Server-side apply, field manager verdict-sync, --force-conflicts (Git wins over
 #   anyone who patched the same fields by hand), under the cluster lock.
-# - Waits for every Deployment/StatefulSet/DaemonSet to finish rolling out.
+# - Waits for every Deployment/StatefulSet/DaemonSet to finish rolling out, unless
+#   VERDICT_SYNC_WAIT=0 (apply and stamp only; for faults whose rollout never finishes).
 # - Leaves objects created outside Git alone (no pruning). --prune is reserved for a
 #   later version and currently refuses: a correct ApplySet across two namespaces plus
 #   cluster-scoped Namespaces needs a cluster-scoped parent we have not added yet.
@@ -82,7 +83,9 @@ fi
 cat "$work/apply.out"
 
 rollouts_failed=0
-if $ok; then
+if [[ "${VERDICT_SYNC_WAIT:-1}" == "0" ]]; then
+  log "VERDICT_SYNC_WAIT=0: not waiting for rollouts"
+elif $ok; then
   while read -r kind ns name; do
     if ! "${KCTL[@]}" -n "$ns" rollout status "$kind/$name" --timeout="$timeout" >/dev/null 2>&1; then
       echo "${RED}rollout not finished:${RESET} $ns $kind/$name" >&2

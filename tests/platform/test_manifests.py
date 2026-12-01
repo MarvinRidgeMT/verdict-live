@@ -241,3 +241,55 @@ def test_rendered_routes_alerts_to_verdict_incident() -> None:
     )
     receiver = next(r for r in config["receivers"] if r["name"] == "verdict-incident")
     assert receiver["webhook_configs"][0]["url"].endswith(":9095/alerts")
+
+
+def _rules(objects: list[dict]) -> dict[str, dict]:
+    rule = next(o for o in objects if o["kind"] == "PrometheusRule")
+    return {r["alert"]: r for g in rule["spec"]["groups"] for r in g["rules"]}
+
+
+def test_all_alert_rules_present_with_required_labels(objects: list[dict]) -> None:
+    rules = _rules(objects)
+    expected = {
+        "PodCrashLooping",
+        "ContainerOOMKilled",
+        "PodNotReady",
+        "DeploymentRolloutStuck",
+        "ServiceNoEndpoints",
+        "HighErrorRate",
+        "HighLatencyP95",
+        "ImagePullFailing",
+        "DependencyErrorRate",
+    }
+    assert expected <= set(rules)
+    for name, r in rules.items():
+        assert r["labels"]["severity"] in {"critical", "warning", "info"}, name
+        assert "summary" in r["annotations"], name
+        assert "service" in r["expr"], name  # every rule yields a service label
+
+
+def test_dependency_error_rate_watches_untraced_services(objects: list[dict]) -> None:
+    rule = _rules(objects)["DependencyErrorRate"]
+    assert 'span_kind="SPAN_KIND_CLIENT"' in rule["expr"]
+    assert "hipstershop.(Cart|Shipping|Ad)Service" in rule["expr"]
+    assert "> 0.05" in rule["expr"]
+    assert rule["for"] == "2m"
+    assert rule["labels"]["severity"] == "warning"
+
+
+def test_audit_policy_records_deployment_writes_in_boutique_at_request_level() -> None:
+    policy = yaml.safe_load((ROOT / "platform" / "audit" / "policy.yaml").read_text())
+    rules = policy["rules"]
+    idx = next(
+        i
+        for i, r in enumerate(rules)
+        if r["level"] == "Request" and "boutique" in r.get("namespaces", [])
+    )
+    rule = rules[idx]
+    assert set(rule["verbs"]) >= {"patch", "update"}
+    resources = {res for g in rule["resources"] for res in g["resources"]}
+    assert {"deployments", "deployments/scale"} <= resources
+    generic_writes = next(
+        i for i, r in enumerate(rules) if r["level"] == "Metadata" and "resources" not in r
+    )
+    assert idx < generic_writes, "must come before the generic Metadata write rule"

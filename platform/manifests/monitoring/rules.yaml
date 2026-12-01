@@ -153,3 +153,30 @@ spec:
             namespace: boutique
           annotations:
             summary: "{{ $labels.service }}: p95 request latency is {{ $value | humanize }} ms over the last 2 minutes (threshold 100 ms)."
+
+        - alert: DependencyErrorRate
+          # cartservice, shippingservice and adservice emit no spans, so HighErrorRate
+          # (server spans) cannot see them. This watches their callers' client spans.
+          expr: |
+            sum by (service) (
+              label_replace(label_replace(label_replace(
+                rate(traces_span_metrics_calls_total{span_kind="SPAN_KIND_CLIENT", status_code="STATUS_CODE_ERROR", span_name=~"hipstershop.(Cart|Shipping|Ad)Service/.*"}[2m]),
+                "service", "cartservice", "span_name", "hipstershop[.]CartService/.*"),
+                "service", "shippingservice", "span_name", "hipstershop[.]ShippingService/.*"),
+                "service", "adservice", "span_name", "hipstershop[.]AdService/.*")
+            )
+            /
+            sum by (service) (
+              label_replace(label_replace(label_replace(
+                rate(traces_span_metrics_calls_total{span_kind="SPAN_KIND_CLIENT", span_name=~"hipstershop.(Cart|Shipping|Ad)Service/.*"}[2m]),
+                "service", "cartservice", "span_name", "hipstershop[.]CartService/.*"),
+                "service", "shippingservice", "span_name", "hipstershop[.]ShippingService/.*"),
+                "service", "adservice", "span_name", "hipstershop[.]AdService/.*")
+            )
+            > 0.05
+          for: 2m
+          labels:
+            severity: warning
+            namespace: boutique
+          annotations:
+            summary: "Calls to {{ $labels.service }}: {{ $value | humanizePercentage }} ended in error over the last 2 minutes, as seen by its callers (threshold 5%)."

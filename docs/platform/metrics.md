@@ -70,8 +70,10 @@ in `platform/monitoring/values-lite.yaml`.
 ## cAdvisor (job `kubelet`, path `/metrics/cadvisor`)
 
 `container_memory_working_set_bytes`, `container_cpu_usage_seconds_total`,
-`container_cpu_cfs_throttled_periods_total`, `container_cpu_cfs_periods_total`,
-`container_spec_memory_limit_bytes`. Used by `make mem`.
+`container_cpu_cfs_throttled_periods_total`, `container_cpu_cfs_periods_total`. Used by
+`make mem`. `container_spec_*` series are dropped by the chart's kubelet relabelling, so
+for limits use kube-state-metrics: `kube_pod_container_resource_limits{resource="memory"}`
+(bytes) and `{resource="cpu"}` (cores).
 
 ## Alert rules
 
@@ -89,6 +91,7 @@ problem arrives about `for:` + 30s after the symptom starts.
 | ServiceNoEndpoints | a Service in `boutique` has zero ready endpoints | 1m | critical | service name |
 | HighErrorRate | per-service server-span error ratio > 5% (2m rate) | 2m | critical | `service_name` |
 | HighLatencyP95 | per-service server-span p95 > threshold (2m rate) | 2m | warning | `service_name` |
+| DependencyErrorRate | client-span error ratio > 5% for calls to cartservice, shippingservice or adservice (untraced) | 2m | warning | target service, from `span_name` |
 | ImagePullFailing | a container is waiting in ErrImagePull / ImagePullBackOff | 1m | warning | pod label `app` |
 
 ## HighLatencyP95 threshold

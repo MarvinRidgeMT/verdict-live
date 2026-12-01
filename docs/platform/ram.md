@@ -19,6 +19,13 @@ Measured: 2026-12-01T03:51:02Z by `make ram-check`
 | helm | v3.22.1+gd6c1a0e |
 <!-- ram-check:end -->
 
+## Requirement
+
+REQUIRED_DOCKER_MEM_GIB: 6
+
+`make ram-check` (and `cluster-up`) stop below 6 GiB. Measured need is about 3 GiB, so 6
+leaves room for faults that raise memory (OOM family) and for image pulls.
+
 ## Cluster footprint under load (Step 10)
 
 Measured 2026-12-01 04:55–05:05 UTC with `make measure` (10 min, 15s samples, load

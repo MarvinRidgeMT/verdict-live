@@ -24,6 +24,9 @@ step "kind cluster"
 with_lock_no_context "$ROOT/scripts/kind-create.sh"
 load_ports  # the node may have just been created on fallback ports
 
+step "audit policy"
+"$LOCK" "$ROOT/scripts/audit-policy-refresh.sh"
+
 step "monitoring (helm)"
 "$LOCK" "$ROOT/scripts/monitoring-install.sh"
 
