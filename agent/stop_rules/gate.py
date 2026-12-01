@@ -66,13 +66,20 @@ def verify_passed(
         return False
     if any(True for _ in _verify_validator().iter_errors(dict(result))):
         return False
-    if not_before is not None and _started(result) < not_before - VERIFY_CLOCK_SKEW:
-        return False
+    if not_before is not None:
+        started = _started(result)
+        if started is None or started < not_before - VERIFY_CLOCK_SKEW:
+            return False
     return signature_ok is None or bool(signature_ok(result))
 
 
-def _started(result: Mapping[str, Any]) -> datetime:
-    started = datetime.fromisoformat(str(result["started"]))
+def _started(result: Mapping[str, Any]) -> datetime | None:
+    """`started` as an aware datetime; None if it can't be parsed (caller fails closed)."""
+    try:
+        # RFC 3339 allows lowercase "t"/"z"; fromisoformat does not.
+        started = datetime.fromisoformat(str(result["started"]).upper())
+    except (KeyError, ValueError):
+        return None
     return started if started.tzinfo else started.replace(tzinfo=UTC)
 
 

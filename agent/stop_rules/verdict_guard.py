@@ -39,7 +39,11 @@ FIXED_WORDING_RE = re.compile(
 # "hasn't been fixed", "never resolved", "cannot be resolved", "no longer recovered".
 NEGATION_RE = re.compile(r"\b(?:not|never|cannot|no|without)\b|n't\b", re.IGNORECASE)
 NEGATION_WINDOW_WORDS = 3
-CLAUSE_BREAK_RE = re.compile(r"[,;:.!?()]")
+# Clause breaks: punctuation and contrastive conjunctions ("not verified but fixed").
+# "yet" is excluded on purpose: "not yet fixed" must stay negated.
+CLAUSE_BREAK_RE = re.compile(
+    r"[,;:.!?()]|\b(?:but|and|so|though|however|although|whereas)\b", re.IGNORECASE
+)
 
 STATUS_FIXED = "fixed"
 STATUS_UNVERIFIED = "fix_applied_unverified"

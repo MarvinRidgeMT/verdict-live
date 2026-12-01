@@ -149,6 +149,8 @@ def test_draft_for_another_incident_is_rejected(gate) -> None:
         "Errors stopped and the frontend recovered.",
         "Checkout is working again.",
         "No restarts since the patch, traffic restored.",
+        "Not verified but fixed.",
+        "Not confirmed, but the service is fixed.",
     ],
 )
 def test_says_fixed_catches_recovery_wording(text) -> None:

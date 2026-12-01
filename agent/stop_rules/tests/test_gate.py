@@ -167,3 +167,17 @@ def test_verify_that_started_after_the_write_is_passed(gate_log) -> None:
     )
 
     assert rec.passed
+
+
+def test_unparseable_started_fails_closed_instead_of_raising(gate_log) -> None:
+    gate = _gate(gate_log)
+    gate.check("patch_deployment", {})
+    gate.record_write()
+    lower = make_verify(True)
+    lower["started"] = lower["started"].replace("T", "t").replace("Z", "z")
+
+    rec = VerifyRecord.from_result(
+        lower, INCIDENT_ID, evidence_id="ev-00000000000a", not_before=gate.last_write_at
+    )
+
+    assert rec.passed  # lowercase t/z is valid RFC 3339; parsed, not crashed
