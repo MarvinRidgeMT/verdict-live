@@ -12,7 +12,7 @@
   ],
   "properties": {
     "schema_version": { "type": "string", "const": "0.1" },
-    "incident_id": { "$ref": "#/$defs/opaque_id" },
+    "incident_id": { "$ref": "#/$defs/incident_id" },
     "created_at": { "$ref": "#/$defs/ts" },
     "window": {
       "type": "object",
@@ -37,7 +37,7 @@
     }
   },
   "$defs": {
-    "opaque_id": { "type": "string", "pattern": "^[a-z][a-z0-9]{1,7}-[0-9a-f]{12}$" },
+    "incident_id": { "type": "string", "pattern": "^inc-[0-9a-f]{12}$" },
     "ts": { "type": "string", "format": "date-time" },
     "sha": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" },
     "string_map": { "type": "object", "additionalProperties": { "type": "string" } },
