@@ -121,7 +121,9 @@ def attach(
     for entry in manifest["files"]:
         if entry["sha256"] == sha:
             return entry
-    when = parse_iso(recorded_at) if recorded_at else datetime.fromtimestamp(src.stat().st_mtime, UTC)
+    when = (
+        parse_iso(recorded_at) if recorded_at else datetime.fromtimestamp(src.stat().st_mtime, UTC)
+    )
     folder.mkdir(parents=True, exist_ok=True)
     name = _free_name(folder, src.name, {e["name"] for e in manifest["files"]})
     shutil.copyfile(src, folder / name)
