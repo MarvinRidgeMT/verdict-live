@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import re
 import shlex
 import sys
 from collections.abc import Mapping
@@ -81,12 +82,20 @@ def resolve_mode(
     return "real", list(comp["real"]["cmd"])
 
 
-class _Strict(dict):
-    def __missing__(self, key: str) -> str:
-        raise KeyError(f"unknown placeholder {{{key}}} in command template")
+_PLACEHOLDER = re.compile(r"\{([a-z_][a-z0-9_]*)\}")
 
 
 def render(template: list[str], **values: Any) -> list[str]:
-    """Fill {placeholders} in each argument; {python} defaults to this interpreter."""
-    mapping = _Strict({"python": sys.executable, **{k: str(v) for k, v in values.items()}})
-    return [arg.format_map(mapping) for arg in template]
+    """Fill {placeholder} tokens in each argument; {python} defaults to this interpreter.
+
+    Only lowercase-identifier tokens are placeholders, so literal braces in an override
+    command (e.g. `python -c "print({})"`) pass through untouched.
+    """
+    mapping = {"python": sys.executable, **{k: str(v) for k, v in values.items()}}
+
+    def fill(match: re.Match[str]) -> str:
+        if match.group(1) not in mapping:
+            raise KeyError(f"unknown placeholder {match.group(0)} in command template")
+        return mapping[match.group(1)]
+
+    return [_PLACEHOLDER.sub(fill, arg) for arg in template]

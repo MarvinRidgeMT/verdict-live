@@ -85,6 +85,7 @@ components:
             --run-dir, "{run_dir}", --approval-policy, "{approval_policy}"]
   verify_apply:
     owner: Anish (P3)
+    override_env: VERDICT_VERIFY_APPLY_CMD
     # CONFIRM (P3): commit the patch, sync, run the family's checks, revert on fail; writes {out}
     real: {module: verify, cmd: ["{python}", -m, verify, apply-and-check, --verdict, "{verdict}",
                                  --run-dir, "{run_dir}", --out, "{out}"]}

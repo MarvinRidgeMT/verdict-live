@@ -85,3 +85,8 @@ def test_package_without_dunder_main_is_not_runnable() -> None:
     # faults/, verify/, incident/ exist on main as empty packages: `python -m faults` fails.
     assert not module_available("email")
     assert not module_available("faults")
+
+
+def test_render_leaves_non_placeholder_braces_alone() -> None:
+    argv = render(["python", "-c", "print({'a': 1}, {})", "{out}"], out="/tmp/o")
+    assert argv == ["python", "-c", "print({'a': 1}, {})", "/tmp/o"]
