@@ -27,6 +27,7 @@ from typing import Any
 from .config import HEALTHY_FAMILY, HEALTHY_FRACTION
 from .contract import incident_errors
 from .leaks import EXPECTED_FILES, all_findings
+from .package import history_fingerprint
 from .plan import imbalanced
 from .platform import Platform
 from .store import HistoryStore
@@ -42,7 +43,7 @@ REQUIRED_LABEL_FIELDS = (
     "distractor",
 )
 HEALTHY_SHARE_TOLERANCE = 0.05  # warn when more than 5 points away from the target
-TIMELINE_ORDER = ("window_start_s", "t_inject_s", "incident_built_s", "cleared_s")
+TIMELINE_ORDER = ("sample_start_s", "t_inject_s", "incident_built_s", "cleared_s")
 
 
 @dataclass(frozen=True)
@@ -61,6 +62,7 @@ class ValidationReport:
     unplanned_samples: list[str] = field(default_factory=list)
     imbalanced_families: dict[str, int] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
+    fingerprint: str = ""  # history_fingerprint() of the data this report covers
 
     @property
     def passed(self) -> bool:
@@ -104,7 +106,9 @@ class ValidationReport:
         return out + [f"  warning: {w}" for w in self.warnings]
 
 
-def label_row_errors(row: Mapping[str, Any]) -> list[str]:
+def label_row_errors(row: Any) -> list[str]:
+    if not isinstance(row, Mapping):
+        return [f"label row is a {type(row).__name__}, not an object"]
     errors = [f"missing field {f!r}" for f in REQUIRED_LABEL_FIELDS if f not in row]
     if errors:
         return errors
@@ -120,7 +124,9 @@ def label_row_errors(row: Mapping[str, Any]) -> list[str]:
     return errors
 
 
-def timeline_row_errors(timeline: Mapping[str, Any]) -> list[str]:
+def timeline_row_errors(timeline: Any) -> list[str]:
+    if not isinstance(timeline, Mapping):
+        return [f"timeline.json is a {type(timeline).__name__}, not an object"]
     missing = [k for k in TIMELINE_ORDER if not isinstance(timeline.get(k), int | float)]
     if missing:
         return [f"missing or non-numeric {missing}"]
@@ -145,7 +151,12 @@ def _check_folder(path: Path) -> tuple[list[str], list[str], list[str]]:
     """(missing files, schema errors, timeline errors) for one sample folder."""
     missing = sorted(EXPECTED_FILES - {p.name for p in path.iterdir()})
     incident, err = _read_json(path / "incident.json")
-    schema = [err] if err else incident_errors(incident)
+    if err:
+        schema = [err]
+    elif not isinstance(incident, Mapping):
+        schema = [f"incident.json is a {type(incident).__name__}, not an object"]
+    else:
+        schema = incident_errors(incident)
     timeline, err = _read_json(path / "timeline.json")
     timeline_errs = [err] if err else timeline_row_errors(timeline)
     return missing, schema, timeline_errs
@@ -161,9 +172,15 @@ def validate_history(
     store: HistoryStore, platform: Platform, variant_ids: Iterable[str]
 ) -> ValidationReport:
     variant_ids = tuple(variant_ids)
-    rows = store.labels()
-    id_counts = Counter(r.get("sample_id") for r in rows)
-    labels = {r["sample_id"]: r for r in rows if r.get("sample_id")}
+    fingerprint = history_fingerprint(store.root) if store.root.is_dir() else ""
+    rows = store.labels()  # unparseable lines and lines without a sample_id are skipped
+    raw_lines = (
+        [ln for ln in store.labels_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        if store.labels_path.exists()
+        else []
+    )
+    id_counts = Counter(r["sample_id"] for r in rows)
+    labels = {r["sample_id"]: r for r in rows}
     folders = {p.name: p for p in store.sample_dirs()}
 
     schema_errors: dict[str, list[str]] = {}
@@ -184,6 +201,10 @@ def validate_history(
             leaks[sid] = findings
 
     invalid = {sid: errs for sid, r in labels.items() if (errs := label_row_errors(r))}
+    if len(raw_lines) != len(rows):
+        invalid["<unreadable>"] = [
+            f"{len(raw_lines) - len(rows)} label line(s) are not JSON objects with a sample_id"
+        ]
     joined = {sid: r for sid, r in labels.items() if sid in folders and sid not in invalid}
     family_counts = Counter(r["family"] for r in joined.values())
     total = sum(family_counts.values())
@@ -208,4 +229,5 @@ def validate_history(
         unplanned_samples=unplanned,
         imbalanced_families=imbalanced(family_counts),
         warnings=warnings,
+        fingerprint=fingerprint,
     )

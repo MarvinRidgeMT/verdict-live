@@ -7,6 +7,7 @@ Unpack with: zstd -dc history-<date>.tar.zst | tar -xf -
 
 from __future__ import annotations
 
+import hashlib
 import shutil
 import subprocess
 import tarfile
@@ -16,6 +17,26 @@ from pathlib import Path
 from .config import TMP_SUFFIX
 
 ZSTD_LEVEL = "-19"
+
+
+# Files rewritten by validate/summary themselves; they don't count as data.
+REPORT_FILES = frozenset({"validation.json", "summary.json", "summary.md", "README.md"})
+
+
+def history_fingerprint(root: Path) -> str:
+    """sha256 over every data file under root (path and bytes), reports and partials excluded.
+    validate stores it; package refuses if the data changed since."""
+    digest = hashlib.sha256()
+    for path in sorted(p for p in root.rglob("*") if p.is_file()):
+        rel = path.relative_to(root)
+        if rel.as_posix() in REPORT_FILES or any(x.endswith(TMP_SUFFIX) for x in rel.parts):
+            continue
+        digest.update(rel.as_posix().encode() + b"\0")
+        with path.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                digest.update(chunk)
+        digest.update(b"\0")
+    return digest.hexdigest()
 
 
 def archive_name(day: date) -> str:

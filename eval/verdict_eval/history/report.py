@@ -64,7 +64,7 @@ def build_summary(
         "repeats_per_variant": plan.repeats if plan else None,
         "ok": len(labels),
         "failed": len(failures),
-        "pending": (plan.total - len(latest)) if plan else None,
+        "pending": len({sp.sample_id for sp in plan.specs} - set(latest)) if plan else None,
         "attempts": len(attempts),
         "per_family": dict(sorted(Counter(r["family"] for r in labels).items())),
         "per_label": dict(sorted(Counter(r["label"] for r in labels).items())),
@@ -167,7 +167,7 @@ data/history/
     logs/<pod>__<container>[__previous].log   # one file per log_pointer
     traces.json                # {{"traces": [...span trees...], "truncated": n}} (capped)
     metrics.json               # error rate, p95, restarts, memory for affected services
-    timeline.json              # seconds from window start: t_inject_s,
+    timeline.json              # seconds from sample start (before the reset): t_inject_s,
                                #   first_alert_s (null if none),
                                #   incident_built_s, cleared_s
   labels.jsonl                 # the only place labels live; join on sample_id

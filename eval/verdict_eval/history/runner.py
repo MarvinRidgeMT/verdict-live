@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from verdict_common.cluster import ClusterContextError
+from verdict_common.cluster import ClusterContextError, ClusterLockTimeout
 from verdict_common.runlog import args_digest
 
 from .config import (
@@ -36,6 +36,7 @@ FATAL_ERRORS: tuple[type[BaseException], ...] = (
     NotWiredError,
     HeldOutAccessError,
     ClusterContextError,  # wrong kube context: stop at once, don't fail 5 samples first
+    ClusterLockTimeout,  # someone else held the lock for 30 min: stop, resume later
 )
 
 
@@ -103,7 +104,10 @@ def _wait(ctx: RunContext, spec: SampleSpec, variant: Variant | None, since: flo
         # Healthy or quiet benign noise: watch a planned window drawn from the same
         # distribution for both, so its length gives nothing away. An alert inside a
         # healthy window is a false alarm and is kept as data.
-        return ctx.platform.wait_for_alert(since, _quiet_window_s(ctx, spec, variant))
+        # The window counts from injection; inject() may already have spent the onset
+        # delay, so only wait for what is left. Healthy samples spend nothing there.
+        remaining = max(0.0, _quiet_window_s(ctx, spec, variant) - (ctx.clock() - since))
+        return ctx.platform.wait_for_alert(since, remaining)
     timeout = max(MIN_ALERT_TIMEOUT_S, ALERT_TIMEOUT_FACTOR * observation_window_s(variant))
     alert = ctx.platform.wait_for_alert(since, timeout)
     if alert is None:
@@ -150,13 +154,14 @@ def _capture(ctx: RunContext, spec: SampleSpec, variant: Variant | None) -> _Cap
 
 
 def _timeline(c: _Captured) -> dict[str, float | None]:
-    """Seconds since the window opened. No wall-clock times go in the sample folder."""
+    """Seconds since the sample started (before the reset). The incident window opens at
+    t_inject_s. No wall-clock times go in the sample folder."""
 
     def rel(t: float) -> float:
         return round(t - c.started, 1)
 
     return {
-        "window_start_s": 0.0,
+        "sample_start_s": 0.0,
         "t_inject_s": rel(c.t_inject),
         "first_alert_s": rel(c.alert.fired_at) if c.alert else None,
         "incident_built_s": rel(c.t_built),

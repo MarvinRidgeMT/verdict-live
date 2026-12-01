@@ -55,7 +55,7 @@ def test_timeline_is_relative_and_healthy_looks_like_fault(make_ctx, store) -> N
     t_fault = json.loads((store.root / fault.sample_id / "timeline.json").read_text())
     t_healthy = json.loads((store.root / healthy.sample_id / "timeline.json").read_text())
     assert t_fault.keys() == t_healthy.keys()
-    assert t_fault["window_start_s"] == 0 and t_fault["first_alert_s"] > t_fault["t_inject_s"]
+    assert t_fault["sample_start_s"] == 0 and t_fault["first_alert_s"] > t_fault["t_inject_s"]
     assert t_healthy["first_alert_s"] is None
     assert max(v for v in t_fault.values() if v is not None) < 3600  # relative, not epoch
 
@@ -230,3 +230,36 @@ def test_leaky_sample_never_appears_as_a_finished_folder(make_ctx, store) -> Non
     ctx = make_ctx(sim)
     run_sample(ctx, _first(ctx.plan))
     assert store.sample_dirs() == [] and not list(store.root.glob("*.tmp"))
+
+
+def test_quiet_benign_window_counts_the_onset(make_ctx) -> None:
+    # inject() spends the onset delay; the quiet window must still last window_s overall,
+    # exactly like a healthy one, so window length can't tell them apart.
+    windows = {}
+
+    class Spy(SimulatedPlatform):
+        def build_incident(self, window):  # type: ignore[no-untyped-def]
+            windows[self._spec_kind] = window.end - window.start
+            return super().build_incident(window)
+
+    sim = Spy()
+    ctx = make_ctx(sim)
+    for kind, spec in (
+        ("benign", _first(ctx.plan, family="benign_noise")),
+        ("healthy", _first(ctx.plan, kind="healthy")),
+    ):
+        sim._spec_kind = kind  # type: ignore[attr-defined]
+        assert run_sample(ctx, spec)["status"] == "ok"
+        assert windows[kind] == pytest.approx(spec.window_s)
+
+
+def test_lock_timeout_stops_the_run(make_ctx) -> None:
+    from verdict_common.cluster import ClusterLockTimeout
+
+    class Busy(SimulatedPlatform):
+        def cluster_lock(self):  # type: ignore[no-untyped-def]
+            raise ClusterLockTimeout("held by someone else")
+
+    ctx = make_ctx(Busy())
+    with pytest.raises(ClusterLockTimeout):
+        run_pending(ctx, ctx.plan.specs[:3])

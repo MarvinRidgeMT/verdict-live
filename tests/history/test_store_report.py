@@ -40,7 +40,7 @@ def _evidence(n_traces: int = 2) -> Evidence:
 def test_write_sample_layout_and_trace_cap(tmp_path: Path) -> None:
     store = HistoryStore(tmp_path)
     path = store.write_sample(
-        "hist-0123456789ab", {"incident_id": "i"}, _evidence(TRACE_CAP + 5), {"window_start_s": 0}
+        "hist-0123456789ab", {"incident_id": "i"}, _evidence(TRACE_CAP + 5), {"sample_start_s": 0}
     )
     assert sorted(p.name for p in (path / "logs").iterdir()) == ["p__c.log", "p__c__previous.log"]
     traces = json.loads((path / "traces.json").read_text())
@@ -224,3 +224,31 @@ def test_cli_package_needs_passing_validation(tmp_path: Path) -> None:
     dest = str(tmp_path / "dist")
     assert cli.main(["package", "--out", str(store.root), "--dest", dest]) == 2
     assert cli.main(["package", "--out", str(store.root), "--dest", dest, "--force"]) == 0
+
+
+@pytest.mark.skipif(shutil.which("zstd") is None, reason="zstd not installed")
+def test_cli_package_refuses_data_changed_after_validation(tmp_path: Path) -> None:
+    store = _run_sim(tmp_path)
+    (store.sample_dirs()[0] / "metrics.json").write_text("{}")
+    dest = str(tmp_path / "dist")
+    assert cli.main(["package", "--out", str(store.root), "--dest", dest]) == 2
+    assert cli.main(["validate", "--simulate", "--out", str(store.root)]) == 0
+    assert cli.main(["package", "--out", str(store.root), "--dest", dest]) == 0
+
+
+def test_cli_lock_timeout_exit_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from verdict_common.cluster import EXIT_LOCK_TIMEOUT, ClusterLockTimeout
+
+    class Busy(SimulatedPlatform):
+        def cluster_lock(self):  # type: ignore[no-untyped-def]
+            raise ClusterLockTimeout("held by someone else")
+
+    monkeypatch.setattr(cli, "get_platform", lambda simulate: Busy())
+    args = ["run", "--simulate", "--yes", "--budget-h", "1", "--out", str(tmp_path / "h")]
+    assert cli.main(args) == EXIT_LOCK_TIMEOUT
+
+
+def test_pending_counts_only_planned_unattempted(tmp_path: Path) -> None:
+    store = _run_sim(tmp_path)
+    store.append_progress({"sample_id": "hist-0000000000ff", "status": "ok", "started_at": 0})
+    assert build_summary(store)["pending"] == 0

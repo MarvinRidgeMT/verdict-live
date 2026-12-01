@@ -12,9 +12,11 @@ from collections.abc import Callable, Sequence
 from datetime import date
 from pathlib import Path
 
+from verdict_common.cluster import EXIT_LOCK_TIMEOUT, ClusterContextError, ClusterLockTimeout
+
 from .config import DEFAULT_BUDGET_H, HISTORY_DIR, SAMPLE_ID_PREFIX
 from .guard import HeldOutAccessError, select_train_variants
-from .package import package_history
+from .package import history_fingerprint, package_history
 from .plan import Plan, build_plan, describe
 from .platform import NotWiredError, Platform, get_platform
 from .report import human_bytes, load_validation, summary_markdown, write_reports
@@ -199,11 +201,16 @@ def cmd_summary(args: argparse.Namespace) -> int:
 
 def cmd_package(args: argparse.Namespace) -> int:
     root = _out_dir(args)
-    validation = load_validation(HistoryStore(root))
-    if not args.force and not (validation and validation.get("passed")):
-        raise UsageError(
-            f"validation has not passed for {root} (run `validate` first, or use --force)"
-        )
+    validation = load_validation(HistoryStore(root)) or {}
+    if not args.force:
+        if not validation.get("passed"):
+            raise UsageError(
+                f"validation has not passed for {root} (run `validate` first, or use --force)"
+            )
+        if validation.get("fingerprint") != history_fingerprint(root):
+            raise UsageError(
+                f"{root} changed since it was validated (run `validate` again, or use --force)"
+            )
     out = package_history(root, Path(args.dest), date.today())
     _echo(f"{out} ({human_bytes(out.stat().st_size)})")
     return EXIT_OK
@@ -275,6 +282,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     except HeldOutAccessError as exc:
         print(f"error: HELD-OUT GUARD: {exc}", file=sys.stderr)
         return EXIT_HELDOUT
+    except ClusterContextError as exc:
+        print(f"error: wrong kube context: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    except ClusterLockTimeout as exc:
+        print(f"error: {exc}. Finished samples are kept; rerun with --resume.", file=sys.stderr)
+        return EXIT_LOCK_TIMEOUT
     except (UsageError, NotWiredError, FileExistsError, FileNotFoundError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_USAGE

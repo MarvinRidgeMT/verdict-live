@@ -15,7 +15,7 @@ from verdict_eval.history.simulated import SimulatedPlatform
 from verdict_eval.history.validate import label_row_errors, timeline_row_errors, validate_history
 
 GOOD_TIMELINE = {
-    "window_start_s": 0.0,
+    "sample_start_s": 0.0,
     "t_inject_s": 60.0,
     "first_alert_s": 200.0,
     "incident_built_s": 200.0,
@@ -203,3 +203,31 @@ def test_sample_outside_the_plan_fails(finished) -> None:
     store.append_label(row | {"sample_id": "hist-0000000000ff"})
     report = _report(finished)
     assert report.unplanned_samples == ["hist-0000000000ff"] and not report.passed
+
+
+@pytest.mark.parametrize("name,content", [("timeline.json", "null"), ("incident.json", "[1]")])
+def test_wrong_json_root_type_is_reported_not_raised(finished, name: str, content: str) -> None:
+    _, _, store = finished
+    d = store.sample_dirs()[0]
+    (d / name).write_text(content)
+    report = _report(finished)
+    errors = report.timeline_errors if name == "timeline.json" else report.schema_errors
+    assert "not an object" in errors[d.name][0]
+
+
+def test_garbage_label_lines_fail_validation(finished) -> None:
+    _, _, store = finished
+    with store.labels_path.open("a") as fh:
+        fh.write("[1, 2]\n42\n")
+    report = _report(finished)
+    assert "<unreadable>" in report.invalid_labels and not report.passed
+
+
+def test_report_carries_a_fingerprint_of_the_data(finished) -> None:
+    from verdict_eval.history.package import history_fingerprint
+
+    _, _, store = finished
+    report = _report(finished)
+    assert report.fingerprint == history_fingerprint(store.root)
+    (store.sample_dirs()[0] / "metrics.json").write_text("{}")
+    assert history_fingerprint(store.root) != report.fingerprint
