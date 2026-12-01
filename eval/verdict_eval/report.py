@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from verdict_eval.models import EXCLUDED_STATUSES
 from verdict_eval.stats import (
     Estimate,
     clustered_bootstrap,
@@ -33,7 +34,7 @@ METRICS = [
     ("drift_free", "Git and live state agree (secondary)", "rate", "up"),
 ]
 PAIRS = [("verdict", "baseline"), ("verdict", "verdict_sie_off")]
-EXCLUDED = ("infra_error", "no_incident")
+EXCLUDED = EXCLUDED_STATUSES
 
 
 def derive(row: dict[str, Any], cap_s: float) -> dict[str, Any]:

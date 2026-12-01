@@ -106,9 +106,12 @@ class VerdictSut:
         return out
 
     def run(self, ctx: SutContext) -> SutResult:
-        wall = float(ctx.cfg["eval"]["sut_wall_s"])
+        ev = ctx.cfg["eval"]
+        # Same budget as the baseline, plus the same small grace to write its answer.
+        limit = float(ev["sut_wall_s"]) + float(ev.get("sut_grace_s", 0))
         start = ctx.platform.now()
         ctx.run_dir.mkdir(parents=True, exist_ok=True)
+        timed_out = False
         with open(ctx.run_dir / "sut_stdout.log", "w") as out:
             proc = subprocess.Popen(
                 self.command(ctx),
@@ -116,13 +119,15 @@ class VerdictSut:
                 stdout=out,
                 stderr=subprocess.STDOUT,
                 env=sut_env(ctx, ctx.cfg["systems"]["verdict"]["kubeconfig_key"]),
-                start_new_session=True,
+                start_new_session=True,  # own process group, so we can stop all of it
             )
-            timed_out = False
             try:
-                proc.wait(timeout=wall)
+                proc.wait(timeout=limit)
             except subprocess.TimeoutExpired:
                 timed_out = True
+            finally:
+                # Also on Ctrl-C / SIGTERM: never leave the agent acting on the cluster
+                # while we clean up or start the next run.
                 _kill_group(proc)
         verdict, err = _read_json(ctx.run_dir / "verdict.json")
         return SutResult(
@@ -135,14 +140,25 @@ class VerdictSut:
         )
 
 
-def _kill_group(proc: subprocess.Popen) -> None:
-    for sig in (signal.SIGTERM, signal.SIGKILL):
-        try:
-            os.killpg(proc.pid, sig)
-            proc.wait(timeout=15)
-            return
-        except (ProcessLookupError, subprocess.TimeoutExpired):
-            continue
+def _kill_group(proc: subprocess.Popen, grace_s: float = 10) -> None:
+    """SIGTERM the whole process group, wait, then SIGKILL whatever is left (children can
+    outlive the group leader)."""
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except (ProcessLookupError, PermissionError):
+        return
+    try:
+        proc.wait(timeout=grace_s)
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        pass
 
 
 class BaselineSut:

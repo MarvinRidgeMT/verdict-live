@@ -315,7 +315,9 @@ class FixturePlatform:
         self.active = _Active(variant_id, fault, copy.deepcopy(state), git)
         return self.clock.now()
 
-    def wait_for_incident(self, cursor: int, timeout_s: float) -> tuple[str, Path] | None:
+    def wait_for_incident(
+        self, cursor: int, timeout_s: float, not_before: float | None = None
+    ) -> tuple[str, Path] | None:
         assert self.active is not None
         tta = float(self.active.fault.get("time_to_alert_s", 60))
         if self.active.variant_id in self.options.no_incident or tta > timeout_s:

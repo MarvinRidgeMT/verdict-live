@@ -27,6 +27,7 @@ __all__ = [
     "iso_from_epoch",
     "new_id",
     "read_jsonl",
+    "read_jsonl_tolerant",
     "utc_now_iso",
 ]
 
@@ -71,6 +72,30 @@ def read_jsonl(path: str | Path) -> list[dict[str, Any]]:
             except json.JSONDecodeError as exc:
                 raise ValueError(f"{p}:{n}: invalid JSON line: {exc}") from exc
     return rows
+
+
+def read_jsonl_tolerant(path: str | Path) -> tuple[list[dict[str, Any]], list[str]]:
+    """Like read_jsonl, but skips unparseable lines (e.g. a half-written last line after the
+    writer was killed) and returns them as problems instead of raising."""
+    p = Path(path)
+    if not p.exists():
+        return [], []
+    rows, problems = [], []
+    with open(p, encoding="utf-8") as fh:
+        for n, line in enumerate(fh, 1):
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                problems.append(f"{p.name}:{n}: unparseable line skipped")
+                continue
+            if isinstance(row, dict):
+                rows.append(row)
+            else:
+                problems.append(f"{p.name}:{n}: not a JSON object, skipped")
+    return rows, problems
 
 
 def append_jsonl(path: str | Path, row: dict[str, Any]) -> None:

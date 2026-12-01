@@ -280,7 +280,9 @@ def run_baseline(incident: dict[str, Any], run: BaselineRun) -> BaselineOutcome:
             stop = "token_cap"
             break
         t0 = run.clock()
-        resp = run.client.messages.create(**_request(run, messages))
+        remaining = wall - (run.clock() - start)
+        # Deadline-aware request: one slow call (or SDK retries) can't overrun the wall clock.
+        resp = run.client.messages.create(**_request(run, messages), timeout=max(5.0, remaining))
         turns += 1
         u = _usage(resp)
         total = total + u
@@ -336,6 +338,12 @@ def run_baseline(incident: dict[str, Any], run: BaselineRun) -> BaselineOutcome:
                     }
                 )
                 continue
+            if run.clock() - start >= wall:
+                text, is_err = "error: wall-clock budget exhausted; tool not run", True
+                results.append(
+                    {"type": "tool_result", "tool_use_id": b.id, "content": text, "is_error": True}
+                )
+                continue
             t0 = run.clock()
             text, is_err = run.tools.call(b.name, b.input)
             _log(
@@ -356,6 +364,9 @@ def run_baseline(incident: dict[str, Any], run: BaselineRun) -> BaselineOutcome:
         transcript.append({"role": "user", "content": results})
         if answer is not None:
             stop = "final_answer"
+            break
+        if run.clock() - start >= wall:
+            stop = "wall_cap"
             break
     if answer is None and stop == "turn_cap" and turns < max_turns:
         stop = "no_answer"

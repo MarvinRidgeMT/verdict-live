@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import signal
 import sys
 import tempfile
 from collections import Counter
@@ -81,6 +82,10 @@ def cmd_budget(args: argparse.Namespace, cfg: dict) -> int:
     return 0
 
 
+def _sigterm_as_interrupt(signum: int, frame: object) -> None:
+    raise KeyboardInterrupt  # same path as Ctrl-C: finish the current run's cleanup, then stop
+
+
 def cmd_run(args: argparse.Namespace, cfg: dict) -> int:
     from verdict_eval.fixture_platform import FixturePlatform
     from verdict_eval.platform import LivePlatform
@@ -135,6 +140,7 @@ def cmd_run(args: argparse.Namespace, cfg: dict) -> int:
         print(f"no {args.split} variants found", file=sys.stderr)
         return 2
     runner = Runner(cfg, platform, results, runs_dir, max_usd=max_usd)
+    signal.signal(signal.SIGTERM, _sigterm_as_interrupt)
     plan = runner.load_or_create_plan(variants, systems, args.n, int(seed), resume=args.resume)
     rows = runner.run(plan)
     print(

@@ -228,7 +228,10 @@ def test_verdict_adapter_command_and_env(tmp_path):
 
 
 def test_verdict_adapter_timeout_kills_process(tmp_path):
-    cfg = with_overrides(CFG, {"eval.sut_wall_s": 1, "systems.verdict.command": ["sleep", "30"]})
+    cfg = with_overrides(
+        CFG,
+        {"eval.sut_wall_s": 1, "eval.sut_grace_s": 0, "systems.verdict.command": ["sleep", "30"]},
+    )
     p = FixturePlatform(tmp_path)
     ctx = SutContext(
         system="verdict",
@@ -261,3 +264,77 @@ def test_verdict_adapter_reads_verdict_json(tmp_path):
     )
     res = VerdictSut().run(ctx)
     assert res.exit_code == 0 and res.verdict == doc and not res.crashed
+
+
+class _Malformed(StubRandom):
+    def run(self, ctx):
+        start = ctx.platform.now()
+        (ctx.run_dir / "runlog.jsonl").write_text('{"component": "tier1", "mod')  # killed mid-line
+        return SutResult(0, False, start, ctx.platform.now(), {"cause_set": "junk"})
+
+
+def _one(tmp_path, factory, cfg=CFG, platform=None):
+    p = platform or FixturePlatform(tmp_path / "runs")
+    r = Runner(cfg, p, tmp_path / "res", tmp_path / "runs", log=lambda m: None, sut_factory=factory)
+    plan = r.load_or_create_plan(p.list_variants("train")[:1], ["stub_random"], 1, 1, False)
+    return r, r.run(plan)
+
+
+def test_malformed_output_is_scored_not_excused(tmp_path):
+    _, rows = _one(tmp_path, lambda n: _Malformed(n))
+    assert [x["status"] for x in rows] == ["ok"] and rows[0]["scored"]
+    assert rows[0]["answer_valid"] is False and rows[0]["right_cause_top1"] is False
+    assert any("unparseable" in w for w in rows[0]["warnings"])
+
+
+def test_verify_failure_after_the_run_is_scored_with_a_warning(tmp_path):
+    p = FixturePlatform(tmp_path / "runs")
+    p.verify = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("prometheus down"))
+    _, rows = _one(tmp_path, lambda n: StubRandom(n), platform=p)
+    assert rows[0]["scored"] and rows[0]["fixed_and_verified"] is False
+    assert any("verify failed" in w for w in rows[0]["warnings"])
+
+
+def test_harness_bug_after_the_run_is_reported_not_rerun(tmp_path, monkeypatch):
+    import verdict_eval.runner as runner_mod
+
+    monkeypatch.setattr(runner_mod, "score_run", lambda inp: 1 / 0)
+    r, rows = _one(tmp_path, lambda n: StubRandom(n))
+    assert [x["status"] for x in rows] == ["harness_error"] and not rows[0]["scored"]
+    assert not [m for m in _compat.read_jsonl(r.manifest_path) if m.get("rerun_of")]
+
+
+def test_missing_price_in_a_runlog_aborts_the_eval(tmp_path):
+    class _Unpriced(StubRandom):
+        def run(self, ctx):
+            _compat.append_runlog(
+                ctx.runlog_path,
+                run_id=ctx.run_id,
+                incident_id=ctx.incident_id,
+                component="tier1",
+                tier="1",
+                model="unpriced-model",
+                tokens_in=10,
+                tokens_out=1,
+                cost_usd=0.0,
+                latency_ms=1.0,
+                tool=None,
+                args_digest=_compat.args_digest({}),
+                ok=True,
+                result_summary="x",
+                evidence_id=_compat.new_id("ev"),
+            )
+            return super().run(ctx)
+
+    with pytest.raises(ConfigError):
+        _one(tmp_path, lambda n: _Unpriced(n))
+
+
+def test_resume_after_hard_crash_uses_a_fresh_run_id(tmp_path):
+    p, r = runner(tmp_path)
+    plan = r.load_or_create_plan(p.list_variants("train")[:1], ["stub_random"], 1, 3, False)
+    (tmp_path / "runs" / plan[0].run_id).mkdir(parents=True)  # crashed: folder, no row
+    rows = r.run(plan)
+    assert len(rows) == 1 and rows[0]["run_id"] != plan[0].run_id and rows[0]["attempt"] == 2
+    abandoned = [m for m in _compat.read_jsonl(r.manifest_path) if m.get("abandoned")]
+    assert abandoned and abandoned[0]["abandoned"] == plan[0].run_id

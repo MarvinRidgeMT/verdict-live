@@ -157,3 +157,21 @@ def test_thread_poller_samples_and_survives_errors():
     time.sleep(0.1)
     samples = poller.stop()
     assert samples[0][1] is False and samples[1][1] is False and samples[-1][1] is True
+
+
+def test_wait_for_incident_skips_incidents_from_before_injection(tmp_path):
+    p = LivePlatform(cfg_for(tmp_path), root=tmp_path)
+    cursor = p.incident_cursor()
+    log = tmp_path / "runs/incidents.jsonl"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    for inc_id, start in (
+        ("inc-00000000000a", "2026-11-24T09:00:00.000Z"),
+        ("inc-00000000000b", "2026-11-24T10:01:00.000Z"),
+    ):
+        path = tmp_path / f"runs/{inc_id}/incident.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"alerts": [{"starts_at": start}]}))
+        with open(log, "a") as fh:
+            fh.write(json.dumps({"incident_id": inc_id, "path": str(path)}) + "\n")
+    got = p.wait_for_incident(cursor, timeout_s=3, not_before=T0 - 60)
+    assert got[0] == "inc-00000000000b"

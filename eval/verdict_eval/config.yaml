@@ -23,6 +23,7 @@ eval:
   run_order_seed: null         # PREREG: set once, recorded in the manifest
   approval_policy: auto-approve-if-gate-passes   # PREREG; recorded on every run
   sut_wall_s: 600              # PREREG: per-run wall clock for the system under test
+  sut_grace_s: 20              # PREREG: same grace for both systems to write their answer
   sut_max_usd: 3.0             # PREREG: per-run frontier cost budget passed to the SUT
   max_usd: 200.0               # default for the MAX_USD env var (whole eval)
   poll_interval_s: 15          # background verify poller

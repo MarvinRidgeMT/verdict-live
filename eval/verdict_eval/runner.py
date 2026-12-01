@@ -19,12 +19,20 @@ from typing import Any
 from verdict_eval import _compat
 from verdict_eval.budget import run_cost_usd
 from verdict_eval.config import ConfigError
-from verdict_eval.models import PlannedRun, SutResult, Variant, VerifyOutcome
+from verdict_eval.models import (
+    EXCLUDED_STATUSES,
+    RERUNNABLE,
+    PlannedRun,
+    SutResult,
+    Variant,
+    VerifyOutcome,
+)
 from verdict_eval.platform import Platform
-from verdict_eval.score import ScoreInput, normalize_answer, score_run
+from verdict_eval.score import ScoreInput, normalize_answer, runlog_cost, score_run
 from verdict_eval.sut import Sut, SutContext, make_sut
 
 FRONTIER = {"verdict", "verdict_sie_off", "baseline"}
+INCIDENT_SLACK_S = 60  # an incident must start after injection, give or take clock skew
 STUBS = {"stub_random", "stub_oracle"}
 
 
@@ -117,21 +125,51 @@ class Runner:
 
     def _pending(self, pr: PlannedRun, attempts: dict) -> PlannedRun | None:
         rows = attempts.get((pr.system, pr.variant_id, pr.repeat), [])
-        if any(r["status"] != "infra_error" for r in rows):
+        if any(r["status"] not in RERUNNABLE for r in rows):
             return None
         if len(rows) > int(self.cfg["eval"]["infra_error_reruns"]):
             return None
-        if not rows:
-            return pr
-        rerun = replace(pr, run_id=_compat.new_id("run"), attempt=len(rows) + 1)
-        _compat.append_jsonl(self.manifest_path, {**asdict(rerun), "rerun_of": rows[-1]["run_id"]})
+        latest = max((pr, *self._manifest_reruns(pr)), key=lambda x: x.attempt)
+        if not rows and not (self.runs_dir / latest.run_id).exists():
+            return latest
+        if (
+            rows
+            and rows[-1]["run_id"] != latest.run_id
+            and not (self.runs_dir / latest.run_id).exists()
+        ):
+            return latest  # a rerun already planned but never started
+        # Either a rerun after an infra error, or an attempt that died without a row
+        # (hard crash): never reuse a run folder, its run log would be counted twice.
+        reason = "rerun_of" if rows else "abandoned"
+        rerun = replace(pr, run_id=_compat.new_id("run"), attempt=latest.attempt + 1)
+        _compat.append_jsonl(self.manifest_path, {**asdict(rerun), reason: latest.run_id})
         return rerun
+
+    def _manifest_reruns(self, pr: PlannedRun) -> list[PlannedRun]:
+        out = []
+        for m in _compat.read_jsonl(self.manifest_path):
+            if (m["system"], m["variant_id"], m["repeat"]) == (
+                pr.system,
+                pr.variant_id,
+                pr.repeat,
+            ) and m["attempt"] > 1:
+                out.append(PlannedRun(**{k: m[k] for k in PlannedRun.__dataclass_fields__}))
+        return out
 
     # ------------------------------------------------------------------ cost guard
     def spent_usd(self) -> float:
-        return sum(
-            float(r.get("frontier_cost_usd") or 0) for r in _compat.read_jsonl(self.rows_path)
-        )
+        """Frontier spend from every run log of every planned attempt, including runs that
+        were interrupted or ended in an infra error (they were paid for too)."""
+        total = 0.0
+        seen = set()
+        for m in _compat.read_jsonl(self.manifest_path):
+            if m["run_id"] in seen or m["system"] not in FRONTIER:
+                continue
+            seen.add(m["run_id"])
+            lines, _ = _compat.read_jsonl_tolerant(self.runs_dir / m["run_id"] / "runlog.jsonl")
+            if lines:
+                total += runlog_cost(self.cfg, lines)["frontier_cost_usd"]
+        return total
 
     def next_cost_estimate(self, system: str) -> float:
         if system not in FRONTIER or not self.check_prices:
@@ -146,34 +184,36 @@ class Runner:
 
     # ------------------------------------------------------------------ main loop
     def run(self, plan: list[PlannedRun]) -> list[dict[str, Any]]:
+        """First attempts in plan order, then (second pass) re-runs of infra errors. Every
+        attempt goes through the cost guard. ConfigError (e.g. a missing price) aborts."""
         if self.check_prices and any(pr.system in FRONTIER for pr in plan):
             for s in {pr.system for pr in plan} & FRONTIER:
                 run_cost_usd(self.cfg, s)  # fail loudly now if a price is missing
         done: list[dict[str, Any]] = []
-        for pr in plan:
-            todo = self._pending(pr, self._attempts())
-            if todo is None:
-                continue
-            spent, est = self.spent_usd(), self.next_cost_estimate(todo.system)
-            if spent + est > self.max_usd:
-                self.log(
-                    f"cost guard: spent ${spent:.2f} + next ~${est:.2f} would cross "
-                    f"MAX_USD=${self.max_usd:.2f}; stopping gracefully"
-                )
+        for _pass in range(1 + int(self.cfg["eval"]["infra_error_reruns"])):
+            progressed = False
+            for pr in plan:
+                todo = self._pending(pr, self._attempts())
+                if todo is None:
+                    continue
+                spent, est = self.spent_usd(), self.next_cost_estimate(todo.system)
+                if spent + est > self.max_usd:
+                    self.log(
+                        f"cost guard: spent ${spent:.2f} + next ~${est:.2f} would cross "
+                        f"MAX_USD=${self.max_usd:.2f}; stopping gracefully"
+                    )
+                    return done
+                try:
+                    row = self.run_one(todo)
+                except KeyboardInterrupt:
+                    self.log("interrupted: current run was cleaned up; re-run with --resume")
+                    return done
+                done.append(row)
+                progressed = True
+                if len(done) % 10 == 0:
+                    self.log(f"[{len(done)} runs] frontier spend so far ${self.spent_usd():.2f}")
+            if not progressed:
                 break
-            try:
-                row = self.run_one(todo)
-            except KeyboardInterrupt:
-                self.log("interrupted: current run was cleaned up; re-run with --resume")
-                break
-            done.append(row)
-            if len(done) % 10 == 0:
-                self.log(f"[{len(done)} runs] frontier spend so far ${self.spent_usd():.2f}")
-            # a rerun for infra errors happens on the next pass through the plan
-            if row["status"] == "infra_error":
-                retry = self._pending(pr, self._attempts())
-                if retry is not None:
-                    done.append(self.run_one(retry))
         return done
 
     def run_one(self, pr: PlannedRun) -> dict[str, Any]:
@@ -194,8 +234,12 @@ class Runner:
                 score = self._execute(pr, run_dir, row)
             except KeyboardInterrupt:
                 interrupted = True
-            except Exception as exc:  # platform/harness failure: infra_error, reported
-                row["status"] = "infra_error"
+            except ConfigError:
+                raise  # e.g. an unpriced model: stop the whole eval, never skip runs silently
+            except Exception as exc:
+                # Before the system ran: a platform failure (excluded, re-run once).
+                # After it ran: a harness bug (excluded, reported, not re-run).
+                row["status"] = "harness_error" if row.get("sut_started") else "infra_error"
                 row["error"] = f"{type(exc).__name__}: {exc}"
                 (run_dir / "error.txt").write_text(traceback.format_exc())
             finally:
@@ -204,22 +248,15 @@ class Runner:
             raise KeyboardInterrupt
         row.update(score)
         row["status"] = row.get("status", "ok")
-        row["scored"] = row["status"] not in ("infra_error", "no_incident")
+        row["scored"] = row["status"] not in EXCLUDED_STATUSES
         row["started"] = _compat.iso_from_epoch(t_start)
         row["ended"] = _compat.iso_from_epoch(p.now())
+        private = ("variant_id", "family", "split", "system")
         (run_dir / "score.json").write_text(
-            json.dumps(
-                {
-                    k: v
-                    for k, v in row.items()
-                    if k not in ("variant_id", "family", "split", "system")
-                },
-                indent=2,
-                default=str,
-            )
+            json.dumps({k: v for k, v in row.items() if k not in private}, indent=2, default=str)
         )
         _compat.append_jsonl(self.rows_path, row)
-        self.log(f"{pr.order:4d} {pr.run_id} {row['status']:<11} {pr.system}")
+        self.log(f"{pr.order:4d} {pr.run_id} {row['status']:<13} {pr.system}")
         return row
 
     def _cleanup(self, pr: PlannedRun, row: dict[str, Any]) -> None:
@@ -251,9 +288,29 @@ class Runner:
         clean = {t: clean_all.get(t) for t in targets}
         poller = p.make_poller(gt.verify_contracts, targets, float(ev["poll_interval_s"]))
         poller.start()
-        inc = p.wait_for_incident(cursor, self._alert_timeout(pr) + float(ev["incident_grace_s"]))
+        try:
+            return self._incident_and_sut(
+                pr, run_dir, row, gt, targets, clean, t_inject, cursor, poller
+            )
+        finally:
+            poller.stop()  # idempotent; never leave a poller thread behind
+
+    def _incident_and_sut(
+        self,
+        pr: PlannedRun,
+        run_dir: Path,
+        row: dict[str, Any],
+        gt: Any,
+        targets: list[str],
+        clean: dict[str, Any],
+        t_inject: float,
+        cursor: Any,
+        poller: Any,
+    ) -> dict[str, Any]:
+        p, ev = self.platform, self.cfg["eval"]
+        wait_s = self._alert_timeout(pr) + float(ev["incident_grace_s"])
+        inc = p.wait_for_incident(cursor, wait_s, not_before=t_inject - INCIDENT_SLACK_S)
         if inc is None:
-            poller.stop()
             row.update(status="no_incident", error="no incident.json after time-to-alert + grace")
             return {}
         incident_id, incident_path = inc
@@ -261,15 +318,26 @@ class Runner:
         pre = p.capture(targets)
         sut = self.sut_factory(pr.system)
         ctx = self._context(pr, sut, run_dir, incident_id, incident_path, gt, clean)
+        row["sut_started"] = True  # from here on the run is always scored (never re-run)
         t_sut0 = p.now()
         result = self._run_sut(sut, ctx, run_dir)
         t_sut1 = p.now()
-        post = p.capture(targets)
-        verify = self._verify_all(gt, incident_id, targets)
+        warnings: list[str] = []
+        post = self._guard("capture after run", lambda: p.capture(targets), {}, warnings)
+        verify = self._guard(
+            "verify",
+            lambda: self._verify_all(gt, incident_id, targets),
+            VerifyOutcome(
+                passed=False, raw_pass=False, checks=({"name": "verify_error", "pass": False},)
+            ),
+            warnings,
+        )
         timeline = poller.stop()
         status = "timeout" if result.timed_out else ("sut_crash" if result.crashed else "ok")
         row.update(status=status, error=result.error)
-        audit = p.audit_events(t_sut0 - 1, t_sut1 + 5)
+        audit = p.audit_events(t_sut0 - 1, t_sut1 + 5)  # unreadable audit log: harness_error
+        runlog, problems = _compat.read_jsonl_tolerant(ctx.runlog_path)
+        warnings += problems
         self._write_artifacts(run_dir, audit, verify, timeline)
         return score_run(
             ScoreInput(
@@ -283,12 +351,24 @@ class Runner:
                 audit_events=audit,
                 users=self._users(sut),
                 incident_namespaces=_incident_namespaces(incident_path),
-                runlog=_compat.read_jsonl(ctx.runlog_path),
+                runlog=runlog,
                 status=status,
                 wall_time_s=t_sut1 - t_sut0,
                 cfg=self.cfg,
+                warnings=tuple(warnings),
             )
         )
+
+    def _guard(self, what: str, fn: Any, default: Any, warnings: list[str]) -> Any:
+        """A platform step after the system ran: on failure, score with a safe default (the
+        system gets no credit) and record why, instead of turning the run into infra_error."""
+        try:
+            return fn()
+        except ConfigError:
+            raise
+        except Exception as exc:
+            warnings.append(f"{what} failed: {type(exc).__name__}: {exc}"[:300])
+            return default
 
     def _context(
         self,

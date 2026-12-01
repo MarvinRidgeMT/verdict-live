@@ -131,10 +131,12 @@ def _decision_ok(gt: GroundTruth, ans: Answer | None, fixed: bool, writes_ok: in
     return True
 
 
-def _cost(inp: ScoreInput) -> dict[str, Any]:
-    sie_prefix = inp.cfg["sie"]["component_prefix"]
+def runlog_cost(cfg: dict[str, Any], runlog: list[dict[str, Any]]) -> dict[str, Any]:
+    """Frontier tokens priced from config (raises ConfigError on a missing price) and SIE cost
+    as logged. Used for scoring and for the runner's spend guard."""
+    sie_prefix = cfg["sie"]["component_prefix"]
     usage, frontier_usd, reported, sie_calls, sie_usd = TokenUsage(), 0.0, 0.0, 0, 0.0
-    for line in inp.runlog:
+    for line in runlog:
         comp = str(line.get("component", ""))
         if comp.startswith(sie_prefix):
             sie_calls += 1
@@ -151,7 +153,7 @@ def _cost(inp: ScoreInput) -> dict[str, Any]:
             int(extra.get("cache_write_tokens") or 0),
         )
         usage = usage + u
-        frontier_usd += cost_usd(inp.cfg, model, u)  # raises ConfigError on a missing price
+        frontier_usd += cost_usd(cfg, model, u)
         reported += float(line.get("cost_usd") or 0.0)
     return {
         "frontier_tokens_in": usage.input,
@@ -163,6 +165,10 @@ def _cost(inp: ScoreInput) -> dict[str, Any]:
         "sie_calls": sie_calls,
         "sie_cost_usd": round(sie_usd, 6),
     }
+
+
+def _cost(inp: ScoreInput) -> dict[str, Any]:
+    return runlog_cost(inp.cfg, inp.runlog)
 
 
 def score_run(inp: ScoreInput) -> dict[str, Any]:

@@ -5,9 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-RUN_STATUSES = ("ok", "timeout", "infra_error", "no_incident", "sut_crash")
-# Statuses excluded from scores (platform failures, reported separately). PREREG.
-EXCLUDED_STATUSES = ("infra_error", "no_incident")
+RUN_STATUSES = ("ok", "timeout", "sut_crash", "infra_error", "no_incident", "harness_error")
+# Excluded from scores, reported separately. PREREG. infra_error and no_incident happen before
+# the system under test starts; harness_error is a bug in our own code after it ran.
+EXCLUDED_STATUSES = ("infra_error", "no_incident", "harness_error")
+# Re-run (at most eval.infra_error_reruns times): only failures before the system ran.
+RERUNNABLE = ("infra_error",)
 
 
 @dataclass(frozen=True)

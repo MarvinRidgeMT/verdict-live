@@ -66,7 +66,9 @@ class Platform(Protocol):
 
     def inject(self, variant_id: str, run_id: str) -> float: ...
 
-    def wait_for_incident(self, cursor: Any, timeout_s: float) -> tuple[str, Path] | None: ...
+    def wait_for_incident(
+        self, cursor: Any, timeout_s: float, not_before: float | None = None
+    ) -> tuple[str, Path] | None: ...
 
     def make_poller(
         self, contracts: tuple[str, ...], targets: list[str], interval_s: float
@@ -130,9 +132,26 @@ def normalize_verify(result: Any, exclude: tuple[str, ...]) -> VerifyOutcome:
     checks = tuple(c if isinstance(c, dict) else dict(vars(c)) for c in checks)
     if raw is None:
         raise ValueError(f"cannot read pass/fail from verify result {result!r}")
-    kept = [c for c in checks if c.get("name") not in exclude]
-    passed = all(bool(c.get("pass")) for c in kept) if kept else bool(raw)
+    # Keep verify's own verdict (continuous window, timeout). Only when every failing check
+    # is an excluded one does an overall fail become a pass.
+    failing = [c.get("name") for c in checks if not c.get("pass")]
+    passed = bool(raw) or (bool(failing) and all(name in exclude for name in failing))
     return VerifyOutcome(passed=passed, raw_pass=bool(raw), checks=checks, excluded=exclude)
+
+
+def incident_start(path: Path) -> float:
+    """Earliest alert start in an incident.json; +inf when it can't be read (the incident is
+    then accepted rather than waited out, and the run is scored as usual)."""
+    try:
+        inc = json.loads(path.read_text())
+        starts = [
+            _compat.epoch_from_iso(a["starts_at"])
+            for a in inc.get("alerts", [])
+            if a.get("starts_at")
+        ]
+    except (OSError, ValueError, KeyError, TypeError):
+        return float("inf")
+    return min(starts) if starts else float("inf")
 
 
 def filter_audit(
@@ -378,20 +397,29 @@ class LivePlatform:
                 return _compat.epoch_from_iso(val)
         return time.time()
 
-    def wait_for_incident(self, cursor: int, timeout_s: float) -> tuple[str, Path] | None:
+    def wait_for_incident(
+        self, cursor: int, timeout_s: float, not_before: float | None = None
+    ) -> tuple[str, Path] | None:
+        """First incident appended after `cursor` whose alerts started at or after
+        `not_before`. Older ones (a recurring alert group, a late incident from the previous
+        run) are skipped, so a run is never scored against someone else's incident."""
         log = repo_path(self.cfg, "incidents_log", self.root)
         deadline = time.time() + timeout_s
+        offset = cursor
         while time.time() < deadline:
-            if log.exists() and log.stat().st_size > cursor:
+            if log.exists() and log.stat().st_size > offset:
                 with open(log) as fh:
-                    fh.seek(cursor)
-                    for line in fh:
-                        if line.strip():
-                            row = json.loads(line)
-                            path = Path(row["path"])
-                            return row["incident_id"], (
-                                path if path.is_absolute() else self.root / path
-                            )
+                    fh.seek(offset)
+                    lines = fh.readlines()
+                    offset = fh.tell()
+                for line in lines:
+                    if not line.strip():
+                        continue
+                    row = json.loads(line)
+                    path = Path(row["path"])
+                    path = path if path.is_absolute() else self.root / path
+                    if not_before is None or incident_start(path) >= not_before:
+                        return row["incident_id"], path
             time.sleep(2)
         return None
 
