@@ -16,6 +16,7 @@
     "ts": {
       "description": "UTC ISO-8601 with milliseconds.",
       "type": "string",
+      "format": "date-time",
       "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
     },
     "run_id": { "$ref": "#/$defs/opaque_id" },
