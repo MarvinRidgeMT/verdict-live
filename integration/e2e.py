@@ -4,9 +4,10 @@
 
 Steps: receiver, [cluster lock] status, inject, incident, evidence, agent, apply, verify,
 score, clear, status_after [unlock]. Status runs under the lock: on the shared cluster
-another session's fault may be live until it releases the lock. Each has a timeout; a failure skips what depends on
-it, and clear always runs once something was injected. Every artifact is checked against
-its contract as soon as it is produced, so a failure names the component and the field.
+another session's fault may be live until it releases the lock. Each step has a timeout; a
+failure skips what depends on it, and clear always runs once something was injected. Every
+artifact is checked against its contract as soon as it is produced, so a failure names the
+component and the field.
 
 The agent's folder runs/<run_id>/ never sees the fault id; the operator record
 (fault id, step logs, score, report) goes to results/e2e/<run_id>/.

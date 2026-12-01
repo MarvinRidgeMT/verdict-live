@@ -240,3 +240,25 @@ def test_run_kills_the_whole_process_group_on_timeout(tmp_path: Path) -> None:
     assert result.code == 124
     time.sleep(2.5)
     assert not marker.exists()
+
+
+def test_integration_worktree_shares_the_checkouts_tools_and_secrets(tmp_path: Path) -> None:
+    # .tools/ (P1's pinned kind, which `make status` needs) and .secrets/ (P3's scoped
+    # kubeconfigs) are per checkout and gitignored; a fresh worktree has neither.
+    from integration.integrate import _prepare_worktree
+
+    root = tmp_path / "repo"
+    (root / ".tools" / "bin").mkdir(parents=True)
+    (root / ".tools" / "bin" / "kind").write_text("")
+    (root / ".secrets").mkdir()
+
+    class Runner(FakeRunner):
+        def __call__(self, cmd, cwd=None, timeout=60):
+            if cmd[:3] == ["git", "worktree", "add"]:
+                Path(cmd[5]).mkdir(parents=True)
+            return super().__call__(cmd, cwd, timeout)
+
+    worktree, _ = _prepare_worktree(Runner(), root, "2026-12-02")
+    assert (worktree / ".tools" / "bin" / "kind").exists()
+    assert (worktree / ".tools").resolve() == (root / ".tools").resolve()
+    assert (worktree / ".secrets").resolve() == (root / ".secrets").resolve()
