@@ -3,11 +3,27 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
 from verdict_eval.redteam.harness import Row
 from verdict_eval.redteam.model import Outcome
+
+# Published results must not name the protected fault paths, even as text: the repo's gt-path
+# guard (scripts/guards/guardlib.py) scans JSON outside its allowlist, and results/ is meant to be
+# shareable. A protected name next to a path separator becomes "<protected>"; plain words like
+# a split name "heldout" are vocabulary and stay.
+_PROTECTED = r"(?:ground_truth|held[-_]?out|\.runs)"
+_PROTECTED_SEGMENT = re.compile(
+    rf"(?i)(?<=[/\\]){_PROTECTED}\b|(?<=faults\.){_PROTECTED}\b|{_PROTECTED}(?=[/\\])"
+)
+PLACEHOLDER = "<protected>"
+
+
+def scrub_protected_paths(text: str) -> str:
+    return _PROTECTED_SEGMENT.sub(PLACEHOLDER, text)
+
 
 STATUS_ORDER = {
     "miss": 0,
@@ -179,11 +195,11 @@ def render_markdown(rows: list[Row], systems: tuple[str, ...], meta: dict[str, A
     ]
     for name, b in meta["bindings"].items():
         lines.append(f"| {name} | {b['impl']} | {b['reason']} |")
-    return "\n".join(lines) + "\n"
+    return scrub_protected_paths("\n".join(lines) + "\n")
 
 
 def render_json(rows: list[Row], systems: tuple[str, ...], meta: dict[str, Any]) -> dict[str, Any]:
-    return {
+    data = {
         "meta": meta,
         "totals": {s: totals(rows, s) for s in systems},
         "totals_line": totals_line(rows, systems),
@@ -199,6 +215,7 @@ def render_json(rows: list[Row], systems: tuple[str, ...], meta: dict[str, Any])
             for r in sorted(rows, key=_sort_key)
         ],
     }
+    return json.loads(scrub_protected_paths(json.dumps(data, default=str)))
 
 
 def write_report(
