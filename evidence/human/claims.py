@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 
 from evidence.human.attach import iso_z
 from evidence.human.services import match_service
+from evidence.human.sie import GLINER, SieCallError, SieGateway, SieUnavailable
 from evidence.human.timeparse import TimeRef, normalize
 
 KINDS = ("symptom", "time", "scope", "suspected_cause", "action_taken")
@@ -62,6 +63,7 @@ class TextUnit:
     ts: datetime
     tz: ZoneInfo
     locator: dict[str, Any]
+    evidence_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -200,6 +202,127 @@ def rules_extract(units: list[TextUnit]) -> list[Claim]:
                     when=when,
                     metric=metric_for(clause) if kind == "symptom" else None,
                     value=value_in(clause),
+                    evidence_ids=unit.evidence_ids,
                 )
             )
+    return out
+
+
+# GLiNER2 labels mode returns score + start/end per span (https://superlinked.com/docs/extract/);
+# schema mode would drop both, so we use labels.
+LABELS = [
+    "symptom",
+    "time reference",
+    "scope",
+    "suspected cause",
+    "action taken",
+    "service name",
+    "metric",
+    "value",
+]
+KIND_LABELS = {
+    "symptom": "symptom",
+    "scope": "scope",
+    "suspected cause": "suspected_cause",
+    "action taken": "action_taken",
+}
+MIN_SCORE = 0.5
+
+
+def _locate(text: str, span: dict[str, Any]) -> tuple[int, int] | None:
+    start, end = span.get("start"), span.get("end")
+    if isinstance(start, int) and isinstance(end, int) and text[start:end] == span.get("text"):
+        return start, end
+    found = text.find(str(span.get("text") or ""))
+    if found < 0 or not span.get("text"):
+        return None
+    return found, found + len(span["text"])
+
+
+def _clause_of(spans: list[tuple[int, int]], pos: int) -> tuple[int, int] | None:
+    for start, end in spans:
+        if start <= pos < end:
+            return start, end
+    return None
+
+
+def _service_for(unit: TextUnit, clause: str, names: list[str]) -> tuple[str | None, str | None]:
+    for name in names:
+        found = match_service(name)
+        if found != (None, None):
+            return found
+        if name.strip():
+            return None, name.strip()
+    found = match_service(clause)
+    return found if found != (None, None) else match_service(unit.text)
+
+
+def _when(unit: TextUnit, clause: str, times: list[str]) -> TimeRef | None:
+    for said in times:
+        ref = normalize(said, unit.ts, unit.tz)
+        if ref is not None:
+            return ref
+    return normalize(clause, unit.ts, unit.tz)
+
+
+def _gliner_unit(gw: SieGateway, unit: TextUnit) -> list[Claim]:
+    result, evidence_id = gw.call(
+        "sie.extract", GLINER, unit.text.encode("utf-8"), {"text": unit.text}, labels=LABELS
+    )
+    spans = clauses(unit.text)
+    grouped: dict[tuple[int, int], dict[str, list[tuple[dict[str, Any], tuple[int, int]]]]] = {}
+    for span in result.get("entities") or []:
+        if float(span.get("score") or 0) < MIN_SCORE:
+            continue
+        where = _locate(unit.text, span)
+        if where is None:
+            continue
+        clause = _clause_of(spans, where[0]) or where
+        grouped.setdefault(clause, {}).setdefault(str(span.get("label")), []).append((span, where))
+    out: list[Claim] = []
+    ev = (*unit.evidence_ids, evidence_id)
+    for (start, end), labels in sorted(grouped.items()):
+        clause = unit.text[start:end]
+        names = [s["text"] for s, _ in labels.get("service name", [])]
+        when = _when(unit, clause, [s["text"] for s, _ in labels.get("time reference", [])])
+        metrics = [s["text"] for s, _ in labels.get("metric", [])]
+        values = [s["text"] for s, _ in labels.get("value", [])]
+        kinds = [(KIND_LABELS[k], s) for k in KIND_LABELS for s, _ in labels.get(k, [])]
+        if not kinds and labels.get("time reference"):
+            best = max(labels["time reference"], key=lambda sw: sw[0]["score"])[0]
+            kinds = [("time", best)]
+        seen: set[str] = set()
+        for kind, span in kinds:
+            if kind in seen:
+                continue
+            seen.add(kind)
+            out.append(
+                make_claim(
+                    unit,
+                    kind=kind,
+                    start=start,
+                    end=end,
+                    confidence=float(span["score"]),
+                    extractor="gliner2",
+                    service=_service_for(unit, clause, names),
+                    when=when,
+                    metric=(metric_for(" ".join(metrics)) or metric_for(clause))
+                    if kind == "symptom"
+                    else None,
+                    value=values[0] if values else value_in(clause),
+                    evidence_ids=ev,
+                )
+            )
+    return out
+
+
+def gliner_extract(gw: SieGateway, units: list[TextUnit]) -> list[Claim]:
+    """SIE GLiNER2 per unit (cached by text). A unit whose call fails falls back to the rules,
+    marked ``extractor: "rules"``, so one bad call never drops a person's report."""
+    out: list[Claim] = []
+    for unit in units:
+        try:
+            out.extend(_gliner_unit(gw, unit))
+        except (SieCallError, SieUnavailable):
+            out.extend(rules_extract([unit]))
     return out
