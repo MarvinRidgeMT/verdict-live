@@ -240,3 +240,44 @@ def test_healthz_reports_absolute_runs_dir(isolated_runs, sources):
     with TestClient(app) as client:
         runs = client.get("/healthz").json()["runs_dir"]
     assert Path(runs).is_absolute() and Path(runs) == isolated_runs.resolve()
+
+
+# == Codex round 2 (incident) ====================================================================
+
+
+def test_due_respects_capacity():
+    from datetime import timedelta
+
+    from incident.grouping import IncidentTracker
+
+    tracker = IncidentTracker(settle_s=0)
+    t0 = now_utc()
+    for i in range(5):
+        body = webhook(fp=f"fp-{i}", key=f"g{i}")
+        tracker.ingest(body, now=t0 + timedelta(seconds=i))
+    later = t0 + timedelta(minutes=1)
+    first = tracker.due(later, limit=2)
+    assert len(first) == 2
+    assert [s.status for s in tracker.registry.recent()].count("settling") == 3
+    assert len(tracker.due(later, limit=0)) == 0
+    assert len(tracker.due(later, limit=10)) == 3
+
+
+def test_git_head_survives_the_build_deadline(sources, monkeypatch):
+    monkeypatch.setattr(builder, "BUILD_DEADLINE_S", 0.0)
+    alert = normalize_alert(
+        {"status": "firing", "labels": {"alertname": "X"}, "startsAt": "2026-11-30T12:00:00Z"}
+    )
+    incident, meta = build_incident("inc-0123456789ab", [alert], sources, now_utc())
+    assert incident["cluster"]["manifests_head"]
+    assert builder.validate_incident(incident) == []
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "-5", "1e12"])
+def test_float_settings_must_be_sane(monkeypatch, value):
+    from incident.config import Settings
+
+    monkeypatch.setenv("INCIDENT_SETTLE_S", value)
+    monkeypatch.setenv("INCIDENT_UPDATE_WINDOW_S", value)
+    s = Settings.from_env()
+    assert s.settle_s == 30.0 and s.update_window_s == 600.0

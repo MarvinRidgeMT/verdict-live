@@ -72,6 +72,8 @@ def guard_promql(promql: str, minutes: float | None = None) -> None:
         raise PromQLRejected(f"query longer than {MAX_QUERY_LEN} characters")
     if minutes is not None and (minutes <= 0 or minutes > MAX_RANGE_MINUTES):
         raise PromQLRejected(f"range must be within 1..{MAX_RANGE_MINUTES} minutes (6h)")
+    if "#" in _STRING_LITERAL.sub('""', promql):
+        raise PromQLRejected("PromQL comments (#) are not allowed; remove them")
     if re.search(r"__name__\s*(=~|!~)", promql):
         raise PromQLRejected("regex matchers on __name__ scan every series; name the metric")
     _check_brackets(promql)

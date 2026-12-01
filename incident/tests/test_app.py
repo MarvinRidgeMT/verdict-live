@@ -245,11 +245,11 @@ def test_builder_loop_survives_a_failing_due(isolated_runs, sources):
     class Flaky(IncidentTracker):
         calls = 0
 
-        def due(self, now=None):
+        def due(self, now=None, limit=None):
             Flaky.calls += 1
             if Flaky.calls == 1:
                 raise RuntimeError("boom")
-            return super().due(now)
+            return super().due(now, limit)
 
     app = create_app(
         settings(isolated_runs), tracker=Flaky(settle_s=0), sources_factory=lambda: sources

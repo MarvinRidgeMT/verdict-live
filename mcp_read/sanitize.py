@@ -62,6 +62,8 @@ def scrub(obj: Any) -> Any:
         return obj
     out: dict[str, Any] = {}
     for key, value in obj.items():
+        if SENSITIVE_KEY.search(str(key)):  # e.g. a webhook extra like "variant_id"
+            continue
         if key in _MAP_KEYS and isinstance(value, dict):
             out[key] = {k: scrub(v) for k, v in scrub_map(value).items()}
         elif key == "groupKey" and isinstance(value, str):

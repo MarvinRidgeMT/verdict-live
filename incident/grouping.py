@@ -240,14 +240,21 @@ class IncidentTracker:
         state.alerts[key] = {**alert, "update": True}
         return Change(iid, "update", alert)
 
-    def due(self, now: datetime | None = None) -> list[IncidentState]:
-        """Freeze and return incidents whose settle window has ended. The alert snapshot used
-        for incident.json is taken here, under the lock, so later updates can't change it."""
+    def due(self, now: datetime | None = None, limit: int | None = None) -> list[IncidentState]:
+        """Freeze and return up to ``limit`` incidents whose settle window has ended, oldest
+        first; the rest stay settling (and keep collecting alerts) until there is capacity.
+        The alert snapshot for incident.json is taken here, under the lock."""
         now = now or now_utc()
-        ready = []
+        ready: list[IncidentState] = []
         with self._lock:
-            for state in self.registry.recent():
-                if state.status == SETTLING and now >= state.settle_deadline:
+            waiting = sorted(
+                (s for s in self.registry.recent() if s.status == SETTLING),
+                key=lambda s: s.settle_deadline,
+            )
+            for state in waiting:
+                if limit is not None and len(ready) >= limit:
+                    break
+                if now >= state.settle_deadline:
                     state.status = BUILDING
                     state.frozen_at = now
                     state.snapshot = [dict(a) for a in state.alerts.values()]

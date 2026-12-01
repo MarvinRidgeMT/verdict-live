@@ -200,14 +200,24 @@ def create_app(
         max_workers=settings.max_concurrent_builds, thread_name_prefix="incident-build"
     )
 
+    in_flight = [0]  # builds submitted and not finished; only touched on the event loop
+    loop_ref: list[asyncio.AbstractEventLoop] = []
+
+    def _finished() -> None:
+        in_flight[0] -= 1
+
     def _report(future: Future) -> None:
         if (exc := future.exception()) is not None:
             log.error("incident build crashed outside process(): %r", exc)
+        loop_ref[0].call_soon_threadsafe(_finished)
 
     async def builder_loop() -> None:
+        loop_ref.append(asyncio.get_running_loop())
         while True:
             try:
-                for state in tracker.due():
+                free = settings.max_concurrent_builds - in_flight[0]
+                for state in tracker.due(limit=max(0, free)):
+                    in_flight[0] += 1
                     pool.submit(process, state, tracker, settings, factory).add_done_callback(
                         _report
                     )
