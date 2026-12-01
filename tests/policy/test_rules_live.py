@@ -274,6 +274,32 @@ DEPLOYMENT_CASES = [
         ),
         (R3, "R3.probe-exec"),
     ),
+    Case(
+        "probe-host",
+        "deployment",
+        server(readinessProbe={"httpGet": {"host": "169.254.169.254"}}),
+        (R3, "R3.probe-host"),
+    ),
+    Case(
+        "apparmor-annotation",
+        "deployment",
+        merge(
+            {
+                "spec": {
+                    "template": {
+                        "metadata": {
+                            "annotations": {
+                                "container.apparmor.security.beta.kubernetes.io/server": (
+                                    "unconfined"
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        ),
+        (R3, "R3.template-metadata"),
+    ),
 ]
 
 SERVICE_CASES = [

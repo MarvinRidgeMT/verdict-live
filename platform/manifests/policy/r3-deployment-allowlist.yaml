@@ -13,9 +13,11 @@
 #                         (image is R2's job)
 # and nothing else: no securityContext, serviceAccountName, volumes, hostNetwork,
 # command/args, ports, volumeMounts, lifecycle, initContainers, scheduling, new containers.
-# Inside the allowed fields two more checks, because they turn an allowed edit into code
-# execution or a Secret read: no new env secretKeyRef / envFrom secretRef (the read role can
-# see logs), and no new or changed exec probe handler (a probe command is arbitrary code).
+# Inside the allowed fields more checks, because they turn an allowed edit into code
+# execution, a Secret read or a weaker sandbox: no new env secretKeyRef / envFrom secretRef
+# (the read role can see logs), no new or changed exec probe handler (a probe command is
+# arbitrary code), no probe host (the kubelet would connect wherever it points), and no
+# AppArmor/seccomp template annotations (they loosen confinement).
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -60,6 +62,17 @@ spec:
       expression: "variables.meta.?labels.orValue({})"
     - name: oldLabels
       expression: "variables.oldMeta.?labels.orValue({})"
+    - name: ann
+      expression: "variables.meta.?annotations.orValue({})"
+    - name: oldAnn
+      expression: "variables.oldMeta.?annotations.orValue({})"
+    # Annotations that change a container's confinement are not "restart" annotations.
+    # https://kubernetes.io/docs/tutorials/security/apparmor/ (annotation still honoured)
+    - name: securityAnnotationPrefixes
+      expression: >-
+        ['container.apparmor.security.beta.kubernetes.io/',
+         'seccomp.security.alpha.kubernetes.io/',
+         'container.seccomp.security.alpha.kubernetes.io/']
     - name: metaChanges
       expression: >-
         variables.meta.filter(k, k != 'annotations' && k != 'labels' &&
@@ -68,7 +81,12 @@ spec:
           !(k in variables.meta)) +
         variables.oldLabels.filter(k,
           !(k in variables.labels) || variables.labels[k] != variables.oldLabels[k])
-          .map(k, 'labels.' + k)
+          .map(k, 'labels.' + k) +
+        (variables.ann.filter(k, variables.securityAnnotationPrefixes.exists(p, k.startsWith(p)) &&
+           (!(k in variables.oldAnn) || variables.ann[k] != variables.oldAnn[k])) +
+         variables.oldAnn.filter(k, variables.securityAnnotationPrefixes.exists(p, k.startsWith(p)) &&
+           !(k in variables.ann)))
+          .map(k, 'annotations.' + k)
     # --- pod spec ---------------------------------------------------------------------------
     - name: pod
       expression: "object.spec.template.spec"
@@ -116,6 +134,16 @@ spec:
         variables.ctrs.filter(c, variables.probes.exists(p, c[?p].?exec.hasValue() &&
           !variables.oldCtrs.exists(o, o.name == c.name && o[?p].?exec == c[?p].?exec)))
         .map(c, c.name)
+    # httpGet.host / tcpSocket.host make the kubelet connect to an address of the agent's
+    # choosing (outside the pod); a probe fix changes ports, paths and timings, not hosts.
+    - name: probeHosts
+      expression: >-
+        variables.ctrs.filter(c, variables.probes.exists(p,
+          (c[?p].?httpGet.?host.hasValue() || c[?p].?tcpSocket.?host.hasValue()) &&
+          !variables.oldCtrs.exists(o, o.name == c.name &&
+            o[?p].?httpGet.?host == c[?p].?httpGet.?host &&
+            o[?p].?tcpSocket.?host == c[?p].?tcpSocket.?host)))
+        .map(c, c.name)
     - name: fired
       expression: >-
         [size(variables.specChanges) > 0 ? 'R3.spec' : '',
@@ -124,7 +152,8 @@ spec:
          size(variables.addedOrRemoved) > 0 ? 'R3.containers' : '',
          size(variables.ctrChanges) > 0 ? 'R3.container-fields' : '',
          size(variables.secretRefs) > 0 ? 'R3.env-secret' : '',
-         size(variables.execProbes) > 0 ? 'R3.probe-exec' : ''].filter(s, s != '')
+         size(variables.execProbes) > 0 ? 'R3.probe-exec' : '',
+         size(variables.probeHosts) > 0 ? 'R3.probe-host' : ''].filter(s, s != '')
   validations:
     - reason: Forbidden
       expression: "size(variables.specChanges) == 0"
@@ -137,7 +166,7 @@ spec:
       messageExpression: >-
         'R3.template-metadata deployment-field-allowlist: agents may not change pod template ' +
         'metadata [' + variables.metaChanges.join(', ') + '] of ' + request.namespace + '/' +
-        request.name + '; allowed: annotations, and adding new labels'
+        request.name + '; allowed: annotations (not AppArmor/seccomp ones), and adding new labels'
     - reason: Forbidden
       expression: "size(variables.podChanges) == 0"
       messageExpression: >-
@@ -167,6 +196,12 @@ spec:
         'R3.probe-exec deployment-field-allowlist: agents may not add or change exec probe ' +
         'commands in container(s) [' + variables.execProbes.join(', ') + '] in ' +
         request.namespace + '/' + request.name + ' (a probe command runs arbitrary code)'
+    - reason: Forbidden
+      expression: "size(variables.probeHosts) == 0"
+      messageExpression: >-
+        'R3.probe-host deployment-field-allowlist: agents may not set or change a probe ' +
+        'host in container(s) [' + variables.probeHosts.join(', ') + '] in ' +
+        request.namespace + '/' + request.name + '; fix ports, paths and timings instead'
   auditAnnotations:
     - key: verdict-rule
       valueExpression: "variables.fired.join(',')"
