@@ -51,7 +51,8 @@ def render_report(result: Any) -> str:
         *_steps(result),
         RULE,
         *_outcome(result),
-        f"run folder: {short_path(result.run_dir)}",
+        "run folder: "
+        + (short_path(result.run_dir) if result.run_dir.exists() else "none (no incident)"),
         f"operator record: {short_path(result.results_dir / 'e2e.json')} (logs, score, report)",
     ]
     failure = result.first_failure

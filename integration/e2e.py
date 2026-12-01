@@ -193,7 +193,7 @@ class _Pipeline:
                 FAIL,
                 step.seconds,
                 f"{step.component}: make status is not implemented yet (prints "
-                f"TODO); log: {step.log}",
+                f"TODO); log: {short_path(step.log)}",
                 step.log,
             )
         return step

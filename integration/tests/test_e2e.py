@@ -303,3 +303,11 @@ def test_reverted_fix_fails_apply_with_outcome_and_failed_checks(world: dict, tm
     step = _step(_run(world), "apply")
     assert step.status == "fail"
     assert "reverted" in step.detail and "no_oom_kills" in step.detail
+
+
+def test_status_failure_shows_a_relative_log_and_no_phantom_run_folder(world: dict, monkeypatch):
+    monkeypatch.chdir(world["root"])
+    world["cfg"]["components"]["status"]["real"]["cmd"] = ["{python}", "-c", "print('TODO')"]
+    result = _run(world)
+    assert "log: results/e2e/" in _step(result, "status").detail
+    assert "run folder: none (no incident)" in render_report(result)
