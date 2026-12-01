@@ -1,0 +1,62 @@
+# gitleaks config for verdict-live (owner: Anish). Used by scripts/guards/secrets.sh in
+# pre-commit, `make ci` and CI. Default rules plus ours. Inline `gitleaks:allow` comments are
+# ignored (--ignore-gitleaks-allow): an exception goes here, in a reviewed PR.
+
+title = "verdict-live"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "verdict-anthropic-key"
+description = "Anthropic API key (any sk-ant- key, not only api03)"
+regex = '''sk-ant-[A-Za-z0-9_\-]{20,}'''
+keywords = ["sk-ant-"]
+tags = ["key", "anthropic"]
+
+[[rules]]
+id = "verdict-sie-key"
+description = "Superlinked SIE API key or token assigned in code, config or env files"
+regex = '''(?i)\b(?:sie|superlinked)[_\-]?(?:api[_\-]?)?(?:key|token|secret)\b["']?\s*[:=]\s*["']?([A-Za-z0-9_\-\.]{16,})'''
+secretGroup = 1
+entropy = 3.0
+keywords = ["sie", "superlinked"]
+tags = ["key", "sie"]
+
+[[rules]]
+id = "verdict-kubeconfig-token"
+description = "Bearer token in a kubeconfig or service-account manifest"
+regex = '''(?im)^\s*(?:-\s*)?token\s*:\s*["']?([A-Za-z0-9_\-\.=/+]{20,})'''
+secretGroup = 1
+entropy = 3.5
+keywords = ["token"]
+tags = ["kubernetes"]
+
+[[rules]]
+id = "verdict-kubeconfig-key-data"
+description = "Client private key embedded in a kubeconfig"
+regex = '''(?i)client-key-data\s*:\s*["']?([A-Za-z0-9+/=]{40,})'''
+secretGroup = 1
+keywords = ["client-key-data"]
+tags = ["kubernetes"]
+
+[[rules]]
+id = "verdict-secrets-dir"
+description = "Anything under .secrets/"
+path = '''(^|/)\.secrets/'''
+tags = ["path"]
+
+[[rules]]
+id = "verdict-kubeconfig-file"
+description = "Kubeconfig file"
+path = '''(^|/)(kubeconfig|[^/]+\.kubeconfig)(\.ya?ml)?$|(^|/)kubeconfig[-_.][^/]*\.ya?ml$'''
+tags = ["path"]
+
+[[rules]]
+id = "verdict-dotenv-file"
+description = ".env / .envrc file (.env.example is fine)"
+path = '''(^|/)\.env(rc|\.[A-Za-z0-9_\-]+)?$'''
+tags = ["path"]
+
+    [[rules.allowlists]]
+    paths = ['''\.env\.(example|sample|template)$''']

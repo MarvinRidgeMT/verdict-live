@@ -13,3 +13,6 @@ platform/audit/*.log
 .env
 .DS_Store
 .worktrees/
+.tools/
+platform/audit/.policy-in-use.yaml
+platform/audit/.policy-restart-pending

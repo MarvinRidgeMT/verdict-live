@@ -51,3 +51,52 @@ def test_incident_rejects_log_text_field() -> None:
     pointer_with_text = {**example["log_pointers"][0], "text": "raw log lines"}
     bad = {**example, "log_pointers": [pointer_with_text]}
     assert not validator.is_valid(bad)
+
+
+def test_format_checker_actually_checks_date_time() -> None:
+    # FormatChecker silently skips date-time unless rfc3339-validator is installed.
+    validator = Draft202012Validator({"format": "date-time"}, format_checker=FormatChecker())
+    assert validator.is_valid("2026-12-03T14:07:22.418Z")
+    assert not validator.is_valid("not-a-date")
+    assert not validator.is_valid("2026-99-99T99:99:99Z")
+
+
+def _verify_with(passed: bool, check_results: list[bool]) -> dict:
+    example = _load(CONTRACTS / "examples" / "verify.example.json")
+    check = example["checks"][0]
+    return {**example, "pass": passed, "checks": [{**check, "pass": p} for p in check_results]}
+
+
+@pytest.mark.parametrize(
+    ("passed", "check_results", "valid"),
+    [
+        (True, [True, True], True),
+        (False, [True, False], True),
+        (True, [True, False], False),
+        (False, [True, True], False),
+    ],
+)
+def test_verify_pass_must_agree_with_checks(
+    passed: bool, check_results: list[bool], valid: bool
+) -> None:
+    validator = Draft202012Validator(_load(CONTRACTS / "verify.schema.json"))
+    assert validator.is_valid(_verify_with(passed, check_results)) is valid
+
+
+@pytest.mark.parametrize(
+    ("schema", "path", "wrong_id"),
+    [
+        ("incident", ["incident_id"], "run-0123456789ab"),
+        ("verify", ["incident_id"], "ev-0123456789ab"),
+        ("verdict", ["incident_id"], "ev-0123456789ab"),
+        ("verdict", ["claims", 0, "evidence_ids", 0], "inc-0123456789ab"),
+        ("runlog", ["evidence_id"], "run-0123456789ab"),
+    ],
+)
+def test_ids_must_carry_the_prefix_for_their_field(schema: str, path: list, wrong_id: str) -> None:
+    document = _load(CONTRACTS / "examples" / f"{schema}.example.json")
+    target = document
+    for key in path[:-1]:
+        target = target[key]
+    target[path[-1]] = wrong_id
+    assert not Draft202012Validator(_load(CONTRACTS / f"{schema}.schema.json")).is_valid(document)

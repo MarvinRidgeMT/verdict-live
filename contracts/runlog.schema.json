@@ -16,12 +16,13 @@
     "ts": {
       "description": "UTC ISO-8601 with milliseconds.",
       "type": "string",
+      "format": "date-time",
       "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
     },
-    "run_id": { "$ref": "#/$defs/opaque_id" },
+    "run_id": { "$ref": "#/$defs/run_id" },
     "incident_id": {
       "description": "Null for calls not tied to an incident (e.g. platform health sweeps).",
-      "oneOf": [{ "$ref": "#/$defs/opaque_id" }, { "type": "null" }]
+      "oneOf": [{ "$ref": "#/$defs/incident_id" }, { "type": "null" }]
     },
     "component": {
       "description": "Dotted lowercase name, e.g. tier0, tier1, sie.extract, mcp_read, gate, verify, baseline.",
@@ -44,7 +45,7 @@
     "result_summary": { "type": "string", "maxLength": 300 },
     "evidence_id": {
       "description": "Opaque; lets verdicts and reports cite this call.",
-      "$ref": "#/$defs/opaque_id"
+      "$ref": "#/$defs/evidence_id"
     },
     "extra": {
       "description": "Free-form, component-specific fields. Never put ground truth here.",
@@ -52,6 +53,8 @@
     }
   },
   "$defs": {
-    "opaque_id": { "type": "string", "pattern": "^[a-z][a-z0-9]{1,7}-[0-9a-f]{12}$" }
+    "incident_id": { "type": "string", "pattern": "^inc-[0-9a-f]{12}$" },
+    "run_id": { "type": "string", "pattern": "^run-[0-9a-f]{12}$" },
+    "evidence_id": { "type": "string", "pattern": "^ev-[0-9a-f]{12}$" }
   }
 }

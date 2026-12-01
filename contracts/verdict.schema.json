@@ -12,7 +12,7 @@
   ],
   "properties": {
     "schema_version": { "type": "string", "const": "0.1" },
-    "incident_id": { "$ref": "#/$defs/opaque_id" },
+    "incident_id": { "$ref": "#/$defs/incident_id" },
     "tier": { "type": "string", "enum": ["0", "1"] },
     "cause_set": {
       "description": "Conformal set of candidate root causes, highest score first. Empty only when decision is no_action.",
@@ -28,7 +28,7 @@
             "pattern": "^[a-z][a-z0-9_.-]*$"
           },
           "score": { "type": "number", "minimum": 0, "maximum": 1 },
-          "evidence_ids": { "type": "array", "items": { "$ref": "#/$defs/opaque_id" } }
+          "evidence_ids": { "type": "array", "items": { "$ref": "#/$defs/evidence_id" } }
         }
       }
     },
@@ -91,12 +91,13 @@
         "required": ["text", "evidence_ids"],
         "properties": {
           "text": { "type": "string", "minLength": 1 },
-          "evidence_ids": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/opaque_id" } }
+          "evidence_ids": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/evidence_id" } }
         }
       }
     }
   },
   "$defs": {
-    "opaque_id": { "type": "string", "pattern": "^[a-z][a-z0-9]{1,7}-[0-9a-f]{12}$" }
+    "incident_id": { "type": "string", "pattern": "^inc-[0-9a-f]{12}$" },
+    "evidence_id": { "type": "string", "pattern": "^ev-[0-9a-f]{12}$" }
   }
 }
