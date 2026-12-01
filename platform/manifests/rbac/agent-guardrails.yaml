@@ -221,8 +221,9 @@ spec:
   validationActions: [Deny]
 ---
 # NetworkPolicy fixes may only change which named callers and ports are allowed in. An
-# empty rule, a missing `from` or `ports`, an empty pod selector, a namespace selector or
-# an IP block would "fix" a cascade by allowing everything.
+# empty rule, a missing `from` or `ports`, a port entry without a number or with a range,
+# a selector that is empty or uses expressions (NotIn / DoesNotExist match almost every
+# pod), a namespace selector or an IP block would "fix" a cascade by allowing everything.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -249,14 +250,15 @@ spec:
         object.spec.?policyTypes.orValue([]) == oldObject.spec.?policyTypes.orValue([]) &&
         object.spec.?egress.orValue([]) == oldObject.spec.?egress.orValue([])
     - reason: Forbidden
-      message: every ingress rule must name its callers (non-empty pod selectors) and its ports
+      message: every ingress rule must name its callers (matchLabels) and each port by number
       expression: >-
         object.spec.?ingress.orValue([]).all(r,
           size(r.?from.orValue([])) > 0 && size(r.?ports.orValue([])) > 0 &&
+          r.ports.all(pt, has(pt.port) && !has(pt.endPort)) &&
           r.from.all(p,
             !has(p.namespaceSelector) && !has(p.ipBlock) && has(p.podSelector) &&
-            (size(p.podSelector.?matchLabels.orValue({})) > 0 ||
-             size(p.podSelector.?matchExpressions.orValue([])) > 0)))
+            !has(p.podSelector.matchExpressions) &&
+            size(p.podSelector.?matchLabels.orValue({})) > 0))
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
@@ -291,12 +293,14 @@ spec:
       expression: >-
         object.spec.?ports.orValue([]).map(p,
           string(p.?name.orValue('')) + '/' + string(p.port) + '/' +
-          string(p.?protocol.orValue('TCP')) + '/' + string(p.?nodePort.orValue(0)))
+          string(p.?protocol.orValue('TCP')) + '/' + string(p.?nodePort.orValue(0)) + '/' +
+          string(p.?appProtocol.orValue('')))
     - name: oldPortIds
       expression: >-
         oldObject.spec.?ports.orValue([]).map(p,
           string(p.?name.orValue('')) + '/' + string(p.port) + '/' +
-          string(p.?protocol.orValue('TCP')) + '/' + string(p.?nodePort.orValue(0)))
+          string(p.?protocol.orValue('TCP')) + '/' + string(p.?nodePort.orValue(0)) + '/' +
+          string(p.?appProtocol.orValue('')))
   validations:
     - reason: Forbidden
       message: agents may not change an external (NodePort or LoadBalancer) Service

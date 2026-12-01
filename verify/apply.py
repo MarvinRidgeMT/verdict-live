@@ -316,7 +316,14 @@ def apply_and_check(
             "metrics": _metrics_or_none(env),
             "taken_at": iso_ms(clock()),
         }
-        commit, bumped = _commit(repo, patch_path, plan, message, incident_id)
+        try:
+            commit, bumped = _commit(repo, patch_path, plan, message, incident_id)
+        except Exception as exc:  # noqa: BLE001 - _commit already put Git back
+            return _finish(
+                _result(base, "apply_failed", plan, errors=[f"commit failed: {exc}"[:500]]),
+                clock,
+                started,
+            )
 
         # From here on the fix is in Git: anything that fails must roll it back.
         errors: list[str] = []
@@ -363,18 +370,21 @@ def apply_and_check(
 
         undo_result: UndoResult | None = None
         if errors or not verify_result.passed:
-            undo_result = undo(
-                commit,
-                incident_id,
-                prefix=prefix,
-                repo=repo,
-                env=env,
-                applier=applier,
-                settle_window_s=settle_window_s,
-                settle_timeout_s=settle_timeout_s,
-                poll_s=poll_s,
-                clock=clock,
-                sleep=sleep,
+            undo_result = _undo_or_none(
+                errors,
+                lambda: undo(
+                    commit,
+                    incident_id,
+                    prefix=prefix,
+                    repo=repo,
+                    env=env,
+                    applier=applier,
+                    settle_window_s=settle_window_s,
+                    settle_timeout_s=settle_timeout_s,
+                    poll_s=poll_s,
+                    clock=clock,
+                    sleep=sleep,
+                ),
             )
     if interrupted is not None:
         raise interrupted
@@ -403,7 +413,9 @@ def _commit(
     repo: Path, patch_path: Path, plan: PatchPlan, message: str | None, incident_id: str
 ) -> tuple[str, list[str]]:
     """git apply + commit exactly the patch's files. On any failure the run checkout is
-    put back as it was (validate_patch required it clean)."""
+    put back as it was (validate_patch required it clean), and a commit that was already
+    created is reverted, so an unverified fix never stays in Git."""
+    before = gitops.git(repo, "rev-parse", "HEAD").strip()
     try:
         gitops.git(repo, "apply", str(patch_path.resolve()))
         commit = gitops.commit_files(
@@ -418,7 +430,19 @@ def _commit(
     except BaseException:
         gitops.git(repo, "reset", "-q", "--", MANIFESTS_DIR, check=False)
         gitops.git(repo, "checkout", "-q", "--", MANIFESTS_DIR, check=False)
+        now = gitops.git(repo, "rev-parse", "HEAD", check=False).strip()
+        if now and now != before:
+            gitops.revert(repo, now, incident_id)
         raise
+
+
+def _undo_or_none(errors: list[str], run_undo: Callable[[], UndoResult]) -> UndoResult | None:
+    """Run undo; if it fails outright, record why and return None (-> revert_failed)."""
+    try:
+        return run_undo()
+    except Exception as exc:  # noqa: BLE001 - reported as revert_failed, never swallowed
+        errors.append(f"undo failed: {type(exc).__name__}: {str(exc)[:300]}")
+        return None
 
 
 def _apply_commit(repo: Path, commit: str, identity: str, applier: Applier) -> list[str]:

@@ -77,14 +77,20 @@ class Kube:
             self._base = ["kubectl", "--kubeconfig", str(path)]
 
     def run(self, args: list[str], stdin: str | None = None, check: bool = True) -> KubeOutput:
-        proc = subprocess.run(
-            [*self._base, *args],
-            input=stdin,
-            capture_output=True,
-            text=True,
-            timeout=KUBECTL_TIMEOUT_S,
-            check=False,
-        )
+        try:
+            proc = subprocess.run(
+                [*self._base, *args],
+                input=stdin,
+                capture_output=True,
+                text=True,
+                timeout=KUBECTL_TIMEOUT_S,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            # Never str(exc): it repeats the full command line, patch body included.
+            raise KubeError(args, -1, f"timed out after {KUBECTL_TIMEOUT_S}s") from exc
+        except OSError as exc:
+            raise KubeError(args, -1, f"could not run kubectl: {exc.strerror}") from exc
         out = KubeOutput(proc.returncode, proc.stdout, proc.stderr)
         if check and proc.returncode != 0:
             raise KubeError(args, proc.returncode, proc.stderr)

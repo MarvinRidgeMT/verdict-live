@@ -147,3 +147,66 @@ def test_service_other_fields_are_frozen(path, value):
 def test_external_services_cannot_be_changed_at_all():
     ext = edited(SVC, ["spec", "type"], "NodePort")
     assert object_refusals(ext, edited(ext, ["spec", "selector"], {"app": "cartservice"}))
+
+
+# --- Codex round 3 ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "ingress",
+    [
+        # a port entry without `port` matches every port
+        [{"from": [{"podSelector": {"matchLabels": {"app": "frontend"}}}], "ports": [{}]}],
+        [
+            {
+                "from": [{"podSelector": {"matchLabels": {"app": "frontend"}}}],
+                "ports": [{"protocol": "TCP"}],
+            }
+        ],
+        # port ranges are not needed by any fix
+        [
+            {
+                "from": [{"podSelector": {"matchLabels": {"app": "frontend"}}}],
+                "ports": [{"port": 1, "endPort": 65535}],
+            }
+        ],
+        # expressions can select almost every pod
+        [
+            {
+                "from": [
+                    {
+                        "podSelector": {
+                            "matchExpressions": [{"key": "never", "operator": "DoesNotExist"}]
+                        }
+                    }
+                ],
+                "ports": [{"port": 3550}],
+            }
+        ],
+        [
+            {
+                "from": [
+                    {
+                        "podSelector": {
+                            "matchExpressions": [
+                                {"key": "app", "operator": "NotIn", "values": ["x"]}
+                            ]
+                        }
+                    }
+                ],
+                "ports": [{"port": 3550}],
+            }
+        ],
+    ],
+)
+def test_netpol_round3_bypasses_are_refused(ingress):
+    assert object_refusals(NETPOL, edited(NETPOL, ["spec", "ingress"], ingress))
+
+
+def test_service_app_protocol_is_frozen():
+    after = edited(
+        SVC,
+        ["spec", "ports"],
+        [{"name": "grpc", "port": 7070, "targetPort": 7071, "appProtocol": "kubernetes.io/h2c"}],
+    )
+    assert object_refusals(SVC, after)

@@ -190,32 +190,38 @@ def undo(
         except gitops.GitError as exc:
             revert_sha, errors = None, [f"git revert failed: {exc}"]
         for key, fwd in forward.items() if revert_sha else ():
-            patch, why = _undo_patch(
-                env,
-                key,
-                fwd,
-                inverse.get(key, {}),
-                prefix_objects.get(key_str(key)),
-                existing is not None,
-            )
-            if patch is None:
-                skipped.append(f"{key_str(key)}: {why}")
-                continue
+            # Best effort per object: one failure (timeout, refused write) must not stop
+            # the rest from being restored, and must end as an incomplete result.
             try:
+                patch, why = _undo_patch(
+                    env,
+                    key,
+                    fwd,
+                    inverse.get(key, {}),
+                    prefix_objects.get(key_str(key)),
+                    existing is not None,
+                )
+                if patch is None:
+                    skipped.append(f"{key_str(key)}: {why}")
+                    continue
                 applier.patch(key, stamped(patch, revert_sha), None)
                 applied.append(key_str(key))
-            except KubeError as exc:
-                errors.append(str(exc))
+            except Exception as exc:  # noqa: BLE001 - recorded, never swallowed
+                errors.append(f"{key_str(key)}: {_safe_error(exc)}")
 
-    if prefix_objects:
-        source, diffs = "pre-fix snapshot", diff_against(env.kube, prefix_objects)
-    else:
-        source = "git parent of the commit"
-        diffs = [
-            key_str(k)
-            for k, p in inverse.items()
-            if not already_at(get_object(env.kube, k[0], k[1], k[2]), p)
-        ]
+    try:
+        if prefix_objects:
+            source, diffs = "pre-fix snapshot", diff_against(env.kube, prefix_objects)
+        else:
+            source = "git parent of the commit"
+            diffs = [
+                key_str(k)
+                for k, p in inverse.items()
+                if not already_at(get_object(env.kube, k[0], k[1], k[2]), p)
+            ]
+    except Exception as exc:  # noqa: BLE001 - unknown state is not "back to pre-fix"
+        source = "pre-fix snapshot" if prefix_objects else "git parent of the commit"
+        diffs = [f"could not read the live state: {_safe_error(exc)}"]
     no_worse, detail = _settle_metrics(
         env, (prefix or {}).get("metrics"), settle_window_s, settle_timeout_s, poll_s, clock, sleep
     )
@@ -252,6 +258,14 @@ def undo(
         (clock() - started).total_seconds() * 1000,
     )
     return UndoResult(**{**result.__dict__, "path": str(path)})
+
+
+def _safe_error(exc: BaseException) -> str:
+    """Our own errors are already redacted; for anything else, the type only (a
+    TimeoutExpired's text repeats the full command line, patch body included)."""
+    if isinstance(exc, (KubeError, gitops.GitError)):
+        return str(exc)[:500]
+    return type(exc).__name__
 
 
 def _undo_patch(

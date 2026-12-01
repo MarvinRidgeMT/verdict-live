@@ -875,3 +875,77 @@ def test_retry_after_a_crash_between_revert_and_restore_keeps_later_changes(repo
 
     assert result.already_reverted
     assert limits(live) == {"cpu": "200m", "memory": "512Mi"}
+
+
+# --- Codex round 3 ------------------------------------------------------------------------
+
+
+def test_a_failure_right_after_the_commit_is_created_leaves_git_as_it_was(
+    repo, tmp_path, monkeypatch
+):
+    # The commit exists, then the process fails before _commit returns (e.g. `git rev-parse`
+    # times out): the unverified fix must not stay in Git.
+    stub_verify(monkeypatch, True)
+    real_commit_files = gitops.commit_files
+
+    def commit_then_fail(*a, **k):
+        real_commit_files(*a, **k)
+        raise gitops.GitError("rev-parse timed out")
+
+    monkeypatch.setattr(gitops, "commit_files", commit_then_fail)
+    live = synced_cluster(repo)
+    before = gitops.head(repo)
+    result = go(repo, make_patch(repo, RAISE_MEMORY, tmp_path), live)
+    assert result.outcome == "apply_failed" and not result.applied
+    assert sh(repo, "diff", before, "HEAD", "--", "platform").strip() == ""
+    assert live.calls == [] and gitops.is_clean(repo)
+    validate_against(json.loads(Path(result.path).read_text()), apply_mod.APPLY_SCHEMA)
+
+
+def test_undo_errors_of_any_kind_end_as_revert_failed_not_a_crash(repo, tmp_path, monkeypatch):
+    stub_verify(monkeypatch, False)
+    live = synced_cluster(repo)
+    real_patch = live.patch
+    calls = {"n": 0}
+
+    def flaky(key, patch, identity):
+        calls["n"] += 1
+        if calls["n"] > 1:  # the forward apply works; the undo write times out
+            raise subprocess.TimeoutExpired(["kubectl", "patch"], 60)
+        return real_patch(key, patch, identity)
+
+    monkeypatch.setattr(live, "patch", flaky)
+    result = go(repo, make_patch(repo, RAISE_MEMORY, tmp_path), live)
+    assert result.outcome == "revert_failed"
+    doc = json.loads(Path(result.path).read_text())
+    validate_against(doc, apply_mod.APPLY_SCHEMA)
+    assert doc["undo"] is not None and doc["back_to_prefix_state"] is False
+
+
+def test_revert_aborts_on_any_interruption(repo, monkeypatch):
+    sha = fix_commit(repo, INCIDENT)
+    real_git = gitops.git
+
+    def interrupted(repo_, *args, **kw):
+        if args and args[0] == "commit":
+            raise KeyboardInterrupt
+        return real_git(repo_, *args, **kw)
+
+    monkeypatch.setattr(gitops, "git", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        gitops.revert(repo, sha, INCIDENT)
+    monkeypatch.setattr(gitops, "git", real_git)
+    assert gitops.head(repo) == sha and gitops.is_clean(repo)
+    assert not (repo / ".git" / "REVERT_HEAD").exists()
+
+
+def test_kubectl_timeouts_become_redacted_kube_errors(monkeypatch):
+    from verify import kube as kube_mod
+
+    def slow(*a, **k):
+        raise subprocess.TimeoutExpired(a[0], 60)
+
+    monkeypatch.setattr(kube_mod.subprocess, "run", slow)
+    with pytest.raises(kube_mod.KubeError) as exc:
+        kube_mod.Kube().run(["patch", "configmap", "x", "-p", '{"data":{"K":"s3cret"}}'])
+    assert "s3cret" not in str(exc.value) and "timed out" in str(exc.value)

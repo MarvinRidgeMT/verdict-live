@@ -26,14 +26,19 @@ class GitError(RuntimeError):
 
 
 def git(repo: Path, *args: str, stdin: str | None = None, check: bool = True) -> str:
-    proc = subprocess.run(
-        ["git", "-C", str(repo), *args],
-        input=stdin,
-        capture_output=True,
-        text=True,
-        timeout=GIT_TIMEOUT_S,
-        check=False,
-    )
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(repo), *args],
+            input=stdin,
+            capture_output=True,
+            text=True,
+            timeout=GIT_TIMEOUT_S,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise GitError(f"git {args[0] if args else ''} timed out after {GIT_TIMEOUT_S}s") from exc
+    except OSError as exc:
+        raise GitError(f"could not run git: {exc.strerror}") from exc
     if check and proc.returncode != 0:
         raise GitError(f"git {' '.join(args)} failed: {proc.stderr.strip() or proc.stdout.strip()}")
     return proc.stdout
@@ -167,9 +172,9 @@ def revert(repo: Path, commit: str, incident_id: str) -> str:
     try:
         git(repo, "revert", "--no-commit", commit)
         git(repo, "commit", "-q", "-F", "-", stdin=body)
-    except GitError:
-        # A failed commit (hook, disk, identity) leaves the revert staged; abort it so the
-        # repo is exactly as before and a retry starts clean.
+    except BaseException:
+        # A failed or interrupted commit (hook, disk, identity, Ctrl-C) leaves the revert
+        # staged; abort it so the repo is exactly as before and a retry starts clean.
         git(repo, "revert", "--abort", check=False)
         raise
     return head(repo)
