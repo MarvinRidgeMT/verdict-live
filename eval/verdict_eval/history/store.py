@@ -85,7 +85,7 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
             # A crash mid-write leaves a torn line; that sample is simply redone on resume.
             log.warning("skipping torn line %s:%d", path, n)
             continue
-        if not isinstance(row, dict) or "sample_id" not in row:
+        if not isinstance(row, dict) or not isinstance(row.get("sample_id"), str):
             log.warning("skipping %s:%d: not an object with a sample_id", path, n)
             continue
         rows.append(row)

@@ -114,6 +114,8 @@ def test_healthy_share_far_from_target_is_a_warning(finished) -> None:
         ({"family": HEALTHY_FAMILY, "variant_id": "v1"}, "healthy sample has a variant_id"),
         ({"variant_id": None}, "fault sample has no variant_id"),
         ({"label": ""}, "empty family or label"),
+        ({"family": ["oom"]}, "wrong type"),
+        ({"variant_id": 7}, "wrong type"),
     ],
 )
 def test_label_row_rules(row: dict, expected: str) -> None:
@@ -141,6 +143,9 @@ def test_label_row_missing_field() -> None:
         ({"cleared_s": 100.0}, "out of order"),
         ({"first_alert_s": 999.0}, "outside the window"),
         ({"incident_built_s": None}, "missing"),
+        ({"cleared_s": float("nan")}, "missing"),
+        ({"t_inject_s": True}, "missing"),
+        ({"first_alert_s": "soon"}, "not a number"),
     ],
 )
 def test_timeline_rules(change: dict, expected: str) -> None:
@@ -231,3 +236,20 @@ def test_report_carries_a_fingerprint_of_the_data(finished) -> None:
     assert report.fingerprint == history_fingerprint(store.root)
     (store.sample_dirs()[0] / "metrics.json").write_text("{}")
     assert history_fingerprint(store.root) != report.fingerprint
+
+
+def test_label_with_non_string_sample_id_does_not_crash(finished) -> None:
+    _, _, store = finished
+    with store.labels_path.open("a") as fh:
+        fh.write('{"sample_id": [], "family": "oom"}\n')
+    report = _report(finished)
+    assert "<unreadable>" in report.invalid_labels
+
+
+def test_fingerprint_sees_structure_not_just_files(finished) -> None:
+    from verdict_eval.history.package import history_fingerprint
+
+    _, _, store = finished
+    before = history_fingerprint(store.root)
+    (store.root / "hist-0000000000ee").mkdir()  # an empty folder is a change
+    assert history_fingerprint(store.root) != before

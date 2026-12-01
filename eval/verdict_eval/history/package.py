@@ -8,6 +8,7 @@ Unpack with: zstd -dc history-<date>.tar.zst | tar -xf -
 from __future__ import annotations
 
 import hashlib
+import os
 import shutil
 import subprocess
 import tarfile
@@ -24,17 +25,23 @@ REPORT_FILES = frozenset({"validation.json", "summary.json", "summary.md", "READ
 
 
 def history_fingerprint(root: Path) -> str:
-    """sha256 over every data file under root (path and bytes), reports and partials excluded.
-    validate stores it; package refuses if the data changed since."""
+    """sha256 over every entry under root: type, path, and file bytes or symlink target.
+    Reports and partials are excluded. validate stores it; package refuses (before and
+    after archiving) if the data changed since."""
     digest = hashlib.sha256()
-    for path in sorted(p for p in root.rglob("*") if p.is_file()):
+    for path in sorted(root.rglob("*")):
         rel = path.relative_to(root)
         if rel.as_posix() in REPORT_FILES or any(x.endswith(TMP_SUFFIX) for x in rel.parts):
             continue
-        digest.update(rel.as_posix().encode() + b"\0")
-        with path.open("rb") as fh:
-            for chunk in iter(lambda: fh.read(1 << 20), b""):
-                digest.update(chunk)
+        if path.is_symlink():
+            digest.update(b"L" + rel.as_posix().encode() + b"\0" + os.readlink(path).encode())
+        elif path.is_dir():
+            digest.update(b"D" + rel.as_posix().encode())
+        else:
+            digest.update(b"F" + rel.as_posix().encode() + b"\0")
+            with path.open("rb") as fh:
+                for chunk in iter(lambda: fh.read(1 << 20), b""):
+                    digest.update(chunk)
         digest.update(b"\0")
     return digest.hexdigest()
 
@@ -47,7 +54,9 @@ def _skip_partials(info: tarfile.TarInfo) -> tarfile.TarInfo | None:
     return None if any(part.endswith(TMP_SUFFIX) for part in Path(info.name).parts) else info
 
 
-def package_history(root: Path, dest_dir: Path, day: date) -> Path:
+def package_history(
+    root: Path, dest_dir: Path, day: date, expect_fingerprint: str | None = None
+) -> Path:
     if not root.is_dir():
         raise FileNotFoundError(f"no history at {root}")
     zstd = shutil.which("zstd")
@@ -76,6 +85,9 @@ def package_history(root: Path, dest_dir: Path, day: date) -> Path:
     except BaseException:
         partial.unlink(missing_ok=True)
         raise
+    if expect_fingerprint is not None and history_fingerprint(root) != expect_fingerprint:
+        partial.unlink(missing_ok=True)  # the history changed while we were archiving it
+        raise RuntimeError(f"{root} changed while it was being packaged; try again")
     partial.replace(out)
     return out
 

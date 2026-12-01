@@ -211,7 +211,8 @@ def cmd_package(args: argparse.Namespace) -> int:
             raise UsageError(
                 f"{root} changed since it was validated (run `validate` again, or use --force)"
             )
-    out = package_history(root, Path(args.dest), date.today())
+    expected = None if args.force else validation.get("fingerprint")
+    out = package_history(root, Path(args.dest), date.today(), expect_fingerprint=expected)
     _echo(f"{out} ({human_bytes(out.stat().st_size)})")
     return EXIT_OK
 
@@ -288,6 +289,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ClusterLockTimeout as exc:
         print(f"error: {exc}. Finished samples are kept; rerun with --resume.", file=sys.stderr)
         return EXIT_LOCK_TIMEOUT
-    except (UsageError, NotWiredError, FileExistsError, FileNotFoundError, ValueError) as exc:
+    except (
+        UsageError,
+        NotWiredError,
+        FileExistsError,
+        FileNotFoundError,
+        ValueError,
+        RuntimeError,
+    ) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_USAGE

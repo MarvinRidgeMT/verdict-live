@@ -18,6 +18,7 @@ The healthy share (target ~15%) is reported as a warning, not a failure.
 from __future__ import annotations
 
 import json
+import math
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, field
@@ -112,6 +113,13 @@ def label_row_errors(row: Any) -> list[str]:
     errors = [f"missing field {f!r}" for f in REQUIRED_LABEL_FIELDS if f not in row]
     if errors:
         return errors
+    wrong_type = [
+        f for f in ("sample_id", "family", "label", "split") if not isinstance(row[f], str)
+    ]
+    if not isinstance(row["variant_id"], str | None):
+        wrong_type.append("variant_id")
+    if wrong_type:
+        return [f"field(s) {wrong_type} have the wrong type"]
     if row["split"] != "train":
         errors.append(f"split is {row['split']!r}, not 'train'")
     is_healthy = row["family"] == HEALTHY_FAMILY
@@ -124,10 +132,14 @@ def label_row_errors(row: Any) -> list[str]:
     return errors
 
 
+def _is_number(value: Any) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
+
+
 def timeline_row_errors(timeline: Any) -> list[str]:
     if not isinstance(timeline, Mapping):
         return [f"timeline.json is a {type(timeline).__name__}, not an object"]
-    missing = [k for k in TIMELINE_ORDER if not isinstance(timeline.get(k), int | float)]
+    missing = [k for k in TIMELINE_ORDER if not _is_number(timeline.get(k))]
     if missing:
         return [f"missing or non-numeric {missing}"]
     values = [float(timeline[k]) for k in TIMELINE_ORDER]
@@ -135,7 +147,9 @@ def timeline_row_errors(timeline: Any) -> list[str]:
     if values != sorted(values):
         errors.append(f"out of order: {dict(zip(TIMELINE_ORDER, values, strict=True))}")
     alert = timeline.get("first_alert_s")
-    if alert is not None and not (values[0] <= float(alert) <= values[-1]):
+    if alert is not None and not _is_number(alert):
+        errors.append(f"first_alert_s is {alert!r}, not a number or null")
+    elif alert is not None and not (values[0] <= float(alert) <= values[-1]):
         errors.append(f"first_alert_s {alert} outside the window")
     return errors
 
