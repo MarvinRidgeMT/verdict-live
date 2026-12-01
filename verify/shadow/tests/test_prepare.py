@@ -90,3 +90,17 @@ def test_render_failure_is_not_testable(git_repo, diff_of):
     result = prepare_fixtest(diff_of({CART: ("memory: 128Mi", "memory: 256Mi")}), "oom", git_repo)
     assert not result.testable
     assert "redis-cart" in result.reason_if_not
+
+
+def test_unexpected_error_becomes_a_refusal(git_repo, diff_of, monkeypatch):
+    import verify.shadow.prepare as prepare_module
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("bug")
+
+    monkeypatch.setattr(prepare_module, "decide", boom)
+    result = prepare_fixtest(diff_of({CART: ("memory: 128Mi", "memory: 256Mi")}), "oom", git_repo)
+    assert not result.testable
+    assert result.reason_if_not == (
+        "not testable on a copy: internal error while checking the fix (RuntimeError)"
+    )

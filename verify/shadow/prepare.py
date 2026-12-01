@@ -11,6 +11,7 @@ Bad agent input never raises; it becomes `testable=False` with a reason.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -21,6 +22,7 @@ from verify.shadow.render import ShadowBundle, ShadowRenderError, render_shadow
 from verify.shadow.scope import NOT_TESTABLE, decide
 
 ID_PREFIX = "copy"
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -45,8 +47,20 @@ def prepare_fixtest(
     rev: str = "HEAD",
     fixtest_id: str | None = None,
 ) -> Prepared:
-    """Validate `patch` against `platform/manifests/` at `rev` in `repo` and render the copy."""
+    """Validate `patch` against `platform/manifests/` at `rev` in `repo` and render the copy.
+
+    Never raises: a bug or an unexpected input becomes a refusal (logged with its
+    traceback), because the approval page must always get an answer.
+    """
     fixtest_id = fixtest_id or new_id(ID_PREFIX)
+    try:
+        return _prepare(patch, contract, repo, rev, fixtest_id)
+    except Exception as exc:  # noqa: BLE001 - last resort; logged, never swallowed silently
+        log.exception("fix test %s: unexpected error while checking the fix", fixtest_id)
+        return _refused(fixtest_id, f"internal error while checking the fix ({type(exc).__name__})")
+
+
+def _prepare(patch: str, contract: str, repo: Path, rev: str, fixtest_id: str) -> Prepared:
     try:
         files = read_tree(repo, rev)
         before = parse_objects(files)

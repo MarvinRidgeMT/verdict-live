@@ -110,3 +110,9 @@ def test_safe_load_all_rejects_aliases():
 def test_safe_load_all_rejects_python_tags():
     with pytest.raises(PatchRejected, match="YAML"):
         safe_load_all("!!python/object/apply:os.system ['true']\n", "platform/manifests/a.yaml")
+
+
+def test_safe_load_all_rejects_duplicate_keys():
+    # Other YAML parsers may keep the first value; we must not check one and apply another.
+    with pytest.raises(PatchRejected, match="duplicate"):
+        safe_load_all("a: 1\na: 2\n", "platform/manifests/a.yaml")
