@@ -54,12 +54,26 @@ PY="python3"
 
 # Run a command under the cluster lock WITHOUT the kind-verdict context check. Only for
 # creating/deleting the cluster itself (the context does not exist yet / any more).
-# Uses P0's verdict_common.cluster.cluster_lock(), the same lock with-cluster-lock takes.
+# Takes the same flock as scripts/with-cluster-lock. verdict_common.cluster_lock()
+# always asserts the context, so this uses its lower-level helpers; switch to a public
+# option once verdict_common offers one (requested in docs/platform/requests.md).
 with_lock_no_context() {
   PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}" "$PY" - "$@" <<'PYEOF'
-import shlex, subprocess, sys
-from verdict_common.cluster import cluster_lock
-with cluster_lock(shlex.join(sys.argv[1:])):
+import os, shlex, subprocess, sys
+from verdict_common import cluster as c
+path = c.lock_path()
+if os.environ.get(c.LOCK_HELD_ENV) == path:  # already held by a parent
     sys.exit(subprocess.run(sys.argv[1:], check=False).returncode)
+fd = c._open_lock_file(path)
+try:
+    c._acquire(fd, path, c.default_timeout_s(), c._report_wait)
+    os.ftruncate(fd, 0)
+    os.pwrite(fd, f"pid={os.getpid()} {shlex.join(sys.argv[1:])}\n".encode(), 0)
+    env = {**os.environ, c.LOCK_HELD_ENV: path}
+    rc = subprocess.run(sys.argv[1:], check=False, env=env, pass_fds=(fd,)).returncode
+    os.ftruncate(fd, 0)
+finally:
+    os.close(fd)
+sys.exit(rc)
 PYEOF
 }
