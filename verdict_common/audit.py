@@ -148,9 +148,11 @@ def verify_chain(path: str | Path) -> Finding | None:
 # --- documents ---------------------------------------------------------------------------
 
 
-def verify_document(path: str | Path, key: bytes | None = None) -> Finding | None:
+def verify_document(
+    path: str | Path, key: bytes | None = None, base: Path | None = None
+) -> Finding | None:
     target = Path(path)
-    shown = _display(target)
+    shown = _display(target, base)
     try:
         doc = json.loads(target.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -205,24 +207,29 @@ def seal_runlog(
 
 
 def _read_index(runs: Path, key: bytes) -> tuple[dict[str, dict[str, Any]], Finding | None]:
+    base = runs.parent
     """Latest seal per run log, or the index's first bad line."""
     index = runs / INDEX_NAME
     if not index.exists():
         return {}, None
-    scan = _scan_chain(index, hash_of=_index_hash)
+    scan = _scan_chain(index, hash_of=_index_hash, base=base)
     if scan.finding:
         return {}, scan.finding
     seals: dict[str, dict[str, Any]] = {}
     for n, row in enumerate(index.read_text(encoding="utf-8").splitlines(), start=1):
         entry = json.loads(row)
         if entry.get("kind") != SEAL_KIND or not verify_sig(entry, key=key):
-            return {}, Finding(_display(index), n, "seal entry has a bad or missing signature")
+            return {}, Finding(
+                _display(index, base), n, "seal entry has a bad or missing signature"
+            )
         seals[entry["run"]] = entry
     return seals, None
 
 
-def _check_seal(log: Path, scan: _Scan, seal: dict[str, Any] | None) -> tuple[Finding | None, str]:
-    shown = _display(log)
+def _check_seal(
+    log: Path, scan: _Scan, seal: dict[str, Any] | None, base: Path
+) -> tuple[Finding | None, str]:
+    shown = _display(log, base)
     if seal is None:
         return None, f"{shown}: not sealed (a cut-off tail would not be detected)"
     sealed = seal["lines"]
@@ -276,17 +283,19 @@ def audit(
     if index_finding:
         findings.append(index_finding)
     for log in logs:
-        scan = _scan_chain(log)
+        scan = _scan_chain(log, base=runs.parent)
         if scan.finding:
             findings.append(scan.finding)
             continue
         if index_finding:
             continue
-        finding, note = _check_seal(log, scan, seals.get(log.relative_to(runs).as_posix()))
+        finding, note = _check_seal(
+            log, scan, seals.get(log.relative_to(runs).as_posix()), runs.parent
+        )
         findings += [finding] if finding else []
         notes += [note] if note else []
     findings += _missing_sealed_logs(runs, roots, seals)
-    findings += [f for d in docs if (f := verify_document(d, key=key))]
+    findings += [f for d in docs if (f := verify_document(d, key=key, base=runs.parent))]
     return AuditReport(not findings, len(logs), len(docs), tuple(findings), tuple(notes))
 
 
@@ -298,7 +307,9 @@ def _missing_sealed_logs(
         path = runs / rel
         in_scope = any(path == r or r in path.parents for r in roots)
         if in_scope and not path.exists():
-            missing.append(Finding(_display(path), None, "sealed run log is missing (deleted)"))
+            missing.append(
+                Finding(_display(path, runs.parent), None, "sealed run log is missing (deleted)")
+            )
     return missing
 
 
