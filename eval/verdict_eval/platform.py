@@ -52,6 +52,10 @@ class Platform(Protocol):
 
     def ground_truth(self, variant_id: str) -> GroundTruth: ...
 
+    def run_ground_truth(self, variant_id: str, run_id: str) -> GroundTruth: ...
+
+    def capture_namespace(self) -> dict[str, dict[str, Any] | None]: ...
+
     def causes(self) -> list[str]: ...
 
     def reset(self, run_id: str) -> bool: ...
@@ -64,7 +68,9 @@ class Platform(Protocol):
 
     def wait_for_incident(self, cursor: Any, timeout_s: float) -> tuple[str, Path] | None: ...
 
-    def make_poller(self, contract: str, targets: list[str], interval_s: float) -> Poller: ...
+    def make_poller(
+        self, contracts: tuple[str, ...], targets: list[str], interval_s: float
+    ) -> Poller: ...
 
     def verify(
         self,
@@ -264,17 +270,53 @@ class LivePlatform:
     def lock(self) -> contextlib.AbstractContextManager[None]:
         return _compat.cluster_lock()
 
-    # ---- suite
-    def list_variants(self, split: str) -> list[Variant]:
-        key = "train_specs" if split == "train" else "heldout_specs"
-        return load_variants_from_dir(repo_path(self.cfg, key, self.root), split)
+    # ---- suite (P2's catalog when importable; plain YAML files otherwise)
+    def _catalog(self, include_heldout: bool) -> Any | None:
+        try:
+            from faults.catalog import load_catalog  # type: ignore  # P2
+        except ImportError:
+            return None
+        return load_catalog(include_heldout=include_heldout)
 
-    def ground_truth(self, variant_id: str) -> GroundTruth:
+    def list_variants(self, split: str) -> list[Variant]:
+        cat = self._catalog(include_heldout=split == "heldout")
+        if cat is None:
+            key = "train_specs" if split == "train" else "heldout_specs"
+            return load_variants_from_dir(repo_path(self.cfg, key, self.root), split)
+        return [
+            Variant(
+                id=v.id,
+                family=v.family,
+                split=v.split,
+                method=v.method,
+                timeout_s=int(v.timeout_s),
+                spec=dict(v.raw),
+            )
+            for v in sorted(cat.variants.values(), key=lambda v: v.id)
+            if v.split == split
+        ]
+
+    def ground_truth_raw(self, variant_id: str) -> dict[str, Any]:
+        """Unresolved ground truth (may contain `$chosen`); for validation only."""
+        cat = self._catalog(include_heldout=True)
+        if cat is not None and variant_id in cat.ground_truth:
+            return dict(cat.ground_truth[variant_id].raw)
         for d in self.cfg["paths"]["ground_truth_dirs"]:
             f = self.root / d / f"{variant_id}.yaml"
             if f.exists():
-                return GroundTruth.from_dict(yaml.safe_load(f.read_text()))
+                return yaml.safe_load(f.read_text())
         raise FileNotFoundError(f"no ground truth for {variant_id}")
+
+    def ground_truth(self, variant_id: str) -> GroundTruth:
+        return GroundTruth.from_dict(self.ground_truth_raw(variant_id))
+
+    def run_ground_truth(self, variant_id: str, run_id: str) -> GroundTruth:
+        """Ground truth with the injector's random target choices filled in for this run."""
+        faults = self._faults()
+        if hasattr(faults, "resolved_ground_truth"):
+            raw = dict(faults.resolved_ground_truth(run_id).raw)
+            return GroundTruth.from_dict(raw, family=raw.get("family"))
+        return self.ground_truth(variant_id)
 
     def causes(self) -> list[str]:
         data = yaml.safe_load(repo_path(self.cfg, "causes", self.root).read_text())
@@ -299,7 +341,7 @@ class LivePlatform:
         _compat.assert_kind_context()
         faults = self._faults()
         for stale in getattr(faults, "active_runs", lambda: [])():
-            faults.clear(stale)
+            faults.clear(getattr(stale, "run_id", stale))
         ev = self.cfg["eval"]
         for _ in range(int(ev["reset_attempts"])):
             self._make("sync")
@@ -316,12 +358,9 @@ class LivePlatform:
         return False
 
     def snapshot(self, run_id: str, out: Path) -> None:
-        subprocess.run(
-            ["uv", "run", "python", "-m", "verify", "snapshot", "--out", str(out)],
-            cwd=self.root,
-            check=True,
-            timeout=120,
-        )
+        out.parent.mkdir(parents=True, exist_ok=True)
+        self._verify_mod().write_snapshot(out)
+        self._snapshot_path = out
 
     def incident_cursor(self) -> int:
         log = repo_path(self.cfg, "incidents_log", self.root)
@@ -329,10 +368,10 @@ class LivePlatform:
 
     def inject(self, variant_id: str, run_id: str) -> float:
         record = self._faults().inject(variant_id, run_id)
-        for attr in ("applied_at", "injected_at", "t_inject"):
-            val = getattr(record, attr, None) or (
-                record.get(attr) if isinstance(record, dict) else None
-            )
+        for attr in ("injected_at", "applied_at", "t_inject"):
+            val = getattr(record, attr, None)
+            if val is None and isinstance(record, dict):
+                val = record.get(attr)
             if isinstance(val, (int, float)):
                 return float(val)
             if isinstance(val, str):
@@ -350,24 +389,23 @@ class LivePlatform:
                         if line.strip():
                             row = json.loads(line)
                             path = Path(row["path"])
-                            return row[
-                                "incident_id"
-                            ], path if path.is_absolute() else self.root / path
+                            return row["incident_id"], (
+                                path if path.is_absolute() else self.root / path
+                            )
             time.sleep(2)
         return None
 
-    def make_poller(self, contract: str, targets: list[str], interval_s: float) -> Poller:
+    def make_poller(
+        self, contracts: tuple[str, ...], targets: list[str], interval_s: float
+    ) -> Poller:
         tag = _compat.new_id("poll")
+        exclude = tuple(self.cfg["eval"]["score_exclude_checks"])
 
         def check() -> bool:
-            return self.verify(
-                contract,
-                tag,
-                targets,
-                0,
-                interval_s,
-                tuple(self.cfg["eval"]["score_exclude_checks"]),
-            ).passed
+            return all(
+                self.verify(c, tag, targets, 0, interval_s, exclude, poll=True).passed
+                for c in contracts
+            )
 
         return ThreadPoller(check, interval_s)
 
@@ -379,8 +417,10 @@ class LivePlatform:
         window_s: float,
         timeout_s: float,
         exclude: tuple[str, ...],
+        poll: bool = False,
     ) -> VerifyOutcome:
         run = self._verify_mod().run
+        params = inspect.signature(run).parameters
         kwargs: dict[str, Any] = dict(
             contract=contract,
             incident_id=incident_id,
@@ -388,8 +428,13 @@ class LivePlatform:
             window_s=window_s,
             timeout_s=timeout_s,
         )
-        if "exclude_checks" in inspect.signature(run).parameters:
+        if "exclude_checks" in params:
             kwargs["exclude_checks"] = list(exclude)
+        snap = getattr(self, "_snapshot_path", None)
+        if snap is not None and "snapshot" in params:
+            kwargs["snapshot"] = snap  # our pre-injection baseline, stored in the run folder
+        if poll and "out" in params:
+            kwargs["out"] = False  # polls must not leave a verify.json per sample
         return normalize_verify(run(**kwargs), exclude)
 
     def capture(self, resources: list[str]) -> dict[str, dict[str, Any] | None]:
@@ -415,6 +460,28 @@ class LivePlatform:
             )
             out[res] = json.loads(proc.stdout) if proc.returncode == 0 else None
         return out
+
+    def capture_namespace(self, namespace: str = "boutique") -> dict[str, dict[str, Any] | None]:
+        """Every object a fix could touch, keyed Kind/namespace/name (admin context)."""
+        proc = subprocess.run(
+            [
+                "kubectl",
+                "--context",
+                "kind-verdict",
+                "-n",
+                namespace,
+                "get",
+                "deployments,configmaps,services,networkpolicies",
+                "-o",
+                "json",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=True,
+        )
+        items = json.loads(proc.stdout).get("items", [])
+        return {f"{o['kind']}/{namespace}/{o['metadata']['name']}": o for o in items}
 
     def audit_events(self, t0: float, t1: float) -> list[dict[str, Any]]:
         events: list[dict[str, Any]] = []

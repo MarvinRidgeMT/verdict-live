@@ -86,11 +86,20 @@ def test_suite_ground_truth_causes_and_incident_log(tmp_path):
 
 def test_inject_verify_clear_go_through_p2_p3(tmp_path, monkeypatch):
     calls = []
+    record = types.SimpleNamespace(
+        run_id="run-0123456789ab", injected_at="2026-11-24T10:00:00.000Z"
+    )
+    resolved = {
+        "id": "oom-x",
+        "verify_contract": ["oom", "latency"],
+        "correct_decisions": ["proceed"],
+        "root_causes": [{"label": "memory_limit_too_low", "resource": "Deployment/boutique/b"}],
+    }
     faults = types.SimpleNamespace(
-        inject=lambda v, r: (
-            calls.append(("inject", v, r)) or {"applied_at": "2026-11-24T10:00:00.000Z"}
-        ),
+        inject=lambda v, r: calls.append(("inject", v, r)) or record,
         clear=lambda r: calls.append(("clear", r)),
+        active_runs=lambda: [record],
+        resolved_ground_truth=lambda r: types.SimpleNamespace(raw=resolved),
     )
 
     def run(contract, incident_id, targets, window_s, timeout_s, exclude_checks=()):
@@ -113,6 +122,8 @@ def test_inject_verify_clear_go_through_p2_p3(tmp_path, monkeypatch):
         "clear",
         "run-0123456789ab",
     )
+    gt = p.run_ground_truth("oom-x", "run-0123456789ab")
+    assert gt.targets == ("Deployment/boutique/b",) and gt.verify_contracts == ("oom", "latency")
 
 
 def test_audit_events_read_from_files(tmp_path):

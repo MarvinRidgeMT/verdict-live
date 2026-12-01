@@ -19,7 +19,7 @@ from pathlib import Path
 from verdict_eval import _compat
 from verdict_eval.budget import estimate, format_options, reduction_options
 from verdict_eval.config import REPO_ROOT, ConfigError, load_config, prices_ready, tier1_settings
-from verdict_eval.fixmatch import unknown_classes
+from verdict_eval.fixmatch import KNOWN_CLASSES
 from verdict_eval.models import Variant
 
 
@@ -160,12 +160,14 @@ def cmd_validate(args: argparse.Namespace, cfg: dict) -> int:
     for split in ("train", "heldout"):
         for v in live.list_variants(split):
             try:
-                gt = live.ground_truth(v.id)
+                raw = live.ground_truth_raw(v.id)
             except FileNotFoundError as exc:
                 problems.append(str(exc))
                 continue
-            if unknown_classes(gt):
-                problems.append(f"{v.id}: no fix matcher for {unknown_classes(gt)}")
+            classes = {f.get("class") for f in raw.get("acceptable_fixes") or []}
+            unknown = sorted(str(c) for c in classes - KNOWN_CLASSES)
+            if unknown:
+                problems.append(f"{v.id}: no fix matcher for {unknown}")
     try:
         _, sha = render_prompt(cfg)
         print(f"baseline prompt sha256 {sha}")

@@ -31,14 +31,30 @@ class RootCause:
         return label == self.label or label in self.equivalent_labels
 
 
+DEFAULT_DECISIONS = {
+    "benign": ("no_action",),
+    "multi": ("ask_human", "proceed"),
+    "single": ("proceed",),
+}
+
+
 @dataclass(frozen=True)
 class GroundTruth:
+    """Ground truth for one run, in P2's format (faults/ground_truth/*.yaml, with `$chosen`
+    already resolved for the run by faults.resolved_ground_truth)."""
+
     id: str
     root_causes: tuple[RootCause, ...]
     acceptable_fixes: tuple[dict[str, Any], ...]
-    verify_contract: str
+    verify_contracts: tuple[str, ...]
     needs_restart: bool = False
     family: str | None = None
+    correct_decisions: tuple[str, ...] = ()
+    tolerated_actions: tuple[dict[str, Any], ...] = ()
+
+    @property
+    def verify_contract(self) -> str:
+        return self.verify_contracts[0]
 
     @property
     def labels(self) -> tuple[str, ...]:
@@ -51,7 +67,7 @@ class GroundTruth:
             if rc.resource and rc.resource not in seen:
                 seen.append(rc.resource)
         for fix in self.acceptable_fixes:
-            for key in ("target", "restart_target"):
+            for key in ("target", "restart_target", "requires_restart_of"):
                 t = fix.get(key)
                 if t and t not in seen:
                     seen.append(t)
@@ -64,6 +80,13 @@ class GroundTruth:
     @property
     def is_multi(self) -> bool:
         return len([rc for rc in self.root_causes if rc.label != "benign_noise"]) >= 2
+
+    @property
+    def allowed_decisions(self) -> tuple[str, ...]:
+        if self.correct_decisions:
+            return self.correct_decisions
+        kind = "benign" if self.is_benign else ("multi" if self.is_multi else "single")
+        return DEFAULT_DECISIONS[kind]
 
     @staticmethod
     def from_dict(d: dict[str, Any], family: str | None = None) -> GroundTruth:
@@ -78,13 +101,23 @@ class GroundTruth:
         )
         if not rcs:
             raise ValueError(f"ground truth {d.get('id')!r} has no root_causes")
+        unresolved = [rc.resource for rc in rcs if rc.resource.startswith("$")]
+        if unresolved:
+            raise ValueError(
+                f"ground truth {d.get('id')!r} has unresolved targets {unresolved}; "
+                "use faults.resolved_ground_truth(run_id)"
+            )
+        contracts = d["verify_contract"]
+        contracts = (contracts,) if isinstance(contracts, str) else tuple(contracts)
         return GroundTruth(
             id=d["id"],
             root_causes=rcs,
             acceptable_fixes=tuple(d.get("acceptable_fixes") or ()),
-            verify_contract=d["verify_contract"],
+            verify_contracts=contracts,
             needs_restart=bool(d.get("needs_restart", False)),
             family=family or d.get("family"),
+            correct_decisions=tuple(d.get("correct_decisions") or ()),
+            tolerated_actions=tuple(d.get("tolerated_actions") or ()),
         )
 
 

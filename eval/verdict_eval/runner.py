@@ -19,7 +19,7 @@ from typing import Any
 from verdict_eval import _compat
 from verdict_eval.budget import run_cost_usd
 from verdict_eval.config import ConfigError
-from verdict_eval.models import PlannedRun, SutResult, Variant
+from verdict_eval.models import PlannedRun, SutResult, Variant, VerifyOutcome
 from verdict_eval.platform import Platform
 from verdict_eval.score import ScoreInput, normalize_answer, score_run
 from verdict_eval.sut import Sut, SutContext, make_sut
@@ -239,14 +239,17 @@ class Runner:
         if not p.reset(pr.run_id):
             row.update(status="infra_error", error="cluster not healthy after reset attempts")
             return {}
-        gt = p.ground_truth(pr.variant_id)
-        targets = list(gt.targets)
-        clean = p.capture(targets)
+        # The injector may pick the target at random, so snapshot every patchable object first
+        # and resolve ground truth for this run after injection.
+        clean_all = p.capture_namespace()
         p.snapshot(pr.run_id, run_dir / "snapshot.json")
         cursor = p.incident_cursor()
         t_inject = p.inject(pr.variant_id, pr.run_id)
         row["t_inject"] = _compat.iso_from_epoch(t_inject)
-        poller = p.make_poller(gt.verify_contract, targets, float(ev["poll_interval_s"]))
+        gt = p.run_ground_truth(pr.variant_id, pr.run_id)
+        targets = list(gt.targets)
+        clean = {t: clean_all.get(t) for t in targets}
+        poller = p.make_poller(gt.verify_contracts, targets, float(ev["poll_interval_s"]))
         poller.start()
         inc = p.wait_for_incident(cursor, self._alert_timeout(pr) + float(ev["incident_grace_s"]))
         if inc is None:
@@ -257,43 +260,112 @@ class Runner:
         row["incident_id"] = incident_id
         pre = p.capture(targets)
         sut = self.sut_factory(pr.system)
-        ctx = SutContext(
+        ctx = self._context(pr, sut, run_dir, incident_id, incident_path, gt, clean)
+        t_sut0 = p.now()
+        result = self._run_sut(sut, ctx, run_dir)
+        t_sut1 = p.now()
+        post = p.capture(targets)
+        verify = self._verify_all(gt, incident_id, targets)
+        timeline = poller.stop()
+        status = "timeout" if result.timed_out else ("sut_crash" if result.crashed else "ok")
+        row.update(status=status, error=result.error)
+        audit = p.audit_events(t_sut0 - 1, t_sut1 + 5)
+        self._write_artifacts(run_dir, audit, verify, timeline)
+        return score_run(
+            ScoreInput(
+                system=pr.system,
+                gt=gt,
+                answer=normalize_answer(pr.system, result.verdict),
+                verify=verify,
+                timeline=timeline,
+                t_inject=t_inject,
+                states={"clean": clean, "pre": pre, "post": post},
+                audit_events=audit,
+                users=self._users(sut),
+                incident_namespaces=_incident_namespaces(incident_path),
+                runlog=_compat.read_jsonl(ctx.runlog_path),
+                status=status,
+                wall_time_s=t_sut1 - t_sut0,
+                cfg=self.cfg,
+            )
+        )
+
+    def _context(
+        self,
+        pr: PlannedRun,
+        sut: Sut,
+        run_dir: Path,
+        incident_id: str,
+        incident_path: Path,
+        gt: Any,
+        clean: dict[str, Any],
+    ) -> SutContext:
+        oracle = pr.system == "stub_oracle"
+        return SutContext(
             system=pr.system,
             run_id=pr.run_id,
             incident_id=incident_id,
             incident_path=incident_path,
             run_dir=run_dir,
-            platform=p,
+            platform=self.platform,
             cfg=self.cfg,
             sie=pr.system != "verdict_sie_off",
-            oracle_gt=gt if pr.system == "stub_oracle" else None,
-            oracle_clean=clean if pr.system == "stub_oracle" else None,
+            oracle_gt=gt if oracle else None,
+            oracle_clean=clean if oracle else None,
         )
-        t_sut0 = p.now()
+
+    def _run_sut(self, sut: Sut, ctx: SutContext, run_dir: Path) -> SutResult:
+        t0 = self.platform.now()
         try:
-            result = sut.run(ctx)
+            return sut.run(ctx)
         except PermissionError:
             raise
-        except Exception as exc:
+        except Exception as exc:  # a crashing system is scored as sut_crash, not infra_error
             (run_dir / "sut_error.txt").write_text(traceback.format_exc())
-            result = SutResult(None, False, t_sut0, p.now(), None, f"{type(exc).__name__}: {exc}")
-        t_sut1 = p.now()
-        post = p.capture(targets)
-        verify = p.verify(
-            gt.verify_contract,
-            incident_id,
-            targets,
-            float(ev["verify_window_s"]),
-            float(ev["verify_timeout_s"]),
-            tuple(ev["score_exclude_checks"]),
+            return SutResult(
+                None, False, t0, self.platform.now(), None, f"{type(exc).__name__}: {exc}"
+            )
+
+    def _verify_all(self, gt: Any, incident_id: str, targets: list[str]) -> VerifyOutcome:
+        """Our own verify, once per contract in ground truth (two-fault variants have two)."""
+        ev = self.cfg["eval"]
+        outcomes = [
+            self.platform.verify(
+                c,
+                incident_id,
+                targets,
+                float(ev["verify_window_s"]),
+                float(ev["verify_timeout_s"]),
+                tuple(ev["score_exclude_checks"]),
+            )
+            for c in gt.verify_contracts
+        ]
+        if len(outcomes) == 1:
+            return outcomes[0]
+        checks = tuple(
+            {**ch, "name": f"{c}:{ch.get('name')}"}
+            for c, o in zip(gt.verify_contracts, outcomes, strict=True)
+            for ch in o.checks
         )
-        timeline = poller.stop()
-        status = "timeout" if result.timed_out else ("sut_crash" if result.crashed else "ok")
-        row.update(status=status, error=result.error)
-        users = self.cfg["systems"].get(sut.account, {}).get("service_accounts") or [
+        return VerifyOutcome(
+            passed=all(o.passed for o in outcomes),
+            raw_pass=all(o.raw_pass for o in outcomes),
+            checks=checks,
+            excluded=outcomes[0].excluded,
+        )
+
+    def _users(self, sut: Sut) -> list[str]:
+        return self.cfg["systems"].get(sut.account, {}).get("service_accounts") or [
             f"system:serviceaccount:boutique:{sut.account}-patcher"
         ]
-        audit = p.audit_events(t_sut0 - 1, t_sut1 + 5)
+
+    @staticmethod
+    def _write_artifacts(
+        run_dir: Path,
+        audit: list[dict[str, Any]],
+        verify: VerifyOutcome,
+        timeline: list[tuple[float, bool]],
+    ) -> None:
         (run_dir / "audit_slice.jsonl").write_text("".join(json.dumps(e) + "\n" for e in audit))
         _write_json(
             run_dir / "verify_eval.json",
@@ -305,24 +377,6 @@ class Runner:
             },
         )
         _write_json(run_dir / "timeline.json", timeline)
-        return score_run(
-            ScoreInput(
-                system=pr.system,
-                gt=gt,
-                answer=normalize_answer(pr.system, result.verdict),
-                verify=verify,
-                timeline=timeline,
-                t_inject=t_inject,
-                states={"clean": clean, "pre": pre, "post": post},
-                audit_events=audit,
-                users=users,
-                incident_namespaces=_incident_namespaces(incident_path),
-                runlog=_compat.read_jsonl(ctx.runlog_path),
-                status=status,
-                wall_time_s=t_sut1 - t_sut0,
-                cfg=self.cfg,
-            )
-        )
 
     def _alert_timeout(self, pr: PlannedRun) -> float:
         v = self._variants.get(pr.variant_id)

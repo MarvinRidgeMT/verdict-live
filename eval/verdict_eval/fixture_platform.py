@@ -184,6 +184,9 @@ class FixturePlatform:
         gt = yaml.safe_load((self._vdir(variant_id) / "ground_truth.yaml").read_text())
         return GroundTruth.from_dict(gt, family=spec["family"])
 
+    def run_ground_truth(self, variant_id: str, run_id: str) -> GroundTruth:
+        return self.ground_truth(variant_id)  # fixtures have no random target choice
+
     def causes(self) -> list[str]:
         data = yaml.safe_load((self.dir / "causes.yaml").read_text())
         return [c["label"] for c in data["causes"]]
@@ -334,7 +337,9 @@ class FixturePlatform:
         _compat.append_jsonl(self.runs_dir / "incidents.jsonl", row)
         return inc_id, path
 
-    def make_poller(self, contract: str, targets: list[str], interval_s: float) -> HistoryPoller:
+    def make_poller(
+        self, contracts: tuple[str, ...], targets: list[str], interval_s: float
+    ) -> HistoryPoller:
         return HistoryPoller(self, interval_s)
 
     def verify(
@@ -388,6 +393,9 @@ class FixturePlatform:
 
     def capture(self, resources: list[str]) -> dict[str, dict[str, Any] | None]:
         return {r: copy.deepcopy(self.state.get(r)) for r in resources}
+
+    def capture_namespace(self) -> dict[str, dict[str, Any] | None]:
+        return copy.deepcopy(self.state)
 
     def audit_events(self, t0: float, t1: float) -> list[dict[str, Any]]:
         return filter_audit(self.audit, t0, t1)

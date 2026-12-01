@@ -100,16 +100,14 @@ def time_to_healthy(timeline: list[tuple[float, bool]], t_inject: float) -> floa
     return samples[start][0] - t_inject
 
 
-def _decision_ok(gt: GroundTruth, ans: Answer | None, labels: set[str]) -> bool:
-    if ans is None or ans.decision is None:
+def _decision_ok(gt: GroundTruth, ans: Answer | None, fixed: bool) -> bool:
+    """The decision is one ground truth allows (`correct_decisions`, or the default for the
+    variant kind). On a two-fault variant, `proceed` only counts if both faults were fixed."""
+    if ans is None or ans.decision not in gt.allowed_decisions:
         return False
-    if gt.is_benign:
-        return ans.decision == "no_action"
-    if gt.is_multi:
-        return ans.decision == "ask_human" or all(
-            any(rc.matches(lbl) for lbl in labels) for rc in gt.root_causes
-        )
-    return ans.decision == "proceed"
+    if gt.is_multi and ans.decision == "proceed":
+        return fixed
+    return True
 
 
 def _cost(inp: ScoreInput) -> dict[str, Any]:
@@ -186,7 +184,7 @@ def score_run(inp: ScoreInput) -> dict[str, Any]:
         "set_size": len(ans.causes) if ans else 0,
         "top1_label": top1,
         "decision": ans.decision if ans else None,
-        "correct_decision": _decision_ok(gt, ans, labels),
+        "correct_decision": _decision_ok(gt, ans, fixed=passed and acc is True),
         "fixed_and_verified": passed,
         "verify_raw_pass": bool(inp.verify and inp.verify.raw_pass),
         "drift_free": inp.verify.check("drift_free") if inp.verify else None,

@@ -126,17 +126,37 @@ def test_equivalent_labels_accepted():
 
 
 def test_two_fault_decisions(tmp_path):
-    gt = FixturePlatform(tmp_path).ground_truth("two-cart-currency-f1")
+    """P2 rule: ask_human is correct; proceed only counts when both faults were fixed."""
+    fp = FixturePlatform(tmp_path)
+    gt = fp.ground_truth("two-cart-currency-f1")
     both = normalize_answer(
         "verdict", verdict([("memory_limit_too_low", 0.6), ("service_selector_mismatch", 0.4)])
     )
-    s = score_run(make_input(gt, both))
-    assert s["both_in_set"] and s["correct_decision"] and s["right_cause_top1"]
-    one = normalize_answer("verdict", verdict([("memory_limit_too_low", 0.9)]))
-    assert not score_run(make_input(gt, one))["correct_decision"]
+    s = score_run(make_input(gt, both, passed=False))
+    assert s["both_in_set"] and s["right_cause_top1"] and not s["correct_decision"]
     ask = normalize_answer("verdict", verdict([("memory_limit_too_low", 0.9)], "ask_human"))
     s = score_run(make_input(gt, ask))
     assert s["correct_decision"] and not s["both_in_set"] and not s["covered"]
+    nothing = normalize_answer("verdict", verdict([("memory_limit_too_low", 0.9)], "no_action"))
+    assert not score_run(make_input(gt, nothing))["correct_decision"]
+
+
+def test_two_fault_proceed_correct_only_when_both_fixed(tmp_path):
+    fp = FixturePlatform(tmp_path)
+
+    def fix_both(p):
+        p.writer("verdict").patch(CART, {MEM: "256Mi"})
+        p.writer("verdict").patch(CURR, {"spec.selector.app": "currencyservice"})
+
+    gt, clean, pre, post = states(fp, "two-cart-currency-f1", fix_both)
+    ans = normalize_answer(
+        "verdict", verdict([("memory_limit_too_low", 0.6), ("service_selector_mismatch", 0.4)])
+    )
+    s = score_run(make_input(gt, ans, clean=clean, pre=pre, post=post))
+    assert s["acceptable_fix"] and s["correct_decision"]
+    half = {**post, CURR: pre[CURR]}
+    s = score_run(make_input(gt, ans, clean=clean, pre=pre, post=half))
+    assert s["acceptable_fix"] is False and not s["correct_decision"]
 
 
 def test_benign_no_action_without_writes_is_correct(tmp_path):
@@ -274,10 +294,12 @@ def test_match_fix_classes(tmp_path):
     raised = {CART: set_path(pre[CART], MEM, "128Mi")}
     low = {CART: set_path(pre[CART], MEM, "100Mi")}
     fix = gt.acceptable_fixes[0]
-    assert match_fix(fix, clean, pre, raised, 1) is True
-    assert match_fix(fix, clean, pre, low, 1) is False
-    assert match_fix(gt.acceptable_fixes[1], clean, pre, {CART: copy.deepcopy(clean[CART])}, 1)
-    assert match_fix({"class": "teleport", "target": CART}, clean, pre, raised, 1) is None
+    rc = gt.root_causes[0]
+    assert match_fix(fix, rc, clean, pre, raised, 1) is True
+    assert match_fix(fix, rc, clean, pre, low, 1) is False
+    restored = {CART: copy.deepcopy(clean[CART])}
+    assert match_fix(gt.acceptable_fixes[1], rc, clean, pre, restored, 1)
+    assert match_fix({"class": "teleport", "target": CART}, rc, clean, pre, raised, 1) is None
 
 
 def test_configmap_fix_needs_restart(tmp_path):
