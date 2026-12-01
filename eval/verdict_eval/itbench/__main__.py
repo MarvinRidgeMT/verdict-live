@@ -3,8 +3,9 @@
 - ``prepare [--scenarios ...]``: index snapshots (once; reused after)
 - ``serve --scenario Scenario-N``: the verdict-read MCP server over that snapshot (stdio)
 - ``incident --scenario Scenario-N --out PATH``: incident.json with an opaque id
-- ``score --outputs DIR [--lenient]``: average precision at full recall with a task bootstrap
-  interval; ``DIR/<Scenario-N>/<repeat>/agent_output.json`` (IBM's evaluator layout)
+- ``score --outputs DIR [--scenarios ...] [--repeats 3] [--lenient]``: average precision at
+  full recall with a task bootstrap interval over the expected tasks x repeats (a missing run
+  scores 0); ``DIR/<Scenario-N>/<repeat>/agent_output.json`` (IBM's evaluator layout)
 
 Ground truth is imported only by ``score``, never by the commands that serve an agent.
 """
@@ -87,34 +88,51 @@ def _read_output(path: Path) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
+def _scenario_key(name: str) -> int:
+    tail = name.rsplit("-", 1)[-1]
+    return int(tail) if tail.isdigit() else 0
+
+
 def cmd_score(args: argparse.Namespace) -> int:
+    """Score every expected (task, repeat). A missing or unreadable output scores 0, as in the
+    published metric; a crashed run must not shrink the task set and raise the mean."""
     from verdict_eval.itbench.gt import load_all
     from verdict_eval.itbench.scorer import aggregate, score_repeat
 
     truths = load_all(args.ground_truth)
-    scores, unreadable, missing = [], [], []
-    for scenario, gt in sorted(truths.items(), key=lambda kv: int(kv[0].rsplit("-", 1)[-1])):
+    expected = args.scenarios or sorted(truths, key=_scenario_key)
+    unknown = [s for s in expected if s not in truths]
+    if unknown:
+        raise ValueError(f"no ground truth for {', '.join(unknown)}")
+    scores, unreadable, missing, extra = [], [], [], []
+    for scenario in expected:
         sdir = args.outputs / scenario
-        found = [d for d in sdir.iterdir() if d.name.isdigit()] if sdir.is_dir() else []
-        repeats = sorted(found, key=lambda d: int(d.name))
-        if not repeats:
-            missing.append(scenario)
-            continue
-        for rdir in repeats:
+        found = (
+            {int(d.name) for d in sdir.iterdir() if d.name.isdigit()} if sdir.is_dir() else set()
+        )
+        extra += [f"{scenario}/{r}" for r in sorted(found) if r >= args.repeats]
+        for repeat in range(args.repeats):
+            rdir = sdir / str(repeat)
             path = next((rdir / n for n in OUTPUT_NAMES if (rdir / n).is_file()), None)
             output = _read_output(path) if path else None
-            if output is None:
-                unreadable.append(f"{scenario}/{rdir.name}")
-            scores.append(score_repeat(gt, output or {}, int(rdir.name), lenient=args.lenient))
-    if not scores:
-        print("no agent outputs found", file=sys.stderr)
-        return 1
+            if path is None:
+                missing.append(f"{scenario}/{repeat}")
+            elif output is None:
+                unreadable.append(f"{scenario}/{repeat}")
+            scores.append(score_repeat(truths[scenario], output or {}, repeat, args.lenient))
     report = {
         **aggregate(scores, n_boot=args.n_boot, seed=args.seed),
+        "missing": missing,
         "unreadable": unreadable,
-        "missing_scenarios": missing,
+        "extra": extra,
         "repeats": [asdict(s) for s in scores],
-        "config": {"lenient": args.lenient, "n_boot": args.n_boot, "seed": args.seed},
+        "config": {
+            "scenarios": expected,
+            "repeats": args.repeats,
+            "lenient": args.lenient,
+            "n_boot": args.n_boot,
+            "seed": args.seed,
+        },
     }
     print(json.dumps(report, indent=2))
     return 0
@@ -138,6 +156,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     sc = sub.add_parser("score")
     sc.add_argument("--outputs", type=Path, required=True)
     sc.add_argument("--ground-truth", type=Path, default=DATA / REVISION / "ground_truth")
+    sc.add_argument("--scenarios", nargs="+", help="the stated task subset (default: all)")
+    sc.add_argument("--repeats", type=int, default=3, help="expected repeats per task")
     sc.add_argument("--lenient", action="store_true")
     sc.add_argument("--n-boot", type=int, default=10_000)
     sc.add_argument("--seed", type=int, default=0)

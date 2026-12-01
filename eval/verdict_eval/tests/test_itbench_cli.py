@@ -54,18 +54,42 @@ def test_score_cli_on_hand_made_outputs(tmp_path, capsys):
     assert report["n_tasks"] == 2
     assert report["n_repeats"] == 6
     assert report["unreadable"] == ["Scenario-2/2"]
-    assert report["missing_scenarios"] == []
+    assert report["missing"] == []
     assert len(report["repeats"]) == 6
 
 
-def test_score_reports_scenarios_without_outputs(tmp_path, capsys):
+def test_missing_runs_score_zero(tmp_path, capsys):
+    # A crashed or never-written run is a 0, as in the published metric, not a smaller task set.
     gt = _gt_dir(tmp_path / "gt", ["Scenario-1", "Scenario-2"])
     out = tmp_path / "outputs"
     _write_output(out, "Scenario-1", 0, ["otel-demo/Deployment/cart"])
-    assert main(["score", "--outputs", str(out), "--ground-truth", str(gt)]) == 0
+    _write_output(out, "Scenario-1", 7, ["otel-demo/Deployment/cart"])  # beyond --repeats
+    argv = ["score", "--outputs", str(out), "--ground-truth", str(gt), "--repeats", "2"]
+    assert main(argv) == 0
     report = json.loads(capsys.readouterr().out)
-    assert report["missing_scenarios"] == ["Scenario-2"]
-    assert report["n_tasks"] == 1
+    assert report["missing"] == ["Scenario-1/1", "Scenario-2/0", "Scenario-2/1"]
+    assert report["extra"] == ["Scenario-1/7"]
+    assert report["n_tasks"] == 2
+    assert report["n_repeats"] == 4
+    assert report["mean"] == pytest.approx((0.5 + 0.0) / 2)
+
+
+def test_stated_subset(tmp_path, capsys):
+    gt = _gt_dir(tmp_path / "gt", ["Scenario-1", "Scenario-2"])
+    out = tmp_path / "outputs"
+    _write_output(out, "Scenario-1", 0, ["otel-demo/Deployment/cart"])
+    argv = ["score", "--outputs", str(out), "--ground-truth", str(gt), "--repeats", "1"]
+    assert main([*argv, "--scenarios", "Scenario-1"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert (report["mean"], report["n_tasks"], report["missing"]) == (1.0, 1, [])
+    assert report["config"]["scenarios"] == ["Scenario-1"]
+
+
+def test_subset_naming_unknown_task_fails(tmp_path, capsys):
+    gt = _gt_dir(tmp_path / "gt", ["Scenario-1"])
+    argv = ["score", "--outputs", str(tmp_path), "--ground-truth", str(gt), "--scenarios", "X-9"]
+    assert main(argv) == 2
+    assert "X-9" in capsys.readouterr().err
 
 
 def test_prepare_and_incident(tmp_path, capsys):
