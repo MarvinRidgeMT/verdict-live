@@ -737,3 +737,22 @@ def test_cluster_status_is_checked_while_holding_the_lock(world: dict, monkeypat
     result = _run(world, hold_lock=True)
     assert seen.read_text().splitlines() == ["/tmp/verdict-cluster.lock"] * 2
     assert _step(result, "status").status == "ok" and _step(result, "status_after").status == "ok"
+
+
+def test_lock_timeout_lists_every_step_it_skipped(world: dict, monkeypatch) -> None:
+    import contextlib
+
+    import integration.e2e as e2e_mod
+    from verdict_common.cluster import ClusterLockTimeout
+
+    @contextlib.contextmanager
+    def busy_lock(holder):
+        raise ClusterLockTimeout("cluster lock still held by pid=1 pytest after 1800s")
+        yield
+
+    monkeypatch.setattr(e2e_mod, "cluster_lock", busy_lock)
+    result = _run(world, hold_lock=True)
+    statuses = {s.name: s.status for s in result.steps}
+    assert statuses["lock"] == "fail"
+    for name in ("status", "inject", "incident", "evidence", "agent", "clear", "status_after"):
+        assert statuses.get(name) == "skip", name

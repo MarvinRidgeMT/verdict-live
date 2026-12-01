@@ -825,6 +825,9 @@ class _Pipeline:
                 self.add(self.status("status_after"))
         except (ClusterLockTimeout, ClusterContextError) as exc:
             self.add(StepResult("lock", "cluster lock (Anish, P0)", FAIL, 0.0, str(exc)))
+            ran = {step.name for step in self.result.steps}
+            pending = ("status", *CORE, *AFTER_AGENT, "clear", "status_after")
+            self.skip_from(tuple(n for n in pending if n not in ran), "no cluster lock")
         return self.finish()
 
     def finish(self) -> E2EResult:
