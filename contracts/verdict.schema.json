@@ -76,7 +76,32 @@
             "required": { "type": "boolean" },
             "approved": { "type": ["boolean", "null"], "description": "null while pending." },
             "by": { "type": ["string", "null"] },
-            "at": { "oneOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }] }
+            "at": { "oneOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }] },
+            "decision": {
+              "description": "What the approver chose (S3 approval page or terminal); absent while pending.",
+              "type": "string",
+              "enum": ["approve", "reject", "request_change"]
+            },
+            "comment": {
+              "description": "Approver's note; for request_change, the constraint sent back to Tier 1.",
+              "type": ["string", "null"],
+              "maxLength": 2000
+            },
+            "policy": {
+              "description": "Approval policy in force; auto-approve-if-gate-passes is eval-only.",
+              "type": "string",
+              "enum": ["interactive", "auto-approve-if-gate-passes", "deny-all"]
+            },
+            "proposal_id": {
+              "description": "The gated proposal: runs/<incident_id>/proposals/<proposal_id>.json.",
+              "type": "string",
+              "pattern": "^prop-[0-9a-f]{12}$"
+            },
+            "patch_sha256": {
+              "description": "sha256 of the exact diff the approver saw; apply refuses other bytes.",
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
           }
         },
         { "type": "null" }
