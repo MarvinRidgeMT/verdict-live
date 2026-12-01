@@ -142,21 +142,19 @@ def test_recent_commits_from_deployed_ref_exclude_faults(sources, git_repo):
         assert "oom-cart-a" not in c["message"]
 
 
-def test_build_survives_backend_failures(git_repo):
+def test_build_survives_backend_failures(backends, git_repo):
+    """Kubernetes and Jaeger down: the incident is still written and valid; Git supplies the
+    manifests head and commits. (No Git and no sync stamp at all is invalid: see
+    test_contract_conformance.)"""
     dead_kube = KubeReader("https://k8s.test", FakeHttp({}))  # every path 404
     dead_jaeger = JaegerClient("http://j", FakeHttp({}))
-    srcs = Sources(
-        kube=dead_kube,
-        jaeger=dead_jaeger,
-        git=None,
-        context="kind-verdict",
-        default_namespace="boutique",
-    )
+    srcs = Sources(kube=dead_kube, jaeger=dead_jaeger, git=backends.git)
     incident, meta = build(srcs)
     assert validate_incident(incident) == []
-    assert incident["pods"] == [] and incident["events"] == [] and incident["recent_commits"] == []
-    assert set(meta["errors"]) >= {"pods", "events", "recent_commits"}
-    assert incident["cluster"]["manifests_head"] is None
+    assert incident["pods"] == [] and incident["events"] == []
+    assert incident["trace_pointers"] == [] and incident["recent_commits"]
+    assert set(meta["errors"]) >= {"pods", "events", "trace_pointers", "deployed_sha"}
+    assert incident["cluster"]["manifests_head"] == git_repo.shas["decoy"]
 
 
 def test_alert_without_namespace_uses_default(sources):

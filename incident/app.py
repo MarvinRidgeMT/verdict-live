@@ -33,6 +33,7 @@ from incident.grouping import (
     set_strategy,
 )
 from incident.notify import notify
+from mcp_read.calllog import ADHOC_RUN_ID
 from mcp_read.gitread import GitReader
 from mcp_read.jaeger import JaegerClient
 from mcp_read.kube import reader_from_kubeconfig
@@ -121,7 +122,7 @@ def process(
     try:
         append_runlog(
             store.incident_dir(settings.runs_dir, iid) / "runlog.jsonl",
-            run_id="adhoc",
+            run_id=ADHOC_RUN_ID,
             incident_id=iid,
             component="platform",
             tier="platform",

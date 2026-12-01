@@ -1,3 +1,4 @@
+import hashlib
 import re
 from datetime import UTC, datetime, timedelta
 
@@ -6,6 +7,11 @@ import pytest
 from incident import grouping as g
 
 T0 = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
+
+
+def FP(name: str) -> str:  # noqa: N802 - reads like a constant in assertions
+    """A 16-hex Alertmanager-style fingerprint for a readable test name."""
+    return hashlib.sha256(name.encode()).hexdigest()[:16]
 
 
 def raw_alert(
@@ -27,7 +33,7 @@ def raw_alert(
         "endsAt": "0001-01-01T00:00:00Z"
         if status == "firing"
         else (starts + timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "fingerprint": fp,
+        "fingerprint": FP(fp),
         "generatorURL": "http://prom/graph",
     }
 
@@ -53,7 +59,7 @@ def test_normalize_alert_fields_and_zero_endsat():
     a = g.normalize_alert(raw_alert())
     assert a["name"] == "ContainerOOMKilled" and a["severity"] == "warning"
     assert a["status"] == "firing" and a["ends_at"] is None
-    assert a["starts_at"] == "2026-11-30T12:00:00.000Z" and a["fingerprint"] == "fp1"
+    assert a["starts_at"] == "2026-11-30T12:00:00.000Z" and a["fingerprint"] == FP("fp1")
     resolved = g.normalize_alert(raw_alert(status="resolved"))
     assert resolved["ends_at"] == "2026-11-30T12:05:00.000Z"
 
@@ -97,7 +103,7 @@ def test_firing_after_freeze_within_10min_is_update_not_in_snapshot():
     )
     assert (c.incident_id, c.action) == (iid, "update")
     state = tr.registry.get(iid)
-    assert [a["fingerprint"] for a in tr.snapshot_alerts(state)] == ["a"]
+    assert [a["fingerprint"] for a in tr.snapshot_alerts(state)] == [FP("a")]
 
 
 def test_new_alert_after_10min_is_new_incident():
@@ -122,7 +128,7 @@ def test_resolved_updates_status_without_rebuild():
     tr, iid = frozen_tracker()
     (c,) = tr.ingest(payload(raw_alert(fp="a", status="resolved")), now=T0 + timedelta(minutes=6))
     assert (c.incident_id, c.action) == (iid, "resolved")
-    assert tr.registry.get(iid).alerts["a"]["status"] == "resolved"
+    assert tr.registry.get(iid).alerts[FP("a")]["status"] == "resolved"
     assert tr.due(T0 + timedelta(minutes=7)) == []  # no rebuild
     (again,) = tr.ingest(
         payload(raw_alert(fp="a", status="resolved")), now=T0 + timedelta(minutes=8)
@@ -178,4 +184,4 @@ def test_stale_firing_after_resolve_is_duplicate_and_stays_resolved():
     tr.ingest(payload(raw_alert(fp="a", status="resolved")), now=T0 + timedelta(minutes=2))
     (c,) = tr.ingest(payload(raw_alert(fp="a")), now=T0 + timedelta(minutes=3))
     assert c.action == "duplicate"
-    assert tr.registry.get(iid).alerts["a"]["status"] == "resolved"
+    assert tr.registry.get(iid).alerts[FP("a")]["status"] == "resolved"

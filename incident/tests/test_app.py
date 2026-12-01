@@ -1,3 +1,4 @@
+import hashlib
 import json
 import threading
 import time
@@ -12,6 +13,11 @@ from incident.app import create_app
 from incident.builder import Sources
 from incident.config import Settings
 from mcp_read.timeutil import iso
+
+
+def FP(name: str) -> str:  # noqa: N802
+    return hashlib.sha256(name.encode()).hexdigest()[:16]
+
 
 STARTS = iso(datetime.now(UTC) - timedelta(minutes=2))  # one alert instance per fingerprint
 
@@ -40,7 +46,7 @@ def webhook(fp="fp-1", status="firing", name="ContainerOOMKilled", key="g1"):
                 "startsAt": STARTS,
                 "endsAt": "0001-01-01T00:00:00Z" if status == "firing" else iso(datetime.now(UTC)),
                 "generatorURL": "http://prom/graph",
-                "fingerprint": fp,
+                "fingerprint": FP(fp),
             }
         ],
     }
@@ -169,11 +175,11 @@ def test_update_and_resolved_go_to_updates_jsonl(isolated_runs, sources):
     folder = isolated_runs / iid
     updates = [json.loads(x) for x in (folder / "updates.jsonl").read_text().splitlines()]
     assert [(u["kind"], u["alert"]["fingerprint"]) for u in updates] == [
-        ("update", "fp-2"),
-        ("resolved", "fp-1"),
+        ("update", FP("fp-2")),
+        ("resolved", FP("fp-1")),
     ]
     status = json.loads((folder / "alerts_status.json").read_text())
-    assert status["fp-1"]["status"] == "resolved" and status["fp-2"]["status"] == "firing"
+    assert status[FP("fp-1")]["status"] == "resolved" and status[FP("fp-2")]["status"] == "firing"
     assert len(index_lines(isolated_runs)) == 1  # no rebuild, no second incident
 
 

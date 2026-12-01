@@ -24,8 +24,8 @@ from mcp_read import kube as k
 from mcp_read.gitread import MANIFESTS_DIR, GitReader
 from mcp_read.jaeger import JaegerClient, is_telemetry_noise, trace_summary
 from mcp_read.kube import KubeReader
+from mcp_read.paths import CONTRACTS_DIR
 from mcp_read.timeutil import iso, parse_ts
-from verdict_common.paths import CONTRACTS_DIR
 
 log = logging.getLogger("incident")
 
@@ -93,7 +93,7 @@ def _restarted_in_window(containers: list[dict[str, Any]], start: datetime) -> b
     for c in containers:
         if c["state"].get("waiting", {}).get("reason") == "CrashLoopBackOff":
             return True
-        finished = parse_ts(c["last_state"].get("terminated", {}).get("finished_at"))
+        finished = parse_ts(c["last_state"].get("terminated", {}).get("finishedAt"))
         if c["restart_count"] > 0 and finished and finished >= start:
             return True
     return False
@@ -109,22 +109,23 @@ def _collect_pods(
         for raw in kube.list_objects("Pod", ns):
             meta = raw.get("metadata", {})
             owner = k.pod_owner(raw, owners)
+            owner_name = owner["name"] if owner else None
             containers = k.pod_containers(raw)
-            healthy = raw.get("status", {}).get("phase") == "Running" and k.pod_ready(raw)
+            healthy = k.pod_phase(raw) == "Running" and k.pod_ready(raw)
             restarted = _restarted_in_window(containers, start)
             is_named = bool(
-                named & {owner["name"], meta.get("name"), (meta.get("labels") or {}).get("app")}
+                named & {owner_name, meta.get("name"), (meta.get("labels") or {}).get("app")}
             )
             if not (is_named or restarted or not healthy):
                 continue
-            if (restarted or not healthy) and owner["name"]:
-                unhealthy_owners.add(owner["name"])
+            if (restarted or not healthy) and owner_name:
+                unhealthy_owners.add(owner_name)
             pods.append(
                 {
                     "namespace": ns,
                     "name": meta.get("name", ""),
                     "owner": owner,
-                    "phase": raw.get("status", {}).get("phase"),
+                    "phase": k.pod_phase(raw),
                     "node": raw.get("spec", {}).get("nodeName"),
                     "conditions": [
                         {
@@ -260,7 +261,12 @@ def build_incident(
     deployed = section(
         "deployed_sha", lambda: _deployed_sha(need(sources.kube, "kube"), namespaces), None
     )
-    head = section("manifests_head", lambda: need(sources.git, "git").resolve_ref(deployed), None)
+    # The commit the cluster runs. Without Git, the sync stamp itself is the best answer; with
+    # neither, manifests_head stays null and the incident fails validation (loudly, not emitted).
+    head = (
+        section("manifests_head", lambda: need(sources.git, "git").resolve_ref(deployed), None)
+        or deployed
+    )
     commits = section(
         "recent_commits",
         lambda: need(sources.git, "git").log(

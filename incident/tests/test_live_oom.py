@@ -22,9 +22,9 @@ from leakscan import scan_folder, vocabulary
 
 from incident.builder import validate_incident
 from mcp_read import tools as t
+from mcp_read.paths import REPO_ROOT, runs_dir
 from mcp_read.server import backends_from_env
 from verdict_common.ids import new_id
-from verdict_common.paths import REPO_ROOT, runs_dir
 
 pytestmark = pytest.mark.live
 RECEIVER = os.environ.get("INCIDENT_RECEIVER_URL", "http://127.0.0.1:9095")

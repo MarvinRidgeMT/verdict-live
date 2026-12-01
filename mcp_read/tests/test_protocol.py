@@ -45,7 +45,11 @@ def test_stdio_lists_and_calls_every_tool(git_repo, isolated_runs):
     params = StdioServerParameters(
         command=sys.executable,
         args=[str(FAKE_SERVER), str(git_repo.path)],
-        env={**os.environ, "VERDICT_RUNS_DIR": str(isolated_runs), "INCIDENT_ID": "inc-proto"},
+        env={
+            **os.environ,
+            "VERDICT_RUNS_DIR": str(isolated_runs),
+            "INCIDENT_ID": "inc-0123456789ab",
+        },
     )
 
     async def run():
@@ -65,7 +69,7 @@ def test_stdio_lists_and_calls_every_tool(git_repo, isolated_runs):
         assert not is_error, name
         assert text.startswith("evidence_id: ev-"), name
         assert "\nerror:" not in text, (name, text[:300])
-    log = (isolated_runs / "inc-proto" / "runlog.jsonl").read_text().splitlines()
+    log = (isolated_runs / "inc-0123456789ab" / "runlog.jsonl").read_text().splitlines()
     assert len(log) == len(SPEC_TOOLS)
 
 

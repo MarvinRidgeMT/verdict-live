@@ -10,7 +10,7 @@ dependencies = [
     "fastapi",
     "jsonschema",  # runtime: verdict_common.runlog validates every line
     "kubernetes",
-    "mcp",
+    "mcp>=1.20,<2",  # verdict-read uses mcp.server.fastmcp.FastMCP, removed in mcp 2.x
     "numpy",
     "pydantic>=2",
     "pyyaml",      # runtime: faults/causes.yaml and manifests
@@ -20,6 +20,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "httpx",       # FastAPI TestClient (incident receiver tests)
     "jsonschema",
     "pytest",
     "pyyaml",

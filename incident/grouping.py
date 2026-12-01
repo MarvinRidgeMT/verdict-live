@@ -8,6 +8,9 @@ less than ``update_window_s`` ago.
 
 from __future__ import annotations
 
+import hashlib
+import json
+import re
 import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -20,8 +23,22 @@ SETTLING, BUILDING, BUILT, INVALID, FAILED = "settling", "building", "built", "i
 RETENTION = timedelta(hours=6)
 
 
+SEVERITIES = ("info", "warning", "critical", "none")  # contracts/incident.schema.json
+_FINGERPRINT = re.compile(r"^[0-9a-f]{16}$")
+
+
+def _fingerprint(raw_fp: Any, labels: dict[str, str]) -> str:
+    """Alertmanager's 16-hex fingerprint, or a stable hash of the labels (and whatever
+    fingerprint was sent) so the contract's pattern always holds."""
+    if isinstance(raw_fp, str) and _FINGERPRINT.match(raw_fp):
+        return raw_fp
+    blob = json.dumps({"labels": labels, "fingerprint": raw_fp}, sort_keys=True)
+    return hashlib.sha256(blob.encode()).hexdigest()[:16]
+
+
 def normalize_alert(raw: dict[str, Any]) -> dict[str, Any]:
-    """Alertmanager webhook v4 alert -> incident.json alert."""
+    """Alertmanager webhook v4 alert -> incident.json alert. The raw severity label stays in
+    ``labels``; ``severity`` is mapped onto the contract's enum (unknown -> "none")."""
     labels = {str(k): str(v) for k, v in (raw.get("labels") or {}).items()}
     annotations = {str(k): str(v) for k, v in (raw.get("annotations") or {}).items()}
     status = "resolved" if raw.get("status") == "resolved" else "firing"
@@ -29,13 +46,13 @@ def normalize_alert(raw: dict[str, Any]) -> dict[str, Any]:
     ends = parse_ts(raw.get("endsAt")) if status == "resolved" else None
     return {
         "name": labels.get("alertname", "unknown"),
-        "severity": labels.get("severity"),
+        "severity": sev if (sev := labels.get("severity", "").lower()) in SEVERITIES else "none",
         "status": status,
         "starts_at": iso(starts),
         "ends_at": iso(ends),
         "labels": labels,
         "annotations": annotations,
-        "fingerprint": str(raw.get("fingerprint") or f"{labels.get('alertname')}:{iso(starts)}"),
+        "fingerprint": _fingerprint(raw.get("fingerprint"), labels),
     }
 
 

@@ -220,18 +220,19 @@ def _controller_ref(meta: dict[str, Any]) -> dict[str, Any] | None:
     return refs[0] if refs else None
 
 
-def pod_owner(pod: dict[str, Any], rs_owners: dict[str, dict[str, str]]) -> dict[str, str]:
-    """Top-level owner of a pod: walks Pod -> ReplicaSet -> Deployment."""
+def pod_owner(pod: dict[str, Any], rs_owners: dict[str, dict[str, str]]) -> dict[str, str] | None:
+    """Top-level owner of a pod (Pod -> ReplicaSet -> Deployment); None for a bare pod."""
     ref = _controller_ref(pod.get("metadata", {}))
     if not ref:
-        return {"kind": "None", "name": ""}
+        return None
     if ref.get("kind") == "ReplicaSet":
         return rs_owners.get(ref.get("name", ""), {"kind": "ReplicaSet", "name": ref["name"]})
     return {"kind": ref.get("kind", ""), "name": ref.get("name", "")}
 
 
 def _state(raw: dict[str, Any] | None) -> dict[str, Any]:
-    """Normalize a container state. Terminated messages are dropped: with
+    """A Kubernetes ContainerState with its own field names (exitCode, finishedAt ...) and
+    timestamps normalized. Terminated messages are dropped: with
     terminationMessagePolicy=FallbackToLogsOnError they hold log text, and incident.json carries
     log pointers only."""
     if not raw:
@@ -240,14 +241,14 @@ def _state(raw: dict[str, Any] | None) -> dict[str, Any]:
         w = raw["waiting"]
         return {"waiting": {"reason": w.get("reason"), "message": _clip(w.get("message"))}}
     if "running" in raw and raw["running"] is not None:
-        return {"running": {"started_at": _ts(raw["running"].get("startedAt"))}}
+        return {"running": {"startedAt": _ts(raw["running"].get("startedAt"))}}
     if "terminated" in raw and raw["terminated"] is not None:
         t = raw["terminated"]
         out = {
             "reason": t.get("reason"),
-            "exit_code": t.get("exitCode"),
-            "started_at": _ts(t.get("startedAt")),
-            "finished_at": _ts(t.get("finishedAt")),
+            "exitCode": t.get("exitCode"),
+            "startedAt": _ts(t.get("startedAt")),
+            "finishedAt": _ts(t.get("finishedAt")),
         }
         if t.get("signal") is not None:
             out["signal"] = t.get("signal")
@@ -310,6 +311,14 @@ def pod_status_reason(pod: dict[str, Any]) -> str:
     return status.get("phase") or "Unknown"
 
 
+POD_PHASES = ("Pending", "Running", "Succeeded", "Failed", "Unknown")
+
+
+def pod_phase(pod: dict[str, Any]) -> str:
+    phase = pod.get("status", {}).get("phase")
+    return phase if phase in POD_PHASES else "Unknown"
+
+
 def pod_summary(
     pod: dict[str, Any], rs_owners: dict[str, dict[str, str]], now: datetime | None = None
 ) -> dict[str, Any]:
@@ -320,8 +329,8 @@ def pod_summary(
     owner = pod_owner(pod, rs_owners)
     return {
         "name": meta.get("name", ""),
-        "owner": f"{owner['kind']}/{owner['name']}" if owner["name"] else "-",
-        "phase": pod.get("status", {}).get("phase", "Unknown"),
+        "owner": f"{owner['kind']}/{owner['name']}" if owner else "-",
+        "phase": pod_phase(pod),
         "status": pod_status_reason(pod),
         "ready": f"{ready}/{total}",
         "restarts": sum(int(s.get("restartCount", 0)) for s in statuses),
@@ -382,8 +391,8 @@ def normalize_events(
         else:
             merged[key] = {
                 "_ts": ts,
-                "type": ev.get("type"),
-                "reason": ev.get("reason"),
+                "type": ev.get("type") if ev.get("type") in ("Normal", "Warning") else "Normal",
+                "reason": ev.get("reason") or "",
                 "object": ref,
                 "message": message,
                 "count": max(count, 1),

@@ -4,21 +4,21 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from verdict_common.ids import new_id
-from verdict_common.paths import runs_dir
+from mcp_read.paths import runs_dir
+from verdict_common.ids import is_valid_id, new_id
 from verdict_common.runlog import append_runlog, args_digest
 
 log = logging.getLogger("mcp_read")
 
 DEFAULT_MAX_CHARS = 8000
-# Ids become path components: must start alphanumeric, no "..", no separators.
-_SAFE_ID = re.compile(r"^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+# The run-log contract requires opaque ids, so "no RUN_ID" is logged under one per-process
+# id that still reads as ad hoc (e.g. adhoc-3f9a1c0b7e2d).
+ADHOC_RUN_ID = new_id("adhoc")
 
 
 def max_chars() -> int:
@@ -41,16 +41,18 @@ def cap(text: str, hint: str, limit: int | None = None) -> tuple[str, bool]:
     return text[:shown] + notice.format(shown=shown), True
 
 
-def _env_id(name: str) -> str:
+def env_id(name: str) -> str | None:
+    """An opaque id from the environment, or None when missing or malformed. The pattern
+    (``prefix-12hex``) also guarantees it is safe as a path component."""
     value = os.environ.get(name, "")
-    return value if _SAFE_ID.match(value) else "adhoc"
+    return value if is_valid_id(value) else None
 
 
 def runlog_path() -> Path:
     explicit = os.environ.get("VERDICT_RUNLOG")
     if explicit:
         return Path(explicit)
-    return runs_dir() / _env_id("INCIDENT_ID") / "runlog.jsonl"
+    return runs_dir() / (env_id("INCIDENT_ID") or "adhoc") / "runlog.jsonl"
 
 
 def _tier() -> str:
@@ -85,8 +87,8 @@ def logged_call(
     try:
         append_runlog(
             runlog_path(),
-            run_id=_env_id("RUN_ID"),
-            incident_id=_env_id("INCIDENT_ID"),
+            run_id=env_id("RUN_ID") or ADHOC_RUN_ID,
+            incident_id=env_id("INCIDENT_ID"),
             component="mcp_read",
             tier=_tier(),
             model=None,

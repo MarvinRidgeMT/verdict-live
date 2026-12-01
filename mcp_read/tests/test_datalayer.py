@@ -27,14 +27,14 @@ def test_pod_owner_walks_replicaset_to_deployment():
 
 
 def test_bare_pod_has_no_owner():
-    assert k.pod_owner({"metadata": {"name": "x"}}, {}) == {"kind": "None", "name": ""}
+    assert k.pod_owner({"metadata": {"name": "x"}}, {}) is None
 
 
 def test_container_state_keeps_oom_and_drops_termination_message():
     cart = next(p for p in cluster_objects()["pods"] if p["metadata"]["name"] == CART_POD)
     (container,) = k.pod_containers(cart)
     term = container["last_state"]["terminated"]
-    assert term["reason"] == "OOMKilled" and term["exit_code"] == 137
+    assert term["reason"] == "OOMKilled" and term["exitCode"] == 137
     assert "message" not in term
     assert TERMINATION_LOG_TEXT not in str(container)
     assert container["state"]["waiting"]["reason"] == "CrashLoopBackOff"

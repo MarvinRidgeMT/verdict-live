@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
 
-from verdict_common.paths import REPO_ROOT, runs_dir
+from mcp_read.paths import REPO_ROOT, runs_dir
 
 log = logging.getLogger("incident")
 

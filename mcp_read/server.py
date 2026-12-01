@@ -22,8 +22,8 @@ from mcp_read.calllog import logged_call
 from mcp_read.gitread import GitError, GitReader, PathDenied
 from mcp_read.jaeger import JaegerClient
 from mcp_read.kube import KubeError, reader_from_kubeconfig
+from mcp_read.paths import REPO_ROOT
 from mcp_read.prom import PromClient, PromQLRejected
-from verdict_common.paths import REPO_ROOT
 
 SERVER_NAME = "verdict-read"
 log = logging.getLogger("mcp_read")
