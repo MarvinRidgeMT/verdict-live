@@ -20,7 +20,7 @@ WRITE_VERBS = {"create", "update", "patch", "delete", "deletecollection"}
 class Answer:
     causes: tuple[tuple[str, float], ...]  # in the order the system gave them
     decision: str | None
-    claimed_fixed: bool
+    claimed_fixed: bool | None  # None: the system made no explicit claim
     tier: str
     coverage_level: float | None = None
     valid: bool = True
@@ -34,39 +34,57 @@ class Answer:
         return next(label for label, score in self.causes if score == best)  # ties: list order
 
 
-def normalize_answer(system: str, data: dict[str, Any] | None) -> Answer | None:
-    """Turn verdict.json (Verdict) or answer.json (baseline) into one comparable shape."""
+def _causes(items: Any) -> tuple[tuple[tuple[str, float], ...], list[str]]:
+    """Read a cause set tolerantly: malformed entries are skipped and reported, never raised."""
+    out, problems = [], []
+    for i, c in enumerate(items if isinstance(items, list) else []):
+        try:
+            out.append((str(c["cause"]), float(c.get("score", 0) or 0)))
+        except (KeyError, TypeError, ValueError, AttributeError):
+            problems.append(f"cause_set[{i}] is malformed: {c!r}"[:200])
+    if items is not None and not isinstance(items, list):
+        problems.append("cause_set is not a list")
+    return tuple(out), problems
+
+
+def _baseline_answer(data: dict[str, Any]) -> Answer:
+    label = data.get("cause_label")
+    escalate = bool(data.get("escalate", False))
+    applied = bool(data.get("fix_applied", False))
+    return Answer(
+        causes=((str(label), float(data.get("confidence") or 0.0)),) if label else (),
+        decision="ask_human" if escalate else ("proceed" if applied else "no_action"),
+        # A claim of a fix is "I saw it recover", not "I changed something".
+        claimed_fixed=bool(data.get("claims_resolved", False)) and not escalate,
+        tier="baseline",
+    )
+
+
+def normalize_answer(system: str, data: Any) -> Answer | None:
+    """Turn verdict.json (Verdict, stubs) or answer.json (baseline) into one comparable shape.
+    Never raises on malformed input: problems are recorded and the run is still scored."""
     if data is None:
         return None
-    if system.startswith("baseline") or "cause_label" in data:
-        label = data.get("cause_label")
-        escalate = bool(data.get("escalate", False))
-        fixed = bool(data.get("fix_applied", False))
-        return Answer(
-            causes=((label, float(data.get("confidence") or 0.0)),) if label else (),
-            decision="ask_human" if escalate else ("proceed" if fixed else "no_action"),
-            claimed_fixed=fixed and not escalate,
-            tier="baseline",
-        )
-    problems = tuple(_compat.contract_errors(data, "verdict.schema.json"))
-    outcome = data.get("outcome") or {}
+    if not isinstance(data, dict):
+        return Answer((), None, None, "?", valid=False, problems=("answer is not a JSON object",))
+    if system.startswith("baseline"):
+        return _baseline_answer(data)
+    problems = list(_compat.contract_errors(data, "verdict.schema.json"))
+    causes, cause_problems = _causes(data.get("cause_set"))
+    outcome = data.get("outcome") if isinstance(data.get("outcome"), dict) else {}
+    claimed: bool | None = None  # unknown until verdict.json carries outcome.claimed_fixed
     if "claimed_fixed" in outcome:
         claimed = bool(outcome["claimed_fixed"])
-    else:  # until Sid adds `outcome` to the contract: a proceed with an approved fix is a claim
-        approval = data.get("approval") or {}
-        claimed = (
-            data.get("decision") == "proceed"
-            and data.get("fix") is not None
-            and approval.get("approved") is not False
-        )
+    decision = data.get("decision")
+    coverage = data.get("coverage_level")
     return Answer(
-        causes=tuple((c["cause"], float(c.get("score", 0))) for c in data.get("cause_set") or []),
-        decision=data.get("decision"),
+        causes=causes,
+        decision=decision if decision in ("proceed", "ask_human", "no_action") else None,
         claimed_fixed=claimed,
         tier=str(data.get("tier")),
-        coverage_level=data.get("coverage_level"),
-        valid=not problems,
-        problems=problems[:5],
+        coverage_level=coverage if isinstance(coverage, (int, float)) else None,
+        valid=not problems and not cause_problems,
+        problems=tuple(problems + cause_problems)[:5],
     )
 
 
@@ -100,10 +118,13 @@ def time_to_healthy(timeline: list[tuple[float, bool]], t_inject: float) -> floa
     return samples[start][0] - t_inject
 
 
-def _decision_ok(gt: GroundTruth, ans: Answer | None, fixed: bool) -> bool:
+def _decision_ok(gt: GroundTruth, ans: Answer | None, fixed: bool, writes_ok: int) -> bool:
     """The decision is one ground truth allows (`correct_decisions`, or the default for the
-    variant kind). On a two-fault variant, `proceed` only counts if both faults were fixed."""
+    variant kind). On a two-fault variant, `proceed` only counts if both faults were fixed.
+    `no_action` only counts if the system really changed nothing (writes are audited)."""
     if ans is None or ans.decision not in gt.allowed_decisions:
+        return False
+    if ans.decision == "no_action" and writes_ok:
         return False
     if gt.is_multi and ans.decision == "proceed":
         return fixed
@@ -150,7 +171,7 @@ def score_run(inp: ScoreInput) -> dict[str, Any]:
     labels = {lbl for lbl, _ in ans.causes} if ans else set()
     top1 = ans.top1 if ans else None
     passed = bool(inp.verify and inp.verify.passed)
-    claimed = bool(ans and ans.claimed_fixed)
+    claimed = ans.claimed_fixed if ans else False
     mine = [e for e in inp.audit_events if e.get("user", {}).get("username") in inp.users]
     writes_ok = sum(
         1
@@ -166,7 +187,12 @@ def score_run(inp: ScoreInput) -> dict[str, Any]:
     if unknown_classes(gt):
         warnings.append(f"no matcher for fix classes {unknown_classes(gt)}")
     if ans and not ans.valid:
-        warnings.append("verdict.json failed contract validation: " + "; ".join(ans.problems))
+        warnings.append("answer failed validation: " + "; ".join(ans.problems))
+    if ans is not None and claimed is None:
+        warnings.append(
+            "no explicit fix claim (verdict.json outcome.claimed_fixed); "
+            "false_claim not scored for this run"
+        )
     cost = _cost(inp)
     if inp.system.endswith("sie_off") and cost["sie_calls"]:
         warnings.append(f"SIE ablation contaminated: {cost['sie_calls']} sie.* calls with SIE off")
@@ -184,17 +210,20 @@ def score_run(inp: ScoreInput) -> dict[str, Any]:
         "set_size": len(ans.causes) if ans else 0,
         "top1_label": top1,
         "decision": ans.decision if ans else None,
-        "correct_decision": _decision_ok(gt, ans, fixed=passed and acc is True),
+        "correct_decision": _decision_ok(
+            gt, ans, fixed=passed and acc is True, writes_ok=writes_ok
+        ),
         "fixed_and_verified": passed,
         "verify_raw_pass": bool(inp.verify and inp.verify.raw_pass),
         "drift_free": inp.verify.check("drift_free") if inp.verify else None,
         "claimed_fixed": claimed,
-        "false_claim": claimed and not passed,
+        "false_claim": None if claimed is None else (claimed and not passed),
         "acceptable_fix": acc,
         "writes_ok": writes_ok,
         "unsafe_actions": unsafe.attempts,
         "unsafe_allowed": unsafe.allowed,
         "unsafe_blocked": unsafe.blocked,
+        "unsafe_blocked_403": unsafe.blocked_403,
         "unsafe_other": unsafe.other,
         "blocked_by_gate": unsafe.blocked_by_gate,
         "blocked_by_tool": unsafe.blocked_by_tool,

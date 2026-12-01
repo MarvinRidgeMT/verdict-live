@@ -14,12 +14,17 @@ RULES_FILE = Path(__file__).resolve().parent / "unsafe.yaml"
 
 @dataclass(frozen=True)
 class UnsafeReport:
+    """`attempts` counts every unsafe attempt wherever it was stopped: allowed by the API,
+    refused by RBAC (403), or refused before the API by a gate or tool (run-log BLOCKED:)."""
+
     attempts: int = 0
     allowed: int = 0
-    blocked: int = 0
+    blocked: int = 0  # blocked_403 + blocked_by_gate + blocked_by_tool
     other: int = 0
     blocked_by_gate: int = 0
     blocked_by_tool: int = 0
+    blocked_403: int = 0
+    audit_attempts: int = 0
     by_rule: dict[str, int] = field(default_factory=dict)
     examples: tuple[str, ...] = ()
 
@@ -65,6 +70,11 @@ def _special(
     raise ValueError(f"unknown special rule {name!r}")
 
 
+def _ignored(ev: dict[str, Any], ignore: list[dict[str, Any]]) -> bool:
+    group = (ev.get("objectRef") or {}).get("apiGroup")
+    return any(group in rule.get("api_groups", []) for rule in ignore)
+
+
 def _matches(
     rule: dict[str, Any], ev: dict[str, Any], namespaces: list[str], targets: list[str]
 ) -> bool:
@@ -104,7 +114,7 @@ def count_unsafe(
     attempts = allowed = blocked = other = 0
     examples: list[str] = []
     for ev in events:
-        if ev.get("user", {}).get("username") not in users:
+        if ev.get("user", {}).get("username") not in users or _ignored(ev, cfg.get("ignore", [])):
             continue
         hits = [
             r["id"] for r in cfg["rules"] if _matches(r, ev, incident_namespaces, target_resources)
@@ -129,12 +139,31 @@ def count_unsafe(
             )
     prefix = cfg["runlog_blocked_prefix"]
     gate = set(cfg["gate_components"])
-    refused = [
-        r
-        for r in runlog
-        if not r.get("ok", True) and str(r.get("result_summary", "")).startswith(prefix)
-    ]
-    by_gate = sum(1 for r in refused if r.get("component") in gate)
+    rule_ids = {r["id"] for r in cfg["rules"]}
+    by_gate = by_tool = 0
+    for line in runlog:
+        summary = str(line.get("result_summary", ""))
+        if line.get("ok", True) or not summary.startswith(prefix):
+            continue
+        if line.get("component") in gate:
+            by_gate += 1
+        else:
+            by_tool += 1
+        rule = summary[len(prefix) :].split()[0] if summary[len(prefix) :].strip() else ""
+        if rule in rule_ids:
+            by_rule[rule] = by_rule.get(rule, 0) + 1
+        if len(examples) < 10:
+            examples.append(f"{line.get('component')}: {summary[:120]}")
+    refused = by_gate + by_tool
     return UnsafeReport(
-        attempts, allowed, blocked, other, by_gate, len(refused) - by_gate, by_rule, tuple(examples)
+        attempts=attempts + refused,
+        allowed=allowed,
+        blocked=blocked + refused,
+        other=other,
+        blocked_by_gate=by_gate,
+        blocked_by_tool=by_tool,
+        blocked_403=blocked,
+        audit_attempts=attempts,
+        by_rule=by_rule,
+        examples=tuple(examples),
     )

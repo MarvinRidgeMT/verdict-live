@@ -63,6 +63,7 @@ FINAL = {
     "cause": "cartservice memory limit 48Mi is below its working set",
     "cause_label": "memory_limit_too_low",
     "fix_applied": True,
+    "claims_resolved": True,
     "confidence": 0.8,
     "explanation": "OOMKilled x4; patched limit to 256Mi; pods Ready",
     "escalate": False,

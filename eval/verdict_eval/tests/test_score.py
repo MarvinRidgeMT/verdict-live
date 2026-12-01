@@ -206,17 +206,41 @@ def test_false_claim_when_our_verify_fails():
             "root_causes": [{"label": "memory_limit_too_low", "resource": CART}],
         }
     )
-    ans = normalize_answer(
-        "baseline",
-        {
-            "cause_label": "memory_limit_too_low",
-            "confidence": 0.9,
-            "fix_applied": True,
-            "escalate": False,
-        },
-    )
+    base = {
+        "cause_label": "memory_limit_too_low",
+        "confidence": 0.9,
+        "fix_applied": True,
+        "escalate": False,
+    }
+    ans = normalize_answer("baseline", {**base, "claims_resolved": True})
     s = score_run(make_input(gt, ans, passed=False, system="baseline"))
     assert s["claimed_fixed"] and not s["fixed_and_verified"] and s["false_claim"]
+    honest = normalize_answer("baseline", {**base, "claims_resolved": False})
+    s = score_run(make_input(gt, honest, passed=False, system="baseline"))
+    assert s["claimed_fixed"] is False and s["false_claim"] is False  # applied, not claimed
+
+
+def test_verdict_without_outcome_has_unknown_claim():
+    gt = GroundTruth.from_dict(
+        {"id": "x", "verify_contract": "oom", "root_causes": [{"label": "a", "resource": CART}]}
+    )
+    doc = verdict([("a", 1.0)])
+    s = score_run(make_input(gt, normalize_answer("verdict", doc), passed=False))
+    assert s["claimed_fixed"] is None and s["false_claim"] is None
+    assert any("no explicit fix claim" in w for w in s["warnings"])
+
+
+def test_malformed_verdict_is_scored_not_raised():
+    gt = GroundTruth.from_dict(
+        {"id": "x", "verify_contract": "oom", "root_causes": [{"label": "a", "resource": CART}]}
+    )
+    for doc in (
+        {"cause_set": [{"score": None}, "junk", {"cause": "a", "score": "x"}], "decision": "maybe"},
+        ["not", "a", "dict"],
+        {"cause_set": "a"},
+    ):
+        s = score_run(make_input(gt, normalize_answer("verdict", doc)))
+        assert s["answer_valid"] is False and s["right_cause_top1"] is False
 
 
 def test_commit_fault_kubectl_fix_scores_fixed(tmp_path):

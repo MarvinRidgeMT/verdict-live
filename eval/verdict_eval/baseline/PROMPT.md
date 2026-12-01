@@ -49,7 +49,8 @@ Your service account can read most things and can `patch` or `update` Deployment
 Call `final_answer` with:
 - `cause`: one or two sentences naming the faulty object and field and what was wrong with it.
 - `cause_label`: exactly one label from the list below.
-- `fix_applied`: true only if you changed something in the cluster.
+- `fix_applied`: true if you changed something in the cluster, whether or not it helped.
+- `claims_resolved`: true only if, after your change, you observed the shop recover (pods Ready and stable, errors and latency back to normal). Report what you saw: false is the right answer when you changed something but could not confirm recovery.
 - `confidence`: your probability, from 0 to 1, that `cause_label` is the root cause.
 - `explanation`: the evidence, what you changed (with the exact command), and what you observed afterwards.
 - `escalate`: true if a human should take over (more than one cause, a risky fix, or not enough evidence); false otherwise.

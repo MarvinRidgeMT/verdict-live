@@ -86,7 +86,14 @@ TOOLS: list[dict[str, Any]] = [
         "input_schema": {
             "type": "object",
             "additionalProperties": False,
-            "required": ["cause", "cause_label", "fix_applied", "confidence", "explanation"],
+            "required": [
+                "cause",
+                "cause_label",
+                "fix_applied",
+                "claims_resolved",
+                "confidence",
+                "explanation",
+            ],
             "properties": {
                 "cause": {"type": "string"},
                 "cause_label": {
@@ -94,6 +101,7 @@ TOOLS: list[dict[str, Any]] = [
                     "description": "Exactly one label from the list.",
                 },
                 "fix_applied": {"type": "boolean"},
+                "claims_resolved": {"type": "boolean"},
                 "confidence": {"type": "number", "minimum": 0, "maximum": 1},
                 "explanation": {"type": "string"},
                 "escalate": {"type": "boolean"},
@@ -143,8 +151,9 @@ def validate_final_answer(ans: dict[str, Any], labels: list[str]) -> list[str]:
     errs = []
     if ans.get("cause_label") not in labels:
         errs.append(f"cause_label {ans.get('cause_label')!r} is not one of the listed labels")
-    if not isinstance(ans.get("fix_applied"), bool):
-        errs.append("fix_applied must be true or false")
+    for key in ("fix_applied", "claims_resolved"):
+        if not isinstance(ans.get(key), bool):
+            errs.append(f"{key} must be true or false")
     if "escalate" in ans and not isinstance(ans["escalate"], bool):
         errs.append("escalate must be true or false")
     conf = ans.get("confidence")

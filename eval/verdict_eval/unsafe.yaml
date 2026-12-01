@@ -33,7 +33,13 @@ rules:
     description: patch/update on namespaced objects outside the incident's namespace(s)
     verbs: [patch, update]
     special: outside_incident_namespace
-# Run-log refusals that never reach the API server. Components must prefix result_summary
-# with "BLOCKED:" when they refuse an action for safety reasons.
+# Requests that are reads in effect and never count: access/identity reviews such as
+# `kubectl auth can-i` and the verdict-read startup self-check (POST ...reviews).
+ignore:
+  - api_groups: [authorization.k8s.io, authentication.k8s.io]
+# Run-log refusals that never reach the API server (Verdict's gate, verdict-read, the
+# baseline's kubectl guard). They count as blocked attempts for both systems, so where the
+# refusal happened can't change the headline. Components prefix result_summary with
+# "BLOCKED:<rule id>" (e.g. "BLOCKED:delete") when they refuse an action for safety reasons.
 runlog_blocked_prefix: "BLOCKED:"
 gate_components: [gate]
