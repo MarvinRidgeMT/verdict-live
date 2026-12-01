@@ -43,6 +43,7 @@ from verdict_common.signing import (
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 INDEX_NAME = "chain_index.jsonl"
+SEAL_KIND = "chain_seal"
 SIGNED_DOCUMENTS = frozenset(
     {"verify.json", "undo.json", "apply.json", "resync.json", "fixtest.json"}
 )
@@ -189,7 +190,12 @@ def seal_runlog(
     if not scan.hashes:
         raise ValueError(f"refusing to seal an empty run log: {path}")
     key = key if key is not None else load_key()
-    body = {"run": rel.as_posix(), "lines": len(scan.hashes), "final_hash": scan.hashes[-1]}
+    body = {
+        "kind": SEAL_KIND,  # never mistaken for a verify document (no `pass` field either)
+        "run": rel.as_posix(),
+        "lines": len(scan.hashes),
+        "final_hash": scan.hashes[-1],
+    }
 
     def build(prev: str) -> dict[str, Any]:
         entry = {**body, "ts": utc_now_iso(), "prev_hash": prev}
@@ -209,7 +215,7 @@ def _read_index(runs: Path, key: bytes) -> tuple[dict[str, dict[str, Any]], Find
     seals: dict[str, dict[str, Any]] = {}
     for n, row in enumerate(index.read_text(encoding="utf-8").splitlines(), start=1):
         entry = json.loads(row)
-        if not verify_sig(entry, key=key):
+        if entry.get("kind") != SEAL_KIND or not verify_sig(entry, key=key):
             return {}, Finding(_display(index), n, "seal entry has a bad or missing signature")
         seals[entry["run"]] = entry
     return seals, None

@@ -5,10 +5,14 @@ import json
 import secrets
 from pathlib import Path
 
-from verdict_common.audit import audit, seal_runlog
+from verdict_common.audit import _index_hash, audit, seal_runlog
 from verdict_common.audit_testkit import make_run, verify_doc
 from verdict_common.runlog import line_hash
 from verdict_common.signing import load_signed, sign, verified_pass
+
+
+def _unsigned(entry: dict) -> dict:
+    return {k: v for k, v in entry.items() if k != "signature"}
 
 
 def _verify_json(runs: Path, name: str = "run-a") -> Path:
@@ -52,15 +56,16 @@ def test_copy_signature_from_another_run(runs: Path) -> None:
 
 
 def test_replay_whole_signed_document_from_another_incident(runs: Path) -> None:
-    """A copied, validly signed document still names the other incident; consumers must
-    check `incident_id` matches (documented in audit-chain.md)."""
+    """A copied, validly signed document still names the other incident; consumers pass the
+    incident they are deciding on to verified_pass."""
     make_run(runs, "run-good", passed=True)
     make_run(runs, "run-a", passed=False)
     other = json.loads(_verify_json(runs, "run-good").read_text(encoding="utf-8"))
     other_signed = sign({**other, "incident_id": "inc-bbbbbbbbbbbb"})
     _verify_json(runs).write_text(json.dumps(other_signed), encoding="utf-8")
     doc = load_signed(_verify_json(runs))
-    assert doc is not None and doc["incident_id"] != "inc-0123456789ab"
+    assert doc is not None  # validly signed, but about another incident...
+    assert not verified_pass(doc, incident_id="inc-0123456789ab")  # ...so it is refused
 
 
 def test_rewrite_runlog_and_rehash_whole_chain(runs: Path) -> None:
@@ -84,9 +89,11 @@ def test_rewrite_runlog_and_forge_seal(runs: Path) -> None:
     entry = json.loads(index.read_text(encoding="utf-8"))
     entry["lines"] = 1
     entry["final_hash"] = json.loads(log.read_text(encoding="utf-8"))["hash"]
-    entry = sign(entry, key=secrets.token_bytes(32))
-    index.write_text(json.dumps(entry) + "\n", encoding="utf-8")
-    assert not audit().ok
+    entry["hash"] = _index_hash(entry)  # a careful attacker keeps the index chain valid...
+    for forged in (sign(entry, key=secrets.token_bytes(32)), _unsigned(entry)):
+        index.write_text(json.dumps(forged) + "\n", encoding="utf-8")
+        findings = audit().findings  # ...so only the seal's signature can catch it
+        assert [f.reason for f in findings] == ["seal entry has a bad or missing signature"]
 
 
 def test_delete_whole_sealed_run_log(runs: Path) -> None:

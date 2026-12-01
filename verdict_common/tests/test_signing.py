@@ -131,6 +131,20 @@ def test_verified_pass(key: bytes) -> None:
     assert not verified_pass(sign({**_doc(), "pass": "true"}, key=key), key=key)
 
 
+def test_verified_pass_checks_incident(key: bytes) -> None:
+    signed = sign(_doc(), key=key)
+    assert verified_pass(signed, incident_id="inc-0123456789ab", key=key)
+    assert not verified_pass(signed, incident_id="inc-ffffffffffff", key=key)
+
+
+def test_key_id_reveals_no_hash_of_the_key(key: bytes) -> None:
+    import hashlib
+
+    assert key_id(key) not in hashlib.sha256(key).hexdigest()
+    assert key_id(key) not in key.hex()
+    assert len(key_id(key)) == 16
+
+
 def test_roundtrip_through_file_unicode_float(key: bytes, tmp_path: Path) -> None:
     doc = {**_doc(), "detail": "naïve ✓ 日本", "p95_ms": 0.1 + 0.2, "big": 1e300, "neg": -0.0}
     path = tmp_path / "runs" / "inc" / "verify.json"

@@ -35,6 +35,7 @@ ALG = "HMAC-SHA256"
 KEY_BYTES = 32
 KEY_ID_HEX_CHARS = 16
 SIGNATURE_FIELD = "signature"
+KEY_ID_LABEL = b"verdict-live/verify-key-id/v1"
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -95,8 +96,10 @@ def load_key(path: Path | None = None) -> bytes:
 
 
 def key_id(key: bytes) -> str:
-    """Names the key without revealing it (sha256 of a 256-bit random key)."""
-    return hashlib.sha256(key).hexdigest()[:KEY_ID_HEX_CHARS]
+    """Names the key without revealing anything about it: an HMAC of a fixed label, i.e.
+    one more MAC output of the kind every signed document already carries (never a hash
+    or slice of the key itself)."""
+    return hmac.new(key, KEY_ID_LABEL, hashlib.sha256).hexdigest()[:KEY_ID_HEX_CHARS]
 
 
 def _unsigned(doc: dict[str, Any]) -> dict[str, Any]:
@@ -139,9 +142,13 @@ def verify_sig(doc: Any, key: bytes | None = None) -> bool:
     return hmac.compare_digest(value, expected)
 
 
-def verified_pass(doc: Any, key: bytes | None = None) -> bool:
-    """The scorer/approval-page helper: signed by the platform AND `pass` is exactly True."""
-    return verify_sig(doc, key=key) and doc.get("pass") is True
+def verified_pass(doc: Any, incident_id: str | None = None, key: bytes | None = None) -> bool:
+    """The scorer/approval-page helper: signed by the platform AND `pass` is exactly True
+    AND (when given) it is about `incident_id`. Pass the incident you are deciding on, so a
+    validly signed result copied from another incident can't be replayed."""
+    if not verify_sig(doc, key=key) or doc.get("pass") is not True:
+        return False
+    return incident_id is None or doc.get("incident_id") == incident_id
 
 
 def load_signed(path: str | Path, key: bytes | None = None) -> dict[str, Any] | None:
