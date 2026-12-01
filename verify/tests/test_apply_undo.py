@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from verdict_common.cluster import lock_path
 from verify import apply as apply_mod
 from verify import gitops, runner
 from verify import rollback as undo_mod
@@ -132,7 +133,8 @@ def sh(repo: Path, *args: str) -> str:
 @pytest.fixture
 def repo(tmp_path: Path, monkeypatch) -> Path:
     monkeypatch.setenv("VERDICT_RUNS_DIR", str(tmp_path / "runs"))
-    monkeypatch.setenv("VERDICT_CLUSTER_LOCK_HELD", "test")  # no real cluster lock in unit tests
+    # Pretend an ancestor holds the cluster lock, so unit tests never take the real one.
+    monkeypatch.setenv("VERDICT_CLUSTER_LOCK_HELD", lock_path())
     root = tmp_path / "repo"
     m = root / "platform" / "manifests"
     (m / "boutique").mkdir(parents=True)

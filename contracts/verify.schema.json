@@ -6,31 +6,80 @@
   "description": "Outcome of independent health checks after a fix (verify/ -> gate, undo, eval). pass=false triggers automatic revert.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "incident_id", "contract", "pass", "started", "ended", "checks"],
+  "required": [
+    "schema_version",
+    "incident_id",
+    "contract",
+    "pass",
+    "started",
+    "ended",
+    "checks"
+  ],
   "properties": {
-    "schema_version": { "type": "string", "const": "0.1" },
-    "incident_id": { "type": "string", "pattern": "^[a-z][a-z0-9]{1,7}-[0-9a-f]{12}$" },
+    "schema_version": {
+      "type": "string",
+      "const": "0.1"
+    },
+    "incident_id": {
+      "$ref": "#/$defs/incident_id"
+    },
     "contract": {
       "description": "Name of the verify contract applied, e.g. pod_stable_and_slo.",
       "type": "string",
       "pattern": "^[a-z][a-z0-9_.-]*$"
     },
-    "pass": { "type": "boolean", "description": "True only if every check passed." },
-    "started": { "type": "string", "format": "date-time" },
-    "ended": { "type": "string", "format": "date-time" },
+    "pass": {
+      "type": "boolean",
+      "description": "True if and only if every check passed (enforced below)."
+    },
+    "started": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "ended": {
+      "type": "string",
+      "format": "date-time"
+    },
     "checks": {
       "type": "array",
       "minItems": 1,
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["name", "pass", "observed", "threshold", "detail"],
+        "required": [
+          "name",
+          "pass",
+          "observed",
+          "threshold",
+          "detail"
+        ],
         "properties": {
-          "name": { "type": "string", "minLength": 1 },
-          "pass": { "type": "boolean" },
-          "observed": { "type": ["number", "string", "boolean", "null"] },
-          "threshold": { "type": ["number", "string", "boolean", "null"] },
-          "detail": { "type": "string" }
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pass": {
+            "type": "boolean"
+          },
+          "observed": {
+            "type": [
+              "number",
+              "string",
+              "boolean",
+              "null"
+            ]
+          },
+          "threshold": {
+            "type": [
+              "number",
+              "string",
+              "boolean",
+              "null"
+            ]
+          },
+          "detail": {
+            "type": "string"
+          }
         }
       }
     },
@@ -67,6 +116,58 @@
           }
         }
       }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "pass": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "checks": {
+            "items": {
+              "properties": {
+                "pass": {
+                  "const": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "pass": {
+            "const": false
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "checks": {
+            "contains": {
+              "properties": {
+                "pass": {
+                  "const": false
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "incident_id": {
+      "type": "string",
+      "pattern": "^inc-[0-9a-f]{12}$"
     }
   }
 }
