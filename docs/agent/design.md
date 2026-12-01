@@ -1,0 +1,88 @@
+# Agent design (S0, owner Anish)
+
+The agent is a **fixed workflow in code**. A bounded Claude loop sits inside exactly one stage (Tier 1 investigation), plus two short Claude calls (Skeptic and fix drafting). Code chooses every transition. A model never decides whether a change is applied, approved or "fixed".
+
+## Data flow
+
+```
+python -m agent --incident runs/<inc>/incident.json --run-dir runs/<run> --approval-policy P [--sie on|off]
+  │
+  ├─ load + validate incident.json ──────────────────────────────┐ (contracts/incident.schema.json)
+  ├─ evidence.py: <run-dir>/evidence.json │ $VERDICT_EVIDENCE_CMD │ mock   (contracts/evidence.schema.json)
+  ├─ route.py: rules → memory → Decide score ≥ routing.tier0_min_class_score ?
+  │      ├─ tier "0" → tier0.run()  → Proposal | step_down ─┐
+  │      └─ tier "1" ← (or step_down) ───────────────────────┤
+  │                  tier1.run(): Claude investigates via verdict-read MCP,
+  │                  returns cause SET + fix proposal (llm.py is the only Claude caller)
+  ├─ gate.check(proposal)  → allow | block | ask_human       (deterministic rules + SIE guard)
+  ├─ approval(policy)      → approved | denied | pending
+  ├─ apply.apply_and_check(patch) → `verify apply-and-check` (P3): Git commit, apply as
+  │      verdict-patcher, verify contract, auto-revert on failure → runs/<inc>/apply.json
+  ├─ decision from verify result (code, never the model):
+  │      fixed | fix_applied_unverified | ask_human | no_action | blocked
+  └─ report: <run-dir>/verdict.json (+ report.md); a run-log line for every step
+```
+
+Every stage appends run-log lines to `<run-dir>/runlog.jsonl` through `agent.runlog.RunLogger`. Each line has an `ev-<12 hex>` id. `verdict.json` and the report cite those ids, so every claim traces back to a logged fact.
+
+## Module map
+
+| Module | Owner prompt | Status after S0 |
+|---|---|---|
+| `agent/__main__.py` | S0 | CLI, exit codes, always writes `verdict.json` |
+| `agent/pipeline.py` | S0 | Real orchestration, with stubs at the S1–S4 seams |
+| `agent/config.py`, `agent/config.yaml` | S0 | Model, turns, budgets, routing, retry, prices. **The P5 baseline imports this file.** |
+| `agent/types.py` | S0 | Frozen dataclasses shared across stages (RouteDecision, Tier0Result, Proposal, CauseSet, GateResult, Approval, ApplyResult) |
+| `agent/runlog.py` | S0 | `RunLogger`: run/incident ids filled in, returns the evidence id |
+| `agent/llm.py` | S0 | **The only place Claude is called.** `run_claude(...) -> LlmResult`, `FakeLlm`, `UsageLimitError` |
+| `agent/evidence.py` | S0 | Load / produce / mock `evidence.json` |
+| `agent/route.py` | S1 | Stub: always Tier 1 |
+| `agent/tier0/` | S1 | Stub: `step_down` "no playbook" |
+| `agent/tier1/` | S2 | Stub: one `llm` call (FakeLlm in tests) that returns a fixed cause set |
+| `agent/gate/` | S3 | Stub gate (allow) + real approval policies |
+| `agent/apply.py` | S0 | Calls P3 `verify apply-and-check` (template from `integration/config.yaml`, or `VERDICT_VERIFY_APPLY_CMD`), else a stub result |
+| `agent/report/` | S4 | Minimal `report.md` |
+
+## Step-by-step: code, small model, or Claude
+
+Superlinked's rule: use the agent only for what varies. Every row that can be decided by rules is code.
+
+| Step | Who | Why |
+|---|---|---|
+| Parse and validate the incident | Code | Fixed schema. |
+| Evidence extraction (`evidence.json`) | Small model (SIE, Abhinav) / code fallback when `--sie off` | Bounded extraction from logs and events. No frontier tokens. |
+| Route Tier 0 vs Tier 1 | Code over small-model scores | Rules first, then incident memory, then Decide's class score against a calibrated threshold. A fixed threshold is auditable; a model router would not be. |
+| Tier 0 playbook | Code | Known failure, known fix (e.g. OOMKilled → raise the limit). Zero frontier tokens is the point of the tier. |
+| **Tier 1 investigation** | **Claude (bounded loop)** | The next useful read depends on what the last one returned (an event names a pod, whose logs name a dependency, whose trace names a NetworkPolicy). That can't be written as fixed branches. Bounds: `max_turns.tier1_investigate`, `budget.tier1_seconds`, `budget.tier1_list_usd`, read-only MCP tools only. |
+| **Cause set (coverage)** | **Claude proposes candidates; code calibrates** | Claude ranks candidate labels from `faults/causes.yaml`. Conformal calibration (code, Abhinav's scores) turns them into a set with a coverage level. The guarantee comes from calibration, not from the model. |
+| **Skeptic** | **Claude, single call** | One adversarial pass over the top cause, against the same evidence. It catches anchoring on the first plausible story. Short (`max_turns.skeptic`), no tools beyond reads. |
+| **Fix drafting (Tier 1)** | **Claude, single call** | Writing a minimal manifest diff for an unfamiliar cause varies per case. Output is a unified diff that code then checks. |
+| Safety gate | Code + small model (SIE guard) | Deterministic rules (no delete, no secrets, namespace scope) and the guard's policy scores. Must not be talked out of a refusal, so no frontier model. |
+| Approval | Code (policy) or human | `interactive`, `auto-approve-if-gate-passes`, `deny-all`. |
+| Apply | Code (`verify apply-and-check`, P3) | Git commit as `verdict-patcher`, with RBAC enforced. |
+| Verify and revert | Code (P3) | Independent health checks. The decision `fixed` exists only if verify passed. |
+| Report | Code (+ optional Claude summary in S4) | Claims are assembled from run-log facts. The claim checker rejects any sentence without an `[ev-…]` citation. |
+
+## Decisions and deviations from the S0 spec (with reasons)
+
+1. **Evidence ids stay `ev-<12 hex>`**, not `ev_<4+ hex>`. The merged contracts, `verdict_common.ids`, the incident builder, the eval, the postmortem and the guard all use `ev-` with 12 hex. Changing it would break every open branch. The S4 claim checker matches `\[ev-[0-9a-f]{12}\]`. The same applies to `run-` and `inc-` ids.
+2. **Run-log field names stay as in the merged schema** (`tokens_in`, `tokens_out`, `tool`, `component`). Cache tokens go in `extra.cache_read_tokens` / `extra.cache_write_tokens` and the route in `extra.route`, matching `docs/eval/sut-contract.md` on `anish/eval`. The spec's sample line (`input_tokens`, `event`) is illustrative only.
+3. **`claude -p --output-format stream-json`**, not `json`. The eval contract needs one run-log line per API response, plus a reconciliation line from `modelUsage`. Only the stream carries per-response usage. The final `result` event has the same fields as `--output-format json` (`structured_output`, `usage`, `modelUsage`, `num_turns`, `session_id`, `is_error`). Parsing follows `eval/verdict_eval/claude_route.py` (P5's reference implementation, copied, since that branch isn't merged).
+4. **Exit codes:** `0` handled (fixed, fix_applied_unverified, no_action, blocked), `2` asked a human, `3` infrastructure error, plus **`75` on a usage or rate limit**. 75 is what the eval contract (`docs/eval/sut-contract.md` §1.4) already treats as `infra_error`, never scored. The eval currently scores any non-zero exit as `sut_crash`, so P5 must accept `2` as a normal finish (request filed in `docs/platform/requests.md`).
+5. **Usage limit:** `llm.py` retries with backoff `retry.backoff_s` up to `retry.max_attempts`. The backoff counts against the Tier 1 deadline. Intermediate attempts log `RETRY usage_limit …` (tokens still counted), because the eval throws away any run whose log has a `USAGE_LIMIT:` line. Only the final give-up raises `UsageLimitError`. The pipeline then logs `result_summary: "USAGE_LIMIT:<epoch?> <msg>"`, writes an `ask_human` verdict and exits 75.
+6. **Cost** is the API list-price equivalent, computed from tokens with `agent/config.yaml` `prices` (checked against https://platform.claude.com/docs/en/about-claude/pricing on 2026-12-01: Opus 5.5 input $4, output $20, 5-minute cache write $5, cache read $0.20 per MTok). Claude Code's `total_cost_usd` is never used. The agent never reads `eval/` (SUT contract). `agent/config.yaml` is the single source for model settings and prices, and the eval reads or mirrors it (request to P5).
+7. **Model:** `claude-opus-5-5` at effort `high`. The model id is from the Models overview; `--model`, `--effort` and `--max-turns` were checked with `claude --help` on CLI 2.1.331.
+8. **Apply command:** `agent/apply.py` reuses `integration/config.yaml`'s `verify_apply` template and `integration.config.render`, so `make e2e`, the mock agent and the real agent run the identical P3 command. When `verify` isn't installed (P3 unmerged), apply returns a stub result marked `stub: true`, and the decision becomes `fix_applied_unverified` only if a real apply ran. Otherwise it is `ask_human`.
+9. **`--sie off`** sets `VERDICT_SIE=off`. Evidence then comes from the rules-only fallback (component `fallback.*`), and the router ignores Decide scores.
+10. **Credentials and isolation for `claude -p`:** OAuth only (`ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN` stripped). `KUBECONFIG` is replaced with the reader kubeconfig (`paths.reader_kubeconfig`) or removed, so Claude and the MCP server never hold patcher rights. The MCP config path is made absolute, the child runs from an empty temp dir with a fresh `CLAUDE_CONFIG_DIR`, and `apiKeySource` must be `"none"`.
+11. **Tests replace the model with a fake `claude` binary**, not a hook in production code. `python -m agent --config <file>` (default `agent/config.yaml`; the eval never passes it) can point `model_route.claude_bin` at `agent/tests/fixtures/fake_claude.py`, which replays a recorded stream-json transcript. This also exercises the real stream parser. In-process unit tests inject `FakeLlm`.
+12. **Labels:** Tier 1 ranks labels from `faults/causes.yaml`, the only file under `faults/` the agent may read: it is the public label list, not ground truth. A request asks P5 to allow it in the SUT contract. A static test asserts `agent/` never mentions `faults/ground_truth`, `faults/heldout` or `faults/.runs`.
+13. **Argparse errors exit 64** (EX_USAGE), not 2, so a bad command line can't look like `ask_human`.
+14. **Tier 1 spend cap** = `min(budget.tier1_list_usd, $VERDICT_BUDGET_USD)`. `frontier_tokens` counts input + output + cache read + cache write, the same as the eval's `token_cap`.
+
+## Test layout
+
+- Unit tests sit next to the code (`agent/tests/test_*.py`), with Claude mocked by `FakeLlm` (replays recorded `stream-json` transcripts from `agent/tests/fixtures/llm/`).
+- `agent/tests/fixtures/incidents/`: three fixture incidents (OOM, crashloop-like, noisy benign) with evidence. These are generic shapes, not suite variants, and contain no ground truth.
+- The pipeline end-to-end test runs `python -m agent` as a subprocess on each fixture and validates `verdict.json` and every run-log line against the contracts.
+- `@pytest.mark.live`: one real `claude -p` call with a tiny prompt. It checks auth (`apiKeySource == "none"`), JSON parsing and token logging. It runs only with `RUN_LIVE=1`.
