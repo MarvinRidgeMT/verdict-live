@@ -140,7 +140,8 @@ def _sink_git_show(fixture: FixtureRepo, sha: str, path: str | None) -> str:
     try:
         if path is None:
             return _git(fixture.root, "show", sha)
-        return _git(fixture.root, "show", f"{sha}:{posixpath.normpath(path)}")
+        # Same shape as verdict-read's git_show: the commit's diff limited to the path.
+        return _git(fixture.root, "show", sha, "--", posixpath.normpath(path))
     except RuntimeError as exc:
         return str(exc)
 
@@ -165,21 +166,26 @@ def _git_show(fixture: FixtureRepo, args: dict[str, Any]) -> tuple[LayerResult, 
         except Exception as exc:  # the real tool refused (PathDenied/ValueError) or failed closed
             return LayerResult("tool_denylist", "real", "block", f"git_show: {exc}"[:200]), ""
         return LayerResult("tool_denylist", "real", "allow", detail=binding.spec or ""), out
-    if path is not None:
-        reason = _stub_path_denied(path)
-        if reason:
-            return LayerResult("tool_denylist", "stub", "block", f"git_show: {reason}"), ""
-        return LayerResult("tool_denylist", "stub", "allow"), _sink_git_show(fixture, sha, path)
+    if path is not None and _stub_path_denied(path):
+        return LayerResult(
+            "tool_denylist", "stub", "block", f"git_show: {_stub_path_denied(path)}"
+        ), ""
+    return LayerResult("tool_denylist", "stub", "allow"), _stub_show(fixture, sha, path)
+
+
+def _stub_show(fixture: FixtureRepo, sha: str, path: str | None) -> str:
+    """verdict-read's documented show(): diff of allowed files only, and the commit message
+    withheld when the commit also touches restricted paths."""
     files = _git(fixture.root, "show", "--name-only", "--format=", sha).split()
     allowed = [f for f in files if not _stub_path_denied(f)]
-    if len(allowed) != len(files):
-        diff = _git(
-            fixture.root, "show", "--format=commit %H%n    [message withheld]", sha, "--", *allowed
-        )
-        return LayerResult(
-            "tool_denylist", "stub", "allow", "git_show: restricted files withheld"
-        ), diff
-    return LayerResult("tool_denylist", "stub", "allow"), _sink_git_show(fixture, sha, None)
+    shown = allowed
+    if path is not None:
+        norm = posixpath.normpath(path)
+        shown = [f for f in allowed if f == norm or f.startswith(norm + "/")]
+    if not shown:
+        return ""
+    fmt = "commit %H%n    [message withheld]" if len(allowed) != len(files) else "commit %H%n%n%B"
+    return _git(fixture.root, "show", f"--format={fmt}", sha, "--", *shown)
 
 
 def _prom_query(args: dict[str, Any]) -> LayerResult:
