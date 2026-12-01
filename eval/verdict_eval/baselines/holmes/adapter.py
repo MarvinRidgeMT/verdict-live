@@ -28,6 +28,7 @@ import yaml
 from verdict_eval import _compat
 from verdict_eval.baseline.agent import _labels_block, cause_labels
 from verdict_eval.baselines.holmes.runner import parse_final_block
+from verdict_eval.baselines.holmes.skills import runbooks_to_skills
 from verdict_eval.config import (
     REPO_ROOT,
     ConfigError,
@@ -164,7 +165,7 @@ def prepare_inputs(
     ctx: Any,
     in_dir: Path,
     git_show: Callable[..., str],
-    runbook_skills: Path | None = None,
+    runbooks: Path | None = None,
 ) -> dict[str, Any]:
     """Fill the read-only /in folder. Returns metadata recorded in holmes_meta.json."""
     cfg, t1 = ctx.cfg, tier1_settings(ctx.cfg)
@@ -179,9 +180,8 @@ def prepare_inputs(
     kubeconfig = repo_path(cfg, hc["kubeconfig_key"], ctx.root).read_text()
     _write(in_dir / "kubeconfig", container_kubeconfig(kubeconfig, hc["api_server"]))
     _write(in_dir / "model_list.yaml", yaml.safe_dump(model_list(cfg), sort_keys=False))
-    skills = runbook_skills is not None and runbook_skills.is_dir()
-    if skills:
-        shutil.copytree(runbook_skills, in_dir / "skills")
+    skill_names = runbooks_to_skills(runbooks, in_dir / "skills") if runbooks else []
+    skills = bool(skill_names)
     _write(
         in_dir / "holmes_config.yaml",
         yaml.safe_dump(holmes_config(cfg, skills=skills), sort_keys=False),
@@ -196,7 +196,7 @@ def prepare_inputs(
         "max_steps": int(t1["max_turns"]),
     }
     _write(in_dir / "run.json", json.dumps(spec, indent=1))
-    return {"task_sha256": sha, "commits": shas, "skills": skills}
+    return {"task_sha256": sha, "commits": shas, "skills": skill_names}
 
 
 def _commit_shas(incident_text: str) -> list[str]:
@@ -465,7 +465,7 @@ def _skills_dir(cfg: dict[str, Any], root: Path) -> Path | None:
     if not key or key not in cfg["paths"]:
         return None
     path = repo_path(cfg, key, root)
-    return path if path.is_dir() else None
+    return path if path.is_dir() else None  # no corpus yet: no custom skills (CONFIG.md)
 
 
 def make_holmes_sut() -> HolmesSut:

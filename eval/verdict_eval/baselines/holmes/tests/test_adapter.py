@@ -313,3 +313,16 @@ def test_make_sut_knows_holmes(monkeypatch):
     monkeypatch.setattr(adapter, "preflight", lambda cfg=None: None)
     sut = make_sut("holmes")
     assert sut.name == "holmes" and sut.account == "holmes"
+
+
+def test_prepare_inputs_turns_runbooks_into_skills_and_enables_them(tmp_path):
+    c = ctx(tmp_path)
+    books = tmp_path / "runbooks"
+    books.mkdir()
+    (books / "oom.md").write_text("# OOMKilled pods\nraise the limit\n")
+    in_dir = c.run_dir / "holmes_in"
+    meta = prepare_inputs(c, in_dir, git_show=lambda s, p=None: "d", runbooks=books)
+    assert meta["skills"] == ["oom"]
+    assert (in_dir / "skills" / "oom" / "SKILL.md").exists()
+    hc = yaml.safe_load((in_dir / "holmes_config.yaml").read_text())
+    assert hc["custom_skill_paths"] == ["/in/skills"]
