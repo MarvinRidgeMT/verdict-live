@@ -188,6 +188,7 @@ def run(
     resolved, reason = _resolve_targets(targets, env)
     last: list[tuple[str, str, CheckResult]] = []
     passed = False
+    held = 0.0
 
     while resolved is not None:
         now = clock()
@@ -235,7 +236,7 @@ def run(
         passed=passed,
         started=iso_ms(started),
         ended=iso_ms(ended),
-        checks=tuple(_summary(last)) if last else (_error_check(reason),),
+        checks=_final_checks(last, passed, held, window_s, reason),
         targets=tuple(targets),
         window_s=window_s,
         timeout_s=timeout_s,
@@ -275,6 +276,30 @@ def _resolve_targets(targets, env: ClusterEnv) -> tuple[Targets | None, str | No
         return resolve(tuple(targets), env.kube), None
     except Exception as exc:  # noqa: BLE001 - cluster unreachable is a verify failure
         return None, f"could not resolve targets: {exc}"
+
+
+def _final_checks(
+    last: list[tuple[str, str, CheckResult]],
+    passed: bool,
+    held: float,
+    window_s: float,
+    reason: str | None,
+) -> tuple[dict[str, Any], ...]:
+    """The last poll's checks. A failed run always names a failed check: when every check
+    passed at the end but had not held for the window, that is `window_held`."""
+    if not last:
+        return (_error_check(reason),)
+    checks = tuple(_summary(last))
+    if passed or any(not c["pass"] for c in checks):
+        return checks
+    window = {
+        "name": "window_held",
+        "pass": False,
+        "observed": round(held, 1),
+        "threshold": window_s,
+        "detail": f"checks held {held:.0f}s of the {window_s:.0f}s window before the timeout",
+    }
+    return (*checks, window)
 
 
 def _error_check(reason: str | None) -> dict[str, Any]:

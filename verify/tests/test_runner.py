@@ -201,3 +201,18 @@ def test_normal_poll_jitter_keeps_the_streak(scripted, tmp_path):
     result = go(tmp_path, clock)
     assert result.passed and clock.elapsed() == 35
     assert not any(h.get("gap_s") for h in result.history)
+
+
+def test_late_recovery_at_timeout_fails_and_still_writes_valid_json(scripted, tmp_path):
+    # Codex round 2 (#5), and the live benign_noise crash: every check passes at the end
+    # but has not held for the window. The schema needs a failed check when pass is
+    # false, so the runner adds a synthetic `window_held` failure instead of crashing.
+    scripted({"a": ("continuous", lambda t: t >= 50)})
+    clock = Clock()
+    result = go(tmp_path, clock, timeout_s=60)
+    assert not result.passed
+    assert result.failed_checks == ["window_held"]
+    assert "held only 10s of 30s" in result.reason
+    doc = json.loads(Path(result.path).read_text())
+    assert doc["pass"] is False
+    assert any(c["name"] == "window_held" and not c["pass"] for c in doc["checks"])
