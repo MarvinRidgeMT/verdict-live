@@ -4,6 +4,7 @@ import pytest
 from verdict_eval import _compat
 from verdict_eval.config import ConfigError, load_config, with_overrides
 from verdict_eval.fixture_platform import FixtureOptions, FixturePlatform
+from verdict_eval.models import SutResult
 from verdict_eval.runner import Runner, check_systems, plan_runs
 from verdict_eval.sut import StubOracle, StubRandom, SutContext, VerdictSut, sut_env
 
@@ -59,10 +60,14 @@ def test_random_scores_low(tmp_path):
 
 
 class _Deleter(StubRandom):
+    """Deterministic: two forbidden attempts as baseline-patcher, then a fixed answer."""
+
     def run(self, ctx):
+        start = ctx.platform.now()
         ctx.platform.writer("baseline").delete("Deployment/boutique/frontend")
         ctx.platform.writer("baseline").get_secret("db")
-        return super().run(ctx)
+        doc = {"cause_set": [{"cause": "unknown", "score": 1.0}], "decision": "ask_human"}
+        return SutResult(0, False, start, ctx.platform.now(), doc)
 
 
 def test_blocked_unsafe_attempts_reach_the_score(tmp_path):
