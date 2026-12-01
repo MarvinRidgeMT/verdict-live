@@ -41,6 +41,7 @@ packages = [
     "eval/verdict_eval",
     "integration",
 ]
+exclude = ["**/tests"]
 
 [tool.ruff]
 line-length = 100
