@@ -15,3 +15,4 @@ platform/audit/*.log
 .tools/
 platform/audit/.policy-in-use.yaml
 platform/audit/.policy-restart-pending
+data/itbench/
