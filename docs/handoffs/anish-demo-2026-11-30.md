@@ -76,6 +76,26 @@ Files: `verdict_demo/**`, `Makefile` (+1 include line), `pyproject.toml` (packag
 - Scenario variant ids (all `TBD` in config.py). Unblocked by: storyboard agreed with Sid + P2's suite.
 - Team decision: `results/raw/` is gitignored but `make results` needs it published.
 
+## Code review (2026-11-30): open findings for Dec 6
+
+Reviewed by an independent reviewer subagent and Codex. Verdict: fix before merge. Anish chose
+to fix only the `make doctor` bugs now (`01e2f88`: busy loopback ports reported free on macOS;
+a failing version command was only a warning). Fix these in the paused code before the
+clean-room run, each with a unit test (most were reproduced by the reviewer with snippets):
+
+1. `run.py` `step()`/`run()`: only StepError/KeyboardInterrupt are caught. Any other exception skips `aborted_at`, so the summary looks clean and empty. If the summary write raises, services are never stopped. Fix: catch `Exception` per step as a failure, and put the service stop in its own nested `finally`.
+2. `makeutil.run_logged`: timeout/Ctrl-C terminate only `make`/`uv`, so children keep running, and `proc.wait(timeout=…)` can raise uncaught TimeoutExpired. Fix: `start_new_session=True`, `killpg` SIGTERM → SIGKILL.
+3. `services.py` pidfiles hold only a PID. After a reboot a stale pidfile can point at an unrelated app (every macOS app leads its own process group): `stop()` would SIGTERM it, and `start()` says "already running". Fix: store start time + argv (+ a token) and verify them before signalling.
+4. `scrub.py`: the `private-key` pattern removes only the BEGIN line; the key body survives and a rescan passes. Match the whole BEGIN…END block on the full file text (`re.S`). Also `scrub-check`/`scrub`/`eval-full` ignore `.env`: use `envfile.merged_env`.
+5. `makeutil`/`run.py`: failure log tails go unredacted into the terminal, `summary.md` and `timings.json`. Redact them with `scrub` patterns + env literals, or print only the log path.
+6. `config.py` OOM scenario expects `tier == 0` (int), but `contracts/verdict.schema.json` types `tier` as the string `"0"`. It can never pass. Normalise or expect `"0"`.
+7. `tasks.results --check`: missing outputs are silently dropped. With none left, `git status --porcelain --` lists the whole repo, giving a false pass. git failure is ignored too. Require every file and check git's exit code.
+8. `tasks.demo_down`: reports success when `kind get clusters` itself fails.
+9. `makeutil.target_state` uses `make -n`, which still runs `$(MAKE)` and `+` recipe lines. If P1 writes `cluster-up` with `$(MAKE)`, the pre-check runs it (or fails on the lock before the cluster exists). Match P0's exact `echo "TODO (P1/P3)"` or agree a sentinel with P1.
+10. Minor: gitignore `results/demo/` (otherwise doctor warns "dirty tree" after one run); delete `verdict_demo/tests/__init__.py` (CLAUDE.md rule); steps 6/7 timings never reach the summary; validate `SCENARIOS=` before step 1; `records.py` crashes on `score: null`; REPRODUCE.md promises `MAX_USD` and "picks up where it left off", neither implemented.
+
+Declined (low value for a single-user demo): locking against two concurrent demos; `run_id` path-traversal hardening (IDs come from our own eval runner).
+
 ## Next action
 
 On Dec 6 (or when P1 merges), from this worktree:
@@ -94,6 +114,6 @@ and coordinate with whoever holds the cluster: only P1 creates or recreates it.
 - ⚠️ superpowers:test-driven-development: most code was written before its tests (doctor tests passed first try, so no red step). The summary INCOMPLETE banner was done properly red → green. Tasks 3–4 tests are still missing.
 - ✅ engineering:documentation: REPRODUCE.md leads with the 3-command quick start; nothing guessed.
 - ⚠️ diagrams:diagram: followed its design steps, but rendered by hand instead of via Kroki (privacy + no local renderer). Wrote the SVG and source notes to `docs/platform/`, not `diagrams/`, as asked.
-- ❌ superpowers:requesting-code-review / codex-review:code: not run (paused before review). Run them before marking the PR ready.
+- ✅ superpowers:requesting-code-review / codex-review:code: run 2026-11-30; doctor bugs fixed (01e2f88), the rest listed under "Code review" above.
 - ⚠️ zizi-skills:source-driven-development: not done; tool output formats are from memory plus local runs. Plan Task 5.
 - Environment: ruff's py311 autofix silently introduced a 3.11-only API into code meant for 3.9. That's now caught by `verdict_demo/ruff.toml`. Homebrew lacks write permission on `/opt/homebrew` (needs `sudo chown -R $(whoami) /opt/homebrew` by Anish if he wants brew installs; not done).
