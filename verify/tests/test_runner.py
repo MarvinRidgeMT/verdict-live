@@ -170,3 +170,34 @@ def test_cluster_unreachable_is_a_failed_verify(tmp_path, monkeypatch):
     dead = runner.ClusterEnv(**{**env(tmp_path).__dict__, "kube": DeadKube()})
     result = runner.run("oom", INCIDENT, ("cartservice",), 0, 10, env=dead, runlog=False)
     assert not result.passed and "connection refused" in result.reason
+
+
+class SleepyClock(Clock):
+    """The host sleeps once (laptop lid closed): one sleep() call jumps far past poll_s."""
+
+    def __init__(self, nap_s: float, at_call: int = 1) -> None:
+        super().__init__()
+        self.nap_s, self.at_call, self.calls = nap_s, at_call, 0
+
+    def sleep(self, seconds: float) -> None:
+        self.calls += 1
+        super().sleep(seconds + (self.nap_s if self.calls == self.at_call else 0))
+
+
+def test_unobserved_gap_does_not_count_toward_the_window(scripted, tmp_path):
+    # Seen live: the Mac slept 22 min mid-verify. Two passing polls either side of a nap
+    # must not "hold" the window; the streak restarts at the first poll after the gap.
+    scripted({"a": ("continuous", lambda t: True)})
+    clock = SleepyClock(nap_s=1000)
+    result = go(tmp_path, clock, timeout_s=2000)
+    assert result.passed
+    assert clock.elapsed() == 1040  # 10 + 1000 nap, then a fresh 30 s window
+    assert any(h.get("gap_s") for h in result.history)
+
+
+def test_normal_poll_jitter_keeps_the_streak(scripted, tmp_path):
+    scripted({"a": ("continuous", lambda t: True)})
+    clock = SleepyClock(nap_s=15)  # one slow poll (e.g. a slow kubectl), below the limit
+    result = go(tmp_path, clock)
+    assert result.passed and clock.elapsed() == 35
+    assert not any(h.get("gap_s") for h in result.history)

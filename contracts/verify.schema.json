@@ -100,6 +100,7 @@
         "required": ["ts", "checks"],
         "properties": {
           "ts": { "type": "string", "format": "date-time" },
+          "gap_s": { "description": "Seconds since the previous poll, when longer than the gap limit (host asleep, stalled poll); the window restarted here.", "type": "number", "minimum": 0 },
           "checks": {
             "type": "array",
             "items": {

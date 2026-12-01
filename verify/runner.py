@@ -28,6 +28,7 @@ from verify.targets import Targets, parse_target, resolve
 SCHEMA_VERSION = "0.1"
 VERIFY_SCHEMA = config.REPO_ROOT / "contracts" / "verify.schema.json"
 DETAIL_IN_HISTORY = 200
+GAP_SLACK_S = 30  # added to 3 polls before a gap between polls restarts the window
 
 
 @dataclass(frozen=True)
@@ -128,9 +129,18 @@ def _summary(results: list[tuple[str, str, CheckResult]]) -> list[dict[str, Any]
     return [{**r.to_dict(), "name": label} for label, _, r in results]
 
 
-def _history_entry(ts: datetime, results: list[tuple[str, str, CheckResult]]) -> dict[str, Any]:
+def max_gap_s(poll_s: float) -> float:
+    """Longest time between two polls that still counts as continuous observation. Longer
+    gaps (the host slept, a poll stalled) restart the window."""
+    return 3 * poll_s + GAP_SLACK_S
+
+
+def _history_entry(
+    ts: datetime, results: list[tuple[str, str, CheckResult]], gap_s: float | None = None
+) -> dict[str, Any]:
     return {
         "ts": iso_ms(ts),
+        **({"gap_s": round(gap_s, 1)} if gap_s is not None else {}),
         "checks": [
             {
                 "name": label,
@@ -198,9 +208,13 @@ def run(
             incident=incident,
         )
         last = evaluate(spec, ctx, states)
-        history.append(_history_entry(now, last))
+        gap = (now - prev).total_seconds() if prev else 0.0
+        unobserved = gap > max_gap_s(poll_s)
+        history.append(_history_entry(now, last, gap if unobserved else None))
         continuous_ok = all(r.passed for _, mode, r in last if mode == "continuous")
         end_ok = all(r.passed for _, mode, r in last if mode == "end")
+        if unobserved:
+            streak_start = None  # nobody watched the gap, so it cannot count as "held"
         streak_start = (streak_start or now) if continuous_ok else None
         held = (now - streak_start).total_seconds() if streak_start else 0.0
         if continuous_ok and end_ok and held >= window_s:
