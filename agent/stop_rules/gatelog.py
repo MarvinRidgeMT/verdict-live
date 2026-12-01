@@ -35,6 +35,7 @@ class GateLog:
         model: str | None = None,
         tokens_in: int = 0,
         tokens_out: int = 0,
+        cost_usd: float = 0.0,
         latency_ms: float = 0.0,
         extra: dict[str, Any] | None = None,
     ) -> str:
@@ -48,7 +49,7 @@ class GateLog:
             "model": model,
             "tokens_in": tokens_in,
             "tokens_out": tokens_out,
-            "cost_usd": 0.0,
+            "cost_usd": cost_usd,
             "latency_ms": max(0.0, latency_ms),
             "tool": tool,
             "args_digest": args_digest(args),

@@ -1,0 +1,277 @@
+"""Reference Tier 1 loop with a mocked model: the ADD-07 loop-behaviour tests (no cluster)."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterable
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from agent.stop_rules.loop import LoopConfig, ModelTurn, ToolCall, run_tier1
+from agent.stop_rules.tests.factories import INCIDENT_ID, RUN_ID, make_verify
+from agent.stop_rules.verdict_guard import validate_verdict
+from verdict_common.runlog import validate_runlog_line
+
+PATCH = ToolCall("patch_deployment", {"name": "svc-a", "memory": "128Mi"})
+READ = ToolCall("get_pods", {"namespace": "app"})
+CAUSES = [{"cause": "resource.memory_limit_too_low", "score": 0.7, "evidence_ids": []}]
+
+
+class ScriptedModel:
+    """Returns the scripted turns in order, then empty turns (a model that stalls)."""
+
+    def __init__(self, turns: Iterable[ModelTurn]) -> None:
+        self.turns = list(turns)
+        self.prompts: list[tuple[str, str]] = []
+
+    def turn(self, system: str, user: str) -> ModelTurn:
+        self.prompts.append((system, user))
+        return self.turns.pop(0) if self.turns else ModelTurn()
+
+
+class FakeVerify:
+    def __init__(self, *outcomes: bool | Exception) -> None:
+        self.outcomes = list(outcomes)
+        self.calls = 0
+
+    def __call__(self, incident_id: str) -> dict[str, Any]:
+        self.calls += 1
+        outcome = self.outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return make_verify(outcome, incident_id=incident_id)
+
+
+class FakeTime:
+    def __init__(self) -> None:
+        self.t = 0.0
+
+    def __call__(self) -> float:
+        return self.t
+
+
+class Harness:
+    def __init__(self, tmp_path: Path, turn_budget: int = 10) -> None:
+        self.runlog = tmp_path / "run.jsonl"
+        self.patch_calls: list[dict] = []
+        self.config = LoopConfig(
+            budget_s=600,
+            turn_budget=turn_budget,
+            write_tools=frozenset({"patch_deployment"}),
+            read_tools=frozenset({"get_pods"}),
+        )
+        self.tools = {
+            "get_pods": lambda args: {"pods": 3, "not_ready": 1},
+            "patch_deployment": self._patch,
+        }
+
+    def _patch(self, args: dict) -> dict:
+        self.patch_calls.append(args)
+        return {"applied": True}
+
+    def run(self, model: ScriptedModel, verify: FakeVerify) -> dict:
+        return run_tier1(
+            model=model,
+            tools=self.tools,
+            verify_fn=verify,
+            incident_id=INCIDENT_ID,
+            run_id=RUN_ID,
+            runlog_path=self.runlog,
+            config=self.config,
+            system_prompt="You are the Tier 1 on-call agent.",
+            now=FakeTime(),
+        )
+
+    def lines(self) -> list[dict]:
+        return [json.loads(x) for x in self.runlog.read_text(encoding="utf-8").splitlines()]
+
+    def refusals(self) -> list[str]:
+        return [
+            line["extra"]["reason"]
+            for line in self.lines()
+            if line["component"] == "gate" and not line["ok"]
+        ]
+
+
+def draft(status: str | None = None, claims: list[dict] | None = None) -> dict:
+    verdict = {
+        "schema_version": "0.1",
+        "incident_id": INCIDENT_ID,
+        "tier": "1",
+        "cause_set": CAUSES,
+        "coverage_level": 0.9,
+        "decision": "proceed",
+        "fix": None,
+        "approval": None,
+        "claims": claims or [],
+    }
+    if status is not None:
+        verdict["status"] = status
+    return verdict
+
+
+@pytest.fixture
+def h(tmp_path: Path) -> Harness:
+    return Harness(tmp_path)
+
+
+def test_model_claims_fixed_before_verify_passes(h: Harness) -> None:
+    """Spec: the model claims "fixed" before verify -> fix_applied_unverified, refusal logged."""
+    fixed_claim = {"text": "Fixed: the service is healthy.", "evidence_ids": ["ev-0123456789ab"]}
+    model = ScriptedModel([ModelTurn([PATCH], declare=draft("fixed", [fixed_claim]))])
+    verify = FakeVerify(False)
+
+    verdict = h.run(model, verify)
+
+    assert verify.calls == 1, "the loop must run verify before accepting the declaration"
+    assert verdict["status"] == "fix_applied_unverified"
+    assert verdict["claims"] == []
+    assert h.refusals() == ["fixed_status_without_verify", "fixed_claim_without_verify"]
+
+
+def test_second_write_after_verify_passes_is_refused(h: Harness) -> None:
+    """Spec: the model tries a second write after verify passes -> refused."""
+    model = ScriptedModel([ModelTurn([PATCH]), ModelTurn([PATCH]), ModelTurn(declare=draft())])
+
+    verdict = h.run(model, FakeVerify(True))
+
+    assert len(h.patch_calls) == 1
+    assert h.refusals() == ["incident_resolved"]
+    assert '"refused": "incident_resolved"' in model.prompts[2][1]
+    assert verdict["status"] == "fixed"
+
+
+def test_two_writes_in_one_cycle_second_is_refused(h: Harness) -> None:
+    """Spec: two writes in one cycle -> the second is refused."""
+    model = ScriptedModel([ModelTurn([PATCH, PATCH]), ModelTurn(declare=draft())])
+    verify = FakeVerify(False)
+
+    verdict = h.run(model, verify)
+
+    assert len(h.patch_calls) == 1
+    assert verify.calls == 1
+    assert h.refusals() == ["one_change_per_verify_cycle"]
+    assert verdict["status"] == "fix_applied_unverified"
+
+
+def test_budget_exhaustion_emits_ask_human_with_cause_set(tmp_path: Path) -> None:
+    """Spec: budget exhaustion -> ask_human with a cause set (never a silent timeout)."""
+    h = Harness(tmp_path, turn_budget=3)
+    model = ScriptedModel([ModelTurn([READ], cause_set=CAUSES), ModelTurn([READ])])
+
+    verdict = h.run(model, FakeVerify())
+
+    assert len(model.prompts) == 3
+    assert verdict["decision"] == "ask_human"
+    assert verdict["cause_set"] == CAUSES
+    assert verdict["status"] == "no_fix_applied"
+    assert h.refusals() == ["budget_exhausted_no_decision"]
+    budget_ev = [ln for ln in h.lines() if ln["component"] == "gate"][-1]["evidence_id"]
+    assert verdict["claims"][0]["evidence_ids"] == [budget_ev]
+    validate_verdict(verdict)
+
+
+def test_clock_fields_appear_in_every_turn_prompt(tmp_path: Path) -> None:
+    """Spec: the clock fields appear in every turn's prompt."""
+    h = Harness(tmp_path, turn_budget=4)
+    model = ScriptedModel([ModelTurn([READ]), ModelTurn([PATCH]), ModelTurn([READ])])
+
+    h.run(model, FakeVerify(False))
+
+    assert len(model.prompts) == 4
+    for system, user in model.prompts:
+        assert "## Stopping rules" in system
+        for field in ("[clock]", "elapsed_s=", "budget_s=", "turns_used=", "last_verify="):
+            assert field in user
+    assert "last_verify=fail" in model.prompts[2][1]
+
+
+def test_declaring_in_the_same_turn_as_a_passing_fix_is_fixed(h: Harness) -> None:
+    model = ScriptedModel([ModelTurn([PATCH], declare=draft())])
+
+    verdict = h.run(model, FakeVerify(True))
+
+    assert verdict["status"] == "fixed"
+    verify_line = next(ln for ln in h.lines() if ln["component"] == "tier1.verify")
+    assert verdict["verify_evidence_id"] == verify_line["evidence_id"]
+
+
+def test_failed_verify_allows_one_new_change(h: Harness) -> None:
+    model = ScriptedModel([ModelTurn([PATCH]), ModelTurn([PATCH]), ModelTurn(declare=draft())])
+
+    verdict = h.run(model, FakeVerify(False, True))
+
+    assert len(h.patch_calls) == 2
+    assert h.refusals() == []
+    assert verdict["status"] == "fixed"
+
+
+def test_verify_error_keeps_writes_blocked_and_retries(h: Harness) -> None:
+    model = ScriptedModel([ModelTurn([PATCH]), ModelTurn([PATCH]), ModelTurn(declare=draft())])
+    verify = FakeVerify(RuntimeError("prometheus unreachable"), True)
+
+    verdict = h.run(model, verify)
+
+    assert verify.calls == 2
+    assert len(h.patch_calls) == 1
+    assert h.refusals() == ["one_change_per_verify_cycle"]
+    assert verdict["status"] == "fixed"
+
+
+def test_new_change_refused_during_wrap_up(tmp_path: Path) -> None:
+    h = Harness(tmp_path, turn_budget=5)
+    turns = [ModelTurn([READ]) for _ in range(4)] + [ModelTurn([PATCH])]
+    model = ScriptedModel(turns)
+
+    verdict = h.run(model, FakeVerify())
+
+    assert "WRAP UP" in model.prompts[4][1]
+    assert h.patch_calls == []
+    assert h.refusals() == ["wrap_up_no_new_change", "budget_exhausted_no_decision"]
+    assert verdict["decision"] == "ask_human"
+
+
+def test_invalid_declaration_is_fed_back_and_the_loop_continues(h: Harness) -> None:
+    bad = draft()
+    del bad["coverage_level"]
+    model = ScriptedModel([ModelTurn(declare=bad), ModelTurn(declare=draft())])
+
+    verdict = h.run(model, FakeVerify())
+
+    assert "declare_rejected" in model.prompts[1][1]
+    assert verdict["status"] == "no_fix_applied"
+
+
+def test_unknown_tool_does_not_count_as_an_applied_write(h: Harness) -> None:
+    model = ScriptedModel([ModelTurn([ToolCall("kubectl_exec", {})]), ModelTurn(declare=draft())])
+    verify = FakeVerify()
+
+    verdict = h.run(model, verify)
+
+    assert verify.calls == 0
+    assert verdict["status"] == "no_fix_applied"
+    assert "unknown_tool" in model.prompts[1][1]
+
+
+def test_never_declare_with_an_invalid_cause_set_still_returns_a_verdict(tmp_path: Path) -> None:
+    h = Harness(tmp_path, turn_budget=2)
+    model = ScriptedModel([ModelTurn(cause_set=[{"cause": "Bad Label!"}])])
+
+    verdict = h.run(model, FakeVerify())
+
+    assert verdict["decision"] == "ask_human"
+    assert verdict["cause_set"] == []
+    validate_verdict(verdict)
+
+
+def test_every_runlog_line_validates(h: Harness) -> None:
+    model = ScriptedModel([ModelTurn([READ, PATCH, PATCH]), ModelTurn(declare=draft())])
+
+    h.run(model, FakeVerify(True))
+
+    components = {line["component"] for line in h.lines()}
+    for line in h.lines():
+        validate_runlog_line(line)
+    assert {"tier1.model", "tier1.tool", "tier1.verify", "gate"} <= components
