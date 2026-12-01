@@ -40,6 +40,19 @@ If P1 shortens the Prometheus alert `for:` durations for eval by about 60 s, eve
 
 Time is the binding constraint, not money.
 
+## Update 2026-12-01: P2 has 22 held-out variants
+
+P2's offline wave produced 22 held-out variants, not 20. The family split below is assumed: 3 each for oom and netpol_cascade, 2 for the rest. With option C timings and the same what-if prices:
+
+| headline N | headline h | ablation N | ablation h | total, 1 laptop | 2 laptops | frontier $ |
+|---|---|---|---|---|---|---|
+| 5 | 41.6 | 3 | 11.7 | 53.3 | 26.6 | ~$129 |
+| 3 | 25.0 | 2 | 7.8 | 32.7 | 16.4 | ~$79 |
+| 3 | 25.0 | 1 | 3.9 | 28.9 | 14.4 | ~$70 |
+| 2 | 16.6 | 1 | 3.9 | 20.5 | 10.3 | ~$50 |
+
+`budget` reads the real catalog automatically once `faults/` is on main, so this table goes stale when that lands.
+
 ## Proposal (for pre-registration)
 
 1. Option C timings: verify window 60 s / timeout 300 s, settle 15 s, incident grace 60 s.
