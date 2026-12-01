@@ -164,8 +164,9 @@ def write_verdict(incident: dict, body: dict, cfg: dict, run_dir: Path) -> dict[
     return verdict
 
 
-def call_apply(cfg: dict, incident: dict, run_dir: Path, patch: str) -> int:
-    """Write run_dir/fix.patch and run verify apply-and-check on it; returns its exit code."""
+def call_apply(cfg: dict, incident: dict, incident_dir: Path, run_dir: Path, patch: str) -> int:
+    """Write run_dir/fix.patch and run verify apply-and-check on it; returns its exit code.
+    P3 writes apply.json to runs/<incident_id>/, the incident's folder ({out})."""
     try:
         _, template = resolve_mode(cfg, "verify_apply", "real")
     except ComponentUnavailable as exc:
@@ -183,7 +184,7 @@ def call_apply(cfg: dict, incident: dict, run_dir: Path, patch: str) -> int:
         timeout_s=e2e["verify_timeout_s"],
         verdict=run_dir / "verdict.json",
         run_dir=run_dir,
-        out=run_dir / "apply.json",
+        out=incident_dir / "apply.json",
     )
     timeout = e2e["timeouts"]["apply"]
     try:
@@ -213,7 +214,7 @@ def manifests_root(explicit: Path | None, incident: dict, cfg: dict, scratch: Pa
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m integration.mocks.agent")
     parser.add_argument("--incident", type=Path, required=True)
-    parser.add_argument("--evidence", type=Path, required=True)
+    parser.add_argument("--evidence", type=Path, help="default: <run-dir>/evidence.json")
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--approval-policy", required=True)
     parser.add_argument("--manifests-root", type=Path)
@@ -221,7 +222,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     cfg = load_config()
     incident = json.loads(args.incident.read_text(encoding="utf-8"))
-    evidence = json.loads(args.evidence.read_text(encoding="utf-8"))
+    evidence_path = args.evidence or args.run_dir / "evidence.json"
+    evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
     args.run_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="verdict-manifests-") as scratch:
         manifests = manifests_root(args.manifests_root, incident, cfg, Path(scratch))
@@ -230,7 +232,9 @@ def main(argv: list[str] | None = None) -> int:
     print(f"[tier0.mock] decision={verdict['decision']} {body['note']}")
     approved = (verdict["approval"] or {}).get("approved") is True
     if verdict["fix"] and approved and not args.no_apply:
-        code = call_apply(cfg, incident, args.run_dir, verdict["fix"]["patch"])
+        code = call_apply(
+            cfg, incident, args.incident.parent, args.run_dir, verdict["fix"]["patch"]
+        )
         print(f"[tier0.mock] apply-and-check exit {code}")
     return 0
 

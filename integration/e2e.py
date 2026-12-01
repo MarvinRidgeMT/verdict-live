@@ -62,10 +62,32 @@ from verdict_common.runlog import utc_now_iso
 
 HELD_ENV = "VERDICT_CLUSTER_LOCK_HELD"
 APPLY_ENV = "VERDICT_VERIFY_APPLY_CMD"
-# What evidence and the agent may see of the harness's environment. Everything else
-# (notably FAULT and MAKEFLAGS, which `make e2e FAULT=...` exports) stays operator-side.
+# What evidence, the agent and the receiver may see of the harness's environment, by exact
+# name. Everything else (notably FAULT and MAKEFLAGS, which `make e2e FAULT=...` exports, and
+# teammates' VERDICT_REVEAL_HELDOUT / VERDICT_SECRETS_DIR) stays operator-side. No
+# ANTHROPIC_*: model calls go through `claude -p` on the Max plan, and an API key in the env
+# would silently take precedence over that login.
 COMPONENT_ENV_KEYS = frozenset(
     {
+        # claude CLI login (claude -p): config dir and a `claude setup-token` token
+        "CLAUDE_CONFIG_DIR",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        # set or read by the platform (lock, verify, verdict-read, mocks)
+        "VERDICT_RUN_ID",
+        "VERDICT_CLUSTER_LOCK",
+        "VERDICT_CLUSTER_LOCK_HELD",
+        "VERDICT_LOCK_TIMEOUT_S",
+        "VERDICT_VERIFY_APPLY_CMD",
+        "VERDICT_MANIFESTS_ROOT",
+        "VERDICT_REPO_ROOT",
+        "VERDICT_READER_KUBECONFIG",
+        "VERDICT_PROM_URL",
+        "VERDICT_JAEGER_URL",
+        "VERDICT_ALERTMANAGER_URL",
+        "VERDICT_FRONTEND_URL",
+        "VERDICT_NAMESPACE",
+        "VERDICT_CLUSTER_CONTEXT",
+        "VERDICT_READ_MAX_CHARS",
         "PATH",
         "HOME",
         "USER",
@@ -85,7 +107,10 @@ COMPONENT_ENV_KEYS = frozenset(
         "NO_PROXY",
     }
 )
-COMPONENT_ENV_PREFIXES = ("VERDICT_", "ANTHROPIC_", "SIE_", "SUPERLINKED_", "UV_", "LC_")
+# Vendor and tool namespaces (Abhinav's SIE client, uv, locale), minus any name that sounds
+# like ground truth.
+COMPONENT_ENV_PREFIXES = ("SIE_", "SUPERLINKED_", "UV_", "LC_")
+FORBIDDEN_NAME_PARTS = ("FAULT", "VARIANT", "GROUND", "TRUTH", "HELDOUT", "ORACLE", "CAUSE", "EVAL")
 # The incident receiver also reads its own settings (INCIDENT_SETTLE_S, INCIDENT_WEBHOOK_TOKEN...).
 RECEIVER_ENV_PREFIXES = (*COMPONENT_ENV_PREFIXES, "INCIDENT_")
 CORE = ("inject", "incident", "evidence", "agent")
@@ -118,6 +143,7 @@ class E2EResult:
     steps: list[StepResult] = field(default_factory=list)
     facts: dict[str, Any] = field(default_factory=dict)
     decision: str | None = None
+    incident_dir: Path | None = None  # runs/<incident_id>/ (P4 incident, P3 apply and verify)
 
     def status_of(self, name: str) -> str | None:
         return next((s.status for s in self.steps if s.name == name), None)
@@ -148,6 +174,7 @@ class E2EResult:
             "decision": self.decision,
             "cluster_dirty": self.cluster_dirty,
             "run_dir": str(self.run_dir),
+            "incident_dir": str(self.incident_dir) if self.incident_dir else None,
             "results_dir": str(self.results_dir),
             "facts": self.facts,
             "steps": [asdict(s) for s in self.steps],
@@ -174,6 +201,7 @@ class _Pipeline:
         self.cursor = 0
         self.injected = False
         self.withhold_fault = True
+        self.notes: dict[str, str] = {}
         self.spec = self._variant_spec()
 
     # ---------------------------------------------------------------- bookkeeping
@@ -230,8 +258,48 @@ class _Pipeline:
         return {
             k: v
             for k, v in self.env.items()
-            if (k in COMPONENT_ENV_KEYS or k.startswith(prefixes)) and fault not in v
+            if fault not in v
+            and (
+                k in COMPONENT_ENV_KEYS
+                or (k.startswith(prefixes) and not any(part in k for part in FORBIDDEN_NAME_PARTS))
+            )
         }
+
+    def sut_env(self, comp: str) -> tuple[dict[str, str], str | None]:
+        """Env for evidence or the agent, as P5's eval sets it (eval/verdict_eval/sut.py), so
+        the agent sees one interface here and in the eval. Returns (env, error)."""
+        env = self.component_env()
+        rd, e2e = self.result.run_dir, self.e2e
+        env.update(
+            {
+                "RUN_ID": self.result.run_id,
+                "VERDICT_RUN_ID": self.result.run_id,
+                "INCIDENT_ID": self.incident["incident_id"],
+                "VERDICT_RUN_DIR": str(rd),
+                "VERDICT_RUNLOG": str(rd / "runlog.jsonl"),
+                "VERDICT_MCP_CONFIG": str(self.root / e2e["mcp_config"]),
+                "VERDICT_APPROVAL_POLICY": self.result.approval_policy,
+                "VERDICT_SIE": "on",
+                "VERDICT_BUDGET_WALL_S": f"{self.timeout('agent'):g}",
+                "VERDICT_BUDGET_USD": str(e2e["agent_budget_usd"]),
+            }
+        )
+        admin = env.get("KUBECONFIG") or str(Path.home() / ".kube" / "config")
+        scoped = self.root / e2e["kubeconfigs"][comp]
+        if scoped.exists():
+            env["KUBECONFIG"] = str(scoped)
+        elif self.result.modes[comp] != "mock":
+            return env, (
+                f"{self.label(comp)}: {e2e['kubeconfigs'][comp]} is missing; run "
+                f"`make kubeconfigs` (Anish, P3) so it acts through its own account, not admin"
+            )
+        else:
+            self.notes[comp] = f"admin kubeconfig: {e2e['kubeconfigs'][comp]} missing"
+        if comp == "agent" and APPLY_ENV in env and env.get("KUBECONFIG") != admin:
+            # P3's verify reads as admin (--context kind-verdict, absent from the scoped file)
+            # and writes as the patcher itself.
+            env[APPLY_ENV] = f"env KUBECONFIG={shlex.quote(admin)} {env[APPLY_ENV]}"
+        return env, None
 
     # ---------------------------------------------------------------- steps
     def preflight(self) -> bool:
@@ -391,27 +459,37 @@ class _Pipeline:
                 f"incidents log row id {row_id!r} does not match incident.json "
                 f"incident_id {incident_id} ({path})"
             )
-        self.incident, self.incident_path = doc, path
-        # The agent's folder is runs/<incident_id>/ (P3 verify and P5 eval use the same), built
-        # from the schema-validated id, so it always stays inside runs/.
-        self.result.run_dir = repo_path(self.cfg, "runs_dir", self.root) / incident_id
-        self.result.run_dir.mkdir(parents=True, exist_ok=True)
-        copy = self.result.run_dir / "incident.json"
+        # runs/<incident_id>/ (P4's and P3's folder) from the schema-validated id, so it stays
+        # inside runs/. Components get this copy, never the receiver's own path, which could
+        # name anything. The agent's folder stays runs/<run_id>/ (P5's eval runner).
+        incident_dir = repo_path(self.cfg, "runs_dir", self.root) / incident_id
+        incident_dir.mkdir(parents=True, exist_ok=True)
+        copy = incident_dir / "incident.json"
         if not copy.exists() or not copy.samefile(path):
             shutil.copy(path, copy)
+        self.incident, self.incident_path = doc, copy
+        self.result.incident_dir = incident_dir
         return StepResult(
             "incident", label, OK, secs, f"{incident_id} ({len(doc['alerts'])} alerts)"
         )
 
     def _component_step(self, comp: str, out: str, contract: str, **values: Any) -> StepResult:
         argv = render(self.templates[comp], approval_policy=self.result.approval_policy, **values)
+        if any(self.result.fault in a for a in argv):
+            return StepResult(
+                comp, self.label(comp), FAIL, 0.0, "refusing to run: its argv names the fault id"
+            )
+        env, error = self.sut_env(comp)
+        if error:
+            return StepResult(comp, self.label(comp), FAIL, 0.0, error)
+        self.result.run_dir.mkdir(parents=True, exist_ok=True)
         step = run_command(
             comp,
             self.label(comp),
             argv,
             self.timeout(comp),
             self.log(comp),
-            env=self.component_env(),
+            env=env,
             cwd=self.root,
         )
         if step.status != OK:
@@ -471,7 +549,8 @@ class _Pipeline:
             step.component,
             OK,
             step.seconds,
-            f"tier {verdict['tier']}, {verdict['decision']}, cause {top}",
+            f"tier {verdict['tier']}, {verdict['decision']}, cause {top}"
+            + (f" ({self.notes['agent']})" if "agent" in self.notes else ""),
             step.log,
         )
 
@@ -486,7 +565,7 @@ class _Pipeline:
             )
         comp = self.cfg["components"]["agent"]
         mode = "real" if self.result.modes["agent"] == "override" else self.result.modes["agent"]
-        out = rd / "apply.json"
+        out = self.result.incident_dir / "apply.json"  # P3 writes runs/<incident_id>/apply.json
         if comp[mode].get("agent_applies"):
             if not out.exists():
                 return StepResult(
@@ -559,7 +638,7 @@ class _Pipeline:
 
     def verify(self) -> StepResult:
         contract = self.contract()
-        out = self.result.run_dir / "verify.json"
+        out = self.result.incident_dir / "verify.json"
         step = self.run_comp(
             "verify",
             "verify_run",

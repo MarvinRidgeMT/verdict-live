@@ -26,9 +26,15 @@ Example: `VERDICT_AGENT_CMD="uv run python -m agent --incident {incident} --evid
 
 Both commands run with the repo root as working directory, must exit 0 on success and non-zero on failure, and must finish within the timeouts in `integration/config.yaml` (`e2e.timeouts`: evidence 180 s, agent 900 s including its own apply-and-check).
 
-Their environment is an **allowlist**, so ground truth can't leak in (`make e2e FAULT=...` exports `FAULT` and `MAKEFLAGS`): `PATH`, `HOME`, `KUBECONFIG`, proxy/TLS variables and anything starting with `VERDICT_`, `ANTHROPIC_`, `SIE_`, `SUPERLINKED_`, `UV_`, `LC_`. Need another variable? Add it to `COMPONENT_ENV_KEYS` in `integration/e2e.py`. The pipeline sets `VERDICT_RUN_ID` (use it as the run-log `run_id`) and, while it holds the cluster lock, `VERDICT_CLUSTER_LOCK_HELD=<absolute lock path>`.
+**One interface with the eval.** `make e2e` runs the agent the way P5's eval does (`docs/eval/sut-contract.md` and `eval/verdict_eval/sut.py` on `anish/eval`): same command, same folders, same environment. What passes here is what the eval will run.
 
-The agent's folder `<dir>` is `runs/<incident_id>/`, the same folder P3's verify writes `apply.json` and `verify.json` to.
+Their environment is an **allowlist by exact name**, so ground truth can't leak in (`make e2e FAULT=...` exports `FAULT` and `MAKEFLAGS`; teammate branches use `VERDICT_REVEAL_HELDOUT` and `VERDICT_SECRETS_DIR`): `PATH`, `HOME`, proxy/TLS variables, the `claude` CLI login (`CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`), the named platform variables in `COMPONENT_ENV_KEYS` (`integration/e2e.py`: lock, verify, verdict-read URLs), and `SIE_*`, `SUPERLINKED_*`, `UV_*`, `LC_*` minus any name containing FAULT, VARIANT, GROUND, TRUTH, HELDOUT, ORACLE, CAUSE or EVAL. **No `ANTHROPIC_*`**: model calls go through `claude -p` signed in with the Max plan, and an `ANTHROPIC_API_KEY` in the env would take precedence over that login and bill the API. Need another variable? Add its exact name to `COMPONENT_ENV_KEYS`.
+
+On top, the pipeline sets P5's SUT variables: `RUN_ID` and `VERDICT_RUN_ID` (the run-log `run_id`), `INCIDENT_ID`, `VERDICT_RUN_DIR`, `VERDICT_RUNLOG`, `VERDICT_MCP_CONFIG` (`.mcp.json`), `VERDICT_APPROVAL_POLICY`, `VERDICT_SIE=on`, `VERDICT_BUDGET_WALL_S` (the agent timeout) and `VERDICT_BUDGET_USD` (3.0, P5's `sut_max_usd`). While it holds the cluster lock it also sets `VERDICT_CLUSTER_LOCK_HELD=<absolute lock path>`.
+
+`KUBECONFIG` is the component's own account from P3's `make kubeconfigs`: `.secrets/patcher.kubeconfig` for the agent (as in the eval) and `.secrets/reader.kubeconfig` for evidence. A real component whose file is missing fails with that hint; a mock falls back to admin and the report says so. `$VERDICT_VERIFY_APPLY_CMD` starts with `env KUBECONFIG=<admin>`, because P3's verify reads with `--context kind-verdict`, which the scoped file lacks; it still writes as the patcher.
+
+Folders: the agent's `<dir>` is `runs/<run_id>/` (P5's runner). The incident is `runs/<incident_id>/incident.json` (P4), and P3's verify writes `apply.json` and `verify.json` next to it.
 
 **Abhinav: evidence.** `python -m sie.evidence --incident <incident.json> --run-dir <dir>`
 - Writes `<dir>/evidence.json` matching [`integration/schemas/evidence.schema.json`](../../integration/schemas/evidence.schema.json) (draft v0.1; change it with us, then P0 moves it to `contracts/`).
@@ -36,13 +42,13 @@ The agent's folder `<dir>` is `runs/<incident_id>/`, the same folder P3's verify
 - Logs: read them through the log pointers (`mcp_read` or `kubectl logs`); `incident.json` never holds log text. If a `logs/` folder sits next to `incident.json` (recorded fixtures), it holds `<pod>_<container>[.previous].log`.
 - If your package or CLI name differs, change `components.evidence.real` in `integration/config.yaml`.
 
-**Sid: agent.** `python -m agent --incident <incident.json> --evidence <evidence.json> --run-dir <dir> --approval-policy <policy>`
+**Sid: agent.** `python -m agent --incident <runs/<incident_id>/incident.json> --run-dir <runs/<run_id>> --approval-policy <policy>` (P5's command; no `--evidence`: the evidence step leaves `<dir>/evidence.json` and its run-log lines in your folder to use. Overrides can still use `{evidence}`.)
 - Writes `<dir>/verdict.json` matching `contracts/verdict.schema.json`; every `evidence_ids` entry must exist in some line of `<dir>/runlog.jsonl`; every cause must be a label in `faults/causes.yaml`; `fix.patch` must `git apply` cleanly to `platform/manifests/` (paths `a/platform/manifests/...`).
 - Appends its own run-log lines (model calls with tokens and cost) to `<dir>/runlog.jsonl`.
 - With policy `auto-approve-if-gate-passes` and an approved fix, it calls verify apply-and-check itself: write the patch to a file and run the command in `$VERDICT_VERIFY_APPLY_CMD` (the pipeline exports it; fill `{patch}`, `{contract}`, `{incident_id}`, `{window_s}`, `{timeout_s}`). Verify writes `runs/<incident_id>/apply.json`. Honour that variable rather than calling `python -m verify` directly, or the offline conformance test would touch the cluster. If you'd rather the pipeline apply, set `components.agent.real.agent_applies: false`.
 - `make e2e` passes only with a verified fix (`apply.json` outcome `verified`), or a correct `no_action`; an `ask_human` verdict never passes.
 - The E2E holds the cluster lock and exports `VERDICT_CLUSTER_LOCK_HELD`; anything you run must not try to take the lock again while it is set (it would wait until the step times out).
-- Never read `results/`, `faults/ground_truth/`, `faults/.runs/` or anything outside `<dir>`, the incident and the manifests. `results/e2e/` holds the fault id; the harness keeps it out of your folder and env, but if the agent has a shell or file tool, its sandbox must block those paths.
+- Never read `results/`, `faults/ground_truth/`, `faults/.runs/` or anything outside `<dir>`, the incident and the manifests. The harness writes no fault id under `results/` until the agent step ends (and redacts it from the inject log), but P2's own run records name the variant, so if the agent has a shell or file tool, its sandbox must block those paths.
 
 ## Interfaces assumed from the platform sessions (CONFIRM)
 
@@ -58,6 +64,7 @@ Copied from what P5's eval harness already codes against, so the two can't drift
 
 ## Where things go
 
-- `runs/<run_id>/`: what the agent sees: `incident.json`, `evidence.json`, `verdict.json`, `apply.json`, `verify.json`, `runlog.jsonl`. No ground truth, no fault id.
-- `results/e2e/<run_id>/`: operator side: `e2e.json` (fault id, every step, facts), `report.txt`, `logs/<step>.log`, `score.json`. Git-ignored.
+- `runs/<run_id>/`: the agent's folder: `evidence.json`, `verdict.json`, `fix.patch`, `runlog.jsonl`. No ground truth, no fault id.
+- `runs/<incident_id>/`: P4's `incident.json`, P3's `apply.json` and `verify.json`.
+- `results/e2e/<run_id>/`: operator side: `e2e.json` (every step, facts, and the fault id once the agent has exited), `report.txt`, `logs/<step>.log`, `score.json`. Git-ignored.
 - `docs/integration/<date>.md`: the evening report; `gates.md` + `gates-state.yaml`: the daily gates.

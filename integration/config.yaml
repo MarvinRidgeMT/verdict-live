@@ -27,6 +27,16 @@ e2e:
   default_time_to_alert_s: 180        # used when the variant spec has none (P5 config: oom 180)
   default_verify_contract: oom        # used when the variant spec has no family (P3 contracts are per family)
   verify_window_s: 120
+  # What P5's eval gives the agent (eval/verdict_eval/sut.py, docs/eval/sut-contract.md on
+  # anish/eval), so the agent sees one interface in make e2e and in the eval:
+  # RUN_ID, INCIDENT_ID, VERDICT_RUN_DIR, VERDICT_RUNLOG, VERDICT_MCP_CONFIG,
+  # VERDICT_BUDGET_WALL_S (= the agent timeout), VERDICT_BUDGET_USD, VERDICT_APPROVAL_POLICY,
+  # VERDICT_SIE=on, and KUBECONFIG = the component's scoped account below.
+  mcp_config: .mcp.json
+  agent_budget_usd: 3.0               # P5 eval.sut_max_usd
+  kubeconfigs:                        # P3 `make kubeconfigs` writes these (anish/verify)
+    evidence: .secrets/reader.kubeconfig
+    agent: .secrets/patcher.kubeconfig
   verify_timeout_s: 420
   # Per-step timeouts (seconds). A step that overruns is killed and reported as failed.
   timeouts:
@@ -83,18 +93,20 @@ components:
     owner: Sid
     label: agent
     override_env: VERDICT_AGENT_CMD
-    # CONFIRM (Sid): writes {run_dir}/verdict.json; if it applies the fix it also writes
-    # {run_dir}/apply.json (agent_applies: true), holding no lock of its own while
-    # VERDICT_CLUSTER_LOCK_HELD is set.
+    # P5's SUT command (anish/eval config.yaml systems.verdict.command). The agent's folder
+    # {run_dir} is runs/<run_id>/; {incident} is runs/<incident_id>/incident.json. It writes
+    # {run_dir}/verdict.json and, when it applies the fix through $VERDICT_VERIFY_APPLY_CMD,
+    # P3 writes runs/<incident_id>/apply.json (agent_applies: true). The evidence step's
+    # {run_dir}/evidence.json is there for it to use; P5 passes no --evidence.
     real:
       module: agent
       agent_applies: true
-      cmd: ["{python}", -m, agent, --incident, "{incident}", --evidence, "{evidence}",
-            --run-dir, "{run_dir}", --approval-policy, "{approval_policy}"]
+      cmd: ["{python}", -m, agent, --incident, "{incident}", --run-dir, "{run_dir}",
+            --approval-policy, "{approval_policy}"]
     mock:
       agent_applies: true
-      cmd: ["{python}", -m, integration.mocks.agent, --incident, "{incident}", --evidence, "{evidence}",
-            --run-dir, "{run_dir}", --approval-policy, "{approval_policy}"]
+      cmd: ["{python}", -m, integration.mocks.agent, --incident, "{incident}", --run-dir, "{run_dir}",
+            --approval-policy, "{approval_policy}"]
   verify_apply:
     owner: Anish, P3
     label: verify apply-and-check

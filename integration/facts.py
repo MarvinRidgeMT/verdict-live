@@ -40,9 +40,10 @@ def _scalar_items(doc: dict[str, Any]) -> dict[str, Any]:
 
 def collect(result: Any, cfg: dict[str, Any], root: Path) -> dict[str, Any]:
     run_dir, res_dir = result.run_dir, result.results_dir
+    incident_dir = result.incident_dir or run_dir  # runs/<incident_id>/: P3's apply, verify
     verdict = _load(run_dir / "verdict.json") or {}
-    apply = _load(run_dir / "apply.json") or {}
-    verify = _load(run_dir / "verify.json") or {}
+    apply = _load(incident_dir / "apply.json") or {}
+    verify = _load(incident_dir / "verify.json") or {}
     score = _load(res_dir / "score.json")
     frontier = [ln for ln in read_runlog(run_dir / "runlog.jsonl") if ln.get("model")]
     cause_set = verdict.get("cause_set") or []

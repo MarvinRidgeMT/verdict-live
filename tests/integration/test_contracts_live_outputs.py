@@ -81,15 +81,15 @@ def outputs(tmp_path_factory: pytest.TempPathFactory) -> dict:
             "VERDICT_CONTRACT_AGENT",
             run_dir / "verdict.json",
             incident=str(incident),
-            evidence=str(run_dir / "evidence.json"),
+            evidence=str(run_dir / "evidence.json"),  # only for overrides that take it
             run_dir=str(run_dir),
         ),
     }
     print(f"\n[conformance] components: {modes}; manifests: {_manifests_root()}")
     load = lambda p: json.loads(p.read_text())  # noqa: E731
-    apply_path = (
-        run_dir / "apply.json" if (run_dir / "apply.json").exists() else FIXTURE / "apply.json"
-    )
+    # P3 writes apply.json next to the incident (runs/<incident_id>/), not in the agent folder.
+    written = incident.parent / "apply.json"
+    apply_path = written if written.exists() else FIXTURE / "apply.json"
     return {
         "modes": modes,
         "run_dir": run_dir,

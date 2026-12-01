@@ -183,7 +183,9 @@ def test_mock_agent_calls_verify_apply_and_check(incident_dir: Path, tmp_path: P
     env = {**__import__("os").environ, "VERDICT_VERIFY_APPLY_CMD": fake}
     proc = _agent(incident_dir / "incident.json", run_dir, env=env)
     assert proc.returncode == 0, proc.stderr
-    contract, incident_id, patch = (run_dir / "apply.json").read_text().split()
+    # P3 writes apply.json to runs/<incident_id>/, next to the incident, not the agent folder.
+    assert not (run_dir / "apply.json").exists()
+    contract, incident_id, patch = (incident_dir / "apply.json").read_text().split()
     assert (contract, incident_id) == ("oom", "inc-3f9a1c0b7e2d")
     assert Path(patch) == run_dir / "fix.patch"
     assert "+            memory: 192Mi" in Path(patch).read_text()
@@ -273,3 +275,25 @@ def test_read_runlog_skips_lines_that_are_not_objects(tmp_path: Path) -> None:
     path = tmp_path / "runlog.jsonl"
     path.write_text('{"evidence_id": "ev-000000000001"}\n42\n"text"\n')
     assert read_runlog(path) == [{"evidence_id": "ev-000000000001"}]
+
+
+def test_mock_agent_finds_evidence_in_its_run_dir_without_the_flag(
+    incident_dir: Path, tmp_path: Path
+) -> None:
+    # P5's SUT contract passes no --evidence: --incident, --run-dir, --approval-policy only.
+    run_dir = tmp_path / "run"
+    _evidence(incident_dir, run_dir)
+    proc = _run(
+        "integration.mocks.agent",
+        "--incident",
+        str(incident_dir / "incident.json"),
+        "--run-dir",
+        str(run_dir),
+        "--approval-policy",
+        POLICY,
+        "--manifests-root",
+        str(FIXTURE / "manifests"),
+        "--no-apply",
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads((run_dir / "verdict.json").read_text())["decision"] == "proceed"

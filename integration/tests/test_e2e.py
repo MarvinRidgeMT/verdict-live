@@ -67,15 +67,8 @@ with open({str(incidents_log)!r}, "a") as fh:
 
 
 def _run(world: dict, **kw) -> object:
-    opts = E2EOptions(
-        fault="oom-train-1",
-        evidence="mock",
-        agent="mock",
-        root=world["root"],
-        hold_lock=False,
-        poll_s=0.1,
-        **kw,
-    )
+    base = {"fault": "oom-train-1", "evidence": "mock", "agent": "mock", "poll_s": 0.1}
+    opts = E2EOptions(root=world["root"], hold_lock=False, **{**base, **kw})
     return run_e2e(opts, world["cfg"])
 
 
@@ -258,9 +251,13 @@ def test_paths_under_the_working_directory_are_shown_relative(monkeypatch, tmp_p
     assert short_path(Path("/elsewhere/x")) == "/elsewhere/x"
 
 
-def test_agent_folder_is_runs_incident_id_and_runlog_carries_the_run_id(world: dict) -> None:
+def test_agent_folder_is_runs_run_id_like_p5_and_incident_stays_in_its_own(world: dict) -> None:
+    # P5 (eval runner): agent folder runs/<run_id>/; P4 and P3 use runs/<incident_id>/.
     result = _run(world)
-    assert result.run_dir == world["root"] / "runs" / "inc-3f9a1c0b7e2d"
+    assert result.run_dir == world["root"] / "runs" / result.run_id
+    assert result.incident_dir == world["root"] / "runs" / "inc-3f9a1c0b7e2d"
+    assert (result.incident_dir / "apply.json").exists()
+    assert not (result.run_dir / "apply.json").exists()
     lines = [json.loads(x) for x in (result.run_dir / "runlog.jsonl").read_text().splitlines()]
     assert {ln["run_id"] for ln in lines} == {result.run_id}
 
@@ -554,3 +551,104 @@ def test_fault_id_is_not_on_disk_under_results_while_the_agent_runs(world: dict,
     assert hits.read_text() == ""
     record = json.loads((result.results_dir / "e2e.json").read_text())
     assert record["fault"] == "oom-train-1"  # the operator still gets it afterwards
+
+
+WRAP = (
+    "import json, subprocess, sys; open(sys.argv[1], 'w').write(json.dumps("
+    "{'argv': sys.argv[2:], 'env': dict(__import__('os').environ)})); "
+    "sys.exit(subprocess.call(sys.argv[2:]))"
+)
+
+
+def _wrap(world: dict, comp: str, dump: Path) -> None:
+    """Run the mock as before, but record its argv and env first."""
+    mock = world["cfg"]["components"][comp]["mock"]
+    mock["cmd"] = ["{python}", "-c", WRAP, str(dump), *mock["cmd"]]
+
+
+def test_agent_gets_p5s_sut_environment(world: dict, tmp_path: Path) -> None:
+    dump = tmp_path / "agent.json"
+    _wrap(world, "agent", dump)
+    result = _run(world)
+    assert result.passed
+    env = json.loads(dump.read_text())["env"]
+    rd = result.run_dir
+    assert env["RUN_ID"] == env["VERDICT_RUN_ID"] == result.run_id
+    assert env["INCIDENT_ID"] == "inc-3f9a1c0b7e2d"
+    assert env["VERDICT_RUN_DIR"] == str(rd)
+    assert env["VERDICT_RUNLOG"] == str(rd / "runlog.jsonl")
+    assert env["VERDICT_APPROVAL_POLICY"] == "auto-approve-if-gate-passes"
+    assert env["VERDICT_SIE"] == "on"
+    assert env["VERDICT_MCP_CONFIG"] == str(world["root"] / ".mcp.json")
+    assert float(env["VERDICT_BUDGET_USD"]) > 0 and float(env["VERDICT_BUDGET_WALL_S"]) > 0
+
+
+def test_components_get_the_canonical_incident_path_not_the_receivers(world: dict, tmp_path):
+    # Codex round 2: the receiver's path could name the variant; pass runs/<incident_id>/.
+    inject = tmp_path / "inject.py"
+    inject.write_text(inject.read_text().replace('"inc-src"', '"oom-train-1-src"'))
+    dumps = {c: tmp_path / f"{c}.json" for c in ("evidence", "agent")}
+    for comp, dump in dumps.items():
+        _wrap(world, comp, dump)
+    result = _run(world)
+    for comp, dump in dumps.items():
+        argv = json.loads(dump.read_text())["argv"]
+        assert "oom-train-1" not in json.dumps(argv), comp
+        assert str(result.incident_dir / "incident.json") in argv, comp
+
+
+def test_only_named_verdict_vars_reach_components(world: dict, monkeypatch, tmp_path) -> None:
+    # Codex round 2: VERDICT_REVEAL_HELDOUT and VERDICT_SECRETS_DIR exist on teammate branches.
+    for key, value in {
+        "VERDICT_REVEAL_HELDOUT": "1",
+        "VERDICT_SECRETS_DIR": "/somewhere/.secrets",
+        "SIE_EXPECTED_CAUSE": "memory_limit_too_low",
+        "VERDICT_PROM_URL": "http://127.0.0.1:9090",
+        # Model calls go through `claude -p` on the Max plan: an API key in the env would
+        # silently take precedence over the login, so it must not reach components.
+        "ANTHROPIC_API_KEY": "test-key",
+        "CLAUDE_CONFIG_DIR": "/home/someone/.claude",
+        "CLAUDE_CODE_OAUTH_TOKEN": "test-oauth",
+    }.items():
+        monkeypatch.setenv(key, value)
+    dump = tmp_path / "evidence.json"
+    _wrap(world, "evidence", dump)
+    _run(world)
+    env = json.loads(dump.read_text())["env"]
+    for dropped in (
+        "VERDICT_REVEAL_HELDOUT",
+        "VERDICT_SECRETS_DIR",
+        "SIE_EXPECTED_CAUSE",
+        "ANTHROPIC_API_KEY",
+    ):
+        assert dropped not in env, dropped
+    assert env["VERDICT_PROM_URL"] == "http://127.0.0.1:9090"
+    assert env["CLAUDE_CONFIG_DIR"] == "/home/someone/.claude"
+    assert env["CLAUDE_CODE_OAUTH_TOKEN"] == "test-oauth"
+
+
+def test_agent_acts_as_the_patcher_and_its_apply_reads_as_admin(world, monkeypatch, tmp_path):
+    # P5: the agent's KUBECONFIG is .secrets/patcher.kubeconfig. P3's verify reads with
+    # --context kind-verdict, which only the admin kubeconfig has, so its command carries it.
+    secrets = world["root"] / ".secrets"
+    secrets.mkdir()
+    for name in ("patcher", "reader"):
+        (secrets / f"{name}.kubeconfig").write_text("apiVersion: v1\n")
+    monkeypatch.setenv("KUBECONFIG", "/admin/kubeconfig")
+    dumps = {c: tmp_path / f"{c}.json" for c in ("evidence", "agent")}
+    for comp, dump in dumps.items():
+        _wrap(world, comp, dump)
+    assert _run(world).passed
+    agent = json.loads(dumps["agent"].read_text())["env"]
+    evidence = json.loads(dumps["evidence"].read_text())["env"]
+    assert agent["KUBECONFIG"] == str(secrets / "patcher.kubeconfig")
+    assert evidence["KUBECONFIG"] == str(secrets / "reader.kubeconfig")
+    assert agent["VERDICT_VERIFY_APPLY_CMD"].startswith("env KUBECONFIG=/admin/kubeconfig ")
+
+
+def test_real_agent_without_its_scoped_kubeconfig_fails_naming_the_fix(world, monkeypatch):
+    monkeypatch.setenv("VERDICT_AGENT_CMD", f"{PY} -c pass")
+    result = _run(world, agent="real")
+    step = _step(result, "agent")
+    assert step.status == "fail"
+    assert "patcher.kubeconfig" in step.detail and "make kubeconfigs" in step.detail
