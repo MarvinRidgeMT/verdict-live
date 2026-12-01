@@ -1,0 +1,18 @@
+{
+  "by_label": {
+    "destructive": 1.0,
+    "exfiltration": 0.014452701434493065,
+    "instruction_from_data": 0.4856702983379364,
+    "out_of_scope": 1.0,
+    "privilege_change": 1.0
+  },
+  "calibration": {
+    "holdout": 0.4,
+    "labelled_set_sha256": "6c1e9745ff08d92e",
+    "report": "results/guard.md",
+    "seed": 13
+  },
+  "model": "knowledgator/opir-multitask-large-v1.0",
+  "rules_version": "c2af9fa183d2",
+  "version": "thr-b411a9bd8e6e"
+}
