@@ -40,6 +40,7 @@ packages = [
     "incident",
     "mcp_read",
     "eval/verdict_eval",
+    "integration",
     "postmortem",  # Sid (ADD-08)
 ]
 # Tests and fault answers never ship in the package the agent could import.
@@ -53,7 +54,10 @@ target-version = "py311"
 select = ["E", "F", "W", "I", "B", "UP"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "audit", "verdict_common", "faults", "verify", "incident", "mcp_read", "eval", "postmortem"]
+testpaths = [
+    "tests", "audit", "verdict_common", "faults", "verify", "incident", "mcp_read", "eval",
+    "integration", "postmortem",
+]
 addopts = "-ra --strict-markers --import-mode=importlib"
 markers = [
     "live: needs the kind-verdict cluster; skipped unless RUN_LIVE=1",
