@@ -1,6 +1,9 @@
 """One real sample end to end on an OOM train variant. Needs the cluster and P1-P4 wired in.
 
-Run with: RUN_LIVE=1 uv run pytest -m live tests/history/test_live.py
+Run with: RUN_LIVE=1 uv run pytest -m live eval/verdict_eval/history/tests/test_live.py
+
+Uses `kind_cluster`, not `locked_cluster`: the runner takes the cluster lock itself
+around the sample, and the lock is not re-entrant, so holding it here would deadlock.
 It takes the cluster lock for one sample (~3-6 min).
 """
 
@@ -23,7 +26,7 @@ from verdict_eval.history.validate import validate_history
 
 
 @pytest.mark.live
-def test_one_oom_sample_end_to_end(tmp_path: Path) -> None:
+def test_one_oom_sample_end_to_end(tmp_path: Path, kind_cluster: None) -> None:
     platform = get_platform()
     try:
         variants = select_train_variants(platform.load_train_variants)
