@@ -406,7 +406,11 @@ def _schema_version(res: CommandResult) -> str:
     except json.JSONDecodeError:
         return "?"
     prop = (doc.get("properties") or {}).get("schema_version") or {}
-    return str(prop.get("const", doc.get("schema_version", "?")))
+    if "const" in prop:
+        return str(prop["const"])
+    if prop.get("enum"):
+        return str(prop["enum"][0])  # newest first, e.g. ["1.0", "0.1"]
+    return str(doc.get("schema_version", "?"))
 
 
 def run_checks(runner: Runner, worktree: Path) -> CommandResult:

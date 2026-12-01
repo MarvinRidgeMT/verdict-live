@@ -1,8 +1,9 @@
 {
-  "schema_version": "0.1",
+  "schema_version": "1.0",
   "incident_id": "inc-3f9a1c0b7e2d",
   "run_id": "run-8c41e07b2a9d",
   "producer": "sie.extract",
+  "sie": "on",
   "created_at": "2026-12-03T14:07:20.112Z",
   "facts": [
     {
@@ -19,6 +20,22 @@
       "text": "First error line: Unhandled exception. System.OutOfMemoryException",
       "value": "Unhandled exception. System.OutOfMemoryException",
       "score": 0.93
+    },
+    {
+      "evidence_id": "ev-c3a81f5d027e",
+      "kind": "class.fault_cause",
+      "subject": { "kind": "Deployment", "name": "cartservice", "namespace": "boutique" },
+      "text": "Fault-cause classifier: memory_limit_too_low (0.86) for Deployment boutique/cartservice.",
+      "value": { "label": "memory_limit_too_low", "scores": { "memory_limit_too_low": 0.86, "crashloop_env": 0.09, "bad_probe": 0.05 } },
+      "score": 0.86
+    },
+    {
+      "evidence_id": "ev-4d9e2b7c15fa",
+      "kind": "class.decide",
+      "subject": { "kind": "Deployment", "name": "cartservice", "namespace": "boutique" },
+      "text": "Decide: act (0.91) for Deployment boutique/cartservice.",
+      "value": { "label": "act" },
+      "score": 0.91
     }
   ]
 }

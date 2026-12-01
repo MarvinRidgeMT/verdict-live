@@ -55,6 +55,8 @@ def _cited_ids(verdict: dict[str, Any]) -> list[tuple[str, str]]:
         for i, item in enumerate(verdict.get(section) or []):
             for j, eid in enumerate(item.get("evidence_ids") or []):
                 out.append((f"{section}[{i}].evidence_ids[{j}]", eid))
+    for j, eid in enumerate(verdict.get("evidence_ids") or []):
+        out.append((f"evidence_ids[{j}]", eid))
     return out
 
 
@@ -82,10 +84,10 @@ def cause_violations(verdict: dict[str, Any], labels: list[str]) -> list[str]:
     """Every cause in the verdict's cause set must be a label in faults/causes.yaml."""
     allowed = set(labels)
     return [
-        f"{AGENT} -> faults/causes.yaml (Anish, P2): verdict.json field 'cause_set[{i}].cause': "
-        f"'{item.get('cause')}' is not a label in faults/causes.yaml"
+        f"{AGENT} -> faults/causes.yaml (Anish, P2): verdict.json field 'cause_set[{i}].cause_label': "
+        f"'{item.get('cause_label')}' is not a label in faults/causes.yaml"
         for i, item in enumerate(verdict.get("cause_set") or [])
-        if item.get("cause") not in allowed
+        if item.get("cause_label") not in allowed
     ]
 
 

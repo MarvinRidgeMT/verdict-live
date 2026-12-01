@@ -7,7 +7,8 @@ The manifests root: --manifests-root, $VERDICT_MANIFESTS_ROOT, the tree at the i
 cluster.manifests_head (the faulted state on P2's run branch), else platform/manifests.
 
 OOMKilled fact -> raise the container's memory limit by mock.memory_multiplier (2x),
-decision proceed, Tier 0, zero frontier tokens. Anything else, or no limit/manifest to
+proposes the fix, Tier 0, zero frontier tokens; the verdict's decision (v1.0) comes from P3's
+apply.json after apply-and-check: fixed / fix_applied_unverified / ask_human. Anything else, or no limit/manifest to
 patch -> ask_human with no fix. Writes <run-dir>/verdict.json and one run-log line
 (component tier0.mock), then, if the fix is approved and --no-apply is not given, calls
 verify apply-and-check (template `verify_apply` in integration/config.yaml, or
@@ -17,12 +18,14 @@ VERDICT_VERIFY_APPLY_CMD), which writes <run-dir>/apply.json.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import subprocess
 import sys
 import tempfile
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -128,9 +131,36 @@ def plan(incident: dict, evidence: dict, cfg: dict, manifests_root: Path, policy
     }
 
 
-def write_verdict(incident: dict, body: dict, cfg: dict, run_dir: Path) -> dict[str, Any]:
-    t0 = time.perf_counter()
-    playbook_id = new_id("ev")
+def _read_apply(path: Path) -> dict[str, Any] | None:
+    """P3's apply.json, or None if it is missing or not a JSON object."""
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
+def _seconds_between(start: str, end: str) -> float | None:
+    try:
+        a = datetime.fromisoformat(start.replace("Z", "+00:00"))
+        b = datetime.fromisoformat(end.replace("Z", "+00:00"))
+    except (AttributeError, ValueError):
+        return None
+    return max(0.0, round((b - a).total_seconds(), 3))
+
+
+def decide(body: dict, applied: dict | None) -> str:
+    """Verdict v1.0 decision from receipts, never from the plan alone."""
+    if body["decision"] != "proceed" or applied is None:
+        return "ask_human"  # nothing proposed, or proposed but not applied (--no-apply, failure)
+    verify = applied.get("verify") or {}
+    if applied.get("outcome") == "verified" and verify.get("pass") is True:
+        return "fixed"
+    return "fix_applied_unverified" if applied.get("applied") else "ask_human"
+
+
+def _log(run_dir: Path, incident: dict, **fields: Any) -> str:
+    evidence_id = new_id("ev")
     append_runlog(
         run_dir / "runlog.jsonl",
         run_id=run_id_for(run_dir),
@@ -141,24 +171,110 @@ def write_verdict(incident: dict, body: dict, cfg: dict, run_dir: Path) -> dict[
         tokens_in=0,
         tokens_out=0,
         cost_usd=0,
+        evidence_id=evidence_id,
+        **fields,
+    )
+    return evidence_id
+
+
+def write_verdict(
+    incident: dict,
+    body: dict,
+    cfg: dict,
+    run_dir: Path,
+    policy: str = AUTO_POLICY,
+    applied: dict | None = None,
+    apply_path: Path | None = None,
+) -> dict[str, Any]:
+    t0 = time.perf_counter()
+    playbook_id = _log(
+        run_dir,
+        incident,
         latency_ms=round((time.perf_counter() - t0) * 1000, 3),
         tool=f"playbook.{body['decision']}",
         args_digest=args_digest(body["cited"]),
         ok=True,
         result_summary=body["note"][:300],
-        evidence_id=playbook_id,
     )
+    decision = decide(body, applied)
+    verify_summary, verify_id = None, None
+    if applied is not None:
+        v = applied.get("verify") or {}
+        verify_id = _log(
+            run_dir,
+            incident,
+            latency_ms=0.0,
+            tool="verify.apply_and_check",
+            args_digest=args_digest(applied.get("patch_sha256", "")),
+            ok=v.get("pass") is True,
+            result_summary=f"apply outcome {applied.get('outcome')}, verify pass {v.get('pass')}"[
+                :300
+            ],
+        )
+        verify_summary = {
+            "contract": str(v.get("contract") or applied.get("contract") or ""),
+            "pass": v.get("pass") is True,
+            "apply_outcome": applied.get("outcome"),
+            "evidence_id": verify_id,
+            "path": str(apply_path) if apply_path else None,
+        }
     claims = body["claims"] or [{"text": body["note"], "evidence_ids": [playbook_id]}]
+    fix = body["fix"]
+    if fix is not None:
+        sha = hashlib.sha256(fix["patch"].encode("utf-8")).hexdigest()
+        fix = {
+            "action": "patch",
+            **fix,
+            "patch_sha256": sha,
+            "verify_contract": cfg["mock"]["oom_verify_contract"],
+        }
+    approval = body["approval"]
+    if approval is not None:
+        approval = {"policy": policy, **approval}
+        if fix is not None:
+            approval["patch_sha256"] = fix["patch_sha256"]
+    gate = None
+    if fix is not None:
+        gate = {"decision": "allow", "reasons": ["mock agent: no safety gate"], "evidence_id": None}
+    cause_set = [
+        {
+            "cause_label": c["cause"],
+            "target": fix["target"] if fix else None,
+            "score": c["score"],
+            "evidence_ids": c["evidence_ids"],
+        }
+        for c in body["cause_set"]
+    ]
+    cited: list[str] = []
+    for ids in [c["evidence_ids"] for c in cause_set] + [c["evidence_ids"] for c in claims]:
+        cited += [i for i in ids if i not in cited]
+    cited += [i for i in (verify_id,) if i and i not in cited]
+    ended = (applied or {}).get("ended")
     verdict = {
-        "schema_version": "0.1",
+        "schema_version": "1.0",
         "incident_id": incident["incident_id"],
+        "run_id": run_id_for(run_dir),
         "tier": body["tier"],
-        "cause_set": body["cause_set"],
+        "decision": decision,
+        "cause_set": cause_set,
         "coverage_level": cfg["mock"]["coverage_level"],
-        "decision": body["decision"],
-        "fix": body["fix"],
-        "approval": body["approval"],
+        "fix": fix,
+        "gate": gate,
+        "approval": approval,
+        "verify": verify_summary,
+        "verify_evidence_id": verify_id if decision == "fixed" else None,
         "claims": claims,
+        "frontier_tokens": 0,
+        "cost_usd_list_equiv": 0.0,
+        "time_to_healthy_s": (
+            _seconds_between(incident["created_at"], ended) if decision == "fixed" else None
+        ),
+        "evidence_ids": cited,
+        "outcome": {
+            "applied": bool((applied or {}).get("applied")),
+            "claimed_fixed": decision == "fixed",
+            "commit": (applied or {}).get("commit"),
+        },
     }
     (run_dir / "verdict.json").write_text(json.dumps(verdict, indent=2) + "\n", encoding="utf-8")
     return verdict
@@ -228,14 +344,16 @@ def main(argv: list[str] | None = None) -> int:
     with tempfile.TemporaryDirectory(prefix="verdict-manifests-") as scratch:
         manifests = manifests_root(args.manifests_root, incident, cfg, Path(scratch))
         body = plan(incident, evidence, cfg, manifests, args.approval_policy)
-    verdict = write_verdict(incident, body, cfg, args.run_dir)
-    print(f"[tier0.mock] decision={verdict['decision']} {body['note']}")
-    approved = (verdict["approval"] or {}).get("approved") is True
-    if verdict["fix"] and approved and not args.no_apply:
-        code = call_apply(
-            cfg, incident, args.incident.parent, args.run_dir, verdict["fix"]["patch"]
-        )
+    approved = (body["approval"] or {}).get("approved") is True
+    applied, apply_path = None, args.incident.parent / "apply.json"
+    if body["fix"] and approved and not args.no_apply:
+        code = call_apply(cfg, incident, args.incident.parent, args.run_dir, body["fix"]["patch"])
         print(f"[tier0.mock] apply-and-check exit {code}")
+        applied = _read_apply(apply_path)
+    verdict = write_verdict(
+        incident, body, cfg, args.run_dir, args.approval_policy, applied, apply_path
+    )
+    print(f"[tier0.mock] decision={verdict['decision']} {body['note']}")
     return 0
 
 

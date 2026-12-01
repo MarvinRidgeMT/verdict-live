@@ -1,6 +1,7 @@
 """Mock evidence and mock Tier 0 agent: schema-valid outputs from the recorded OOM fixture."""
 
 import json
+import shlex
 import shutil
 import subprocess
 import sys
@@ -146,8 +147,9 @@ def test_mock_agent_oom_proposes_a_doubled_limit_tier0_fix(incident_dir: Path, t
     assert proc.returncode == 0, proc.stderr
     verdict = json.loads((run_dir / "verdict.json").read_text())
     assert violations("verdict", verdict, "verdict.json") == []
-    assert (verdict["tier"], verdict["decision"]) == ("0", "proceed")
-    assert verdict["cause_set"][0]["cause"] == load_config()["mock"]["oom_cause_label"]
+    # Proposed and approved but not applied (--no-apply): v1.0 decision is ask_human.
+    assert (verdict["tier"], verdict["decision"]) == ("0", "ask_human")
+    assert verdict["cause_set"][0]["cause_label"] == load_config()["mock"]["oom_cause_label"]
     assert "+            memory: 192Mi" in verdict["fix"]["patch"]
     assert verdict["fix"]["target"] == {
         "kind": "Deployment",
@@ -221,7 +223,7 @@ def test_mock_agent_reads_manifests_root_from_env(incident_dir: Path, tmp_path: 
         env=env,
     )
     assert proc.returncode == 0, proc.stderr
-    assert json.loads((run_dir / "verdict.json").read_text())["decision"] == "proceed"
+    assert json.loads((run_dir / "verdict.json").read_text())["fix"] is not None
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -296,4 +298,46 @@ def test_mock_agent_finds_evidence_in_its_run_dir_without_the_flag(
         "--no-apply",
     )
     assert proc.returncode == 0, proc.stderr
-    assert json.loads((run_dir / "verdict.json").read_text())["decision"] == "proceed"
+    assert json.loads((run_dir / "verdict.json").read_text())["fix"] is not None
+
+
+def test_mock_agent_decides_fixed_only_from_a_passing_apply_json(
+    incident_dir: Path, tmp_path: Path
+) -> None:
+    run_dir = tmp_path / "run"
+    _evidence(incident_dir, run_dir)
+    apply_doc = {
+        "outcome": "verified", "applied": True, "commit": "a41c9e07", "contract": "oom",
+        "verify": {"contract": "oom", "pass": True}, "ended": "2026-12-03T14:17:05.884Z",
+    }
+    writer = (
+        f"{sys.executable} -c \"import json,sys; open(sys.argv[1],'w').write(sys.argv[2])\""
+        " {out} " + shlex.quote(json.dumps(apply_doc)) + " {patch}"
+    )
+    env = {**__import__("os").environ, "VERDICT_VERIFY_APPLY_CMD": writer}
+    proc = _agent(incident_dir / "incident.json", run_dir, env=env)
+    assert proc.returncode == 0, proc.stderr
+    verdict = json.loads((run_dir / "verdict.json").read_text())
+    assert violations("verdict", verdict, "verdict.json") == []
+    assert verdict["decision"] == "fixed"
+    assert verdict["verify_evidence_id"] == verdict["verify"]["evidence_id"]
+    assert verdict["outcome"] == {"applied": True, "claimed_fixed": True, "commit": "a41c9e07"}
+    assert verdict["time_to_healthy_s"] is not None
+    assert runlog_violations(run_dir / "runlog.jsonl") == []
+
+
+def test_mock_agent_failed_verify_is_fix_applied_unverified(
+    incident_dir: Path, tmp_path: Path
+) -> None:
+    run_dir = tmp_path / "run"
+    _evidence(incident_dir, run_dir)
+    apply_doc = {"outcome": "reverted", "applied": True, "verify": {"pass": False}}
+    writer = (
+        f"{sys.executable} -c \"import json,sys; open(sys.argv[1],'w').write(sys.argv[2])\""
+        " {out} " + shlex.quote(json.dumps(apply_doc)) + " {patch}"
+    )
+    env = {**__import__("os").environ, "VERDICT_VERIFY_APPLY_CMD": writer}
+    assert _agent(incident_dir / "incident.json", run_dir, env=env).returncode == 0
+    verdict = json.loads((run_dir / "verdict.json").read_text())
+    assert violations("verdict", verdict, "verdict.json") == []
+    assert (verdict["decision"], verdict["verify_evidence_id"]) == ("fix_applied_unverified", None)

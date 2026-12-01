@@ -153,8 +153,11 @@ def test_all_artifacts_agree_on_the_incident_id(outputs: dict) -> None:
 
 def test_oom_fixture_gets_a_tier0_fix(outputs: dict) -> None:
     verdict = outputs["docs"]["verdict"]
-    assert verdict["decision"] == "proceed", (
-        f"agent ({outputs['modes']['agent']}) -> gate: the recorded OOM incident should be a "
+    # v1.0: the decision follows the receipts (fixed after a passing verify, else ask_human
+    # or fix_applied_unverified); a Tier 0 fix is "a fix was proposed at tier 0".
+    assert (verdict["tier"], verdict["decision"]) != ("0", "no_action"), (
+        f"agent ({outputs['modes']['agent']}) -> gate: the recorded OOM incident should get a "
         f"Tier 0 fix, got decision {verdict['decision']!r}"
     )
+    assert verdict["tier"] == "0"
     assert verdict["fix"] is not None
