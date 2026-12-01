@@ -17,6 +17,7 @@ matches a pod filter ``N-.*``."""
 
 from __future__ import annotations
 
+import logging
 import random
 import re
 from dataclasses import dataclass
@@ -27,6 +28,7 @@ from typing import Any
 from verdict_eval.itbench.gt import GroundTruth, Group
 
 CLUSTER_SCOPED_KINDS = frozenset({"namespace", "node"})
+log = logging.getLogger(__name__)
 WORKLOAD_KINDS = frozenset(
     {"pod", "deployment", "replicaset", "statefulset", "daemonset", "service"}
 )
@@ -68,13 +70,16 @@ def predicted_entities(agent_output: Any) -> list[str]:
     entities = agent_output.get("entities") if isinstance(agent_output, dict) else None
     if not isinstance(entities, list):
         return []
-    seen: dict[str, None] = {}
+    seen: dict[Any, str] = {}
     for item in entities:
         if isinstance(item, dict) and item.get("contributing_factor") is True:
             name = item.get("name")
-            key = name.strip() if isinstance(name, str) else repr(name)
-            seen.setdefault(key, None)
-    return list(seen)
+            text = name.strip() if isinstance(name, str) else repr(name)
+            entity = parse_entity(text)
+            # Kind matching is case-insensitive, so ".../Pod/x" and ".../pod/x" are one entity.
+            key = (entity.namespace, entity.kind.lower(), entity.name) if entity else text
+            seen.setdefault(key, text)
+    return list(seen.values())
 
 
 def _matches(entity: Entity, group: Group, lenient: bool) -> bool:
@@ -109,6 +114,7 @@ def _compile(pattern: str) -> re.Pattern[str] | None:
             return re.compile(candidate)
         except re.error:
             continue
+    log.warning("ground-truth filter %r is not a usable regex; it matches nothing", pattern)
     return None
 
 

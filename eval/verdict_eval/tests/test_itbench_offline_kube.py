@@ -127,3 +127,15 @@ def test_reads_that_depend_on_now_refuse_an_unfrozen_clock(itbench_scenario, tmp
     for call in (lambda: kube.list_objects("Pod", NS), lambda: kube.list_objects("Event", NS)):
         with pytest.raises(RuntimeError, match="frozen_clock"):
             call()
+
+
+def test_kind_absent_from_the_last_round_is_gone(itbench_scenario, tmp_path):
+    # Staleness is measured against the newest pull round of any kind, so a kind whose every
+    # object vanished doesn't keep its own last round as "current".
+    snap = Snapshot.open(itbench_scenario, tmp_path / "cache")
+    with frozen_clock(snap.end):
+        kube = SnapshotKube(snap)
+        newest = kube._newest_round()
+        assert newest == pytest.approx(snap.end.timestamp(), abs=1)
+        rows = snap.query("SELECT DISTINCT kind FROM objects")
+        assert {r["kind"] for r in rows} >= {"Pod", "Deployment"}

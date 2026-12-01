@@ -1,4 +1,5 @@
 import ast
+import json
 from pathlib import Path
 
 import anyio
@@ -129,6 +130,9 @@ def test_agent_reachable_modules_do_not_touch_ground_truth():
             continue
         tree = ast.parse(path.read_text())
         for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names = {a.name for a in node.names}
+                assert not names & {"verdict_eval.itbench.gt", "verdict_eval.itbench.scorer"}, name
             if isinstance(node, ast.ImportFrom):
                 assert node.module not in (
                     "verdict_eval.itbench.gt",
@@ -146,3 +150,16 @@ def test_jaeger_search_refuses_an_unfrozen_clock(itbench_scenario, tmp_path):
         jaeger.search("frontend", 0, 1e10, 5)
     with pytest.raises(RuntimeError, match="frozen_clock"):
         jaeger.callers("cart", 1e10, 3600)
+
+
+def test_agent_visible_text_does_not_name_the_benchmark(snap):
+    # A public, possibly memorized benchmark: its name is a recall cue.
+    from verdict_eval.itbench.adapter import build_itbench_incident
+
+    outputs = _call_all(build_offline_server(snap))
+    incident, _ = build_itbench_incident(snap, "inc-0123456789ab")
+    for text in [*outputs.values(), json.dumps(incident)]:
+        assert "itbench" not in text.lower()
+    with pytest.raises(RuntimeError) as err:
+        offline_backends(snap).kube.pod_logs(NS, CART_POD, None, 60, 5, True, 1000)
+    assert "itbench" not in str(err.value).lower()

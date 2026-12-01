@@ -171,3 +171,9 @@ def test_namespace_group_ignores_entity_namespace_part():
     ns_group = Group("otel-demo-namespace-1", "Namespace", NS, (), True, name="otel-demo")
     for written in ("otel-demo/Namespace/otel-demo", "default/Namespace/otel-demo"):
         assert score_repeat(_gt([ns_group]), _out(written), 0).score == 1.0
+
+
+def test_duplicates_differing_only_in_kind_case_count_once():
+    out = _out(f"{NS}/Deployment/a", f"{NS}/deployment/a")
+    s = score_repeat(_gt([A]), out, repeat=0)
+    assert (s.tp, s.fp) == (1, 0)

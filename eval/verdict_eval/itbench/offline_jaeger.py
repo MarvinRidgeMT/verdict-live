@@ -112,7 +112,8 @@ class SnapshotJaeger:
 class NoGit:
     """ITBench snapshots have no GitOps repository; every Git read says so."""
 
-    MESSAGE = "no GitOps history in ITBench snapshots (no Git repository was captured)"
+    # Agent-visible: says what is missing without naming the (public, memorable) benchmark.
+    MESSAGE = "no GitOps history in this offline snapshot (no Git repository was captured)"
 
     def resolve_ref(self, *_args: Any, **_kwargs: Any) -> str:
         raise RuntimeError(self.MESSAGE)

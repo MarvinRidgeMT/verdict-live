@@ -138,3 +138,20 @@ def test_series_with_full_labels_are_answered(tmp_path):
     assert snap.mixed_metrics == frozenset()
     rates = SnapshotProm(snap).instant_query(f"rate({CPU}[5m])")["result"]
     assert sorted(float(r["value"][1]) for r in rates) == pytest.approx([1 / 60, 50 / 60])
+
+
+def test_range_selector_inside_aggregation_is_refused(prom):
+    with pytest.raises(ValueError, match="rate"):
+        prom.instant_query(f"sum({CALLS}[5m])")
+
+
+def test_bad_string_and_bad_regex_are_clear_errors(prom):
+    with pytest.raises(ValueError, match="string"):
+        prom.instant_query(f'{CALLS}{{status_code="\\x"}}')
+    with pytest.raises(ValueError, match="regex"):
+        prom.instant_query(f'{CALLS}{{status_code=~"("}}')
+
+
+def test_unsupported_function_is_named(prom):
+    with pytest.raises(ValueError, match="histogram_quantile"):
+        prom.instant_query(f"histogram_quantile(0.9, {CALLS})")

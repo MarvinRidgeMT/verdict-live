@@ -33,7 +33,7 @@ def test_incident_schema_gaps_are_only_known_ones(built):
     incident, gaps = built
     assert gaps, "an offline snapshot cannot claim to be the kind-verdict cluster"
     assert all(any(k in g for k in KNOWN_SCHEMA_GAPS) for g in gaps), gaps
-    assert incident["cluster"]["context"] == "itbench-offline"
+    assert incident["cluster"]["context"] == "offline-snapshot"
     assert incident["recent_commits"] == []
 
 

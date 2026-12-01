@@ -5,7 +5,7 @@ backends, with the clock at the snapshot's end, so its pods, events, log and tra
 chosen exactly as on the live cluster. Alerts come from the snapshot's alert files (Prometheus
 ``/api/v1/alerts`` shape), converted to the Alertmanager webhook shape P4 normalizes. Fields
 that cannot exist offline are left honest and reported as schema gaps, never faked:
-``cluster.context`` is ``itbench-offline`` (the contract pins ``kind-verdict``) and
+``cluster.context`` is ``offline-snapshot`` (the contract pins ``kind-verdict``) and
 ``cluster.manifests_head`` is null (there is no GitOps repository).
 
 ITBench's answer format (IBM's SRE agent prompt): ``{"entities": [{"name":
@@ -25,7 +25,7 @@ from verdict_eval.itbench.offline_jaeger import SnapshotJaeger
 from verdict_eval.itbench.offline_kube import SnapshotKube
 from verdict_eval.itbench.snapshot import NOISE_ALERTS, Snapshot
 
-OFFLINE_CONTEXT = "itbench-offline"
+OFFLINE_CONTEXT = "offline-snapshot"  # agent-visible: never names the benchmark
 KNOWN_SCHEMA_GAPS = ("cluster/context", "cluster/manifests_head")
 _NEVER = "0001-01-01T00:00:00Z"  # Alertmanager's "no endsAt"
 

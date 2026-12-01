@@ -39,7 +39,8 @@ SUPPORTED = (
 )
 _TOKEN = re.compile(
     r'\s*(?:(?P<str>"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\')|(?P<op>=~|!~|!=|=)'
-    r"|(?P<dur>\d+[smhd])(?=\s*\])|(?P<id>[A-Za-z_:][A-Za-z0-9_:]*)|(?P<p>[(){}\[\],])|(?P<bad>\S))"
+    r"|(?P<dur>\d+[smhd])(?=\s*\])|(?P<num>\d+(?:\.\d+)?)|(?P<id>[A-Za-z_:][A-Za-z0-9_:]*)"
+    r"|(?P<p>[(){}\[\],])|(?P<bad>\S))"
 )
 
 Labels = dict[str, str]
@@ -141,6 +142,8 @@ class _Parser:
         mod = self.modifier()
         self.take("(")
         inner = self.expr()
+        if isinstance(inner, Selector) and inner.range_s is not None:
+            raise _unsupported(f"{op}() needs an instant vector; wrap the range in rate()")
         self.take(")")
         mod = mod or self.modifier()
         by = mod[1] if mod and mod[0] == "by" else None
@@ -155,7 +158,16 @@ class _Parser:
             while self.peek() and self.peek()[1] != "}":
                 label = self.take(kind="id")
                 op = self.take(kind="op")
-                value = json.loads('"' + self.take(kind="str")[1:-1].replace('\\"', '"') + '"')
+                raw = self.take(kind="str")
+                try:
+                    value = json.loads('"' + raw[1:-1].replace('\\"', '"') + '"')
+                except ValueError as exc:
+                    raise ValueError(f"bad string literal {raw}: {exc}") from None
+                if op in ("=~", "!~"):
+                    try:
+                        re.compile(value)
+                    except re.error as exc:
+                        raise ValueError(f"invalid regex {value!r} for {label}: {exc}") from None
                 matchers.append((label, op, value))
                 if self.peek() and self.peek()[1] == ",":
                     self.i += 1

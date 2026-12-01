@@ -36,7 +36,7 @@ class SnapshotKube:
     def _rows(self, kind: str, namespace: str | None, name: str | None = None) -> list[Any]:
         if kind == "Secret":
             raise PermissionError("Secrets are not available through verdict-read.")
-        sql = "SELECT name, ts, body FROM objects WHERE kind = ? AND ts <= ?"
+        sql = "SELECT namespace, name, ts, body FROM objects WHERE kind = ? AND ts <= ?"
         params: list[Any] = [kind, self._until]
         if namespace is not None:
             sql += " AND namespace = ?"
@@ -46,22 +46,23 @@ class SnapshotKube:
             params.append(name)
         return self.snap.query(sql + " ORDER BY ts", tuple(params))
 
-    def _latest_round(self, kind: str, namespace: str | None) -> float | None:
-        sql = "SELECT max(ts) AS t FROM objects WHERE kind = ? AND ts <= ?"
-        params: tuple[Any, ...] = (kind, self._until)
-        if namespace is not None:
-            sql += " AND namespace = ?"
-            params = (*params, namespace)
-        return self.snap.query(sql, params)[0]["t"]
+    def _newest_round(self) -> float | None:
+        """The newest pull round at or before "now", over every kind: each round pulls all
+        objects at one instant (spread 0 s in all 40 public snapshots), so an object missing
+        from it was deleted, even when every object of its kind went."""
+        if not hasattr(self, "_newest"):
+            row = self.snap.query("SELECT max(ts) AS t FROM objects WHERE ts <= ?", (self._until,))
+            self._newest = row[0]["t"]
+        return self._newest
 
     def list_objects(self, kind: str, namespace: str | None) -> list[dict[str, Any]]:
         self.snap.require_frozen_clock()  # pod ages and event windows are relative to "now"
         if kind == "Event":
             return self._events(namespace)
-        latest: dict[str, Any] = {}
+        latest: dict[tuple[str, str], Any] = {}
         for row in self._rows(kind, namespace):
-            latest[row["name"]] = row
-        newest = max((r["ts"] for r in latest.values()), default=None)
+            latest[(row["namespace"], row["name"])] = row
+        newest = self._newest_round()
         if newest is None:
             return []
         return [
@@ -76,7 +77,7 @@ class SnapshotKube:
         if not rows:
             raise LookupError(f"{kind} {name!r} not found{where}")
         last = rows[-1]
-        newest = self._latest_round(kind, namespace)
+        newest = self._newest_round()
         if newest is not None and last["ts"] < newest - ROUND_SLACK_S:
             raise LookupError(
                 f"{kind} {name!r} not found{where} (deleted; last seen {_iso(last['ts'])})"
@@ -136,7 +137,7 @@ class SnapshotKube:
     ) -> str:
         if previous:
             raise RuntimeError(
-                "previous-instance logs are not in ITBench snapshots; read the current logs"
+                "previous-instance logs are not in this offline snapshot; read the current logs"
             )
         end = self.snap.end.timestamp()
         start = end - since_s if since_s else float("-inf")

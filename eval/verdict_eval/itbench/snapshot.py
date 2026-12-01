@@ -10,9 +10,9 @@ Reads only the snapshot's evidence files (an allowlist), never ``ground_truth*``
 
 Every table has ``ts`` (epoch seconds, UTC). ``start`` is the first alert file (a single file:
 the earliest non-Watchdog ``activeAt``). ``end``, which offline tools treat as "now", is the
-newest telemetry row: in every public scenario the alert files go on 9-25 minutes after the
-metrics, logs, traces, events and objects stop, and a clock at the last alert file would leave
-the tools' default "last 15 minutes" windows empty. ``alerts_end`` keeps the last alert file.
+newest telemetry row: in 39 of the 40 public scenarios the alert files go on 5-47 minutes after
+the metrics, logs, traces, events and objects stop, and a clock at the last alert file would
+leave the tools' default "last 15 minutes" windows empty. ``alerts_end`` keeps the last alert file.
 Layout: https://huggingface.co/datasets/ArtificialAnalysis/ITBench-AA (revision in
 docs/eval/itbench.md).
 """
