@@ -30,6 +30,7 @@ from verify.checks import metrics_config
 from verify.kube import KubeError, get_object
 from verify.locking import held_cluster_lock
 from verify.runner import ClusterEnv, iso_ms, utc_now, validate_against
+from verify.smp import restrict
 from verify.state import (
     already_at,
     diff_against,
@@ -265,8 +266,8 @@ def _undo_patch(
 
     Only an object that still carries the fix's values is touched on a repeat undo, so
     running undo again never clobbers a later fix. With a pre-fix snapshot the object is
-    restored to it exactly (a drift fault in the same field comes back too); without one,
-    the commit's own changes are inverted.
+    restored to it on the paths the fix touched (a drift fault in the same field comes back
+    too); without one, the commit's own changes are inverted.
     """
     live = get_object(env.kube, key[0], key[1], key[2])
     if live is None:
@@ -274,7 +275,11 @@ def _undo_patch(
     carries_fix = already_at(live, forward)
     if not carries_fix and (already_reverted or prefix_obj is None):
         return None, "does not carry the fix (never applied, or changed since)"
-    patch = restore_patch(live, prefix_obj) if prefix_obj is not None else inverse
+    # Only the paths the fix touched: a retry after a crash must not undo a later change
+    # to another field of the same object.
+    patch = (
+        restrict(restore_patch(live, prefix_obj), forward) if prefix_obj is not None else inverse
+    )
     return (patch, "") if patch else (None, "already at the pre-fix state")
 
 

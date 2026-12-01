@@ -836,3 +836,42 @@ def test_rejects_making_a_configmap_immutable(repo, tmp_path):
     )
     plan = apply_mod.validate_patch(repo, patch)
     assert any("immutable" in r for r in plan.refusals)
+
+
+def _container_limits_patch(**limits_) -> dict:
+    return {
+        "spec": {
+            "template": {
+                "spec": {"containers": [{"name": "server", "resources": {"limits": limits_}}]}
+            }
+        }
+    }
+
+
+def test_retry_after_a_crash_between_revert_and_restore_keeps_later_changes(repo):
+    # #6: undo committed the revert, then died before restoring the cluster. Meanwhile a
+    # later fix changed another field of the same object. The retry must restore only what
+    # the original fix touched (cpu), not the whole object from the prefix (memory).
+    from verify.state import capture
+
+    live = synced_cluster(repo)
+    env = env_for(repo, live)
+    prefix = {"objects": capture(env.kube, [CART]), "metrics": None}
+    bad = fix_commit(repo, INCIDENT)  # cpu 200m -> 300m
+    live.patch(CART, _container_limits_patch(cpu="300m"), "patcher")
+    gitops.revert(repo, bad, INCIDENT)  # ...and the process dies here
+    live.patch(CART, _container_limits_patch(memory="512Mi"), "patcher")  # a later change
+
+    result = undo_mod.undo(
+        bad,
+        INCIDENT,
+        prefix=prefix,
+        repo=repo,
+        env=env,
+        applier=live,
+        settle_window_s=0,
+        settle_timeout_s=0,
+    )
+
+    assert result.already_reverted
+    assert limits(live) == {"cpu": "200m", "memory": "512Mi"}

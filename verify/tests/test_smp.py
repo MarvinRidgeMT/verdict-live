@@ -133,3 +133,50 @@ def test_volume_mounts_merge_by_mount_path():
     assert delta(old, new)["spec"]["containers"][0]["volumeMounts"] == [
         {"mountPath": "/b", "readOnly": True}
     ]
+
+
+def test_restrict_keeps_only_paths_in_the_mask():
+    from verify.smp import restrict
+
+    patch = {
+        "spec": {
+            "replicas": 2,
+            "template": {
+                "spec": {
+                    "containers": [
+                        {
+                            "name": "server",
+                            "resources": {"limits": {"cpu": "200m", "memory": "64Mi"}},
+                        },
+                        {"name": "sidecar", "image": "x:1"},
+                    ]
+                }
+            },
+        }
+    }
+    mask = {
+        "spec": {
+            "template": {
+                "spec": {
+                    "containers": [{"name": "server", "resources": {"limits": {"cpu": "300m"}}}]
+                }
+            }
+        }
+    }
+    assert restrict(patch, mask) == {
+        "spec": {
+            "template": {
+                "spec": {
+                    "containers": [{"name": "server", "resources": {"limits": {"cpu": "200m"}}}]
+                }
+            }
+        }
+    }
+
+
+def test_restrict_keeps_deletions_and_whole_replaced_lists():
+    from verify.smp import restrict
+
+    patch = {"spec": {"args": ["a"], "note": None, "other": 1}}
+    mask = {"spec": {"args": ["b"], "note": "added by the fix"}}
+    assert restrict(patch, mask) == {"spec": {"args": ["a"], "note": None}}

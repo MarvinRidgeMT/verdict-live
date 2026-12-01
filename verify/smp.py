@@ -108,3 +108,48 @@ def _apply_list(field: str, current: list[Any], patch: list[Any]) -> list[Any]:
         else:
             out[index] = apply_delta(out[index], item)
     return out
+
+
+def restrict(patch: dict[str, Any], mask: dict[str, Any]) -> dict[str, Any]:
+    """The part of `patch` that touches paths `mask` touches (both strategic merge
+    patches). Used by undo so a retry restores only what the fix changed."""
+    out: dict[str, Any] = {}
+    for key, value in patch.items():
+        if key not in mask:
+            continue
+        scope = mask[key]
+        if isinstance(value, dict) and isinstance(scope, dict):
+            sub = restrict(value, scope)
+            if sub:
+                out[key] = sub
+        elif isinstance(value, list) and isinstance(scope, list):
+            sub_list = _restrict_list(key, value, scope)
+            if sub_list:
+                out[key] = sub_list
+        else:
+            out[key] = copy.deepcopy(value)
+    return out
+
+
+def _restrict_list(field: str, items: list[Any], scope: list[Any]) -> list[Any]:
+    plain = [
+        {k: v for k, v in i.items() if k != DELETE} for i in items + scope if isinstance(i, dict)
+    ]
+    mk = _merge_key(field, plain) if len(plain) == len(items) + len(scope) else None
+    if mk is None:
+        return copy.deepcopy(items)  # the fix replaced this list whole
+    scope_by = {s.get(mk): s for s in scope}
+    out: list[Any] = []
+    for item in items:
+        match = scope_by.get(item.get(mk))
+        if match is None:
+            continue
+        if item.get(DELETE) or match.get(DELETE):
+            out.append(copy.deepcopy(item))
+            continue
+        sub = restrict(
+            {k: v for k, v in item.items() if k != mk}, {k: v for k, v in match.items() if k != mk}
+        )
+        if sub:
+            out.append({mk: item[mk], **sub})
+    return out
