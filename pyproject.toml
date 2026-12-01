@@ -40,6 +40,7 @@ packages = [
     "incident",
     "mcp_read",
     "eval/verdict_eval",
+    "integration",
     # Sid: agent (stop rules for now; the Tier 1 loop joins here).
     "agent",
 ]
@@ -54,7 +55,10 @@ target-version = "py311"
 select = ["E", "F", "W", "I", "B", "UP"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "audit", "verdict_common", "faults", "verify", "incident", "mcp_read", "eval", "agent"]
+testpaths = [
+    "tests", "audit", "verdict_common", "faults", "verify", "incident", "mcp_read", "eval",
+    "integration", "agent",
+]
 addopts = "-ra --strict-markers --import-mode=importlib"
 markers = [
     "live: needs the kind-verdict cluster; skipped unless RUN_LIVE=1",
