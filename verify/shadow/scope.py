@@ -13,6 +13,15 @@ import copy
 from dataclasses import dataclass
 from typing import Any
 
+from verify.shadow.guards import (
+    GuardViolation,
+    changed_data_keys,
+    changed_env_names,
+    check_configmap_shape,
+    check_deployment_shape,
+    refuse_injection_env,
+    refuse_probe_hosts,
+)
 from verify.shadow.manifests import DEFAULT_NAMESPACE, ObjKey
 
 NOT_TESTABLE = "not testable on a copy"
@@ -53,7 +62,6 @@ ROLLOUT_FIELDS = (
     "spec.revisionHistoryLimit",
     "spec.paused",
 )
-PROBE_FIELDS = ("readinessProbe", "livenessProbe", "startupProbe")
 VERDICT_ANNOTATION_PREFIX = "verdict/"
 
 
@@ -168,13 +176,13 @@ def _check_container(name: str, before: dict[str, Any], after: dict[str, Any]) -
             f"the fix changes the image repository of container {name}; "
             "only a tag or digest change can run on a copy"
         )
-    for probe in PROBE_FIELDS:
-        if "exec" in (after.get(probe) or {}):
-            raise _Refuse(f"container {name} would run an exec {probe}")
+    refuse_injection_env(changed_env_names(before, after), f"container {name}")
+    refuse_probe_hosts(name, after)
     return bool(paths)
 
 
-def _check_deployment(key: ObjKey, before: dict[str, Any], after: dict[str, Any]) -> None:
+def _check_deployment(key: ObjKey, before: dict[str, Any], after: dict[str, Any]) -> bool:
+    """Refuse changes a copy can't run; return True if a container changed."""
     outer = changed_paths(_without_containers(before), _without_containers(after))
     rollout = [p for p in outer if p.startswith(ROLLOUT_FIELDS)]
     other = [p for p in outer if p not in rollout]
@@ -183,8 +191,9 @@ def _check_deployment(key: ObjKey, before: dict[str, Any], after: dict[str, Any]
             f"the fix changes {other[0]} on {key}; a copy only runs resource, env, "
             "probe and image-tag changes before approval"
         )
-    containers_before = {c.get("name"): c for c in _containers(before)}
-    containers_after = {c.get("name"): c for c in _containers(after)}
+    # initContainers are outside the allowlist: any change shows up in `outer` above.
+    containers_before = {c["name"]: c for c in _pod_spec(before)["containers"]}
+    containers_after = {c["name"]: c for c in _pod_spec(after)["containers"]}
     if containers_before.keys() != containers_after.keys():
         raise _Refuse(f"the fix adds or removes a container on {key}")
     container_changed = any(
@@ -200,6 +209,7 @@ def _check_deployment(key: ObjKey, before: dict[str, Any], after: dict[str, Any]
         )
     if _reads_secret(after):
         raise _Refuse(f"{key} reads a Secret, and copies never get Secrets")
+    return container_changed
 
 
 def _check_kinds(changed: list[ObjKey], before: dict[ObjKey, Any], after: dict[ObjKey, Any]):
@@ -225,6 +235,9 @@ def _check_kinds(changed: list[ObjKey], before: dict[ObjKey, Any], after: dict[O
             ]
             if outside:
                 raise _Refuse(f"the fix changes ConfigMap {key.name} outside data ({outside[0]})")
+            refuse_injection_env(
+                changed_data_keys(before[key], after[key]), f"ConfigMap {key.name}"
+            )
 
 
 def _consumers(cm: ObjKey, objects: dict[ObjKey, Any]) -> list[ObjKey]:
@@ -257,6 +270,17 @@ def _pick_target(changed: list[ObjKey], after: dict[ObjKey, Any]) -> ObjKey:
     return deployments[0]
 
 
+def _check_shapes(
+    changed: list[ObjKey], before: dict[ObjKey, Any], after: dict[ObjKey, Any]
+) -> None:
+    for key in changed:
+        for side, objects in (("before", before), ("after", after)):
+            if key.kind == "Deployment":
+                check_deployment_shape(objects[key], f"{key} ({side} the fix)")
+            elif key.kind == "ConfigMap":
+                check_configmap_shape(objects[key], f"{key} ({side} the fix)")
+
+
 def _decide(before: dict[ObjKey, Any], after: dict[ObjKey, Any], contract: str) -> ScopeDecision:
     if contract in UNTESTABLE_CONTRACTS:
         raise _Refuse(f"contract {contract}: {UNTESTABLE_CONTRACTS[contract]}")
@@ -271,9 +295,14 @@ def _decide(before: dict[ObjKey, Any], after: dict[ObjKey, Any], contract: str) 
     changed = sorted(k for k in before if before[k] != after[k])
     if not changed:
         raise _Refuse("the fix changes no Kubernetes object")
+    _check_shapes(changed, before, after)
     _check_kinds(changed, before, after)
     target = _pick_target(changed, after)
-    _check_deployment(target, before[target], after[target])
+    container_changed = _check_deployment(target, before[target], after[target])
+    if not container_changed and not any(k.kind == "ConfigMap" for k in changed):
+        raise _Refuse(
+            f"the fix only bumps annotations on {target}, so the copy would test Git HEAD unchanged"
+        )
     refs = sorted(ObjKey("ConfigMap", target.namespace, n) for n in configmap_refs(after[target]))
     missing = [k for k in refs if k not in after]
     if missing:
@@ -285,5 +314,5 @@ def decide(before: dict[ObjKey, Any], after: dict[ObjKey, Any], contract: str) -
     """Compare manifests before and after the fix; never raises for an out-of-scope fix."""
     try:
         return _decide(before, after, contract)
-    except _Refuse as refusal:
+    except (_Refuse, GuardViolation) as refusal:
         return ScopeDecision(testable=False, reason=f"{NOT_TESTABLE}: {refusal}", target=None)
