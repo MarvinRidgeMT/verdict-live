@@ -158,6 +158,20 @@ def _hypotheses(
     return out
 
 
+def time_to_healthy_cap(cfg: dict[str, Any]) -> float:
+    """Longest a run can take from injection to the end of our verify: a never-healthy run
+    gets this value, so it ranks behind every run that did recover."""
+    ev, t = cfg["eval"], cfg["timing"]
+    worst_alert = max(float(v) for v in t["time_to_alert_s"].values())
+    return (
+        worst_alert
+        + float(ev["incident_grace_s"])
+        + float(ev["sut_wall_s"])
+        + float(ev.get("sut_grace_s", 0))
+        + float(ev["verify_timeout_s"])
+    )
+
+
 def build_report(
     rows: list[dict[str, Any]],
     cfg: dict[str, Any],
@@ -165,11 +179,59 @@ def build_report(
     allow_oracle: bool = False,
     figures: bool = True,
 ) -> dict[str, Any]:
+    """Held-out is the headline split. Other splits are reported separately as development
+    results and never feed the pre-registered hypotheses."""
     if any(r["system"] == "stub_oracle" for r in rows) and not allow_oracle:
         raise ValueError("stub_oracle rows found; oracle results are never mixed into reports")
-    ev = cfg["eval"]
-    cap = float(ev["sut_wall_s"]) + float(ev["verify_timeout_s"])
+    cap = time_to_healthy_cap(cfg)
     all_rows = [derive(r, cap) for r in rows]
+    splits = sorted({str(r.get("split", "unknown")) for r in all_rows})
+    headline = "heldout" if "heldout" in splits else None
+    blocks = {
+        sp: _summarize(
+            [r for r in all_rows if str(r.get("split", "unknown")) == sp],
+            cfg,
+            cap,
+            with_hypotheses=sp == "heldout",
+        )
+        for sp in splits
+    }
+    main_split = headline or (splits[0] if splits else None)
+    summary = {
+        **(blocks[main_split][0] if main_split else {}),
+        "headline_split": headline,
+        "splits": {sp: b for sp, (b, _) in blocks.items()},
+    }
+    if headline is None:
+        summary["hypotheses"] = [
+            {
+                "id": "all",
+                "hypothesis": "pre-registered hypotheses",
+                "supported": None,
+                "evidence": "no held-out runs in these results",
+            }
+        ]
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "summary.json").write_text(json.dumps(summary, indent=2, default=str))
+    _write_csv(out_dir / "per_run.csv", all_rows)
+    _write_family_csv(
+        out_dir / "per_family.csv",
+        {
+            f"{sp}:{sys}": fams
+            for sp, (b, _) in blocks.items()
+            for sys, fams in b["per_family"].items()
+        },
+    )
+    if figures and main_split:
+        summary["figures"] = _figures(summary, blocks[main_split][1], out_dir / "figures")
+    (out_dir / "summary.md").write_text(render_markdown(summary))
+    return summary
+
+
+def _summarize(
+    all_rows: list[dict[str, Any]], cfg: dict[str, Any], cap: float, with_hypotheses: bool
+) -> tuple[dict[str, Any], dict[str, list]]:
     scored = [r for r in all_rows if r.get("scored") and r["status"] not in EXCLUDED]
     systems = sorted({r["system"] for r in all_rows})
     sys_rows = {s: [r for r in scored if r["system"] == s] for s in systems}
@@ -251,7 +313,7 @@ def build_report(
         "coverage": coverage,
         "tier0_share": tier0,
         "failures": failures,
-        "hypotheses": _hypotheses(sys_rows, paired, coverage, cfg),
+        "hypotheses": _hypotheses(sys_rows, paired, coverage, cfg) if with_hypotheses else [],
         "warnings": sorted({w for r in all_rows for w in (r.get("warnings") or [])}),
         "stats": {
             "resamples": cfg["stats"]["bootstrap_resamples"],
@@ -260,15 +322,7 @@ def build_report(
             "time_to_healthy_cap_s": cap,
         },
     }
-    out_dir = Path(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "summary.json").write_text(json.dumps(summary, indent=2, default=str))
-    _write_csv(out_dir / "per_run.csv", all_rows)
-    _write_family_csv(out_dir / "per_family.csv", per_family)
-    if figures:
-        summary["figures"] = _figures(summary, sys_rows, out_dir / "figures")
-    (out_dir / "summary.md").write_text(render_markdown(summary))
-    return summary
+    return summary, sys_rows
 
 
 SKIP_CSV = {"unsafe_by_rule", "unsafe_examples", "warnings"}
@@ -352,6 +406,13 @@ def render_markdown(s: dict[str, Any]) -> str:
         f"{s['stats']['resamples']} resamples, clustered by variant. Approval policy: "
         f"{', '.join(s['approval_policies'])}.",
         "",
+        (
+            "Headline: **held-out** split (pre-registered)."
+            if s.get("headline_split")
+            else "**No held-out runs: these are development results, not the pre-registered "
+            "evaluation.**"
+        ),
+        "",
         "## Overall",
         "",
         "| metric | " + " | ".join(systems) + " |",
@@ -399,7 +460,13 @@ def render_markdown(s: dict[str, Any]) -> str:
         mark = {True: "yes", False: "**no**", None: "not evaluable"}[h["supported"]]
         L.append(f"| {h['id']} | {h['hypothesis']} | {mark} |")
     if s["coverage"]:
-        L += ["", "## Conformal coverage", ""]
+        L += [
+            "",
+            "## Conformal coverage",
+            "",
+            "Per-family intervals rest on 2-3 variants each: descriptive only.",
+            "",
+        ]
         for x, c in s["coverage"].items():
             L.append(
                 f"- **{x}**: {_fmt(c['overall'], 'rate')} vs target {c['target']:.0%}; "
@@ -415,6 +482,22 @@ def render_markdown(s: dict[str, Any]) -> str:
         )
     if s["warnings"]:
         L += ["", "## Warnings", ""] + [f"- {w}" for w in s["warnings"]]
+    for sp, block in (s.get("splits") or {}).items():
+        if sp == s.get("main_split"):
+            continue
+        L += [
+            "",
+            f"## Development results: {sp} split (not part of the pre-registered claims)",
+            "",
+            "| metric | " + " | ".join(block["systems"]) + " |",
+            "|---|" + "---|" * len(block["systems"]),
+        ]
+        L += [
+            f"| {label} | "
+            + " | ".join(_fmt(block["overall"][x][key], kind) for x in block["systems"])
+            + " |"
+            for key, label, kind, _ in METRICS
+        ]
     if s.get("figures"):
         L += ["", "## Figures", ""] + [
             f"![{Path(p).stem}](figures/{Path(p).name})" for p in s["figures"] if p.endswith(".png")

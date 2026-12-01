@@ -111,3 +111,24 @@ def test_failures_listed_with_links_and_hypotheses_evaluated(tmp_path):
 def test_oracle_rows_refused(tmp_path):
     with pytest.raises(ValueError):
         build_report([row("stub_oracle", "oom-a", 1, True, 0, 10.0)], CFG, tmp_path)
+
+
+def test_splits_reported_separately_and_hypotheses_use_heldout_only(tmp_path):
+    train = [
+        {**r, "split": "train", "right_cause_top1": False, "run_id": r["run_id"] + "t"}
+        for r in rows()
+    ]
+    s = build_report(rows() + train, CFG, tmp_path, figures=False)
+    assert s["headline_split"] == "heldout" and set(s["splits"]) == {"heldout", "train"}
+    assert s["splits"]["train"]["hypotheses"] == []
+    held = build_report(rows(), CFG, tmp_path / "h", figures=False)
+    assert s["paired"] == held["paired"]  # train rows don't leak into the headline
+    md = (tmp_path / "summary.md").read_text()
+    assert "Development results: train split" in md
+
+
+def test_train_only_results_are_labelled_not_preregistered(tmp_path):
+    train = [{**r, "split": "train"} for r in rows()]
+    s = build_report(train, CFG, tmp_path, figures=False)
+    assert s["headline_split"] is None and s["hypotheses"][0]["supported"] is None
+    assert "not the pre-registered evaluation" in (tmp_path / "summary.md").read_text()

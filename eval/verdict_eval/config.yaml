@@ -42,8 +42,10 @@ systems:
     command: [uv, run, python, -m, agent, --incident, "{incident}", --run-dir, "{run_dir}",
               --approval-policy, "{approval_policy}"]
     kubeconfig_key: patcher_kubeconfig
+    # Every account Verdict acts through. CONFIRM the shadow account's namespace with P3/P7.
     service_accounts: [system:serviceaccount:boutique:verdict-patcher,
-                       system:serviceaccount:boutique:verdict-reader]
+                       system:serviceaccount:boutique:verdict-reader,
+                       system:serviceaccount:verdict-shadow:verdict-shadow]
   baseline:
     kubeconfig_key: baseline_kubeconfig
     service_accounts: [system:serviceaccount:boutique:baseline-patcher]

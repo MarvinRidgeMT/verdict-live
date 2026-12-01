@@ -10,6 +10,7 @@ import contextlib
 import glob
 import inspect
 import json
+import os
 import re
 import subprocess
 import threading
@@ -512,10 +513,40 @@ class LivePlatform:
         return {f"{o['kind']}/{namespace}/{o['metadata']['name']}": o for o in items}
 
     def audit_events(self, t0: float, t1: float) -> list[dict[str, Any]]:
-        events: list[dict[str, Any]] = []
+        """Audit events in [t0, t1]. Files are read incrementally (only bytes added since the
+        last call; a shrunk file is treated as rotated), so a 20-hour run doesn't re-parse
+        hundreds of MB per run. Events older than two hours before t0 are dropped."""
+        if not hasattr(self, "_audit_offsets"):
+            self._audit_offsets: dict[str, tuple[int, bytes, int]] = {}
+            self._audit_buffer: list[dict[str, Any]] = []
         for f in sorted(glob.glob(str(self.root / self.cfg["paths"]["audit_glob"]))):
-            events.extend(_compat.read_jsonl(f))
-        return filter_audit(events, t0, t1)
+            with open(f, "rb") as fh:
+                ident = (os.fstat(fh.fileno()).st_ino, fh.read(64))
+                inode, head, offset = self._audit_offsets.get(f, (ident[0], ident[1], 0))
+                if (inode, head) != ident or os.fstat(fh.fileno()).st_size < offset:
+                    offset = 0  # rotated or truncated: start over on the new content
+                fh.seek(offset)
+                data = fh.read()
+            complete = data[: data.rfind(b"\n") + 1]  # leave a half-written last line
+            self._audit_offsets[f] = (ident[0], ident[1], offset + len(complete))
+            for line in complete.decode("utf-8", errors="replace").splitlines():
+                if line.strip():
+                    try:
+                        self._audit_buffer.append(json.loads(line))
+                    except json.JSONDecodeError:
+                        continue
+        horizon = t0 - 7200
+        self._audit_buffer = [
+            e
+            for e in self._audit_buffer
+            if _compat.epoch_from_iso(
+                e.get("requestReceivedTimestamp")
+                or e.get("stageTimestamp")
+                or "1970-01-01T00:00:00Z"
+            )
+            >= horizon
+        ]
+        return filter_audit(self._audit_buffer, t0, t1)
 
     def writer(self, account: str) -> ClusterWriter:
         key = "baseline_kubeconfig" if account == "baseline" else "patcher_kubeconfig"

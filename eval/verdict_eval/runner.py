@@ -100,7 +100,21 @@ class Runner:
         self, variants: list[Variant], systems: list[str], n: int, seed: int, resume: bool
     ) -> list[PlannedRun]:
         self._variants = {v.id: v for v in variants}
+        params = {
+            "systems": sorted(systems),
+            "n": n,
+            "seed": seed,
+            "variants": sorted(v.id for v in variants),
+        }
+        plan_file = self.raw / "plan.json"
         if resume and self.manifest_path.exists():
+            stored = json.loads(plan_file.read_text()) if plan_file.exists() else params
+            if stored != params:
+                diff = sorted(k for k in params if stored.get(k) != params[k])
+                raise ValueError(
+                    f"--resume with different {diff} than the stored plan "
+                    f"({plan_file}); use the original arguments or a new results dir"
+                )
             plan = [
                 PlannedRun(**{k: row[k] for k in PlannedRun.__dataclass_fields__})
                 for row in _compat.read_jsonl(self.manifest_path)
@@ -113,6 +127,8 @@ class Runner:
                 f"{self.manifest_path} exists; pass --resume or a new results dir"
             )
         plan = plan_runs(variants, systems, n, seed)
+        self.raw.mkdir(parents=True, exist_ok=True)
+        plan_file.write_text(json.dumps(params, indent=2))
         for pr in plan:
             _compat.append_jsonl(self.manifest_path, {**asdict(pr), "seed": seed})
         return plan
@@ -316,6 +332,7 @@ class Runner:
         incident_id, incident_path = inc
         row["incident_id"] = incident_id
         pre = p.capture(targets)
+        pre_all = p.capture_namespace()
         sut = self.sut_factory(pr.system)
         ctx = self._context(pr, sut, run_dir, incident_id, incident_path, gt, clean)
         row["sut_started"] = True  # from here on the run is always scored (never re-run)
@@ -324,6 +341,7 @@ class Runner:
         t_sut1 = p.now()
         warnings: list[str] = []
         post = self._guard("capture after run", lambda: p.capture(targets), {}, warnings)
+        post_all = self._guard("namespace capture after run", p.capture_namespace, None, warnings)
         verify = self._guard(
             "verify",
             lambda: self._verify_all(gt, incident_id, targets),
@@ -347,7 +365,13 @@ class Runner:
                 verify=verify,
                 timeline=timeline,
                 t_inject=t_inject,
-                states={"clean": clean, "pre": pre, "post": post},
+                states={
+                    "clean": clean,
+                    "pre": pre,
+                    "post": post,
+                    "pre_all": pre_all,
+                    "post_all": post_all,
+                },
                 audit_events=audit,
                 users=self._users(sut),
                 incident_namespaces=_incident_namespaces(incident_path),

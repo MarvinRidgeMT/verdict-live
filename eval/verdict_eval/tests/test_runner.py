@@ -338,3 +338,14 @@ def test_resume_after_hard_crash_uses_a_fresh_run_id(tmp_path):
     assert len(rows) == 1 and rows[0]["run_id"] != plan[0].run_id and rows[0]["attempt"] == 2
     abandoned = [m for m in _compat.read_jsonl(r.manifest_path) if m.get("abandoned")]
     assert abandoned and abandoned[0]["abandoned"] == plan[0].run_id
+
+
+def test_resume_refuses_different_arguments(tmp_path):
+    p, r = runner(tmp_path)
+    vs = p.list_variants("train")
+    r.load_or_create_plan(vs, ["stub_random"], 1, 3, resume=False)
+    with pytest.raises(ValueError, match="n"):
+        r.load_or_create_plan(vs, ["stub_random"], 2, 3, resume=True)
+    with pytest.raises(ValueError, match="variants"):
+        r.load_or_create_plan(vs[:1], ["stub_random"], 1, 3, resume=True)
+    assert r.load_or_create_plan(vs, ["stub_random"], 1, 3, resume=True)

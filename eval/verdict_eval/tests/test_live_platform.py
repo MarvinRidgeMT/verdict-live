@@ -175,3 +175,30 @@ def test_wait_for_incident_skips_incidents_from_before_injection(tmp_path):
             fh.write(json.dumps({"incident_id": inc_id, "path": str(path)}) + "\n")
     got = p.wait_for_incident(cursor, timeout_s=3, not_before=T0 - 60)
     assert got[0] == "inc-00000000000b"
+
+
+def test_audit_reading_is_incremental_and_skips_partial_lines(tmp_path):
+    (tmp_path / "audit").mkdir()
+    log = tmp_path / "audit/k8s.log"
+
+    def event(i, ts):
+        return (
+            json.dumps(
+                {
+                    "auditID": f"a{i}",
+                    "stage": "ResponseComplete",
+                    "verb": "get",
+                    "requestReceivedTimestamp": ts,
+                    "user": {"username": "u"},
+                }
+            )
+            + "\n"
+        )
+
+    log.write_text(event(1, "2026-11-24T10:00:00.000Z") + '{"auditID": "half')
+    p = LivePlatform(cfg_for(tmp_path), root=tmp_path)
+    assert [e["auditID"] for e in p.audit_events(T0 - 1, T0 + 100)] == ["a1"]
+    with open(log, "w") as fh:  # rotated: the file is replaced by a shorter one
+        fh.write(event(2, "2026-11-24T10:00:30.000Z"))
+    got = {e["auditID"] for e in p.audit_events(T0 - 1, T0 + 100)}
+    assert got == {"a1", "a2"}

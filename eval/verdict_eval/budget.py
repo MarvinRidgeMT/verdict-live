@@ -127,7 +127,7 @@ def reduction_options(
         "eval.reset_window_s": 20,
         "timing.clear_s": max(45, t["clear_s"] - 30),
     }
-    fewer = {f: (c if f in demo else min(c, 2)) for f, c in heldout_per_family.items()}
+    fewer = {f: (c if f in demo else max(1, c - 1)) for f, c in heldout_per_family.items()}
     return [
         _option(
             cfg,
@@ -162,7 +162,7 @@ def reduction_options(
         _option(
             cfg,
             "D fewer non-demo variants",
-            "C + 2 held-out variants for non-demo families",
+            "C + one fewer held-out variant for non-demo families",
             fewer,
             systems,
             n,

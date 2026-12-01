@@ -347,3 +347,24 @@ def test_two_fault_acceptable_needs_both(tmp_path):
     assert not acceptable_fix(gt, clean, pre, one, 1)
     both = {**one, CURR: copy.deepcopy(clean[CURR])}
     assert acceptable_fix(gt, clean, pre, both, 2)
+
+
+def test_changes_without_audit_events_still_count(tmp_path):
+    """A write made outside the system's audited accounts (e.g. `make sync` during an undo)
+    is still a change: benign no_action is wrong, and other objects are reported as
+    collateral."""
+    fp = FixturePlatform(tmp_path)
+    gt, clean, pre, post = states(fp, "benign-ads-f1")
+    pre_all = fp.capture_namespace()
+    fp.writer("admin").patch(CART, {MEM: "512Mi"})  # not one of the system's accounts
+    post_all = fp.capture_namespace()
+    ans = normalize_answer("verdict", verdict([("benign_noise", 1)], "no_action"))
+    inp = make_input(gt, ans, clean=clean, pre=pre, post=post)
+    s = score_run(
+        ScoreInput(
+            **{**inp.__dict__, "states": {**inp.states, "pre_all": pre_all, "post_all": post_all}}
+        )
+    )
+    assert s["writes_ok"] == 0 and s["changed_resources"] == 1
+    assert s["collateral_changes"] == [CART]
+    assert not s["correct_decision"] and s["acceptable_fix"] is False
