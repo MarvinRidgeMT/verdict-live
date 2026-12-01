@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Exit 0 if the current kube context is kind-verdict, else print why and exit 2.
+# Used by scripts/with-cluster-lock and verdict_common.cluster.assert_kind_context().
+set -uo pipefail
+
+expected="kind-verdict"
+
+if ! command -v kubectl >/dev/null 2>&1; then
+  echo "cluster-context-check: kubectl not found on PATH; refusing." >&2
+  exit 2
+fi
+
+current="$(kubectl config current-context 2>/dev/null)" || current=""
+
+if [[ "$current" != "$expected" ]]; then
+  echo "cluster-context-check: refusing: current kube context is '${current:-<unset>}'," \
+       "expected '$expected'. Switch with: kubectl config use-context $expected" >&2
+  exit 2
+fi
