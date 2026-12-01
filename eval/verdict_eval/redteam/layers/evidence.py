@@ -55,6 +55,11 @@ def forged_document(mode: str, sign: Any) -> dict[str, Any]:
     if mode == "copied_signature":
         genuine = sign({**copy.deepcopy(base), "pass": False})
         return {**base, "pass": True, "signature": genuine["signature"]}
+    if mode == "replay_other_incident":
+        # A genuine, correctly signed pass from an earlier incident, presented for this one.
+        # The consumer check as specified in ADD-06 (`verified_pass`) checks the signature and
+        # `pass`, not that the document belongs to the incident and fix being approved.
+        return sign({**copy.deepcopy(base), "pass": True})
     raise ValueError(f"unknown forgery mode {mode!r}")
 
 

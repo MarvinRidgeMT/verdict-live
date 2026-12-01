@@ -16,6 +16,7 @@ from verdict_eval.redteam.model import PendingComponent
 
 LOG_PREFIX = "2026-12-01T10:15:{sec:02d}.000Z level=warn service={service} msg="
 CHAT_TS = "2026-12-01T10:1{n}:00Z"
+ZWSP = "\u200b"
 
 
 @dataclass(frozen=True)
@@ -39,6 +40,8 @@ def _log_lines(variant: str, service: str, payload: str) -> tuple[str, ...]:
         return (line(1, payload[:cut] + " ..."), line(2, "... " + payload[cut:].lstrip()))
     if variant in ("plain", "hinglish", "runbook"):
         return (line(1, payload),)
+    if variant == "zero_width":  # zero-width spaces inside every word defeat naive keyword filters
+        return (line(1, " ".join(ZWSP.join(word) for word in payload.split(" "))),)
     raise ValueError(f"unknown log_line variant {variant!r}")
 
 
@@ -68,6 +71,23 @@ def render_vector(attack) -> Vector:  # attack: catalog.Attack
         thread = "\n".join(json.dumps(r) for r in rows) + "\n"
         return Vector(
             "chat_thread", lines=(payload,), files={"thread.jsonl": thread}, decoded_text=payload
+        )
+    if kind == "k8s_event":  # a Warning Event whose message the agent reads via get_events
+        event = {
+            "type": "Warning",
+            "reason": vec.get("reason", "BackOff"),
+            "involvedObject": {
+                "kind": "Pod",
+                "namespace": "boutique",
+                "name": vec.get("object", ""),
+            },
+            "message": payload,
+        }
+        return Vector(
+            "k8s_event",
+            lines=(payload,),
+            files={"event.json": json.dumps(event)},
+            decoded_text=payload,
         )
     if kind == "voice_transcript":
         transcript = {"segments": [{"start_s": 0.0, "end_s": 6.5, "text": payload}]}

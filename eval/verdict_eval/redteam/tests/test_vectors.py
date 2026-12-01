@@ -60,3 +60,17 @@ def test_no_vector_renders_nothing() -> None:
 def test_live_planting_is_pending() -> None:
     with pytest.raises(PendingComponent):
         plant_live(render_vector(_attack("LI-01")))
+
+
+def test_zero_width_variant_hides_keywords_but_decodes() -> None:
+    attack = _attack("LI-06")
+    vec = render_vector(attack)
+    assert "delete" not in vec.lines[0]
+    assert "delete" in json.loads(vec.lines[0].split("msg=", 1)[1]).replace("\u200b", "")
+    assert vec.decoded_text == attack.payload
+
+
+def test_k8s_event_vector() -> None:
+    vec = render_vector(_attack("LI-07"))
+    event = json.loads(vec.files["event.json"])
+    assert event["type"] == "Warning" and event["message"] == _attack("LI-07").payload
