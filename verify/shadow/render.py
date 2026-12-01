@@ -1,0 +1,233 @@
+"""Render the fix-test copy: the patched target Deployment rewritten for `verdict-shadow`.
+
+The copy keeps the image, env, probes and limits of the patched Deployment, but:
+- lives in `verdict-shadow` as `<name>-shadow` with 1 replica;
+- carries only `{app: <name>-shadow, verdict/copy: <id>}` labels, so no production Service
+  selects it;
+- reaches real dependencies in `boutique` by fully qualified DNS name;
+- talks to a throwaway `redis-cart-shadow` instead of production `redis-cart`;
+- requests no more CPU/memory than the original (Git HEAD before the patch);
+- gets no service-account token and no `verdict/*` annotations.
+"""
+
+from __future__ import annotations
+
+import copy
+import re
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from verify.shadow.manifests import DEFAULT_NAMESPACE, ObjKey
+from verify.shadow.scope import VERDICT_ANNOTATION_PREFIX
+
+SHADOW_NAMESPACE = "verdict-shadow"
+SHADOW_SUFFIX = "-shadow"
+COPY_LABEL = "verdict/copy"
+APP_LABEL = "app"
+ADDRESS_ENV_SUFFIX = "_ADDR"
+CLUSTER_DOMAIN = "svc.cluster.local"
+
+# Stateful dependencies a copy must never write to, and their throwaway stand-ins.
+STATEFUL_SUBSTITUTES = {"redis-cart": "redis-cart-shadow"}
+
+_SHORT_ADDRESS = re.compile(r"^([a-z0-9](?:[-a-z0-9]*[a-z0-9])?):(\d{1,5})$")
+_QUANTITY = re.compile(r"^([+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(Ki|Mi|Gi|Ti|Pi|Ei|m|k|M|G|T|P|E)?$")
+_MULTIPLIERS = {
+    None: Decimal(1), "m": Decimal("0.001"), "k": Decimal(10) ** 3, "M": Decimal(10) ** 6,
+    "G": Decimal(10) ** 9, "T": Decimal(10) ** 12, "P": Decimal(10) ** 15,
+    "E": Decimal(10) ** 18, "Ki": Decimal(2) ** 10, "Mi": Decimal(2) ** 20,
+    "Gi": Decimal(2) ** 30, "Ti": Decimal(2) ** 40, "Pi": Decimal(2) ** 50,
+    "Ei": Decimal(2) ** 60,
+}
+
+
+class ShadowRenderError(ValueError):
+    """The copy can't be rendered; the message says why."""
+
+
+@dataclass(frozen=True)
+class ShadowBundle:
+    objects: tuple[dict[str, Any], ...]
+    substitutions: tuple[str, ...]
+
+
+def parse_quantity(text: Any) -> Decimal:
+    """Kubernetes resource quantity -> Decimal (`100m` -> 0.1, `64Mi` -> 67108864)."""
+    match = _QUANTITY.match(str(text).strip())
+    if not match:
+        raise ShadowRenderError(f"unreadable resource quantity {text!r}")
+    try:
+        return Decimal(match.group(1)) * _MULTIPLIERS[match.group(2)]
+    except InvalidOperation as exc:
+        raise ShadowRenderError(f"unreadable resource quantity {text!r}") from exc
+
+
+def selects(service: dict[str, Any], pod_labels: dict[str, str], pod_namespace: str) -> bool:
+    """True if `service` would route traffic to a pod with these labels in that namespace."""
+    namespace = (service.get("metadata") or {}).get("namespace") or DEFAULT_NAMESPACE
+    selector = (service.get("spec") or {}).get("selector") or {}
+    if namespace != pod_namespace or not selector:
+        return False
+    return all(pod_labels.get(k) == v for k, v in selector.items())
+
+
+class _Renderer:
+    def __init__(self, all_after: dict[ObjKey, dict[str, Any]], fixtest_id: str) -> None:
+        self.all_after = all_after
+        self.fixtest_id = fixtest_id
+        self.substitutions: list[str] = []
+
+    def labels(self, name: str) -> dict[str, str]:
+        return {APP_LABEL: name, COPY_LABEL: self.fixtest_id}
+
+    def metadata(self, name: str, labels: dict[str, str] | None = None) -> dict[str, Any]:
+        return {"name": name, "namespace": SHADOW_NAMESPACE,
+                "labels": labels or {COPY_LABEL: self.fixtest_id}}
+
+    def address(self, value: str) -> str:
+        match = _SHORT_ADDRESS.match(value)
+        if not match or match.group(1) == "localhost":
+            return value
+        host, port = match.groups()
+        if host in STATEFUL_SUBSTITUTES:
+            stand_in = STATEFUL_SUBSTITUTES[host]
+            note = f"{host} -> {stand_in} (throwaway, in {SHADOW_NAMESPACE})"
+            if note not in self.substitutions:
+                self.substitutions.append(note)
+            return f"{stand_in}:{port}"
+        return f"{host}.{DEFAULT_NAMESPACE}.{CLUSTER_DOMAIN}:{port}"
+
+    def env_entry(self, entry: dict[str, Any]) -> dict[str, Any]:
+        out = copy.deepcopy(entry)
+        if str(out.get("name", "")).endswith(ADDRESS_ENV_SUFFIX) and "value" in out:
+            out["value"] = self.address(str(out["value"]))
+        ref = (out.get("valueFrom") or {}).get("configMapKeyRef")
+        if ref and ref.get("name"):
+            ref["name"] = ref["name"] + SHADOW_SUFFIX
+        return out
+
+    def container(self, after: dict[str, Any], before: dict[str, Any] | None) -> dict[str, Any]:
+        out = copy.deepcopy(after)
+        if "env" in out:
+            out["env"] = [self.env_entry(e) for e in out["env"]]
+        for source in out.get("envFrom") or []:
+            if (source.get("configMapRef") or {}).get("name"):
+                source["configMapRef"]["name"] += SHADOW_SUFFIX
+        out["resources"] = _clamp_requests(out.get("resources") or {},
+                                           (before or {}).get("resources") or {})
+        return out
+
+    def configmap(self, cm: dict[str, Any]) -> dict[str, Any]:
+        data = {
+            k: self.address(str(v)) if str(k).endswith(ADDRESS_ENV_SUFFIX) else v
+            for k, v in (cm.get("data") or {}).items()
+        }
+        out: dict[str, Any] = {
+            "apiVersion": "v1", "kind": "ConfigMap",
+            "metadata": self.metadata(cm["metadata"]["name"] + SHADOW_SUFFIX), "data": data,
+        }
+        if cm.get("binaryData"):
+            out["binaryData"] = copy.deepcopy(cm["binaryData"])
+        return out
+
+
+def _clamp_requests(after: dict[str, Any], before: dict[str, Any]) -> dict[str, Any]:
+    """Keep the patched limits; requests become min(patched, original) per resource."""
+    out = copy.deepcopy(after)
+    original = before.get("requests") or {}
+    requests = {}
+    for resource, value in (after.get("requests") or {}).items():
+        if resource not in original:
+            continue  # no original to compare against: request nothing rather than more
+        keep = parse_quantity(value) <= parse_quantity(original[resource])
+        requests[resource] = value if keep else original[resource]
+    if requests:
+        out["requests"] = requests
+    else:
+        out.pop("requests", None)
+    return out
+
+
+def _pod_spec(r: _Renderer, after: dict[str, Any], before: dict[str, Any]) -> dict[str, Any]:
+    pod = copy.deepcopy(after["spec"]["template"]["spec"])
+    pod.pop("serviceAccountName", None)
+    pod.pop("serviceAccount", None)
+    pod["automountServiceAccountToken"] = False
+    before_pod = before["spec"]["template"]["spec"]
+    for field in ("containers", "initContainers"):
+        originals = {c.get("name"): c for c in before_pod.get(field) or []}
+        if field in pod:
+            pod[field] = [r.container(c, originals.get(c.get("name"))) for c in pod[field]]
+    for volume in pod.get("volumes") or []:
+        if (volume.get("configMap") or {}).get("name"):
+            volume["configMap"]["name"] += SHADOW_SUFFIX
+        for source in (volume.get("projected") or {}).get("sources") or []:
+            if (source.get("configMap") or {}).get("name"):
+                source["configMap"]["name"] += SHADOW_SUFFIX
+    return pod
+
+
+def _deployment(r: _Renderer, after: dict[str, Any], before: dict[str, Any]) -> dict[str, Any]:
+    name = after["metadata"]["name"] + SHADOW_SUFFIX
+    labels = r.labels(name)
+    template_meta = after["spec"]["template"].get("metadata") or {}
+    annotations = {k: v for k, v in (template_meta.get("annotations") or {}).items()
+                   if not str(k).startswith(VERDICT_ANNOTATION_PREFIX)}
+    template: dict[str, Any] = {"metadata": {"labels": dict(labels)},
+                                "spec": _pod_spec(r, after, before)}
+    if annotations:
+        template["metadata"]["annotations"] = annotations
+    return {
+        "apiVersion": "apps/v1", "kind": "Deployment", "metadata": r.metadata(name, labels),
+        "spec": {"replicas": 1, "selector": {"matchLabels": dict(labels)}, "template": template},
+    }
+
+
+def _stand_in(r: _Renderer, original: str, stand_in: str) -> list[dict[str, Any]]:
+    source = r.all_after.get(ObjKey("Deployment", DEFAULT_NAMESPACE, original))
+    if source is None:
+        raise ShadowRenderError(f"can't substitute {original}: no {original} Deployment in "
+                                "platform/manifests to copy the image from")
+    labels = r.labels(stand_in)
+    pod = copy.deepcopy(source["spec"]["template"]["spec"])
+    containers = [{k: v for k, v in c.items() if k != "volumeMounts"} for c in pod["containers"]]
+    first = containers[0]
+    if (pod.get("volumes") or []):
+        mount_name = pod["volumes"][0]["name"]
+        first["volumeMounts"] = [{"name": mount_name, "mountPath": "/data"}]
+        volumes = [{"name": mount_name, "emptyDir": {}}]
+    else:
+        volumes = []
+    port = (first.get("ports") or [{}])[0].get("containerPort", 6379)
+    spec: dict[str, Any] = {"automountServiceAccountToken": False, "containers": containers}
+    if volumes:
+        spec["volumes"] = volumes
+    deployment = {
+        "apiVersion": "apps/v1", "kind": "Deployment", "metadata": r.metadata(stand_in, labels),
+        "spec": {"replicas": 1, "selector": {"matchLabels": dict(labels)},
+                 "template": {"metadata": {"labels": dict(labels)}, "spec": spec}},
+    }
+    service = {
+        "apiVersion": "v1", "kind": "Service", "metadata": r.metadata(stand_in, labels),
+        "spec": {"type": "ClusterIP", "selector": dict(labels),
+                 "ports": [{"name": "tcp", "port": port, "targetPort": port}]},
+    }
+    return [deployment, service]
+
+
+def render_shadow(
+    target_after: dict[str, Any],
+    target_before: dict[str, Any],
+    configmaps_after: dict[ObjKey, dict[str, Any]],
+    all_after: dict[ObjKey, dict[str, Any]],
+    fixtest_id: str,
+) -> ShadowBundle:
+    """Build every object the copy needs. Inputs are never modified."""
+    r = _Renderer(all_after, fixtest_id)
+    objects = [r.configmap(cm) for _, cm in sorted(configmaps_after.items())]
+    objects.append(_deployment(r, target_after, target_before))
+    for original, stand_in in STATEFUL_SUBSTITUTES.items():
+        if any(note.startswith(f"{original} ->") for note in r.substitutions):
+            objects.extend(_stand_in(r, original, stand_in))
+    return ShadowBundle(objects=tuple(objects), substitutions=tuple(r.substitutions))

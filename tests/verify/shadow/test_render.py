@@ -1,0 +1,247 @@
+"""Shadow rendering: the copy lives in verdict-shadow, no production Service selects it, it
+talks to real dependencies by FQDN, and stateful dependencies get throwaway stand-ins."""
+
+from __future__ import annotations
+
+import copy
+import json
+
+import pytest
+
+from verify.shadow.manifests import ObjKey, apply_patch, parse_objects, read_tree
+from verify.shadow.render import (
+    COPY_LABEL,
+    SHADOW_NAMESPACE,
+    ShadowRenderError,
+    parse_quantity,
+    render_shadow,
+    selects,
+)
+from verify.shadow.scope import decide
+
+B = "platform/manifests/boutique/"
+CART = B + "cartservice.yaml"
+FRONTEND = B + "frontend.yaml"
+CATALOG = B + "productcatalogservice.yaml"
+FT_ID = "copy-0123456789ab"
+FAULT_WORDS = ("fault", "inject", "chaos", "ground", "heldout", "test", "oom", "break")
+
+
+@pytest.fixture
+def render_for(git_repo, diff_of):
+    """render_for(edits, contract) -> (bundle, before_objects, after_objects)."""
+
+    def run(edits, contract="oom"):
+        files = read_tree(git_repo)
+        before = parse_objects(files)
+        after = parse_objects(apply_patch(files, diff_of(edits)))
+        decision = decide(before, after, contract)
+        assert decision.testable, decision.reason
+        bundle = render_shadow(
+            target_after=after[decision.target],
+            target_before=before[decision.target],
+            configmaps_after={k: after[k] for k in decision.configmaps},
+            all_after=after,
+            fixtest_id=FT_ID,
+        )
+        return bundle, before, after
+
+    return run
+
+
+def _by_kind(bundle, kind, name):
+    matches = [o for o in bundle.objects if o["kind"] == kind and o["metadata"]["name"] == name]
+    assert len(matches) == 1, [(o["kind"], o["metadata"]["name"]) for o in bundle.objects]
+    return matches[0]
+
+
+def _container(dep, name="server"):
+    return next(c for c in dep["spec"]["template"]["spec"]["containers"] if c["name"] == name)
+
+
+def _env(container):
+    return {e["name"]: e for e in container.get("env", [])}
+
+
+def test_deployment_is_renamed_into_the_shadow_namespace_with_one_replica(render_for):
+    bundle, _, _ = render_for({CATALOG: ("memory: 128Mi", "memory: 256Mi")})
+    dep = _by_kind(bundle, "Deployment", "productcatalogservice-shadow")
+    assert dep["metadata"]["namespace"] == SHADOW_NAMESPACE
+    assert dep["spec"]["replicas"] == 1
+    assert all(o["metadata"]["namespace"] == SHADOW_NAMESPACE for o in bundle.objects)
+
+
+def test_labels_are_replaced_on_metadata_selector_and_template(render_for):
+    bundle, _, _ = render_for({CATALOG: ("memory: 128Mi", "memory: 256Mi")})
+    dep = _by_kind(bundle, "Deployment", "productcatalogservice-shadow")
+    expected = {"app": "productcatalogservice-shadow", COPY_LABEL: FT_ID}
+    assert dep["metadata"]["labels"] == expected
+    assert dep["spec"]["selector"]["matchLabels"] == expected
+    assert dep["spec"]["template"]["metadata"]["labels"] == expected
+    assert all(o["metadata"]["labels"][COPY_LABEL] == FT_ID for o in bundle.objects)
+
+
+def test_no_production_service_selects_any_shadow_pod(render_for):
+    bundle, _, after = render_for({CART: ("memory: 128Mi", "memory: 256Mi")})
+    services = [o for k, o in after.items() if k.kind == "Service"]
+    assert services
+    for dep in (o for o in bundle.objects if o["kind"] == "Deployment"):
+        pod_labels = dep["spec"]["template"]["metadata"]["labels"]
+        for svc in services:
+            assert not selects(svc, pod_labels, SHADOW_NAMESPACE)
+            # Even if it lived in boutique, the changed labels would not match.
+            assert not selects(svc, pod_labels, "boutique")
+
+
+def test_selects_matches_only_same_namespace_and_subset():
+    svc = {"metadata": {"namespace": "boutique"}, "spec": {"selector": {"app": "x"}}}
+    assert selects(svc, {"app": "x", "extra": "y"}, "boutique")
+    assert not selects(svc, {"app": "x"}, SHADOW_NAMESPACE)
+    assert not selects(svc, {"app": "y"}, "boutique")
+    assert not selects({"metadata": {}, "spec": {}}, {"app": "x"}, "boutique")
+
+
+def test_patch_is_applied_and_image_and_env_names_kept(render_for):
+    bundle, _, after = render_for({CATALOG: ("memory: 128Mi", "memory: 256Mi")})
+    dep = _by_kind(bundle, "Deployment", "productcatalogservice-shadow")
+    original = _container(after[ObjKey("Deployment", "boutique", "productcatalogservice")])
+    shadow = _container(dep)
+    assert shadow["resources"]["limits"]["memory"] == "256Mi"
+    assert shadow["image"] == original["image"]
+    assert list(_env(shadow)) == list(_env(original))
+    assert shadow["readinessProbe"] == original["readinessProbe"]
+
+
+def test_service_addresses_are_fully_qualified_and_dotted_ones_untouched(render_for):
+    bundle, _, _ = render_for({FRONTEND: ("cpu: 200m", "cpu: 300m")}, "latency")
+    env = _env(_container(_by_kind(bundle, "Deployment", "frontend-shadow")))
+    assert env["CART_SERVICE_ADDR"]["value"] == "cartservice.boutique.svc.cluster.local:7070"
+    assert env["COLLECTOR_SERVICE_ADDR"]["value"] == "otel-collector.monitoring:4317"
+    assert env["PORT"]["value"] == "8080"
+
+
+def test_configmaps_are_copied_with_refs_rewritten_and_values_qualified(render_for):
+    bundle, _, _ = render_for({FRONTEND: ("cpu: 200m", "cpu: 300m")}, "latency")
+    container = _container(_by_kind(bundle, "Deployment", "frontend-shadow"))
+    assert container["envFrom"] == [{"configMapRef": {"name": "frontend-config-shadow"}}]
+    ref = _env(container)["CURRENCY_SERVICE_ADDR"]["valueFrom"]["configMapKeyRef"]
+    assert ref == {"name": "currency-config-shadow", "key": "CURRENCY_SERVICE_ADDR"}
+    cm = _by_kind(bundle, "ConfigMap", "frontend-config-shadow")
+    assert cm["data"]["PRODUCT_CATALOG_SERVICE_ADDR"] == (
+        "productcatalogservice.boutique.svc.cluster.local:3550")
+    currency = _by_kind(bundle, "ConfigMap", "currency-config-shadow")
+    assert currency["data"]["CURRENCY_SERVICE_ADDR"] == (
+        "currencyservice.boutique.svc.cluster.local:7000")
+
+
+def test_patched_configmap_value_is_what_the_copy_gets(render_for):
+    bundle, _, _ = render_for(
+        {CART: ('REDIS_ADDR: "redis-cart:6379"', 'REDIS_ADDR: "redis-cart:6380"')},
+        "configmap_typo")
+    cm = _by_kind(bundle, "ConfigMap", "cartservice-config-shadow")
+    assert cm["data"]["REDIS_ADDR"] == "redis-cart-shadow:6380"
+
+
+def test_cartservice_gets_a_throwaway_redis(render_for):
+    bundle, _, after = render_for({CART: ("memory: 128Mi", "memory: 256Mi")})
+    cm = _by_kind(bundle, "ConfigMap", "cartservice-config-shadow")
+    assert cm["data"]["REDIS_ADDR"] == "redis-cart-shadow:6379"
+    redis = _by_kind(bundle, "Deployment", "redis-cart-shadow")
+    prod_redis = after[ObjKey("Deployment", "boutique", "redis-cart")]
+    assert _container(redis, "redis")["image"] == _container(prod_redis, "redis")["image"]
+    svc = _by_kind(bundle, "Service", "redis-cart-shadow")
+    assert svc["spec"]["selector"] == redis["spec"]["template"]["metadata"]["labels"]
+    assert svc["spec"]["ports"][0]["port"] == 6379
+    volumes = redis["spec"]["template"]["spec"]["volumes"]
+    assert volumes == [{"name": "redis-data", "emptyDir": {}}]
+    assert any("redis-cart" in s and "redis-cart-shadow" in s for s in bundle.substitutions)
+    # No shadow object points at production redis.
+    assert "redis-cart:" not in json.dumps(bundle.objects)
+    assert "redis-cart.boutique" not in json.dumps(bundle.objects)
+
+
+def test_services_without_redis_get_no_redis(render_for):
+    bundle, _, _ = render_for({CATALOG: ("memory: 128Mi", "memory: 256Mi")})
+    assert not any("redis" in o["metadata"]["name"] for o in bundle.objects)
+    assert bundle.substitutions == ()
+
+
+def test_requests_never_exceed_the_original_while_limits_keep_the_patch(render_for):
+    bundle, _, _ = render_for({CATALOG: ("memory: 64Mi\n            limits:\n              cpu: 200m\n"
+                                         "              memory: 128Mi",
+                                         "memory: 512Mi\n            limits:\n              cpu: 200m\n"
+                                         "              memory: 768Mi")})
+    resources = _container(_by_kind(bundle, "Deployment", "productcatalogservice-shadow"))[
+        "resources"]
+    assert resources["requests"]["memory"] == "64Mi"
+    assert resources["limits"]["memory"] == "768Mi"
+
+
+def test_lowered_requests_are_kept(render_for):
+    bundle, _, _ = render_for({CATALOG: ("cpu: 100m", "cpu: 50m")}, "stuck_rollout")
+    resources = _container(_by_kind(bundle, "Deployment", "productcatalogservice-shadow"))[
+        "resources"]
+    assert resources["requests"]["cpu"] == "50m"
+
+
+def test_pod_gets_no_service_account_token_and_no_verdict_annotations(render_for):
+    bundle, _, _ = render_for({FRONTEND: ("cpu: 200m", "cpu: 300m")}, "latency")
+    dep = _by_kind(bundle, "Deployment", "frontend-shadow")
+    pod = dep["spec"]["template"]["spec"]
+    assert "serviceAccountName" not in pod
+    assert pod["automountServiceAccountToken"] is False
+    assert "verdict/config-hash" not in json.dumps(dep)
+    for obj in bundle.objects:
+        meta = obj["metadata"]
+        assert set(meta) <= {"name", "namespace", "labels", "annotations"}
+        assert "status" not in obj
+        assert not any(k.startswith("verdict/") for k in meta.get("annotations", {}))
+
+
+def test_inputs_are_not_mutated(git_repo, diff_of):
+    files = read_tree(git_repo)
+    before = parse_objects(files)
+    after = parse_objects(apply_patch(files, diff_of({CART: ("memory: 128Mi", "memory: 256Mi")})))
+    snapshot = copy.deepcopy(after)
+    decision = decide(before, after, "oom")
+    render_shadow(after[decision.target], before[decision.target],
+                  {k: after[k] for k in decision.configmaps}, after, FT_ID)
+    assert after == snapshot
+
+
+def test_added_labels_and_names_carry_no_fault_words(render_for):
+    bundle, _, _ = render_for({CART: ("memory: 128Mi", "memory: 256Mi")})
+    for obj in bundle.objects:
+        added = [obj["metadata"]["name"], *obj["metadata"]["labels"], *map(
+            str, obj["metadata"]["labels"].values())]
+        for text in added:
+            assert not any(w in text.lower() for w in FAULT_WORDS), text
+
+
+def test_missing_redis_deployment_is_a_render_error(git_repo, diff_of):
+    files = read_tree(git_repo)
+    before = parse_objects(files)
+    after = parse_objects(apply_patch(files, diff_of({CART: ("memory: 128Mi", "memory: 256Mi")})))
+    redis = ObjKey("Deployment", "boutique", "redis-cart")
+    del before[redis], after[redis]
+    decision = decide(before, after, "oom")
+    assert decision.testable, decision.reason
+    with pytest.raises(ShadowRenderError, match="redis-cart"):
+        render_shadow(after[decision.target], before[decision.target],
+                      {k: after[k] for k in decision.configmaps}, after, FT_ID)
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [("100m", "0.1"), ("1", "1"), ("0.5", "0.5"), ("64Mi", str(64 * 2**20)),
+     ("1Gi", str(2**30)), ("128M", str(128 * 10**6)), ("2k", "2000")],
+)
+def test_parse_quantity(text, value):
+    from decimal import Decimal
+
+    assert parse_quantity(text) == Decimal(value)
+
+
+def test_parse_quantity_rejects_garbage():
+    with pytest.raises(ShadowRenderError):
+        parse_quantity("lots")
