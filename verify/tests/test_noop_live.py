@@ -44,27 +44,29 @@ def test_noop_after_injection(family: str, kind_cluster: None) -> None:
     from verify import run, write_snapshot
 
     incident_id = new_id("inc")
-    write_snapshot(config.run_dir(incident_id) / "snapshot.json")
-    rec = faults.inject(VARIANTS[family])
+    contract = family  # contract ids are the family names (verify/contracts.yaml)
+    line: dict = {"family": family, "contract": contract, "incident_id": incident_id}
     try:
-        gt = faults.resolved_ground_truth(rec.run_id)
-        targets = tuple(c.resource for c in gt.root_causes if "/" in c.resource)
-        contract = family  # contract ids are the family names (verify/contracts.yaml)
-        result = run(contract, incident_id, targets)
+        write_snapshot(config.run_dir(incident_id) / "snapshot.json")
+        rec = faults.inject(VARIANTS[family])
+        try:
+            gt = faults.resolved_ground_truth(rec.run_id)
+            targets = tuple(c.resource for c in gt.root_causes if "/" in c.resource)
+            result = run(contract, incident_id, targets)
+        finally:
+            faults.clear(rec.run_id)
+        line |= {
+            "pass": result.passed,
+            "failed_checks": result.failed_checks,
+            "reason": result.reason,
+        }
+    except Exception as exc:
+        line["error"] = f"{type(exc).__name__}: {exc}"[:2000]
+        raise
     finally:
-        faults.clear(rec.run_id)
-
-    line = {
-        "at": datetime.now(UTC).isoformat(timespec="seconds"),
-        "family": family,
-        "contract": contract,
-        "incident_id": incident_id,
-        "pass": result.passed,
-        "failed_checks": result.failed_checks,
-        "reason": result.reason,
-    }
-    with (config.runs_dir() / "noop-live.jsonl").open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(line) + "\n")
+        line["at"] = datetime.now(UTC).isoformat(timespec="seconds")
+        with (config.runs_dir() / "noop-live.jsonl").open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(line) + "\n")
 
     if family in NOOP_SHOULD_PASS:
         assert result.passed, f"{family}: doing nothing should pass: {result.reason}"
