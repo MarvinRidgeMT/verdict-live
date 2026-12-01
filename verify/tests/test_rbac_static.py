@@ -120,3 +120,14 @@ def test_docs_table_matches_the_matrix():
 
     doc = (REPO_ROOT / "docs/platform/rbac.md").read_text(encoding="utf-8")
     assert markdown() in doc, "regenerate the table: python -m verify.rbac_matrix"
+
+
+def test_guardrails_guard_request_subresource_with_has():
+    """request.subResource is absent (not "") for the main resource; reading it bare makes
+    every validation error out, which denies with 422 instead of 403 and lets fixes through
+    only by accident of CEL error absorption (found live, 2026-12-01)."""
+    for policy in (o for o in OBJECTS if o["kind"] == "ValidatingAdmissionPolicy"):
+        for var in policy["spec"].get("variables", []):
+            expr = var["expression"]
+            if "request.subResource" in expr:
+                assert "has(request.subResource)" in expr, (policy["metadata"]["name"], expr)

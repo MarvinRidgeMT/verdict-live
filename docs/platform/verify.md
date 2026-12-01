@@ -190,17 +190,23 @@ and otherwise uses an identical copy, checked equal on all 49 real manifest docu
 
 ## Live status
 
-Checked read-only against the running cluster on 2026-12-01 (no cluster changes):
+Against the running cluster on 2026-12-01:
 
-- `verify run --contract baseline_health --window 0` passes all 10 checks; one poll of the
-  whole contract takes about **2.8 s** (well inside the 10 s poll interval), including the
-  real server-side drift diff (27 objects match Git HEAD) and a real add-to-cart.
+- **RBAC (live, `make test-rbac-live`): 78 passed.** The can-i matrix for all four accounts;
+  real delete / create / exec / secret-read attempts as the patcher and the baseline each
+  fail with 403 **and** appear in the audit log with the account's username and 403;
+  every guardrail edit is denied (403) for both accounts, including the `scale`
+  subresource at 0 and 50; privileged/hostPath pods are rejected in `verdict-shadow`; a
+  real fix (memory limit) is admitted; admin is unaffected. The live run caught one bug
+  the offline tests couldn't (`request.subResource` is absent, not empty), now fixed and
+  pinned by a static test.
+- **`verify run --contract baseline_health --window 0`** (read-only) passes all 10
+  checks; one poll of the whole contract takes about **2.5–2.8 s**, inside the 10 s
+  interval, including the real server-side drift diff (27 objects match what `make sync`
+  applies) and a real add-to-cart.
 - Healthy values seen: server-span error ratio 0 everywhere; p95 frontend 38 ms,
   checkoutservice 113 ms, others 2–4 ms; memory working set 13–85 % of the limit
   (adservice's JVM is the highest at 85 %, under the 0.92 `memory_headroom` threshold).
-- The RBAC and guardrail manifests pass a server-side dry run (the API server accepts the
-  CEL).
 
-Still to run (they change the cluster, so they wait for P1's go-ahead): applying RBAC and
-the live matrix/403/audit test, live no-op runs per family, measured verify durations after
-a fix, and the Part E scenarios recorded into `docs/examples/`.
+Still to run (needs P2's injector merged with P1's sync): live no-op runs per family,
+measured verify durations after a fix, and the Part E scenarios into `docs/examples/`.

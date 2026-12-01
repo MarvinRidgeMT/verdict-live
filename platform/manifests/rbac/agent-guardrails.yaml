@@ -29,10 +29,11 @@ spec:
           'system:serviceaccount:boutique:verdict-patcher',
           'system:serviceaccount:boutique:baseline-patcher']
   variables:
+    # request.subResource is absent (not "") for the main resource: guard with has().
     - name: isDeployment
-      expression: "request.subResource == ''"
+      expression: "!has(request.subResource) || request.subResource == ''"
     - name: isScale
-      expression: "request.subResource == 'scale'"
+      expression: "has(request.subResource) && request.subResource == 'scale'"
     # A Scale object omits spec.replicas when it is 0; a Deployment defaults it to 1.
     - name: newReplicas
       expression: >-
