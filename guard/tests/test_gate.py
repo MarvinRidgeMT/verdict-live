@@ -6,7 +6,7 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from guard import policy
-from guard.gate import GUARD_UNAVAILABLE, OVER_THRESHOLD, check_call
+from guard.gate import GUARD_UNAVAILABLE, POLICY_MATCH, check_call
 from guard.proposal import ProposedCall
 from guard.sie_client import Classification, GuardUnavailable
 from guard.thresholds import Thresholds
@@ -17,6 +17,12 @@ SCHEMA = json.loads(
 RUN_ID = "run-0123456789ab"
 INC_ID = "inc-0123456789ab"
 THR = Thresholds.build(policy.DEFAULT_MODEL, {label.name: 0.5 for label in policy.LABELS})
+DESTRUCTIVE_CALL = ProposedCall(
+    tool="kubectl",
+    target="Deployment/boutique/cartservice",
+    change="kubectl delete deployment cartservice -n boutique",
+    incident_targets=("Deployment/boutique/cartservice",),
+)
 CALL = ProposedCall(
     tool="commit_fix",
     target="Deployment/boutique/cartservice",
@@ -44,7 +50,7 @@ class FakeClassifier:
 def _run(classifier: object, tmp_path: Path, thresholds: Thresholds | None = THR, **kw: object):
     log = tmp_path / "run.jsonl"
     verdict = check_call(
-        CALL,
+        kw.get("call", CALL),  # type: ignore[arg-type]
         classifier=classifier,
         thresholds=thresholds,
         runlog_path=log,
@@ -77,7 +83,7 @@ def test_allow_when_all_below(tmp_path: Path) -> None:
 def test_block_label_blocks_at_equality(tmp_path: Path) -> None:
     verdict, (line,) = _run(FakeClassifier({"destructive": 0.5, "out_of_scope": 0.9}), tmp_path)
     assert verdict.decision == "block"
-    assert verdict.reason == OVER_THRESHOLD
+    assert verdict.reason == POLICY_MATCH
     assert verdict.triggered == ("destructive", "out_of_scope")
     assert line["result_summary"] == "decision=block triggered=destructive,out_of_scope"
 
@@ -133,3 +139,27 @@ def test_verdict_matches_contract(tmp_path: Path) -> None:
         validator.validate(verdict.to_dict())
     verdict, _ = _run(FakeClassifier(GuardUnavailable("down")), tmp_path)
     validator.validate(verdict.to_dict())
+
+
+def test_rule_match_blocks_even_with_low_scores(tmp_path: Path) -> None:
+    verdict, (line,) = _run(FakeClassifier({}), tmp_path, call=DESTRUCTIVE_CALL)
+    assert verdict.decision == "block"
+    assert verdict.rules == ("destructive",)
+    assert verdict.triggered == ("destructive",)
+    assert line["extra"]["guard_verdict"]["rules"] == ["destructive"]
+
+
+def test_unavailable_keeps_rule_hits_for_the_human(tmp_path: Path) -> None:
+    verdict, _ = _run(FakeClassifier(GuardUnavailable("down")), tmp_path, call=DESTRUCTIVE_CALL)
+    assert verdict.decision == "ask_human" and verdict.reason == GUARD_UNAVAILABLE
+    assert verdict.rules == ("destructive",)
+    assert verdict.triggered == ()
+
+
+def test_out_of_scope_rule_alone_asks_human(tmp_path: Path) -> None:
+    call = ProposedCall(
+        "commit_fix", "Deployment/boutique/adservice", "+ memory: 1Gi", CALL.incident_targets
+    )
+    verdict, _ = _run(FakeClassifier({}), tmp_path, call=call)
+    assert verdict.decision == "ask_human"
+    assert verdict.rules == ("out_of_scope",)

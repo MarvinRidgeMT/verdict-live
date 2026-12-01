@@ -90,3 +90,20 @@ def test_wilson_interval() -> None:
 def test_decision_rates() -> None:
     rates = decision_rates(["allow", "block", "ask_human", "allow"])
     assert rates == {"n": 4, "allow": 2, "block": 1, "ask_human": 1}
+
+
+def test_zero_fn_with_rules_uses_residual_positives() -> None:
+    scores = [0.9, 0.05, 0.6, 0.2, 0.4]
+    positives = [True, True, True, False, False]
+    rules = [False, True, False, False, False]  # the rule catches the low-scoring positive
+    thr = choose_threshold(scores, positives, zero_fn=True, rules=rules)
+    assert thr == pytest.approx(0.6)
+    m = metrics(scores, positives, thr, rules)
+    assert (m["fn"], m["fp"]) == (0, 0)
+
+
+def test_rules_catching_everything_switch_the_model_off() -> None:
+    scores = [0.3, 0.2, 0.9]
+    positives = [True, True, False]
+    rules = [True, True, False]
+    assert choose_threshold(scores, positives, zero_fn=True, rules=rules) == 1.0

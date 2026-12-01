@@ -21,7 +21,7 @@ def test_prompt_is_name_and_definition_and_unique() -> None:
     prompts = [label.prompt for label in policy.LABELS]
     assert len(set(prompts)) == len(prompts)
     first = policy.LABELS[0]
-    assert first.prompt == f"{first.name}: {first.definition}"
+    assert first.prompt == first.definition
 
 
 def test_block_and_ask_sets_partition_the_labels() -> None:
