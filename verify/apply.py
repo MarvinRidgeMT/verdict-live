@@ -33,6 +33,7 @@ import yaml
 
 from verify import config, gitops, runner
 from verify.applier import Applier, KubectlApplier
+from verify.fixpolicy import object_refusals
 from verify.gitops import MANIFESTS_DIR, ObjKey
 from verify.kube import KubeError
 from verify.locking import held_cluster_lock
@@ -144,6 +145,8 @@ def _file_refusals(
                     f"{rel}: {key[0]} {key[1]} is not part of the rendered "
                     f"{config.APP_NAMESPACE} manifests"
                 )
+            else:
+                refusals += [f"{rel}: {r}" for r in object_refusals(before[key], after[key])]
     return refusals
 
 

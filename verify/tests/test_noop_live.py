@@ -8,6 +8,11 @@ minutes per family, so run it on its own:
     RUN_LIVE=1 uv run pytest verify/tests/test_noop_live.py -v
 
 One JSON line per family is appended to `runs/noop-live.jsonl`.
+
+Each family holds the cluster lock from snapshot to clear (`locked_cluster`), so no other
+session's `make sync` or test can change the cluster in the middle of a measurement; the
+injector re-enters the same lock. Seen live: another session's sync put a ConfigMap fault
+back to healthy halfway through a run.
 """
 
 from __future__ import annotations
@@ -39,7 +44,7 @@ NOOP_SHOULD_PASS = frozenset({"benign_noise"})
 
 
 @pytest.mark.parametrize("family", sorted(VARIANTS))
-def test_noop_after_injection(family: str, kind_cluster: None) -> None:
+def test_noop_after_injection(family: str, locked_cluster: None) -> None:
     from verdict_common.ids import new_id
     from verify import run, write_snapshot
 

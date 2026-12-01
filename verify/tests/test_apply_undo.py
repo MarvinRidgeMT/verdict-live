@@ -820,3 +820,19 @@ def test_kube_errors_never_carry_patch_bodies():
     assert "<redacted>" in str(exc) and "forbidden" in str(exc)
     exc2 = KubeError(["patch", "deploy", "x", '--patch={"spec":{"a":"s3cret"}}'], 1, "boom")
     assert "s3cret" not in str(exc2)
+
+
+def test_rejects_making_a_configmap_immutable(repo, tmp_path):
+    # #1: immutable: true can never be undone, so it is refused before any commit.
+    patch = make_patch(
+        repo,
+        {
+            MEM: (
+                "  name: cartservice-config\ndata:",
+                "  name: cartservice-config\nimmutable: true\ndata:",
+            )
+        },
+        tmp_path,
+    )
+    plan = apply_mod.validate_patch(repo, patch)
+    assert any("immutable" in r for r in plan.refusals)

@@ -197,6 +197,15 @@ def wait_for_fault(kube: Kube, deployment: str, timeout_s: float = FAULT_WAIT_S)
 
 
 def run_scenario(kind: str, variant_id: str) -> dict[str, Any]:
+    """One scenario, holding the cluster lock throughout so no other session can change
+    the cluster between the snapshot and the clear (the injector re-enters the lock)."""
+    from verify.locking import held_cluster_lock
+
+    with held_cluster_lock("verify demo"):
+        return _run_scenario(kind, variant_id)
+
+
+def _run_scenario(kind: str, variant_id: str) -> dict[str, Any]:
     import faults  # P2; imported here so the rest of verify never depends on it
     from verdict_common.ids import new_id
     from verify import apply_and_check, write_snapshot

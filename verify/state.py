@@ -20,7 +20,7 @@ NOISY_ANNOTATIONS = frozenset(
         "kubectl.kubernetes.io/last-applied-configuration",
     }
 )
-STATE_FIELDS = ("spec", "data", "binaryData")
+STATE_FIELDS = ("spec", "data", "binaryData", "immutable")
 
 
 def key_str(key: ObjKey) -> str:
