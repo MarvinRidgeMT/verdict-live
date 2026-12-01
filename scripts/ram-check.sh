@@ -2,9 +2,12 @@
 # Report the machine's capacity for the verdict cluster and record it in
 # docs/platform/ram.md (between the ram-check markers; the rest of the file is kept).
 # Exit 1 if a required tool is missing (prints the install command), exit 3 if
-# Docker has under 6 GB of memory.
+# Docker has under 6 GB of memory. --no-write checks without touching ram.md
+# (cluster-up uses it so the docs stay clean).
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
+write_doc=1
+[[ "${1:-}" == "--no-write" ]] && write_doc=0
 
 MIN_DOCKER_BYTES=$((6 * 1024 * 1024 * 1024))
 OUT="$ROOT/docs/platform/ram.md"
@@ -72,6 +75,7 @@ EOF
 )
 echo "$report"
 
+if [[ $write_doc -eq 1 ]]; then
 mkdir -p "$(dirname "$OUT")"
 [[ -f "$OUT" ]] || printf '# RAM budget\n\n## Machine (ram-check)\n<!-- ram-check:begin -->\n<!-- ram-check:end -->\n' >"$OUT"
 python3 - "$OUT" "$report" <<'PY'
@@ -82,6 +86,7 @@ block = f"<!-- ram-check:begin -->\n{report}\n<!-- ram-check:end -->"
 text = re.sub(r"<!-- ram-check:begin -->.*?<!-- ram-check:end -->", lambda _: block, text, flags=re.S)
 open(path, "w").write(text)
 PY
+fi
 
 if (( dmem < MIN_DOCKER_BYTES )); then
   echo "${RED}STOP:${RESET} Docker has $(gib "$dmem"), under the 6 GiB minimum." >&2

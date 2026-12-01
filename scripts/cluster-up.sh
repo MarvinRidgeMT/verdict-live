@@ -11,7 +11,7 @@ step() { log "== $* ($(( $(date +%s) - t0 ))s)"; }
 
 step "ram-check"
 "$ROOT/scripts/install-tools.sh" >/dev/null
-"$ROOT/scripts/ram-check.sh" >/dev/null || die "ram-check failed (run: make ram-check)"
+"$ROOT/scripts/ram-check.sh" --no-write >/dev/null || die "ram-check failed (run: make ram-check)"
 
 step "python env"
 command -v uv >/dev/null && (cd "$ROOT" && uv sync -q) || log "uv not found; using system python3"

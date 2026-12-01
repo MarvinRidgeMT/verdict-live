@@ -5,7 +5,7 @@ LOCK := scripts/with-cluster-lock
 N ?= 20
 
 .PHONY: cluster-up cluster-down sync sync-prune status ram-check mem urls audit-tail \
-        monitoring render-monitoring tools netpol-test echo-receiver kubeconfigs
+        monitoring render-monitoring tools netpol-test echo-receiver kubeconfigs measure
 
 cluster-up: ## Create the kind cluster and install the whole stack (idempotent, unattended)
 	scripts/cluster-up.sh
@@ -51,3 +51,6 @@ echo-receiver: ## Run the placeholder alert webhook receiver on :9095
 
 kubeconfigs: ## Write kubeconfigs for verdict-reader, verdict-patcher, baseline-patcher
 	@echo "TODO (P3)"
+
+measure: ## Sample node memory and healthy p95 for MINUTES (default 10)
+	scripts/measure.sh $(or $(MINUTES),10)
