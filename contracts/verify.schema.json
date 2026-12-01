@@ -21,7 +21,7 @@
       "const": "0.1"
     },
     "incident_id": {
-      "$ref": "#/$defs/opaque_id"
+      "$ref": "#/$defs/incident_id"
     },
     "contract": {
       "description": "Name of the verify contract applied, e.g. pod_stable_and_slo.",
@@ -131,9 +131,9 @@
     }
   ],
   "$defs": {
-    "opaque_id": {
+    "incident_id": {
       "type": "string",
-      "pattern": "^[a-z][a-z0-9]{1,7}-[0-9a-f]{12}$"
+      "pattern": "^inc-[0-9a-f]{12}$"
     }
   }
 }

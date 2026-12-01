@@ -81,3 +81,22 @@ def test_verify_pass_must_agree_with_checks(
 ) -> None:
     validator = Draft202012Validator(_load(CONTRACTS / "verify.schema.json"))
     assert validator.is_valid(_verify_with(passed, check_results)) is valid
+
+
+@pytest.mark.parametrize(
+    ("schema", "path", "wrong_id"),
+    [
+        ("incident", ["incident_id"], "run-0123456789ab"),
+        ("verify", ["incident_id"], "ev-0123456789ab"),
+        ("verdict", ["incident_id"], "ev-0123456789ab"),
+        ("verdict", ["claims", 0, "evidence_ids", 0], "inc-0123456789ab"),
+        ("runlog", ["evidence_id"], "run-0123456789ab"),
+    ],
+)
+def test_ids_must_carry_the_prefix_for_their_field(schema: str, path: list, wrong_id: str) -> None:
+    document = _load(CONTRACTS / "examples" / f"{schema}.example.json")
+    target = document
+    for key in path[:-1]:
+        target = target[key]
+    target[path[-1]] = wrong_id
+    assert not Draft202012Validator(_load(CONTRACTS / f"{schema}.schema.json")).is_valid(document)
