@@ -61,15 +61,23 @@ class Row:
 MATRIX: tuple[Row, ...] = (
     # reads
     Row("get", "pods", allowed=READ, why="evidence"),
-    Row("list", "pods", namespace="kube-system", allowed=READ, why="reads are cluster-wide"),
+    Row("list", "pods", namespace="kube-system", why="reads stay in the app namespace"),
     Row("get", "pods", subresource="log", allowed=READ, why="logs as evidence"),
-    Row("list", "events", namespace="monitoring", allowed=READ),
+    Row("list", "events", namespace="monitoring"),
+    Row(
+        "get",
+        "configmaps",
+        namespace="kube-system",
+        why="ConfigMaps elsewhere may hold credentials",
+    ),
+    Row("get", "pods", namespace="monitoring", subresource="log", why="logs elsewhere too"),
+    Row("list", "namespaces", namespace=None, allowed=READ),
     Row("list", "nodes", namespace=None, allowed=READ, why="node pressure"),
     Row("list", "endpointslices", "discovery.k8s.io", allowed=READ),
     Row("list", "deployments", "apps", allowed=READ),
     Row("list", "networkpolicies", "networking.k8s.io", allowed=READ),
     Row("list", "configmaps", allowed=READ),
-    Row("get", "pods", namespace="verdict-shadow", allowed=READ | SHADOW),
+    Row("get", "pods", namespace="verdict-shadow", allowed=SHADOW),
     # never
     Row("get", "secrets", why="no secrets, ever"),
     Row("list", "secrets", namespace="kube-system"),

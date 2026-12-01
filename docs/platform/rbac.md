@@ -28,15 +28,18 @@ and live against the API server through each account's own kubeconfig
 | verb | resource | namespace | reader | patcher | baseline | shadow | note |
 |---|---|---|---|---|---|---|---|
 | get | `pods` | boutique | ✅ | ✅ | ✅ | ❌ | evidence |
-| list | `pods` | kube-system | ✅ | ✅ | ✅ | ❌ | reads are cluster-wide |
+| list | `pods` | kube-system | ❌ | ❌ | ❌ | ❌ | reads stay in the app namespace |
 | get | `pods/log` | boutique | ✅ | ✅ | ✅ | ❌ | logs as evidence |
-| list | `events` | monitoring | ✅ | ✅ | ✅ | ❌ |  |
+| list | `events` | monitoring | ❌ | ❌ | ❌ | ❌ |  |
+| get | `configmaps` | kube-system | ❌ | ❌ | ❌ | ❌ | ConfigMaps elsewhere may hold credentials |
+| get | `pods/log` | monitoring | ❌ | ❌ | ❌ | ❌ | logs elsewhere too |
+| list | `namespaces` | (cluster) | ✅ | ✅ | ✅ | ❌ |  |
 | list | `nodes` | (cluster) | ✅ | ✅ | ✅ | ❌ | node pressure |
 | list | `endpointslices.discovery.k8s.io` | boutique | ✅ | ✅ | ✅ | ❌ |  |
 | list | `deployments.apps` | boutique | ✅ | ✅ | ✅ | ❌ |  |
 | list | `networkpolicies.networking.k8s.io` | boutique | ✅ | ✅ | ✅ | ❌ |  |
 | list | `configmaps` | boutique | ✅ | ✅ | ✅ | ❌ |  |
-| get | `pods` | verdict-shadow | ✅ | ✅ | ✅ | ✅ |  |
+| get | `pods` | verdict-shadow | ❌ | ❌ | ❌ | ✅ |  |
 | get | `secrets` | boutique | ❌ | ❌ | ❌ | ❌ | no secrets, ever |
 | list | `secrets` | kube-system | ❌ | ❌ | ❌ | ❌ |  |
 | get | `secrets` | verdict-shadow | ❌ | ❌ | ❌ | ❌ |  |
@@ -71,8 +74,9 @@ and live against the API server through each account's own kubeconfig
 | create | `services` | verdict-shadow | ❌ | ❌ | ❌ | ✅ |  |
 
 In short: reads (get/list/watch) of pods, pods/log, events, services, endpoints,
-endpointslices, deployments, replicasets, statefulsets, configmaps, networkpolicies, nodes
-and namespaces cluster-wide; **no secrets, no exec/attach/portforward/proxy**. The patchers
+endpointslices, deployments, replicasets, statefulsets, configmaps and networkpolicies **in
+`boutique` only** (logs and ConfigMaps elsewhere may hold credentials), plus nodes and
+namespaces, which are cluster-scoped; **no secrets, no exec/attach/portforward/proxy**. The patchers
 add `patch`/`update` on deployments, configmaps, services and networkpolicies and `patch` on
 `deployments/scale`, **in `boutique` only**. Nobody here can create, delete,
 deletecollection, escalate, bind, impersonate, mint tokens, or touch `monitoring`,
