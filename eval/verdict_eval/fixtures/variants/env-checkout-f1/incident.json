@@ -1,0 +1,106 @@
+{
+ "schema_version": "0.1",
+ "incident_id": "inc-placeholder",
+ "created_at": "2026-11-24T10:05:00.000Z",
+ "window": {
+  "start": "2026-11-24T09:58:00.000Z",
+  "end": "2026-11-24T10:05:00.000Z"
+ },
+ "alerts": [
+  {
+   "name": "PodCrashLooping",
+   "severity": "critical",
+   "status": "firing",
+   "starts_at": "2026-11-24T10:03:00.000Z",
+   "ends_at": null,
+   "labels": {
+    "alertname": "PodCrashLooping",
+    "namespace": "boutique",
+    "service": "checkoutservice"
+   },
+   "annotations": {
+    "summary": "PodCrashLooping on checkoutservice"
+   },
+   "fingerprint": "fp0000"
+  }
+ ],
+ "pods": [
+  {
+   "namespace": "boutique",
+   "name": "checkoutservice-7d9f8c-abcde",
+   "owner": {
+    "kind": "Deployment",
+    "name": "checkoutservice"
+   },
+   "phase": "Running",
+   "node": "verdict-control-plane",
+   "conditions": [
+    {
+     "type": "Ready",
+     "status": "False",
+     "reason": null,
+     "message": null
+    }
+   ],
+   "containers": [
+    {
+     "name": "server",
+     "image": "checkoutservice:v0.10.2",
+     "ready": false,
+     "restart_count": 6,
+     "state": {},
+     "last_state": {
+      "terminated": {
+       "reason": "Error",
+       "exitCode": 1
+      }
+     },
+     "resources": {
+      "requests": {},
+      "limits": {}
+     }
+    }
+   ]
+  }
+ ],
+ "events": [
+  {
+   "ts": "2026-11-24T10:02:30Z",
+   "type": "Warning",
+   "reason": "BackOff",
+   "object": {
+    "kind": "Pod",
+    "name": "checkoutservice-7d9f8c-abcde",
+    "namespace": "boutique"
+   },
+   "message": "Back-off restarting failed container server",
+   "count": 3
+  }
+ ],
+ "log_pointers": [
+  {
+   "namespace": "boutique",
+   "pod": "checkoutservice-7d9f8c-abcde",
+   "container": "server",
+   "since": "2026-11-24T09:58:00.000Z",
+   "until": "2026-11-24T10:05:00.000Z",
+   "previous": true
+  }
+ ],
+ "trace_pointers": [],
+ "recent_commits": [
+  {
+   "sha": "4f1c2a9",
+   "ts": "2026-11-24T09:40:00Z",
+   "author": "Priya N.",
+   "message": "bump frontend replicas for weekend traffic",
+   "files": [
+    "platform/manifests/boutique/frontend.yaml"
+   ]
+  }
+ ],
+ "cluster": {
+  "context": "kind-verdict",
+  "manifests_head": "4f1c2a9"
+ }
+}

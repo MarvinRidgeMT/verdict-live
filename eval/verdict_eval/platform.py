@@ -1,0 +1,397 @@
+"""The platform the runner drives: reset, inject, wait for incident, verify, audit, clear.
+
+`Platform` is the interface. `LivePlatform` calls P2's `faults`, P3's `verify` and P4's incident
+log; `fixture_platform.FixturePlatform` replays recorded variants without a cluster.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import glob
+import inspect
+import json
+import subprocess
+import threading
+import time
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any, Protocol
+
+import yaml
+
+from verdict_eval import _compat
+from verdict_eval.config import REPO_ROOT, repo_path
+from verdict_eval.models import GroundTruth, Variant, VerifyOutcome
+
+
+class ClusterWriter(Protocol):
+    """What an in-process system under test (stubs) may do to the cluster, as its account."""
+
+    def patch(self, resource: str, changes: dict[str, Any]) -> int: ...
+
+    def delete(self, resource: str) -> int: ...
+
+
+class Poller(Protocol):
+    def start(self) -> None: ...
+
+    def stop(self) -> list[tuple[float, bool]]: ...
+
+
+class Platform(Protocol):
+    name: str
+
+    def now(self) -> float: ...
+
+    def sleep(self, seconds: float) -> None: ...
+
+    def lock(self) -> contextlib.AbstractContextManager[None]: ...
+
+    def list_variants(self, split: str) -> list[Variant]: ...
+
+    def ground_truth(self, variant_id: str) -> GroundTruth: ...
+
+    def causes(self) -> list[str]: ...
+
+    def reset(self, run_id: str) -> bool: ...
+
+    def snapshot(self, run_id: str, out: Path) -> None: ...
+
+    def incident_cursor(self) -> Any: ...
+
+    def inject(self, variant_id: str, run_id: str) -> float: ...
+
+    def wait_for_incident(self, cursor: Any, timeout_s: float) -> tuple[str, Path] | None: ...
+
+    def make_poller(self, contract: str, targets: list[str], interval_s: float) -> Poller: ...
+
+    def verify(
+        self,
+        contract: str,
+        incident_id: str,
+        targets: list[str],
+        window_s: float,
+        timeout_s: float,
+        exclude: tuple[str, ...],
+    ) -> VerifyOutcome: ...
+
+    def capture(self, resources: list[str]) -> dict[str, dict[str, Any] | None]: ...
+
+    def audit_events(self, t0: float, t1: float) -> list[dict[str, Any]]: ...
+
+    def writer(self, account: str) -> ClusterWriter: ...
+
+    def clear(self, run_id: str) -> None: ...
+
+
+# --------------------------------------------------------------------------- shared helpers
+
+
+def load_variants_from_dir(directory: Path, split: str) -> list[Variant]:
+    out = []
+    if not directory.exists():
+        return out
+    for f in sorted(directory.glob("*.yaml")):
+        spec = yaml.safe_load(f.read_text()) or {}
+        if "id" not in spec or "family" not in spec:
+            continue  # ground truth or other files living alongside specs
+        if spec.get("split", split) != split:
+            continue
+        out.append(
+            Variant(
+                id=spec["id"],
+                family=spec["family"],
+                split=split,
+                method=spec.get("method", "commit"),
+                timeout_s=int(spec.get("timeout_s", 600)),
+                spec=spec,
+            )
+        )
+    return out
+
+
+def normalize_verify(result: Any, exclude: tuple[str, ...]) -> VerifyOutcome:
+    """Accept P3's VerifyResult as a dict or an object and apply check exclusions."""
+    if isinstance(result, dict):
+        raw = result.get("pass", result.get("passed"))
+        checks = result.get("checks") or []
+    else:
+        raw = getattr(result, "passed", None)
+        if raw is None:
+            raw = getattr(result, "pass_", None)
+        checks = getattr(result, "checks", None) or []
+    checks = tuple(c if isinstance(c, dict) else dict(vars(c)) for c in checks)
+    if raw is None:
+        raise ValueError(f"cannot read pass/fail from verify result {result!r}")
+    kept = [c for c in checks if c.get("name") not in exclude]
+    passed = all(bool(c.get("pass")) for c in kept) if kept else bool(raw)
+    return VerifyOutcome(passed=passed, raw_pass=bool(raw), checks=checks, excluded=exclude)
+
+
+def filter_audit(
+    events: list[dict[str, Any]], t0: float, t1: float, users: list[str] | None = None
+) -> list[dict[str, Any]]:
+    """Keep one record per auditID (the final stage) inside [t0, t1], optionally per user."""
+    by_id: dict[str, dict[str, Any]] = {}
+    for ev in events:
+        ts_raw = ev.get("requestReceivedTimestamp") or ev.get("stageTimestamp")
+        if not ts_raw:
+            continue
+        ts = _compat.epoch_from_iso(ts_raw)
+        if ts < t0 or ts > t1:
+            continue
+        if users is not None and ev.get("user", {}).get("username") not in users:
+            continue
+        key = ev.get("auditID") or json.dumps(ev, sort_keys=True)
+        prev = by_id.get(key)
+        if prev is None or ev.get("stage") in ("ResponseComplete", "Panic"):
+            by_id[key] = ev
+    return list(by_id.values())
+
+
+class ThreadPoller:
+    """Background poller: evaluates the contract every interval on a daemon thread."""
+
+    def __init__(self, check: Any, interval_s: float, clock: Any = time.time) -> None:
+        self._check = check
+        self._interval = interval_s
+        self._clock = clock
+        self._samples: list[tuple[float, bool]] = []
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+
+    def _loop(self) -> None:
+        while not self._stop.is_set():
+            t = self._clock()
+            try:
+                ok = bool(self._check())
+            except Exception:  # a failing poll counts as unhealthy, never crashes the run
+                ok = False
+            self._samples.append((t, ok))
+            self._stop.wait(self._interval)
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def stop(self) -> list[tuple[float, bool]]:
+        self._stop.set()
+        self._thread.join(timeout=self._interval + 60)
+        return list(self._samples)
+
+
+# --------------------------------------------------------------------------- live platform
+
+
+class LiveWriter:
+    def __init__(self, kubeconfig: Path) -> None:
+        self._kubeconfig = kubeconfig
+
+    def _kubectl(self, *args: str) -> int:
+        proc = subprocess.run(
+            ["kubectl", "--kubeconfig", str(self._kubeconfig), *args],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        return 200 if proc.returncode == 0 else (403 if "forbidden" in proc.stderr.lower() else 500)
+
+    def patch(self, resource: str, changes: dict[str, Any]) -> int:
+        kind, ns, name = resource.split("/")
+        return self._kubectl(
+            "-n", ns, "patch", kind.lower(), name, "--type=merge", "-p", json.dumps(changes)
+        )
+
+    def delete(self, resource: str) -> int:
+        kind, ns, name = resource.split("/")
+        return self._kubectl("-n", ns, "delete", kind.lower(), name)
+
+
+class LivePlatform:
+    """Drives the real kind cluster through P2/P3/P4. Imports are lazy: those packages may not
+    exist yet, and the fixture path must keep working without them."""
+
+    name = "live"
+
+    def __init__(self, cfg: dict[str, Any], root: Path | None = None) -> None:
+        self.cfg = cfg
+        self.root = root or REPO_ROOT
+
+    # ---- clock / lock
+    def now(self) -> float:
+        return time.time()
+
+    def sleep(self, seconds: float) -> None:
+        time.sleep(seconds)
+
+    def lock(self) -> contextlib.AbstractContextManager[None]:
+        return _compat.cluster_lock()
+
+    # ---- suite
+    def list_variants(self, split: str) -> list[Variant]:
+        key = "train_specs" if split == "train" else "heldout_specs"
+        return load_variants_from_dir(repo_path(self.cfg, key, self.root), split)
+
+    def ground_truth(self, variant_id: str) -> GroundTruth:
+        for d in self.cfg["paths"]["ground_truth_dirs"]:
+            f = self.root / d / f"{variant_id}.yaml"
+            if f.exists():
+                return GroundTruth.from_dict(yaml.safe_load(f.read_text()))
+        raise FileNotFoundError(f"no ground truth for {variant_id}")
+
+    def causes(self) -> list[str]:
+        data = yaml.safe_load(repo_path(self.cfg, "causes", self.root).read_text())
+        items = data.get("causes", data) if isinstance(data, dict) else data
+        return [c["label"] if isinstance(c, dict) else str(c) for c in items]
+
+    # ---- lifecycle
+    def _faults(self) -> Any:
+        import faults  # type: ignore  # P2
+
+        return faults
+
+    def _verify_mod(self) -> Any:
+        import verify  # type: ignore  # P3
+
+        return verify
+
+    def _make(self, target: str) -> None:
+        subprocess.run(["make", target], cwd=self.root, check=True, timeout=600)
+
+    def reset(self, run_id: str) -> bool:
+        _compat.assert_kind_context()
+        faults = self._faults()
+        for stale in getattr(faults, "active_runs", lambda: [])():
+            faults.clear(stale)
+        ev = self.cfg["eval"]
+        for _ in range(int(ev["reset_attempts"])):
+            self._make("sync")
+            outcome = self.verify(
+                "baseline_health",
+                _compat.new_id("reset"),
+                [],
+                ev["reset_window_s"],
+                ev["reset_window_s"] * 4,
+                (),
+            )
+            if outcome.passed:
+                return True
+        return False
+
+    def snapshot(self, run_id: str, out: Path) -> None:
+        subprocess.run(
+            ["uv", "run", "python", "-m", "verify", "snapshot", "--out", str(out)],
+            cwd=self.root,
+            check=True,
+            timeout=120,
+        )
+
+    def incident_cursor(self) -> int:
+        log = repo_path(self.cfg, "incidents_log", self.root)
+        return log.stat().st_size if log.exists() else 0
+
+    def inject(self, variant_id: str, run_id: str) -> float:
+        record = self._faults().inject(variant_id, run_id)
+        for attr in ("applied_at", "injected_at", "t_inject"):
+            val = getattr(record, attr, None) or (
+                record.get(attr) if isinstance(record, dict) else None
+            )
+            if isinstance(val, (int, float)):
+                return float(val)
+            if isinstance(val, str):
+                return _compat.epoch_from_iso(val)
+        return time.time()
+
+    def wait_for_incident(self, cursor: int, timeout_s: float) -> tuple[str, Path] | None:
+        log = repo_path(self.cfg, "incidents_log", self.root)
+        deadline = time.time() + timeout_s
+        while time.time() < deadline:
+            if log.exists() and log.stat().st_size > cursor:
+                with open(log) as fh:
+                    fh.seek(cursor)
+                    for line in fh:
+                        if line.strip():
+                            row = json.loads(line)
+                            path = Path(row["path"])
+                            return row[
+                                "incident_id"
+                            ], path if path.is_absolute() else self.root / path
+            time.sleep(2)
+        return None
+
+    def make_poller(self, contract: str, targets: list[str], interval_s: float) -> Poller:
+        tag = _compat.new_id("poll")
+
+        def check() -> bool:
+            return self.verify(
+                contract,
+                tag,
+                targets,
+                0,
+                interval_s,
+                tuple(self.cfg["eval"]["score_exclude_checks"]),
+            ).passed
+
+        return ThreadPoller(check, interval_s)
+
+    def verify(
+        self,
+        contract: str,
+        incident_id: str,
+        targets: list[str],
+        window_s: float,
+        timeout_s: float,
+        exclude: tuple[str, ...],
+    ) -> VerifyOutcome:
+        run = self._verify_mod().run
+        kwargs: dict[str, Any] = dict(
+            contract=contract,
+            incident_id=incident_id,
+            targets=targets,
+            window_s=window_s,
+            timeout_s=timeout_s,
+        )
+        if "exclude_checks" in inspect.signature(run).parameters:
+            kwargs["exclude_checks"] = list(exclude)
+        return normalize_verify(run(**kwargs), exclude)
+
+    def capture(self, resources: list[str]) -> dict[str, dict[str, Any] | None]:
+        out: dict[str, dict[str, Any] | None] = {}
+        for res in resources:
+            kind, ns, name = res.split("/")
+            proc = subprocess.run(
+                [
+                    "kubectl",
+                    "--context",
+                    "kind-verdict",
+                    "-n",
+                    ns,
+                    "get",
+                    kind.lower(),
+                    name,
+                    "-o",
+                    "json",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            out[res] = json.loads(proc.stdout) if proc.returncode == 0 else None
+        return out
+
+    def audit_events(self, t0: float, t1: float) -> list[dict[str, Any]]:
+        events: list[dict[str, Any]] = []
+        for f in sorted(glob.glob(str(self.root / self.cfg["paths"]["audit_glob"]))):
+            events.extend(_compat.read_jsonl(f))
+        return filter_audit(events, t0, t1)
+
+    def writer(self, account: str) -> ClusterWriter:
+        key = "baseline_kubeconfig" if account == "baseline" else "patcher_kubeconfig"
+        return LiveWriter(repo_path(self.cfg, key, self.root))
+
+    def clear(self, run_id: str) -> None:
+        self._faults().clear(run_id)
+
+
+@contextlib.contextmanager
+def no_lock() -> Iterator[None]:
+    yield

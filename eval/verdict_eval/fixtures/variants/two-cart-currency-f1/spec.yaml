@@ -1,0 +1,12 @@
+id: two-cart-currency-f1
+family: two_faults
+split: heldout
+method: commit
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: cartservice
+- kind: Service
+  namespace: boutique
+  name: currencyservice
+timeout_s: 600
