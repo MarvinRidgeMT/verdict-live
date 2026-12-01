@@ -12,7 +12,10 @@ from mcp_read.timeutil import frozen_clock
 
 @pytest.fixture
 def snap(itbench_scenario, tmp_path):
-    return Snapshot.open(itbench_scenario, tmp_path / "cache")
+    """The snapshot, with the clock frozen at its end as every real caller does."""
+    s = Snapshot.open(itbench_scenario, tmp_path / "cache")
+    with frozen_clock(s.end):
+        yield s
 
 
 @pytest.fixture
@@ -115,3 +118,12 @@ def test_get_events_tool_window_uses_snapshot_clock(kube, snap):
         out = t.get_events(b, NS, 10, None)
     assert "BackOff" in out
     assert "old event" not in out  # 21:10 is outside the last 10 minutes
+
+
+def test_reads_that_depend_on_now_refuse_an_unfrozen_clock(itbench_scenario, tmp_path):
+    # Without the frozen clock, "the last N minutes" would be relative to today: empty answers
+    # that look like evidence of absence. Fail loudly instead.
+    kube = SnapshotKube(Snapshot.open(itbench_scenario, tmp_path / "cache"))
+    for call in (lambda: kube.list_objects("Pod", NS), lambda: kube.list_objects("Event", NS)):
+        with pytest.raises(RuntimeError, match="frozen_clock"):
+            call()

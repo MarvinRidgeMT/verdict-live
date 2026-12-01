@@ -55,6 +55,7 @@ class SnapshotKube:
         return self.snap.query(sql, params)[0]["t"]
 
     def list_objects(self, kind: str, namespace: str | None) -> list[dict[str, Any]]:
+        self.snap.require_frozen_clock()  # pod ages and event windows are relative to "now"
         if kind == "Event":
             return self._events(namespace)
         latest: dict[str, Any] = {}

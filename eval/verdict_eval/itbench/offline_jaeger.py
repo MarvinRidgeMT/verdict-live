@@ -35,6 +35,7 @@ class SnapshotJaeger:
     ) -> list[dict[str, Any]]:
         """Up to ``limit`` traces with a ``service`` span starting in [start_s, end_s], newest
         first; ``errors_only`` keeps traces holding at least one error span."""
+        self.snap.require_frozen_clock()  # the tool asks for "the last N minutes"
         end_s = min(end_s, self._end)
         sql = (
             "SELECT trace_id, max(ts) AS last FROM spans WHERE service_name = ? "
@@ -97,6 +98,7 @@ class SnapshotJaeger:
 
     def callers(self, service: str, end_s: float, lookback_s: float) -> list[str]:
         """Services whose spans are direct parents of ``service`` spans in the window."""
+        self.snap.require_frozen_clock()
         end_s = min(end_s, self._end)
         rows = self.snap.query(
             "SELECT DISTINCT p.service_name AS caller FROM spans c JOIN spans p "

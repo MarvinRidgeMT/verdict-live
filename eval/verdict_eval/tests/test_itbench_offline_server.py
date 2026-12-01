@@ -20,7 +20,10 @@ ITBENCH_DIR = Path(__file__).resolve().parents[1] / "itbench"
 
 @pytest.fixture
 def snap(itbench_scenario, tmp_path):
-    return Snapshot.open(itbench_scenario, tmp_path / "cache")
+    """The snapshot, with the clock frozen at its end as every real caller does."""
+    s = Snapshot.open(itbench_scenario, tmp_path / "cache")
+    with frozen_clock(s.end):
+        yield s
 
 
 @pytest.fixture(autouse=True)
@@ -135,3 +138,11 @@ def test_agent_reachable_modules_do_not_touch_ground_truth():
                             {a.name for a in node.names} & {"gt", "scorer"}), name  # fmt: skip
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
                 assert "ground_truth/" not in node.value, name
+
+
+def test_jaeger_search_refuses_an_unfrozen_clock(itbench_scenario, tmp_path):
+    jaeger = SnapshotJaeger(Snapshot.open(itbench_scenario, tmp_path / "cache"))
+    with pytest.raises(RuntimeError, match="frozen_clock"):
+        jaeger.search("frontend", 0, 1e10, 5)
+    with pytest.raises(RuntimeError, match="frozen_clock"):
+        jaeger.callers("cart", 1e10, 3600)

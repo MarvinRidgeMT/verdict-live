@@ -32,6 +32,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from mcp_read.timeutil import now_utc
 from verdict_eval.itbench import normalize as nz
 
 INDEX_VERSION = "5"  # bump on any change to what is indexed
@@ -253,6 +254,15 @@ class Snapshot:
             namespace=ns["namespace"] if ns else "default",
             _db=db,
         )
+
+    def require_frozen_clock(self) -> None:
+        """Readers whose answers depend on "now" (verdict-read asks for "the last N minutes")
+        call this: outside ``frozen_clock(snap.end)`` those windows fall on today, and the
+        empty answers would look like evidence of absence."""
+        if abs((now_utc() - self.end).total_seconds()) > 1.0:
+            raise RuntimeError(
+                "offline snapshot readers must run inside mcp_read.timeutil.frozen_clock(snap.end)"
+            )
 
     def query(self, sql: str, params: tuple[Any, ...] = ()) -> list[sqlite3.Row]:
         return self._db.execute(sql, params).fetchall()
