@@ -1,0 +1,116 @@
+{
+ "_comment": "Synthetic answers shaped like a NetworkPolicy cascade (frontend cannot reach productcatalogservice). Keys are the checker's own queries; a recorded live fixture is added in Task 9.",
+ "now": "2026-12-02T14:10:00Z",
+ "prom": {
+  "sum(rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_SERVER\",service_name=\"frontend\",status_code=\"STATUS_CODE_ERROR\"}[300s])) / sum(rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_SERVER\",service_name=\"frontend\"}[300s]))": [
+   {
+    "metric": {},
+    "value": 0.31
+   }
+  ],
+  "sum(rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_SERVER\",service_name=\"productcatalogservice\",status_code=\"STATUS_CODE_ERROR\"}[300s])) / sum(rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_SERVER\",service_name=\"productcatalogservice\"}[300s]))": [
+   {
+    "metric": {},
+    "value": 0.0
+   }
+  ],
+  "sum(rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_CLIENT\",span_name=~\"hipstershop[.]CartService/.*\",status_code=\"STATUS_CODE_ERROR\"}[300s])) / sum(rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_CLIENT\",span_name=~\"hipstershop[.]CartService/.*\"}[300s]))": [
+   {
+    "metric": {},
+    "value": 0.0
+   }
+  ],
+  "sum(rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_SERVER\",service_name=\"emailservice\",status_code=\"STATUS_CODE_ERROR\"}[300s])) / sum(rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_SERVER\",service_name=\"emailservice\"}[300s]))": [],
+  "histogram_quantile(0.95, sum by (le) (rate(traces_span_metrics_duration_milliseconds_bucket{span_kind=\"SPAN_KIND_SERVER\",service_name=\"frontend\"}[300s])))": [
+   {
+    "metric": {},
+    "value": 42.0
+   }
+  ],
+  "sum(rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_CLIENT\",service_name=\"frontend\",span_name=~\"hipstershop[.]ProductCatalogService/.*\",status_code!=\"STATUS_CODE_ERROR\"}[300s]))": [
+   {
+    "metric": {},
+    "value": 0.0
+   }
+  ],
+  "sum(rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_CLIENT\",service_name=\"frontend\",span_name=~\"hipstershop[.]CurrencyService/.*\",status_code!=\"STATUS_CODE_ERROR\"}[300s]))": [
+   {
+    "metric": {},
+    "value": 3.2
+   }
+  ],
+  "sum(increase(kube_pod_container_status_restarts_total{namespace=\"boutique\",pod=~\"cartservice-[a-z0-9]+-[a-z0-9]+\"}[600s]))": [
+   {
+    "metric": {},
+    "value": 0.0
+   }
+  ],
+  "sum(increase(kube_pod_container_status_restarts_total{namespace=\"boutique\",pod=~\"adservice-[a-z0-9]+-[a-z0-9]+\"}[600s]))": [
+   {
+    "metric": {},
+    "value": 2.0
+   }
+  ]
+ },
+ "objects": {
+  "Endpoints/boutique/productcatalogservice": {
+   "subsets": [
+    {
+     "addresses": [
+      {
+       "ip": "10.244.0.9"
+      }
+     ]
+    }
+   ]
+  },
+  "Deployment/boutique/cartservice": {
+   "spec": {
+    "replicas": 1,
+    "template": {
+     "spec": {
+      "containers": [
+       {
+        "name": "server",
+        "resources": {
+         "limits": {
+          "memory": "128Mi",
+          "cpu": "500m"
+         }
+        }
+       }
+      ]
+     }
+    }
+   }
+  },
+  "NetworkPolicy/boutique/productcatalogservice": {
+   "spec": {
+    "podSelector": {
+     "matchLabels": {
+      "app": "productcatalogservice"
+     }
+    },
+    "ingress": [
+     {
+      "from": [
+       {
+        "podSelector": {
+         "matchLabels": {
+          "app": "checkoutservice"
+         }
+        }
+       }
+      ],
+      "ports": [
+       {
+        "port": 3550,
+        "protocol": "TCP"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ }
+}

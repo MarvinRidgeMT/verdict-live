@@ -1,0 +1,241 @@
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from agent.tier1.model import parse_observation
+from agent.tier1.observe import Lookup, RecordedTelemetry, check, promql_for
+
+FIXTURES = Path(__file__).parent / "fixtures" / "telemetry"
+NOW = datetime(2026, 12, 2, 14, 10, 0, tzinfo=UTC)
+AFTER = "2026-12-02T14:05:00Z"  # 300 s before NOW
+
+
+@pytest.fixture
+def cascade() -> RecordedTelemetry:
+    return RecordedTelemetry(FIXTURES / "cascade.json")
+
+
+def obs(**raw):
+    return parse_observation(raw)
+
+
+class DownTelemetry:
+    def prom_instant(self, promql):
+        return None
+
+    def get_object(self, kind, name, namespace):
+        return Lookup("error", None)
+
+    def now(self):
+        return NOW
+
+
+def test_error_rate_above_true_and_false(cascade):
+    assert (
+        check(
+            obs(kind="error_rate_above", service="frontend", value=0.05, after=AFTER), cascade
+        ).verdict
+        == "true"
+    )
+    assert (
+        check(
+            obs(kind="error_rate_above", service="productcatalogservice", value=0.05, after=AFTER),
+            cascade,
+        ).verdict
+        == "false"
+    )
+
+
+def test_error_rate_for_untraced_service_uses_callers(cascade):
+    result = check(
+        obs(kind="error_rate_above", service="cartservice", value=0.05, after=AFTER), cascade
+    )
+    assert 'span_kind="SPAN_KIND_CLIENT"' in result.query
+    assert "CartService" in result.query
+    assert result.verdict == "false"
+
+
+def test_latency_p95(cascade):
+    assert (
+        check(
+            obs(kind="latency_p95_above", service="frontend", ms=100, after=AFTER), cascade
+        ).verdict
+        == "false"
+    )
+
+
+def test_latency_for_frontend_has_no_grpc_name_but_server_spans_exist(cascade):
+    q = promql_for(obs(kind="latency_p95_above", service="frontend", ms=100, after=AFTER), NOW)
+    assert 'service_name="frontend"' in q and "[300s]" in q
+
+
+def test_no_traffic_true_and_false(cascade):
+    assert (
+        check(
+            obs(kind="no_traffic", **{"from": "frontend"}, to="productcatalogservice", after=AFTER),
+            cascade,
+        ).verdict
+        == "true"
+    )
+    assert (
+        check(
+            obs(kind="no_traffic", **{"from": "frontend"}, to="currencyservice", after=AFTER),
+            cascade,
+        ).verdict
+        == "false"
+    )
+
+
+def test_no_traffic_from_untraced_service_is_unknown(cascade):
+    r = check(
+        obs(kind="no_traffic", **{"from": "cartservice"}, to="redis-cart", after=AFTER), cascade
+    )
+    assert r.verdict == "unknown"
+
+
+def test_restarts_rising(cascade):
+    assert check(obs(kind="restarts_rising", deployment="cartservice"), cascade).verdict == "false"
+    assert check(obs(kind="restarts_rising", deployment="adservice"), cascade).verdict == "true"
+
+
+def test_endpoint_count(cascade):
+    assert (
+        check(
+            obs(kind="endpoint_count", service="productcatalogservice", equals=1), cascade
+        ).verdict
+        == "true"
+    )
+    assert (
+        check(
+            obs(kind="endpoint_count", service="productcatalogservice", equals=0), cascade
+        ).verdict
+        == "false"
+    )
+
+
+def test_object_field_list_selector(cascade):
+    path = "spec.template.spec.containers[name=server].resources.limits.memory"
+    good = obs(
+        kind="object_field_equals",
+        object_kind="Deployment",
+        name="cartservice",
+        path=path,
+        value="128Mi",
+    )
+    bad = obs(
+        kind="object_field_equals",
+        object_kind="Deployment",
+        name="cartservice",
+        path=path,
+        value="64Mi",
+    )
+    assert check(good, cascade).verdict == "true"
+    assert check(bad, cascade).verdict == "false"
+
+
+def test_object_field_index_and_missing_path(cascade):
+    assert (
+        check(
+            obs(
+                kind="object_field_equals",
+                object_kind="NetworkPolicy",
+                name="productcatalogservice",
+                path="spec.ingress[0].ports[0].port",
+                value="3550",
+            ),
+            cascade,
+        ).verdict
+        == "true"
+    )
+    assert (
+        check(
+            obs(
+                kind="object_field_equals",
+                object_kind="Deployment",
+                name="cartservice",
+                path="spec.nope.deeper",
+                value="1",
+            ),
+            cascade,
+        ).verdict
+        == "false"
+    )
+
+
+def test_object_missing_is_false_and_secret_is_unknown(cascade):
+    assert (
+        check(
+            obs(
+                kind="object_field_equals",
+                object_kind="Deployment",
+                name="ghost",
+                path="spec.replicas",
+                value="1",
+            ),
+            cascade,
+        ).verdict
+        == "false"
+    )
+    assert (
+        check(
+            obs(
+                kind="object_field_equals", object_kind="Secret", name="x", path="data.k", value="1"
+            ),
+            cascade,
+        ).verdict
+        == "unknown"
+    )
+
+
+def test_log_pattern_unknown_without_template_index(cascade):
+    r = check(obs(kind="log_pattern", service="frontend", template_id="t-1"), cascade)
+    assert r.verdict == "unknown" and "template" in r.detail
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        {"kind": "error_rate_above", "service": "frontend", "value": 0.05, "after": AFTER},
+        {"kind": "no_traffic", "from": "frontend", "to": "productcatalogservice", "after": AFTER},
+        {"kind": "restarts_rising", "deployment": "cartservice"},
+        {"kind": "endpoint_count", "service": "cartservice", "equals": 0},
+        {
+            "kind": "object_field_equals",
+            "object_kind": "Deployment",
+            "name": "cartservice",
+            "path": "spec.replicas",
+            "value": "1",
+        },
+    ],
+    ids=lambda r: r["kind"],
+)
+def test_backend_down_is_unknown(raw):
+    assert check(parse_observation(raw), DownTelemetry()).verdict == "unknown"
+
+
+def test_future_after_is_unknown(cascade):
+    r = check(
+        obs(kind="error_rate_above", service="frontend", value=0.05, after="2026-12-02T15:00:00Z"),
+        cascade,
+    )
+    assert r.verdict == "unknown"
+
+
+def test_empty_ratio_is_unknown(cascade):
+    r = check(
+        obs(kind="error_rate_above", service="emailservice", value=0.05, after=AFTER), cascade
+    )
+    assert r.verdict == "unknown"
+
+
+def test_window_is_clamped():
+    early = promql_for(
+        obs(kind="error_rate_above", service="frontend", value=0.05, after="2026-12-01T00:00:00Z"),
+        NOW,
+    )
+    late = promql_for(
+        obs(kind="error_rate_above", service="frontend", value=0.05, after="2026-12-02T14:09:50Z"),
+        NOW,
+    )
+    assert "[21600s]" in early and "[60s]" in late
