@@ -70,6 +70,13 @@ Status key: ✅ matches · ❌ mismatch, P8 changes on Dec 6 · ❓ still needs 
 | An `interactive` approval policy that pauses at each approval (for `make demo INTERACTIVE=1` and the video) | ❓ |
 | The command that serves the approval page, and its URL (`make demo INTERACTIVE=1` opens it) | ❓ |
 
+## Team: Claude through `claude -p` (decided 2026-12-01)
+
+| What | Status |
+|---|---|
+| No Anthropic API key. Tier 1 and the baseline call `claude -p`, logged in with the Max plan. `make doctor` checks `claude auth status` (exit 0 + `authMethod` `claude.ai`, or `oauth_token` from `claude setup-token`) and warns if `ANTHROPIC_API_KEY` is set, because `claude -p` would bill that key instead | ✅ P8 done (`verdict_demo/doctor.py` `check_claude`) |
+| The agent and baseline subprocesses get `CLAUDE_CONFIG_DIR` / `CLAUDE_CODE_OAUTH_TOKEN` and no `ANTHROPIC_*` (P11 is changing the agent's env allowlist) | ❓ P11 |
+
 ## Abhinav: SIE
 
 | What | Status |

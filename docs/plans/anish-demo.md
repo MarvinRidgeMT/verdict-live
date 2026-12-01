@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A stranger clones the repo, sets two API keys, runs `make demo`, and gets the same results we report; `make results` rebuilds our tables offline.
+**Goal:** A stranger clones the repo, logs in to the `claude` CLI (Max plan) and sets `SIE_API_KEY`, runs `make demo`, and gets the same results we report; `make results` rebuilds our tables offline.
 
 **Architecture:** `verdict_demo/` is a stdlib-only Python package (runs on the system `python3`, so `make doctor` works before uv exists) wired in through `verdict_demo/demo.mk`, included from the top-level Makefile. It orchestrates other sessions' make targets and the eval runner (P5) and never touches the cluster directly; every cluster change goes through P1/P3 targets that use `scripts/with-cluster-lock`. Interfaces owned by other sessions are listed in `docs/demo/contracts.md` and marked `CONTRACT` in `verdict_demo/config.py`.
 
@@ -22,9 +22,9 @@ Written and lint-clean, not yet tested: `config.py`, `doctor.py`, `envfile.py`, 
 - `make demo` is unattended: no prompts unless `INTERACTIVE=1`; `make demo FRESH=1` rebuilds the cluster.
 - Services: pidfiles and logs in `runs/_services/`; stopped at the end; the cluster is left up.
 - Docker memory check: measured requirement from `docs/platform/ram.md` + 10% margin; lower memory is a **warning**.
-- Missing API keys: say which steps need them; steps that don't need keys still run.
+- Missing Claude login or SIE key: say which steps need them; steps that don't still run. (Changed 2026-12-01: no Anthropic API key; Claude runs via `claude -p`.)
 - Every failure message says exactly how to fix it.
-- `make results` runs with no cluster and no API keys.
+- `make results` runs with no cluster, no `claude` call and no keys.
 - No secrets in published data; checked by a scan (`make scrub-check`).
 - Never create or delete the cluster except via P1's `cluster-up`/`cluster-down` targets; never edit P0-owned files.
 - Ruff line length 100; `make test` and `make lint` stay green.
@@ -43,7 +43,7 @@ Written and lint-clean, not yet tested: `config.py`, `doctor.py`, `envfile.py`, 
 
 **Files:** Test: `verdict_demo/tests/test_doctor.py` · Modify only on test failure: `verdict_demo/doctor.py`, `verdict_demo/envfile.py`
 
-**Interfaces:** `doctor.parse_version(text, pattern) -> tuple[int,...] | None`, `required_docker_mem_gib(path) -> (float, bool)`, `demo_ports(kind_yaml) -> list[int]`, `check_ports(ports, ours) -> Check`, `check_docker_memory(info, ram_md) -> Check`, `check_keys(env) -> (list[Check], frozenset)`, `check_tool(Tool) -> Check`, `envfile.parse_env_file(text)`, `merged_env(base, path)`.
+**Interfaces:** `doctor.parse_version(text, pattern) -> tuple[int,...] | None`, `required_docker_mem_gib(path) -> (float, bool)`, `demo_ports(kind_yaml) -> list[int]`, `check_ports(ports, ours) -> Check`, `check_docker_memory(info, ram_md) -> Check`, `check_claude(env) -> (Check, bool)`, `check_requirements(env, claude=None) -> (list[Check], frozenset)`, `check_tool(Tool) -> Check`, `envfile.parse_env_file(text)`, `merged_env(base, path)`.
 
 - [ ] Tests: versions parse from real outputs (`kind v0.27.0 go1.23 darwin/arm64` → (0,27,0); kubectl JSON; `uv 0.13.0`; `git version 2.50.1 (Apple Git-155)`); a missing binary gives `fail` with the brew/Linux install command; an old version fails with "older than".
 - [ ] Tests: `REQUIRED_DOCKER_MEM_GIB: 5.5` in ram.md → (5.5, True); no file → (7.0, False); 6.0 GiB Docker vs 5.5 measured → warn (6.05 needed); 8 GiB → ok.
@@ -72,7 +72,7 @@ Written and lint-clean, not yet tested: `config.py`, `doctor.py`, `envfile.py`, 
 
 - [ ] Tests (tmp repo with its own Makefile): missing target → "does not exist yet … P1 (cluster)"; `echo "TODO (P1/P3)"` target → placeholder; a real target → ok; `run_logged` on `false` raises StepError with the log tail; a `sleep 5` with `timeout_s=1` raises "timed out".
 - [ ] Tests: `services.start` on `sleep 30` writes the pidfile and log; `stop` kills the whole group and removes the pidfile; `stop` on a stale pidfile (dead pid) → "not running"; a command that exits at once → RuntimeError naming the log.
-- [ ] Tests: `Demo.run_scenario` skips with "needs ANTHROPIC_API_KEY" when the key is absent; `variant="TBD"` → fail "variant id not set"; with a fake eval command that appends a runs.jsonl line and writes `runs/<id>/score.json`, the outcome carries the record and expectations evaluate.
+- [ ] Tests: `Demo.run_scenario` skips with "needs claude CLI" when the CLI is not logged in; `variant="TBD"` → fail "variant id not set"; with a fake eval command that appends a runs.jsonl line and writes `runs/<id>/score.json`, the outcome carries the record and expectations evaluate.
 - [ ] Test (Review Focus 1+4): in a tmp repo whose `cluster-up`/`status` are TODO placeholders and doctor is stubbed to pass, `Demo.run()` returns 1, stops at step 2, and still writes the summary and calls `stop` for every service.
 - [ ] Run tests, commit `test: cover demo orchestration and services`.
 

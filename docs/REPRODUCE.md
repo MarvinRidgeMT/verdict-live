@@ -6,7 +6,7 @@
 
 There are three ways to check our work, from cheapest to most thorough:
 
-| You want to… | Run | Needs a cluster? | Needs API keys? | Time | Cost |
+| You want to… | Run | Needs a cluster? | Needs Claude login + SIE key? | Time | Cost |
 |---|---|---|---|---|---|
 | Check our published numbers | `make results-check` | no | no | TBD | $0 |
 | See it work end to end | `make demo` | yes (created for you) | yes | TBD | TBD |
@@ -16,9 +16,12 @@ There are three ways to check our work, from cheapest to most thorough:
 
 ```bash
 git clone https://github.com/MarvinRidgeMT/verdict-live.git && cd verdict-live
-export ANTHROPIC_API_KEY=sk-ant-...  SIE_API_KEY=...
+claude auth login --claudeai && export SIE_API_KEY=...
 make demo
 ```
+
+Claude runs through the Claude Code CLI (`claude -p`), signed in with a Claude Max plan
+account. There is no Anthropic API key to set.
 
 `make demo` runs unattended. When it finishes, open `results/demo/summary.md`.
 Run `make demo-down` afterwards to delete the cluster.
@@ -35,10 +38,12 @@ first step of `make demo`.
 | Free disk | TBD GiB (images + venv + run folders) | `make doctor` currently assumes ~10 GiB |
 | Tools | docker ≥ 24, kind ≥ 0.24, kubectl ≥ 1.29, helm ≥ 3.14, uv ≥ 0.4, git ≥ 2.30, python3 ≥ 3.9 | exact pinned versions: [`platform/VERSIONS.md`](../platform/VERSIONS.md) |
 | Free ports | 8080, 9090, 9093, 16686 (cluster UIs), 9095 (alert webhook) | final list comes from `platform/kind.yaml` |
-| API keys | `ANTHROPIC_API_KEY` (Claude: Tier 1 and the baseline), `SIE_API_KEY` (Superlinked SIE small models) | can also go in a `.env` file at the repo root (gitignored) |
+| Claude Code CLI | `claude` installed and logged in with a Max plan account (Claude for Tier 1 and the baseline, called as `claude -p`) | `make doctor` runs `claude auth status`, which exits 0 only when logged in. Install: `curl -fsSL https://claude.ai/install.sh \| bash` (macOS also `brew install --cask claude-code`); log in: `claude auth login --claudeai`. On a machine without a browser, `claude setup-token` makes a token for `CLAUDE_CODE_OAUTH_TOKEN` |
+| No `ANTHROPIC_API_KEY` | leave it unset | if it is set, `claude -p` always uses it instead of the Max login and bills that key; `make doctor` warns |
+| API key | `SIE_API_KEY` (Superlinked SIE small models) | can also go in a `.env` file at the repo root (gitignored) |
 
-Without API keys, `make doctor` and `make results` still work. `make demo` builds the cluster
-and skips only the scenarios that need the missing key.
+Without the Claude login or the SIE key, `make doctor` and `make results` still work.
+`make demo` builds the cluster and skips only the scenarios that need what is missing.
 
 ## What `make demo` does
 
@@ -71,7 +76,7 @@ runs a subset.
 
 `make demo` exit codes: `0` everything ran and every scenario showed what it should;
 `1` a step failed (the message says how to fix it); `3` finished but some scenarios were skipped
-for missing API keys; `4` finished, but a scenario did not show what it should. Exit code 4 is a
+for a missing Claude login or SIE key; `4` finished, but a scenario did not show what it should. Exit code 4 is a
 real result, and the summary reports it.
 
 ## Rerunning the full evaluation
@@ -95,7 +100,8 @@ make results-check
 ```
 
 This rebuilds every table and figure from the raw run data we publish in `results/raw/`. It
-runs with the API keys removed and `KUBECONFIG=/dev/null`, so no cluster or model is involved.
+runs with `SIE_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN` and `ANTHROPIC_API_KEY` removed and
+`KUBECONFIG=/dev/null`, and calls neither `claude` nor a cluster, so no model is involved.
 It then fails unless `results/summary.md`, `summary.json`, `per_run.csv` and `per_family.csv`
 come out byte-identical to the committed files. `make results` does the rebuild without the
 comparison.
@@ -146,9 +152,13 @@ picks up where it left off.
 command and output once the script exists) and that a host firewall (e.g. `ufw`) allows the
 `kind` Docker network to reach port 9095.
 
-**5. "ANTHROPIC_API_KEY not set" or "SIE_API_KEY not set".** Export the key in the same shell
-or put it in `.env` at the repo root. Steps that don't need the key still run; `make doctor`
-lists exactly which scenarios each key unlocks.
+**5. "claude CLI: not logged in", "ANTHROPIC_API_KEY is set" or "SIE_API_KEY not set".**
+Run `claude auth login --claudeai` and sign in with the Max plan account, then check with
+`claude auth status --text`. If `make doctor` says `ANTHROPIC_API_KEY is set`, run
+`unset ANTHROPIC_API_KEY` (and remove it from `.env`): otherwise `claude -p` bills that key
+instead of the Max plan. Export `SIE_API_KEY` in the same shell or put it in `.env` at the repo
+root. Steps that need neither still run; `make doctor` lists exactly which scenarios each one
+unlocks.
 
 Still stuck? Logs are in `runs/_demo/logs/` (one file per step and scenario) and
 `runs/_services/` (background services). Please include them when you open an issue.

@@ -15,7 +15,7 @@ SCENARIO = Scenario(
     title="OOM | Tier 0",
     variant="oom-cart-a",
     systems=("verdict", "baseline"),
-    needs_keys=("SIE_API_KEY",),
+    needs=("SIE_API_KEY",),
     expects=(
         Expect("verdict", "tier", "==", 0, "handled by Tier 0"),
         Expect("verdict", "frontier_tokens", "==", 0, "zero frontier tokens"),

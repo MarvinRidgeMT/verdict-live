@@ -53,7 +53,7 @@ class Demo:
         self.env["VERDICT_APPROVAL_POLICY"] = opts.approval_policy
         self.log_dir = self.repo / config.DEMO_WORK_DIR / "logs"
         self.services_dir = self.repo / config.SERVICES_DIR
-        self.keys: frozenset = frozenset()
+        self.available: frozenset = frozenset()
         self.aborted_at: str | None = None
 
     # -------------------------------------------------------------- step plumbing
@@ -81,7 +81,7 @@ class Demo:
     def do_doctor(self) -> tuple[str, str]:
         report = doctor.run_checks(self.repo, self.env)
         doctor.print_report(report)
-        self.keys = report.keys_present
+        self.available = report.available
         if report.failed:
             raise StepError("doctor found blocking problems (see above)")
         return ("warn" if report.warned else "ok"), ""
@@ -162,7 +162,7 @@ class Demo:
 
     def run_scenario(self, scenario: Scenario) -> ScenarioOutcome:
         started = time.monotonic()
-        missing = [key for key in scenario.needs_keys if key not in self.keys]
+        missing = [need for need in scenario.needs if need not in self.available]
         if missing:
             return ScenarioOutcome(scenario, "skip", f"needs {', '.join(missing)}", (), 0.0)
         if scenario.variant in ("", "TBD"):

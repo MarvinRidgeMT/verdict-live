@@ -2,8 +2,9 @@
 
 `check` exits 1 if anything matches and prints file:line and the pattern name, never the
 secret. `redact` rewrites matching files in place with `[REDACTED:<pattern>]`.
-Also matches the literal values of ANTHROPIC_API_KEY / SIE_API_KEY when they are set,
-which catches key formats no regex knows about.
+Also matches the literal values of the env vars in config.SECRET_ENV_VARS (SIE_API_KEY,
+CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY) when they are set, which catches key formats no
+regex knows about.
 """
 
 from __future__ import annotations
@@ -53,7 +54,7 @@ class Finding:
 
 def literal_patterns(env: Mapping[str, str]) -> list[tuple[str, Pattern[str]]]:
     found = []
-    for key in config.KEY_PURPOSE:
+    for key in config.SECRET_ENV_VARS:
         value = env.get(key, "").strip()
         if len(value) >= MIN_LITERAL_LEN:
             found.append((f"value-of-{key}", re.compile(re.escape(value))))

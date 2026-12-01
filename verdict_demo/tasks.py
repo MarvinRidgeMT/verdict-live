@@ -13,7 +13,7 @@ from verdict_demo.makeutil import StepError, make
 
 # Variables that would let `make results` reach a cluster or an API. Unset on purpose, so a
 # successful run proves the numbers come from the published raw data alone.
-OFFLINE_UNSET = (config.ANTHROPIC_KEY, config.SIE_KEY, "KUBECONFIG")
+OFFLINE_UNSET = (*config.SECRET_ENV_VARS, "KUBECONFIG")
 
 
 def offline_env(base: Mapping[str, str]) -> dict[str, str]:

@@ -32,7 +32,7 @@ class Check:
 @dataclass(frozen=True)
 class Report:
     checks: tuple[Check, ...]
-    keys_present: frozenset[str]
+    available: frozenset[str]  # requirements met (config.REQUIREMENT_PURPOSE keys)
 
     @property
     def failed(self) -> bool:
@@ -325,30 +325,109 @@ def check_ports(ports: Sequence[int], ours: set[int]) -> Check:
 # ---------------------------------------------------------------- keys, disk, git
 
 
-def scenarios_needing(key: str) -> list[str]:
-    return [s.id for s in config.SCENARIOS if key in s.needs_keys]
+def scenarios_needing(requirement: str) -> list[str]:
+    return [s.id for s in config.SCENARIOS if requirement in s.needs]
 
 
-def check_keys(env: Mapping[str, str]) -> tuple[list[Check], frozenset[str]]:
-    checks: list[Check] = []
-    present: set[str] = set()
-    for key, purpose in config.KEY_PURPOSE.items():
-        if envfile.key_present(env, key):
-            present.add(key)
-            checks.append(Check(key, "ok", "set"))
-            continue
-        needed_by = ", ".join(scenarios_needing(key)) or "none"
+def _skipped_note(requirement: str) -> str:
+    needed_by = ", ".join(scenarios_needing(requirement)) or "none"
+    return (
+        f"Used for {config.REQUIREMENT_PURPOSE[requirement]}. Demo scenarios that need it are "
+        f"skipped: {needed_by}. Everything else still runs."
+    )
+
+
+# `claude auth status` prints JSON and exits 0 when logged in, 1 when not
+# (https://code.claude.com/docs/en/cli-reference). These auth methods use the Claude
+# subscription (Max plan): a /login session, or a `claude setup-token` CLAUDE_CODE_OAUTH_TOKEN.
+CLAUDE_STATUS_CMD = ("claude", "auth", "status", "--json")
+SUBSCRIPTION_AUTH_METHODS = frozenset({"claude.ai", "oauth_token"})
+CLAUDE_INSTALL_CMD = "curl -fsSL https://claude.ai/install.sh | bash"
+CLAUDE_INSTALL = {
+    "darwin": f"{CLAUDE_INSTALL_CMD}   # or: brew install --cask claude-code",
+    "linux": CLAUDE_INSTALL_CMD,
+}
+CLAUDE_LOGIN = "claude auth login --claudeai   # sign in with the team's Max plan account"
+
+
+def _parse_status(text: str) -> dict | None:
+    try:
+        status = json.loads(text)
+    except ValueError:
+        return None
+    return status if isinstance(status, dict) else None
+
+
+def check_claude(env: Mapping[str, str]) -> tuple[Check, bool]:
+    """Is `claude` installed and logged in to the Max plan? Returns (check, usable).
+
+    Runs with the demo's environment, so it sees the same ANTHROPIC_API_KEY,
+    CLAUDE_CODE_OAUTH_TOKEN and CLAUDE_CONFIG_DIR that the agent and baseline will.
+    """
+    name = config.CLAUDE
+    result = sh.run(CLAUDE_STATUS_CMD, timeout=30, env=env)
+    if result.code == sh.NOT_FOUND:
+        return Check(
+            name, "warn", f"not installed. {_skipped_note(name)}", CLAUDE_INSTALL[os_key()]
+        ), False
+    status = _parse_status(result.out)
+    if status is None:
+        return Check(
+            name,
+            "warn",
+            f"`claude auth status --json` gave no JSON (exit {result.code}); Claude Code is "
+            f"probably too old. {_skipped_note(name)}",
+            "claude update",
+        ), False
+    if result.code != 0 or not status.get("loggedIn"):
+        return Check(
+            name, "warn", f"installed, but not logged in. {_skipped_note(name)}", CLAUDE_LOGIN
+        ), False
+    method = str(status.get("authMethod", "unknown"))
+    if envfile.key_present(env, config.ANTHROPIC_API_KEY):
+        return Check(
+            name,
+            "warn",
+            f"ANTHROPIC_API_KEY is set. `claude -p` always uses it over the Max plan login, "
+            f"so model calls would be billed to that key (auth method: {method})",
+            "unset ANTHROPIC_API_KEY   (and remove it from .env if it is there)",
+        ), True
+    if method not in SUBSCRIPTION_AUTH_METHODS:
+        return Check(
+            name,
+            "warn",
+            f"logged in with auth method {method!r}, not the Max plan; model calls would be "
+            "billed elsewhere",
+            f"claude auth logout && {CLAUDE_LOGIN}",
+        ), True
+    plan = status.get("subscriptionType")
+    detail = f"logged in ({method}" + (f", {plan} plan)" if plan else ")")
+    return Check(name, "ok", detail), True
+
+
+def check_requirements(
+    env: Mapping[str, str], claude: tuple[Check, bool] | None = None
+) -> tuple[list[Check], frozenset[str]]:
+    """The claude CLI login and the SIE key. Pass `claude` to reuse a check_claude result."""
+    available: set[str] = set()
+    claude_check, claude_ok = claude if claude is not None else check_claude(env)
+    if claude_ok:
+        available.add(config.CLAUDE)
+    checks = [claude_check]
+    if envfile.key_present(env, config.SIE_KEY):
+        available.add(config.SIE_KEY)
+        checks.append(Check(config.SIE_KEY, "ok", "set"))
+    else:
         checks.append(
             Check(
-                key,
+                config.SIE_KEY,
                 "warn",
-                f"not set — used for {purpose}. Demo scenarios that need it are skipped: "
-                f"{needed_by}. Everything else still runs.",
-                f"export {key}=...   (or put {key}=... in a .env file at the repo root; "
-                "it is gitignored)",
+                f"not set. {_skipped_note(config.SIE_KEY)}",
+                f"export {config.SIE_KEY}=...   (or put {config.SIE_KEY}=... in a .env file at "
+                "the repo root; it is gitignored)",
             )
         )
-    return checks, frozenset(present)
+    return checks, frozenset(available)
 
 
 def check_disk(path: Path, info: dict | None) -> Check:
@@ -397,11 +476,11 @@ def run_checks(repo: Path, env: Mapping[str, str]) -> Report:
     checks.append(check_docker_memory(info, repo / "docs/platform/ram.md"))
     ours = kind_host_ports() | our_service_ports(repo / config.SERVICES_DIR)
     checks.append(check_ports(demo_ports(repo / "platform/kind.yaml"), ours))
-    key_checks, present = check_keys(env)
-    checks.extend(key_checks)
+    requirement_checks, available = check_requirements(env)
+    checks.extend(requirement_checks)
     checks.append(check_disk(repo, info))
     checks.append(check_git_tree(repo))
-    return Report(tuple(checks), present)
+    return Report(tuple(checks), available)
 
 
 def print_report(report: Report) -> None:

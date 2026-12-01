@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import socket
 from pathlib import Path
 
@@ -103,16 +104,104 @@ def test_port_held_by_our_own_cluster_is_fine(busy_port):
     assert check.status == "ok"
 
 
-def test_missing_key_warns_and_lists_skipped_scenarios():
-    checks, present = doctor.check_keys({config.ANTHROPIC_KEY: "sk-test-value"})
+def test_missing_sie_key_warns_and_lists_skipped_scenarios():
+    checks, available = doctor.check_requirements(
+        {config.SIE_KEY: ""}, claude=(doctor.Check(config.CLAUDE, "ok", "logged in"), True)
+    )
     by_name = {c.name: c for c in checks}
-    assert present == frozenset({config.ANTHROPIC_KEY})
+    assert config.SIE_KEY not in available
     sie = by_name[config.SIE_KEY]
     assert sie.status == "warn"
     for scenario in doctor.scenarios_needing(config.SIE_KEY):
         assert scenario in sie.detail
     assert "Everything else still runs" in sie.detail
-    assert "sk-test-value" not in by_name[config.ANTHROPIC_KEY].detail
+
+
+def test_sie_key_value_never_printed():
+    checks, available = doctor.check_requirements(
+        {config.SIE_KEY: "sie-test-value"}, claude=(doctor.Check(config.CLAUDE, "ok", ""), True)
+    )
+    assert config.SIE_KEY in available
+    assert all("sie-test-value" not in c.detail for c in checks)
+
+
+def _auth_status(monkeypatch, code: int, payload: dict | str | None):
+    out = payload if isinstance(payload, str) else json.dumps(payload) if payload else ""
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append((tuple(cmd), kwargs.get("env")))
+        return sh.Result(code, out, "")
+
+    monkeypatch.setattr(doctor.sh, "run", fake_run)
+    return calls
+
+
+def test_claude_logged_in_with_max_plan_is_ok(monkeypatch):
+    calls = _auth_status(
+        monkeypatch, 0, {"loggedIn": True, "authMethod": "claude.ai", "subscriptionType": "max"}
+    )
+    env = {"PATH": "/usr/bin"}
+    check, available = doctor.check_claude(env)
+    assert available
+    assert check.status == "ok"
+    assert "claude.ai" in check.detail and "max" in check.detail
+    assert calls == [(("claude", "auth", "status", "--json"), env)]
+
+
+def test_claude_setup_token_counts_as_subscription(monkeypatch):
+    _auth_status(monkeypatch, 0, {"loggedIn": True, "authMethod": "oauth_token"})
+    check, available = doctor.check_claude({})
+    assert available and check.status == "ok"
+
+
+def test_claude_missing_warns_with_install_command(monkeypatch):
+    monkeypatch.setattr(doctor.sh, "run", lambda *a, **k: sh.Result(sh.NOT_FOUND, "", ""))
+    monkeypatch.setattr(doctor, "os_key", lambda: "darwin")
+    check, available = doctor.check_claude({})
+    assert not available
+    assert check.status == "warn"
+    assert "not installed" in check.detail
+    assert "curl -fsSL https://claude.ai/install.sh | bash" in check.fix
+    for scenario in doctor.scenarios_needing(config.CLAUDE):
+        assert scenario in check.detail
+
+
+def test_claude_not_logged_in_warns_with_login_command(monkeypatch):
+    _auth_status(monkeypatch, 1, {"loggedIn": False, "authMethod": "none"})
+    check, available = doctor.check_claude({})
+    assert not available
+    assert check.status == "warn"
+    assert "not logged in" in check.detail
+    assert "claude auth login --claudeai" in check.fix
+
+
+def test_anthropic_api_key_in_env_warns_it_overrides_max_login(monkeypatch):
+    # In `claude -p` mode a set ANTHROPIC_API_KEY always wins over the subscription login.
+    _auth_status(monkeypatch, 0, {"loggedIn": True, "authMethod": "api_key"})
+    check, available = doctor.check_claude({"ANTHROPIC_API_KEY": "sk-ant-test-value"})
+    assert available
+    assert check.status == "warn"
+    assert "ANTHROPIC_API_KEY" in check.detail
+    assert "unset ANTHROPIC_API_KEY" in check.fix
+    assert "sk-ant-test-value" not in check.detail + check.fix
+
+
+def test_console_api_key_login_warns_to_switch_to_max(monkeypatch):
+    _auth_status(monkeypatch, 0, {"loggedIn": True, "authMethod": "api_key"})
+    check, available = doctor.check_claude({})
+    assert available
+    assert check.status == "warn"
+    assert "not the Max plan" in check.detail
+    assert "claude auth login --claudeai" in check.fix
+
+
+def test_unreadable_auth_status_warns_to_update(monkeypatch):
+    _auth_status(monkeypatch, 1, "error: unknown command 'auth'")
+    check, available = doctor.check_claude({})
+    assert not available
+    assert check.status == "warn"
+    assert "claude update" in check.fix
 
 
 def test_env_file_counts_but_real_env_wins(tmp_path: Path):

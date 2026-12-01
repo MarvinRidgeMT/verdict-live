@@ -102,6 +102,7 @@ Declined (low value for a single-user demo): locking against two concurrent demo
 - No fault variant plants an injected "delete" instruction in a log line; that demo scenario has nothing to run yet.
 - Requests filed in `docs/platform/requests.md` for P1, P5, P2+Sid, P3/P4, Sid/Abhinav and the team.
 - Paused code still unchanged, per Anish ("doctor fix only").
+- Later on 2026-12-01, by Anish's request: **no Anthropic API key any more**, Claude runs through `claude -p` on the Max plan. `make doctor` now checks `claude auth status --json` (docs: code.claude.com/docs/en/cli-reference; exit 0 = logged in; `authMethod` `claude.ai` or `oauth_token` = subscription) and warns if `ANTHROPIC_API_KEY` is set (in `-p` mode it always wins over the login, per code.claude.com/docs/en/authentication). Scenarios need `config.CLAUDE` instead of the key (`Scenario.needs`, `Report.available`); scrub and the offline env cover `CLAUDE_CODE_OAUTH_TOKEN`. Verified: 39 unit tests, ruff, py3.9 import, `make doctor` on Anish's Mac (reports "installed, but not logged in" from inside the desktop app session; UNVERIFIED from his own logged-in terminal).
 
 ## Next action
 
