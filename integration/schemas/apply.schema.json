@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://verdict-live.local/contracts/apply.schema.json",
+  "$comment": "DRAFT v0.1 — drafted by Anish (P11) for verify apply-and-check (P3); P0 moves it to contracts/ once P3 agrees",
+  "title": "Apply result",
+  "description": "Outcome of `verify apply-and-check` on a verdict's fix: was the patch committed and synced, did the family's verify contract pass, and was it reverted (verify -> eval, report).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "incident_id", "applied", "commit", "target", "verify", "reverted",
+    "revert_commit", "started", "ended", "detail"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "0.1" },
+    "incident_id": { "$ref": "#/$defs/opaque_id" },
+    "applied": { "type": "boolean", "description": "True if the fix commit was made and synced." },
+    "commit": { "oneOf": [{ "$ref": "#/$defs/sha" }, { "type": "null" }] },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "name", "namespace"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["Deployment", "ConfigMap", "Service", "NetworkPolicy"] },
+        "name": { "type": "string" },
+        "namespace": { "type": "string" }
+      }
+    },
+    "verify": {
+      "description": "Summary of the verify run after the fix; null if it never ran.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["contract", "pass"],
+          "properties": {
+            "contract": { "type": "string", "pattern": "^[a-z][a-z0-9_.-]*$" },
+            "pass": { "type": "boolean" },
+            "path": { "type": "string", "description": "verify.json written for this run, if any." }
+          }
+        },
+        { "type": "null" }
+      ]
+    },
+    "reverted": { "type": "boolean" },
+    "revert_commit": { "oneOf": [{ "$ref": "#/$defs/sha" }, { "type": "null" }] },
+    "started": { "type": "string", "format": "date-time" },
+    "ended": { "type": "string", "format": "date-time" },
+    "detail": { "type": "string" }
+  },
+  "$defs": {
+    "opaque_id": { "type": "string", "pattern": "^[a-z][a-z0-9]{1,7}-[0-9a-f]{12}$" },
+    "sha": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" }
+  }
+}
