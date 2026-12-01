@@ -70,6 +70,7 @@ class TextUnit:
 class Claim:
     claim_id: str
     kind: str
+    said_at: str
     service: str | None
     service_text: str | None
     time_start: str | None
@@ -123,6 +124,7 @@ def make_claim(
     return Claim(
         claim_id=claim_id(unit.file, unit.locator, start, kind),
         kind=kind,
+        said_at=iso_z(unit.ts),
         service=service[0],
         service_text=service[1],
         time_start=iso_z(when.start) if when and when.start else None,

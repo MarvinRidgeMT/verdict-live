@@ -59,6 +59,7 @@ def test_metric_for(text: str, metric: str | None) -> None:
 def test_rules_symptom_payment_down() -> None:
     [claim] = rules_extract([_unit("payment is down")])
     assert claim.kind == "symptom"
+    assert claim.said_at == "2026-12-01T19:20:00Z"
     assert claim.service == "paymentservice"
     assert claim.metric == "availability"
     assert claim.extractor == "rules"
@@ -132,7 +133,20 @@ def test_value_extracted() -> None:
 def test_to_dict_has_contract_fields() -> None:
     d = rules_extract([_unit("payment is down")])[0].to_dict()
     assert set(d) == {
-        "claim_id", "kind", "service", "service_text", "time_start", "time_end", "time_text",
-        "time_precision_s", "metric", "value", "quote", "confidence", "extractor", "source",
+        "claim_id",
+        "kind",
+        "said_at",
+        "service",
+        "service_text",
+        "time_start",
+        "time_end",
+        "time_text",
+        "time_precision_s",
+        "metric",
+        "value",
+        "quote",
+        "confidence",
+        "extractor",
+        "source",
         "evidence_ids",
-    }  # fmt: skip
+    }
