@@ -1,0 +1,73 @@
+# Fast CI: every push and PR, target < 5 minutes. Each step calls scripts/ci/run.sh, the same
+# script `make ci` runs, and skips with a notice when the code it checks doesn't exist yet.
+# Required status check for main: "fast-ci". See docs/platform/ci.md.
+# Check steps all run even if an earlier one fails, so one run shows every problem.
+# Actions are pinned to full commit SHAs (tags can move). Pinned tools are downloaded and
+# sha256-checked on every run: no cache, so a poisoned cache can't swap the guard binaries.
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fast-ci:
+    name: fast-ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # No frontier-model spend in CI, ever: the agent and baseline never get a key here.
+      ANTHROPIC_API_KEY: ""
+    steps:
+      - name: Check out (full history, for the history guards)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install dependencies (uv.lock must be current)
+        id: deps
+        run: uv sync --locked
+
+      - name: Lint (ruff check, ruff format --check)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: scripts/ci/run.sh lint
+
+      - name: Tests (pytest, no live tests)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: scripts/ci/run.sh test
+
+      - name: Contracts (examples, samples/, fixtures/)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: scripts/ci/run.sh contracts
+
+      - name: Faults (validate + leak test)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: scripts/ci/run.sh faults
+
+      - name: Manifests (kustomize build | kubeconform -strict)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: scripts/ci/run.sh manifests
+
+      - name: Guards (held-out, hash copies, secret paths, ground-truth paths, large files)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: scripts/ci/run.sh guards
+
+      - name: Secrets (gitleaks, full history)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: scripts/ci/run.sh secrets
