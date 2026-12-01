@@ -116,6 +116,8 @@ git log --format='%h %ad %s' --date=iso-strict -- faults/heldout.sha256 eval/ver
 # when the first baseline run started (field name: TBD, confirmed with the eval runner)
 head -1 results/raw/runs.jsonl
 # the revealed specs still match the committed hashes
+# (TBD: P2's `make reveal-heldout` copies from SOURCE=<dir> on Dec 6; the check-only
+#  command for a fresh clone is still to be added)
 make reveal-heldout
 ```
 

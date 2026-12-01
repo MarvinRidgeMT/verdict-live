@@ -96,6 +96,13 @@ clean-room run, each with a unit test (most were reproduced by the reviewer with
 
 Declined (low value for a single-user demo): locking against two concurrent demos; `run_id` path-traversal hardening (IDs come from our own eval runner).
 
+## Update 2026-12-01
+
+- `docs/demo/contracts.md` written (plan Task 6): every CONTRACT checked against the pushed branches. P5's eval (PR #6) differs from P8's assumptions in five places: `raw/runs.jsonl` path, no `--approval-policy` runner flag, the `--seed` requirement, `report --results-dir`, and the score field names `top1_label` / `unsafe_blocked` / string `tier`. Each has its Dec 6 change listed there.
+- No fault variant plants an injected "delete" instruction in a log line; that demo scenario has nothing to run yet.
+- Requests filed in `docs/platform/requests.md` for P1, P5, P2+Sid, P3/P4, Sid/Abhinav and the team.
+- Paused code still unchanged, per Anish ("doctor fix only").
+
 ## Next action
 
 On Dec 6 (or when P1 merges), from this worktree:
