@@ -160,16 +160,18 @@ def commit_all(repo: Path, message: str, incident_id: str, path: str = MANIFESTS
 
 def revert(repo: Path, commit: str, incident_id: str) -> str:
     subject = git(repo, "log", "-1", "--format=%s", commit).strip()
-    try:
-        git(repo, "revert", "--no-commit", commit)
-    except GitError:
-        git(repo, "revert", "--abort", check=False)
-        raise
     body = (
         f'Revert "{subject}"\n\nThis reverts commit {commit}.\n\n'
         f"{INCIDENT_TRAILER}: {incident_id}\n"
     )
-    git(repo, "commit", "-q", "-F", "-", stdin=body)
+    try:
+        git(repo, "revert", "--no-commit", commit)
+        git(repo, "commit", "-q", "-F", "-", stdin=body)
+    except GitError:
+        # A failed commit (hook, disk, identity) leaves the revert staged; abort it so the
+        # repo is exactly as before and a retry starts clean.
+        git(repo, "revert", "--abort", check=False)
+        raise
     return head(repo)
 
 

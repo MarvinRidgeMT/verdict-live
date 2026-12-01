@@ -15,9 +15,34 @@ from verify.config import ADMIN_CONTEXT, kubeconfig_for
 KUBECTL_TIMEOUT_S = 60
 
 
+_PAYLOAD_FLAGS = ("-p", "--patch", "--overrides")
+REDACTED = "<redacted>"
+
+
+def redact_args(args: list[str]) -> list[str]:
+    """kubectl args without payloads: patch bodies hold ConfigMap and env values."""
+    out: list[str] = []
+    hide_next = False
+    for arg in args:
+        if hide_next:
+            out.append(REDACTED)
+            hide_next = False
+        elif arg in _PAYLOAD_FLAGS:
+            out.append(arg)
+            hide_next = True
+        elif any(arg.startswith(f"{flag}=") for flag in _PAYLOAD_FLAGS):
+            out.append(f"{arg.split('=', 1)[0]}={REDACTED}")
+        elif arg.lstrip().startswith(("{", "[")):
+            out.append(REDACTED)
+        else:
+            out.append(arg)
+    return out
+
+
 class KubeError(RuntimeError):
     def __init__(self, args: list[str], returncode: int, stderr: str) -> None:
-        super().__init__(f"kubectl {' '.join(args)} failed ({returncode}): {stderr.strip()}")
+        shown = " ".join(redact_args(args))
+        super().__init__(f"kubectl {shown} failed ({returncode}): {stderr.strip()}")
         self.kubectl_args = args
         self.returncode = returncode
         self.stderr = stderr

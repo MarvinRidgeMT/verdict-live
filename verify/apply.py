@@ -314,21 +314,22 @@ def apply_and_check(
             "taken_at": iso_ms(clock()),
         }
         commit, bumped = _commit(repo, patch_path, plan, message, incident_id)
-        _save_prefix(incident_id, commit, prefix)
-        _log(
-            incident_id,
-            "verify.commit",
-            {"commit": commit},
-            True,
-            f"committed {commit[:10]} ({len(plan.changed)} objects)",
-            started,
-            clock,
-        )
 
+        # From here on the fix is in Git: anything that fails must roll it back.
         errors: list[str] = []
         verify_result = None
         interrupted: BaseException | None = None
         try:
+            _save_prefix(incident_id, commit, prefix)
+            _log(
+                incident_id,
+                "verify.commit",
+                {"commit": commit},
+                True,
+                f"committed {commit[:10]} ({len(plan.changed)} objects)",
+                started,
+                clock,
+            )
             errors = _apply_commit(repo, commit, identity, applier)
             _log(
                 incident_id,
@@ -480,7 +481,9 @@ def _metrics_or_none(env: ClusterEnv) -> dict[str, dict[str, float]] | None:
 def _save_prefix(incident_id: str, commit: str, prefix: dict[str, Any]) -> None:
     path = config.run_dir(incident_id) / "prefix.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"commit": commit, **prefix}, indent=2) + "\n", encoding="utf-8")
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"commit": commit, **prefix}, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(path)  # atomic: undo never reads a half-written prefix
 
 
 def _undo_summary(result: UndoResult | None) -> dict[str, Any] | None:

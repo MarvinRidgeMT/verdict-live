@@ -759,3 +759,64 @@ def test_undo_and_resync_refuse_non_incident_ids_before_touching_anything(tmp_pa
         undo_mod.undo("deadbeef", bad, repo=tmp_path)
     with pytest.raises(ValueError, match="incident id"):
         undo_mod.resync(bad, repo=tmp_path)
+
+
+def test_a_failure_writing_the_prefix_after_the_commit_still_reverts(repo, tmp_path, monkeypatch):
+    # #10: anything between the commit and the protected block must also roll back, or an
+    # unverified fix stays in Git for the next sync to apply.
+    stub_verify(monkeypatch, True)
+
+    def disk_full(*a, **k):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(apply_mod, "_save_prefix", disk_full)
+    live = synced_cluster(repo)
+    head_before = gitops.head(repo)
+    result = go(repo, make_patch(repo, RAISE_MEMORY, tmp_path), live)
+    assert result.outcome == "apply_failed"
+    assert "No space left" in result.apply_errors[0]
+    assert result.reverted and result.revert_commit
+    assert gitops.head(repo) != head_before  # the revert is a new commit
+    assert sh(repo, "diff", head_before, "HEAD", "--", "platform").strip() == ""
+    assert limits(live)["memory"] == "64Mi"
+
+
+def test_revert_leaves_a_clean_repo_when_the_commit_step_fails(repo):
+    # #9: a failing commit (hook, disk, identity) must not leave a half-done revert behind.
+    sha = fix_commit(repo, INCIDENT)
+    hook = repo / ".git" / "hooks" / "pre-commit"
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
+    with pytest.raises(gitops.GitError):
+        gitops.revert(repo, sha, INCIDENT)
+    assert gitops.head(repo) == sha
+    assert gitops.is_clean(repo)
+    assert not (repo / ".git" / "REVERT_HEAD").exists()
+
+
+def test_kube_errors_never_carry_patch_bodies():
+    # #13: kubectl's patch payload holds ConfigMap and env values; it must not reach
+    # apply_errors or run logs.
+    from verify.kube import KubeError
+
+    exc = KubeError(
+        [
+            "--context",
+            "kind-verdict",
+            "-n",
+            "boutique",
+            "patch",
+            "configmap",
+            "frontend-config",
+            "--type",
+            "strategic",
+            "-p",
+            '{"data":{"API_KEY":"s3cret"}}',
+        ],
+        1,
+        'Error from server (Forbidden): configmaps "frontend-config" is forbidden',
+    )
+    assert "s3cret" not in str(exc)
+    assert "<redacted>" in str(exc) and "forbidden" in str(exc)
+    exc2 = KubeError(["patch", "deploy", "x", '--patch={"spec":{"a":"s3cret"}}'], 1, "boom")
+    assert "s3cret" not in str(exc2)
