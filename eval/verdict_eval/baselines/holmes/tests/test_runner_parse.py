@@ -149,3 +149,55 @@ def test_validation_matches_the_plain_baselines_final_answer_checks():
     ]
     for case in cases:
         assert validate_answer(case, LABELS) == validate_final_answer(case, LABELS), case
+
+
+class _Status:
+    def __init__(self, value):
+        self.value = value
+
+
+def test_tool_event_reads_the_enum_value_and_counts_no_data_as_ok():
+    from verdict_eval.baselines.holmes.runner import tool_event
+
+    data = {
+        "tool_name": "bash",
+        "description": "kubectl get pods",
+        "result": {"status": _Status("no_data"), "error": None, "params": {"command": "x"}},
+    }
+    ev = tool_event(data)
+    assert ev["status"] == "no_data" and ev["ok"] is True
+    assert ev["args"] == {"command": "x"} and ev["invocation"] == "kubectl get pods"
+    err = tool_event({"tool_name": "bash", "result": {"status": _Status("error"), "error": "e"}})
+    assert err["ok"] is False and err["error"] == "e"
+
+
+def test_guard_logs_usage_synchronously_and_stops_before_a_call_over_the_cap(tmp_path):
+    from verdict_eval.baselines.holmes.runner import EventLog, Guard
+
+    log = EventLog(tmp_path / "events.jsonl")
+    calls = []
+
+    def inner(*a, **k):
+        calls.append(1)
+        return NS(
+            model="claude-opus-5-5",
+            choices=[NS(finish_reason="tool_calls")],
+            usage=NS(
+                prompt_tokens=700,
+                completion_tokens=10,
+                cache_read_input_tokens=0,
+                cache_creation_input_tokens=0,
+            ),
+        )
+
+    guard = Guard(inner, log, token_cap=1000, deadline=10**12)
+    guard()
+    assert guard.attempts == 1 and log.calls[0]["input_tokens"] == 700
+    guard()  # 710 < 1000: allowed
+    try:
+        guard()  # 1420 >= 1000: refused before calling the model
+    except TokenCapReached:
+        pass
+    assert len(calls) == 2 and guard.attempts == 2
+    lines = (tmp_path / "events.jsonl").read_text().splitlines()
+    assert len(lines) == 2

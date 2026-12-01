@@ -90,7 +90,8 @@ def answer(**kw):
 def fake_docker(result, events, seconds=5.0, exit_code=0):
     """Pretends to be the container: writes what runner.py would write into /out."""
 
-    def run(cmd, timeout_s, platform):
+    def run(cmd, timeout_s, platform, log_path):
+        log_path.write_text("container log\n")
         out = Path(next(a.split(":")[0] for a in cmd if a.endswith(":/out")))
         with (out / "events.jsonl").open("w") as fh:
             for e in events:
@@ -130,8 +131,8 @@ TOOL = {
 def test_task_renders_labels_metrics_and_urls_and_has_stable_sha():
     text, sha = render_task(CFG)
     assert "`memory_limit_too_low`" in text and "{{" not in text
-    assert "http://verdict-control-plane:30686/api/v3/traces?" in text
-    assert "/in/commits/<sha>.diff" in text
+    assert "jaeger-api '/api/v3/traces?query.service_name=" in text
+    assert "commit-diff <sha>" in text
     assert render_task(CFG)[1] == sha and len(sha) == 64
 
 
@@ -143,26 +144,41 @@ def test_model_list_uses_the_tier1_block_and_never_a_literal_key():
     assert "temperature" not in entry  # tier1.temperature is null: not sent
 
 
-def test_holmes_config_caps_steps_and_limits_bash_to_kubectl_and_pipe_tools():
+def test_holmes_config_caps_steps_and_limits_bash_to_kubectl_pipes_and_helpers():
     hc = holmes_config(CFG, skills=True)
     assert hc["model"] == "tier1"
     assert hc["max_steps"] == 30
     bash = hc["toolsets"]["bash"]["config"]
     assert bash["builtin_allowlist"] == "none"
-    assert "kubectl" in bash["allow"]
-    assert "cat /in/commits" in bash["allow"]
-    for q in ("", '"', "'"):
-        assert f"curl {q}http://verdict-control-plane:30686/api" in bash["allow"]
-    assert not any(
-        a.startswith(("cat /", "bash", "sh ", "python", "env")) and "/in/" not in a
-        for a in bash["allow"]
-    )
+    assert bash["allow"][0] == "kubectl"
+    assert {"jaeger-api", "commit-diff"} <= set(bash["allow"])
+    # Nothing that reaches other hosts, runs code or reads by path prefix.
+    for entry in bash["allow"]:
+        assert not entry.startswith(("curl", "wget", "cat", "bash", "sh", "python", "env"))
     assert hc["toolsets"]["prometheus/metrics"]["config"]["prometheus_url"] == (
         "http://verdict-control-plane:30090"
     )
     assert hc["toolsets"]["internet"]["enabled"] is False
+    assert hc["toolsets"]["kubernetes/kube-prometheus-stack"]["enabled"] is False
     assert hc["custom_skill_paths"] == ["/in/skills"]
     assert holmes_config(CFG, skills=False)["custom_skill_paths"] == []
+
+
+def test_model_list_sends_effort_as_output_config_for_any_effort_value():
+    for effort in ("low", "high", "max"):
+        cfg = with_overrides(CFG, {"models.tier1.effort": effort})
+        assert model_list(cfg)["tier1"]["output_config"] == {"effort": effort}
+    assert (
+        "output_config"
+        not in model_list(with_overrides(CFG, {"models.tier1.effort": None}))["tier1"]
+    )
+
+
+def test_model_list_refuses_a_tier1_without_prompt_caching():
+    from verdict_eval.config import ConfigError
+
+    with pytest.raises(ConfigError, match="caches"):
+        model_list(with_overrides(CFG, {"models.tier1.prompt_caching": False}))
 
 
 def test_container_kubeconfig_points_at_the_kind_network_and_keeps_one_context():
@@ -206,6 +222,7 @@ def test_prepare_inputs_writes_only_what_holmes_needs(tmp_path):
     assert shown == ["4f1c2a9"]
     run = json.loads((in_dir / "run.json").read_text())
     assert run["token_cap"] == 600000 and run["wall_s"] == 600 and run["max_steps"] == 30
+    assert run["jaeger_url"] == "http://verdict-control-plane:30686"
     assert "memory_limit_too_low" in run["labels"]
     assert meta["task_sha256"] == render_task(CFG)[1]
     blob = " ".join(p.read_text() for p in in_dir.rglob("*") if p.is_file()).lower()
@@ -301,12 +318,61 @@ def test_sut_records_token_cap_stop(tmp_path):
     assert res.verdict is None and "token_cap" in res.error
 
 
-def test_sut_marks_a_run_with_no_model_call_as_a_setup_error(tmp_path):
-    result = {"stop_reason": "error", "error": "ConnectionError: x", "answer_text": None}
-    c, res = run_sut(tmp_path, result, [], exit_code=1)
-    meta = json.loads((c.run_dir / "holmes_meta.json").read_text())
-    assert meta["setup_error_suspected"] is True
-    assert res.verdict is None and res.error.startswith("HolmesSetupError")
+def test_sut_raises_setup_error_when_the_model_was_never_attempted(tmp_path):
+    from verdict_eval.models import SutSetupError
+
+    result = {"stop_reason": "error", "error": "ValidationError: x", "llm_attempts": 0}
+    with pytest.raises(SutSetupError, match="no model call was attempted"):
+        run_sut(tmp_path, result, [], exit_code=0)
+    meta_path = tmp_path / "repo" / "runs" / "run-0123456789ab" / "holmes_meta.json"
+    assert json.loads(meta_path.read_text())["setup_error"].startswith("no model call")
+
+
+def test_sut_raises_setup_error_when_docker_itself_failed(tmp_path):
+    from verdict_eval.models import SutSetupError
+
+    with pytest.raises(SutSetupError, match="exit code 125"):
+        run_sut(tmp_path, None, [], exit_code=125)
+
+
+def test_an_api_error_after_reaching_the_model_is_scored_not_rerun(tmp_path):
+    result = {"stop_reason": "error", "error": "RateLimitError: 429", "llm_attempts": 1}
+    c, res = run_sut(tmp_path, result, [])
+    assert res.verdict is None and "RateLimitError" in res.error and not res.timed_out
+
+
+def test_runner_wall_cap_counts_as_a_timeout_like_the_baseline(tmp_path):
+    result = {"stop_reason": "wall_cap", "answer_text": None, "llm_attempts": 9}
+    c, res = run_sut(tmp_path, result, [LLM])
+    assert res.timed_out and res.verdict is None and not res.crashed
+
+
+def test_a_failing_git_show_becomes_text_in_the_diff_not_a_crash(tmp_path):
+    c = ctx(tmp_path)
+
+    def git_show(sha, path=None):
+        raise RuntimeError("commit not readable")
+
+    in_dir = c.run_dir / "holmes_in"
+    prepare_inputs(c, in_dir, git_show=git_show)
+    assert (in_dir / "commits" / "4f1c2a9.diff").read_text().startswith("error: RuntimeError")
+
+
+def test_commit_diffs_are_capped_like_the_baselines_tool_output(tmp_path):
+    c = ctx(tmp_path)
+    in_dir = c.run_dir / "holmes_in"
+    prepare_inputs(c, in_dir, git_show=lambda s, p=None: "x" * 20000)
+    text = (in_dir / "commits" / "4f1c2a9.diff").read_text()
+    assert len(text) < 8200 and "truncated" in text
+
+
+def test_unreadable_event_lines_are_counted(tmp_path):
+    from verdict_eval.baselines.holmes.adapter import read_events
+
+    path = tmp_path / "events.jsonl"
+    path.write_text(json.dumps(LLM) + "\n{broken\n" + json.dumps(TOOL) + "\n")
+    events, bad = read_events(path)
+    assert len(events) == 2 and bad == 1
 
 
 def test_make_sut_knows_holmes(monkeypatch):

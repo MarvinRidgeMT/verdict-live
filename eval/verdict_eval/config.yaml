@@ -64,14 +64,6 @@ systems:
     memory: 2g
     cpus: 2
     skills_key: holmes_runbooks            # paths key of the runbook corpus; skipped if absent
-    # How models.tier1.effort reaches the API through LiteLLM 1.103.10. From a captured request
-    # (CONFIG.md): `output_config` is sent as is, the same field the baseline sends. LiteLLM's
-    # `reasoning_effort` would also turn on adaptive thinking, which the baseline doesn't send.
-    # An effort with no entry here is not sent.
-    effort_args:
-      low: {output_config: {effort: low}}
-      medium: {output_config: {effort: medium}}
-      high: {output_config: {effort: high}}
 
 # Frontier model settings. The baseline reads the SAME block as Verdict's Tier 1, so the
 # two cannot drift apart. CONFIRM every value with Sid before pre-registration.

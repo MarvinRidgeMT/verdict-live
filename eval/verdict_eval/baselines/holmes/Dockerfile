@@ -31,11 +31,20 @@ RUN pip install --no-cache-dir "holmesgpt==${HOLMES_VERSION}" \
 
 # Unprivileged user with an empty home: nothing for the shell tool to find but our mounts.
 RUN useradd --create-home --uid 10001 holmes
-COPY runner.py /opt/verdict/runner.py
+# The real kubectl moves out of PATH; `kubectl` becomes the baseline's guard (image_tools.py).
+RUN mkdir -p /usr/local/lib/verdict && mv /usr/local/bin/kubectl /usr/local/lib/verdict/kubectl
+COPY runner.py image_tools.py baseline_tools.py /opt/verdict/
+RUN chmod 0755 /opt/verdict/image_tools.py \
+    && for c in kubectl jaeger-api commit-diff; do ln -s /opt/verdict/image_tools.py "/usr/local/bin/$c"; done
+# sha256 of eval/verdict_eval/baseline/tools.py at build time; preflight refuses a stale image.
+ARG GUARD_SHA=unknown
+LABEL org.verdict.guard-sha256=$GUARD_SHA
 USER holmes
 WORKDIR /home/holmes
+# TEMPERATURE=none: Holmes sends no temperature (holmes/common/env_vars.py), like the baseline.
 ENV KUBECONFIG=/in/kubeconfig \
     MODEL_LIST_FILE_LOCATION=/in/model_list.yaml \
     HOLMES_TOOL_RESULT_STORAGE_PATH=/tmp/.holmes \
+    TEMPERATURE=none \
     PYTHONUNBUFFERED=1
 ENTRYPOINT ["python", "/opt/verdict/runner.py"]

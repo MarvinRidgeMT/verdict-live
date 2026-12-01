@@ -34,11 +34,18 @@ def runbooks_to_skills(src: Path, out: Path) -> list[str]:
         raise ValueError(f"refusing {src}: it looks like fault data, not runbooks")
     if not src.is_dir():
         return []
-    names = []
-    for d in sorted(p for p in src.iterdir() if p.is_dir() and (p / "SKILL.md").is_file()):
-        shutil.copytree(d, out / d.name, dirs_exist_ok=True)
-        names.append(d.name)
-    for f in sorted(src.glob("*.md")):
+    links = [p for p in src.rglob("*") if p.is_symlink()]
+    if links:
+        raise ValueError(f"refusing {src}: it contains symlinks ({links[0].name})")
+    dirs = sorted(p for p in src.iterdir() if p.is_dir() and (p / "SKILL.md").is_file())
+    files = sorted(src.glob("*.md"))
+    names = [d.name for d in dirs] + [_slug(f.stem) for f in files]
+    dupes = sorted({n for n in names if names.count(n) > 1})
+    if dupes:
+        raise ValueError(f"two runbooks would get the same skill name: {', '.join(dupes)}")
+    for d in dirs:
+        shutil.copytree(d, out / d.name)
+    for f in files:
         name = _slug(f.stem)
         text = f.read_text()
         front = yaml.safe_dump(
@@ -50,5 +57,4 @@ def runbooks_to_skills(src: Path, out: Path) -> list[str]:
         target = out / name / "SKILL.md"
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(f"---\n{front}---\n{text}")
-        names.append(name)
     return sorted(names)

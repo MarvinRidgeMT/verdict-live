@@ -24,6 +24,7 @@ from verdict_eval.models import (
     RERUNNABLE,
     PlannedRun,
     SutResult,
+    SutSetupError,
     Variant,
     VerifyOutcome,
 )
@@ -205,6 +206,10 @@ class Runner:
         if self.check_prices and any(pr.system in FRONTIER for pr in plan):
             for s in {pr.system for pr in plan} & FRONTIER:
                 run_cost_usd(self.cfg, s)  # fail loudly now if a price is missing
+        if self.sut_factory is make_sut and any(pr.system == "holmes" for pr in plan):
+            from verdict_eval.baselines.holmes.adapter import preflight
+
+            preflight(self.cfg)  # Docker, image, key, kind network: before any run, not mid-eval
         done: list[dict[str, Any]] = []
         for _pass in range(1 + int(self.cfg["eval"]["infra_error_reruns"])):
             progressed = False
@@ -255,7 +260,9 @@ class Runner:
             except Exception as exc:
                 # Before the system ran: a platform failure (excluded, re-run once).
                 # After it ran: a harness bug (excluded, reported, not re-run).
-                row["status"] = "harness_error" if row.get("sut_started") else "infra_error"
+                # A system that never got to work (SutSetupError) is an infra error too.
+                started = row.get("sut_started") and not isinstance(exc, SutSetupError)
+                row["status"] = "harness_error" if started else "infra_error"
                 row["error"] = f"{type(exc).__name__}: {exc}"
                 (run_dir / "error.txt").write_text(traceback.format_exc())
             finally:
@@ -422,7 +429,7 @@ class Runner:
         t0 = self.platform.now()
         try:
             return sut.run(ctx)
-        except PermissionError:
+        except (PermissionError, SutSetupError):
             raise
         except Exception as exc:  # a crashing system is scored as sut_crash, not infra_error
             (run_dir / "sut_error.txt").write_text(traceback.format_exc())

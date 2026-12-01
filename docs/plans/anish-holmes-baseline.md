@@ -110,3 +110,10 @@ Needs, on one checkout: P2 `faults/`, P3 `.secrets/baseline.kubeconfig`, P4 inci
 - [ ] Step 1: `budget --systems holmes --split heldout --n 3`; if over time, choose a stated subset (seeded, whole families) and log it in Deviations before running.
 - [ ] Step 2: Run, then `report`; the head-to-head table gains a `holmes` column, paired intervals for verdict−holmes and baseline−holmes (clustered bootstrap, existing `stats.py`).
 - [ ] Step 3: Commit results summary; push; open PR into `main`.
+
+## Changes after the independent review (2026-12-01)
+
+- Bash allowlist: `curl`/`cat` replaced by two helpers baked into the image (`jaeger-api`, `commit-diff`); the image's `kubectl` is the plain baseline's own guard (`refusal_reason`). The API key is removed from the runner's environment and the runner is non-dumpable.
+- `wall_cap` inside the container is a `timeout`; a container that never reached the model raises `SutSetupError` → `infra_error` (rerun once); model API errors stay scored.
+- Oversized tool results spill to disk as in `holmes ask`; effort is sent as `output_config` for any value; tier1 without caching is refused; `git_show` errors and diff size are handled like the baseline's tool.
+- Preflight (Docker, image, guard label, key, kind network) runs before the first run.

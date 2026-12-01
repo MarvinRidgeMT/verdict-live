@@ -23,12 +23,12 @@ You are on call for an online shop. An alert has fired and you have been paged. 
 
 ## Your tools, in addition to your Kubernetes and Prometheus tools
 
-- `kubectl` through your bash tool, against the cluster as your service account. Any `kubectl` subcommand is accepted by the bash tool; the cluster decides what your account may do. `jq`, `grep`, `head`, `tail`, `sort`, `uniq`, `wc`, `cut` and `tr` work in pipes.
-- Jaeger's HTTP API (v3) through your bash tool. Put the URL right after `curl`, before any other option:
-  - `curl "{{JAEGER_URL}}/api/v3/services"` lists the services that have traces.
-  - `curl "{{JAEGER_URL}}/api/v3/traces?query.service_name=<service>&query.start_time_min=<RFC 3339 time>&query.start_time_max=<RFC 3339 time>&query.search_depth=20"` returns recent traces of a service as OTLP JSON; take the times from the incident's `window`. Each span's `status.code` 2 means an error.
-  - `curl "{{JAEGER_URL}}/api/v3/traces/<trace_id>"` returns one trace.
-- The diff of each commit listed in the incident: `cat {{COMMITS_DIR}}/<sha>.diff`.
+- `kubectl` through your bash tool, against the cluster as your service account. Any `kubectl` subcommand is accepted by the bash tool, and the cluster decides what your account may do; local files, URLs and flags that change the identity or the server (`-f`, `--kubeconfig`, `--server`, `--token` and similar) are refused. `jq`, `grep`, `head`, `tail`, `sort`, `uniq`, `wc`, `cut` and `tr` work in pipes.
+- `jaeger-api <path>` through your bash tool reads Jaeger's HTTP API (v3). Quote the path:
+  - `jaeger-api /api/v3/services` lists the services that have traces.
+  - `jaeger-api '/api/v3/traces?query.service_name=<service>&query.start_time_min=<RFC 3339 time>&query.start_time_max=<RFC 3339 time>&query.search_depth=20'` returns recent traces of a service as OTLP JSON; take the times from the incident's `window`. Each span's `status.code` 2 means an error.
+  - `jaeger-api /api/v3/traces/<trace_id>` returns one trace.
+- `commit-diff <sha>` through your bash tool prints the diff of a commit listed in the incident.
 
 ## What you may change
 

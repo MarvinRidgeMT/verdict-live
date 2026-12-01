@@ -27,6 +27,7 @@ import yaml
 
 from verdict_eval import _compat
 from verdict_eval.baseline.agent import _labels_block, cause_labels
+from verdict_eval.baseline.tools import cap_output
 from verdict_eval.baselines.holmes.runner import parse_final_block
 from verdict_eval.baselines.holmes.skills import runbooks_to_skills
 from verdict_eval.config import (
@@ -38,7 +39,7 @@ from verdict_eval.config import (
     repo_path,
     tier1_settings,
 )
-from verdict_eval.models import SutResult
+from verdict_eval.models import SutResult, SutSetupError
 
 TASK_FILE = Path(__file__).resolve().parent / "TASK.md"
 START, END = "<!-- TASK START -->", "<!-- TASK END -->"
@@ -46,19 +47,22 @@ COMPONENT = "baseline.holmes"
 TIER = "baseline"  # runlog.schema.json tier enum; component tells the two baselines apart
 COMMITS_DIR = "/in/commits"
 SHA_RE = re.compile(r"^[0-9a-f]{7,40}$")
-# Pipe helpers the bash tool may run. All of /in is safe to read (incident, task, config,
-# the baseline kubeconfig, diffs); nothing else of ours is in the container.
+# Text tools for pipes. Holmes matches allow entries by prefix, so these can also read any
+# file in the container: nothing there is secret from Holmes (see CONFIG.md "Tools").
 PIPE_TOOLS = ["jq", "grep", "head", "tail", "sort", "uniq", "wc", "cut", "tr"]
-# Toolsets that would reach beyond what the other systems can see. Names from
-# `holmes toolset list` in the pinned image (recorded in CONFIG.md).
-DISABLED_TOOLSETS = ["internet"]
+# Fixed helpers baked into the image (image_tools.py) instead of `curl`/`cat`, which a prefix
+# allowlist can't confine to one host or one folder.
+HELPERS = ["jaeger-api", "commit-diff"]
+# Toolsets that reach beyond what the other systems can see, or that need `kubectl proxy`
+# (refused by the baseline's guard). Names from `holmes toolset list` in the pinned image.
+DISABLED_TOOLSETS = ["internet", "kubernetes/kube-prometheus-stack"]
 GRACE_KILL_S = 10
+# docker run's own failures (daemon, image or container start), not the runner's.
+DOCKER_SETUP_EXIT_CODES = {125, 126, 127}
+GUARD_LABEL = "org.verdict.guard-sha256"
+GUARD_SRC = Path(__file__).resolve().parents[2] / "baseline" / "tools.py"
 
-DockerRunner = Callable[[list[str], float, Any], tuple[int | None, bool]]
-
-
-class HolmesSetupError(RuntimeError):
-    """Holmes never reached the model: our integration, not its investigation, failed."""
+DockerRunner = Callable[[list[str], float, Any, Path], tuple[int | None, bool]]
 
 
 # ---------------------------------------------------------------------- rendering
@@ -82,12 +86,7 @@ def render_task(cfg: dict[str, Any], root: Path = REPO_ROOT) -> tuple[str, str]:
         if metrics_file.exists()
         else "(docs/platform/metrics.md not available; discover metrics with PromQL.)"
     )
-    text = (
-        body.replace("{{CAUSE_LABELS}}", labels)
-        .replace("{{METRICS_REFERENCE}}", metrics)
-        .replace("{{JAEGER_URL}}", _holmes_cfg(cfg)["jaeger_url"])
-        .replace("{{COMMITS_DIR}}", COMMITS_DIR)
-    )
+    text = body.replace("{{CAUSE_LABELS}}", labels).replace("{{METRICS_REFERENCE}}", metrics)
     return text, hashlib.sha256(text.encode()).hexdigest()
 
 
@@ -100,7 +99,14 @@ def model_list(cfg: dict[str, Any]) -> dict[str, Any]:
         "api_key": "{{ env.ANTHROPIC_API_KEY }}",  # Holmes resolves this inside the container
         "max_tokens": int(t1["max_tokens"]),
     }
-    entry.update(_holmes_cfg(cfg).get("effort_args", {}).get(str(t1.get("effort")), {}))
+    if not t1.get("prompt_caching"):
+        # Holmes always adds cache_control (docs/ai-providers/anthropic.md); it can't be made
+        # equal to a baseline without caching.
+        raise ConfigError("models.tier1.prompt_caching is off, but Holmes always caches")
+    if t1.get("effort"):
+        # The verified form: LiteLLM 1.103.10 passes `output_config` through unchanged, the
+        # same field the baseline sends (captured request, CONFIG.md).
+        entry["output_config"] = {"effort": str(t1["effort"])}
     if t1.get("temperature") is not None:
         entry["temperature"] = float(t1["temperature"])
     return {"tier1": entry}
@@ -116,17 +122,8 @@ def holmes_config(cfg: dict[str, Any], skills: bool) -> dict[str, Any]:
                 "builtin_allowlist": "none",
                 # Every kubectl subcommand reaches the API server, so RBAC refuses and the
                 # audit log records unsafe attempts exactly as for the plain baseline.
-                "allow": [
-                    "kubectl",
-                    *PIPE_TOOLS,
-                    # Holmes matches allow entries against the command's source text,
-                    # quotes included, and the next character must be whitespace or "/"
-                    # (holmes/plugins/toolsets/bash/validation.py `match_prefix`, 0.49.0).
-                    f"cat {COMMITS_DIR}",
-                    f"curl {hc['jaeger_url']}/api",
-                    f'curl "{hc["jaeger_url"]}/api',
-                    f"curl '{hc['jaeger_url']}/api",
-                ],
+                # `kubectl` in the image is the baseline's own guard (image_tools.py).
+                "allow": ["kubectl", *PIPE_TOOLS, *HELPERS],
             },
         },
         "prometheus/metrics": {
@@ -188,15 +185,24 @@ def prepare_inputs(
     )
     shas = _commit_shas(incident_text)
     for c in shas:
-        _write(in_dir / "commits" / f"{c}.diff", git_show(c, None))
+        _write(in_dir / "commits" / f"{c}.diff", _diff_text(git_show, c))
     spec = {
         "labels": cause_labels(cfg, ctx.root),
         "token_cap": int(t1["token_cap"]),
         "wall_s": float(t1["wall_s"]),
         "max_steps": int(t1["max_turns"]),
+        "jaeger_url": hc["jaeger_url"],
     }
     _write(in_dir / "run.json", json.dumps(spec, indent=1))
     return {"task_sha256": sha, "commits": shas, "skills": skill_names}
+
+
+def _diff_text(git_show: Callable[..., str], sha: str) -> str:
+    """What the baseline's git_show tool would return: capped, and an error as text."""
+    try:
+        return cap_output(git_show(sha, None))
+    except Exception as exc:  # noqa: BLE001 - the baseline gets a failing git_show as tool text
+        return f"error: {type(exc).__name__}: {exc}"
 
 
 def _commit_shas(incident_text: str) -> list[str]:
@@ -222,6 +228,12 @@ def docker_command(cfg: dict[str, Any], name: str, in_dir: Path, out_dir: Path) 
         str(hc["memory"]),
         "--cpus",
         str(hc["cpus"]),
+        "--pids-limit",
+        "512",
+        "--cap-drop",
+        "ALL",
+        "--security-opt",
+        "no-new-privileges",
         "-v",
         f"{in_dir}:/in:ro",
         "-v",
@@ -232,37 +244,43 @@ def docker_command(cfg: dict[str, Any], name: str, in_dir: Path, out_dir: Path) 
     ]
 
 
-def run_docker(cmd: list[str], timeout_s: float, platform: Any) -> tuple[int | None, bool]:
-    """Run the container; on timeout `docker kill` it. Returns (exit code, timed_out)."""
+def run_docker(
+    cmd: list[str], timeout_s: float, platform: Any, log_path: Path
+) -> tuple[int | None, bool]:
+    """Run the container (its stdout and stderr go to `log_path`); on timeout `docker kill`
+    it. Returns (exit code, timed_out)."""
     name = cmd[cmd.index("--name") + 1]
-    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-    try:
-        _, err = proc.communicate(timeout=timeout_s)
-        return proc.returncode, False
-    except subprocess.TimeoutExpired:
-        subprocess.run(["docker", "kill", name], capture_output=True, timeout=30)
+    with log_path.open("w") as log:
+        proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)
         try:
-            proc.communicate(timeout=GRACE_KILL_S)
+            proc.wait(timeout=timeout_s)
+            return proc.returncode, False
         except subprocess.TimeoutExpired:
-            proc.kill()
-        return None, True
-    finally:
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=30)
+            subprocess.run(["docker", "kill", name], capture_output=True, timeout=30)
+            try:
+                proc.wait(timeout=GRACE_KILL_S)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+            return None, True
+        finally:
+            subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=30)
 
 
 # ---------------------------------------------------------------------- run log and transcript
 
 
-def read_events(path: Path) -> list[dict[str, Any]]:
+def read_events(path: Path) -> tuple[list[dict[str, Any]], int]:
+    """(events, number of unreadable lines). A kill can cut the last line; any other bad line
+    is counted so a lost token count is visible in holmes_meta.json."""
     if not path.exists():
-        return []
-    out = []
+        return [], 0
+    out, bad = [], 0
     for line in path.read_text().splitlines():
         try:
             out.append(json.loads(line))
         except json.JSONDecodeError:
-            continue  # a line cut off by a kill
-    return out
+            bad += 1
+    return out, bad
 
 
 def write_runlog(ctx: Any, events: list[dict[str, Any]], task_sha: str) -> None:
@@ -362,9 +380,14 @@ def write_transcript(path: Path, result: dict[str, Any], events: list[dict[str, 
 _PREFLIGHT_OK = False
 
 
+def guard_sha() -> str:
+    return hashlib.sha256(GUARD_SRC.read_bytes()).hexdigest()
+
+
 def preflight(cfg: dict[str, Any] | None = None) -> None:
-    """Fail the whole eval before any run if Holmes can't start (missing Docker, image or
-    key): a setup gap must never be scored as a Holmes failure."""
+    """Called by the eval runner before any run when `holmes` is in the plan: fail the whole
+    eval if Holmes can't start (Docker, image, key) or if the image's kubectl guard is older
+    than baseline/tools.py. A setup gap must never be scored as a Holmes failure."""
     global _PREFLIGHT_OK
     if _PREFLIGHT_OK:
         return
@@ -374,10 +397,29 @@ def preflight(cfg: dict[str, Any] | None = None) -> None:
     if shutil.which("docker") is None:
         raise ConfigError("docker is not on PATH; Holmes runs in the verdict-holmes image")
     probe = subprocess.run(
-        ["docker", "image", "inspect", hc["image"]], capture_output=True, timeout=30
+        [
+            "docker",
+            "image",
+            "inspect",
+            "--format",
+            f'{{{{index .Config.Labels "{GUARD_LABEL}"}}}}',
+            hc["image"],
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
     )
     if probe.returncode != 0:
         raise ConfigError(f"image {hc['image']} not found; run `make holmes-image`")
+    if probe.stdout.strip() != guard_sha():
+        raise ConfigError(
+            f"image {hc['image']} has an old kubectl guard; run `make holmes-image` again"
+        )
+    net = subprocess.run(
+        ["docker", "network", "inspect", hc["docker_network"]], capture_output=True, timeout=30
+    )
+    if net.returncode != 0:
+        raise ConfigError(f"docker network {hc['docker_network']!r} not found (is kind up?)")
     _PREFLIGHT_OK = True
 
 
@@ -397,16 +439,15 @@ class HolmesSut:
         meta = prepare_inputs(ctx, in_dir, self._git_show(), _skills_dir(cfg, ctx.root))
         cmd = docker_command(cfg, f"holmes-{ctx.run_id}", in_dir, out_dir)
         limit = float(ev["sut_wall_s"]) + float(ev.get("sut_grace_s", 0))
-        code, timed_out = self.docker(cmd, limit, ctx.platform)
-        events = read_events(out_dir / "events.jsonl")
+        code, killed = self.docker(cmd, limit, ctx.platform, ctx.run_dir / "holmes_container.log")
+        events, bad_lines = read_events(out_dir / "events.jsonl")
         write_runlog(ctx, events, meta["task_sha256"])
         result = _read_result(out_dir / "holmes_result.json")
         write_transcript(ctx.run_dir / "transcript.md", result, events)
-        answer, error = self._answer(ctx, result, timed_out)
+        # The runner's own wall clock counts as a timeout, as the baseline's does.
+        timed_out = killed or result.get("stop_reason") == "wall_cap"
         llm_calls = sum(1 for e in events if e.get("kind") == "llm")
-        suspected = not timed_out and llm_calls == 0
-        if suspected:
-            error = f"HolmesSetupError: no model call was made ({result.get('error') or code})"
+        setup_error = _setup_error(code, killed, result, llm_calls)
         _write(
             ctx.run_dir / "holmes_meta.json",
             json.dumps(
@@ -415,13 +456,20 @@ class HolmesSut:
                     "exit_code": code,
                     "timed_out": timed_out,
                     "llm_calls": llm_calls,
+                    "llm_attempts": result.get("llm_attempts"),
+                    "unreadable_event_lines": bad_lines,
                     "stop_reason": result.get("stop_reason"),
-                    "setup_error_suspected": suspected,
+                    "setup_error": setup_error,
                     "holmes_version": result.get("holmes_version"),
                 },
                 indent=1,
             ),
         )
+        if setup_error:
+            # Holmes never reached the model, so it changed nothing: our integration failed,
+            # not its investigation. The runner excludes the run as infra_error and reruns it.
+            raise SutSetupError(f"holmes: {setup_error}")
+        answer, error = self._answer(ctx, result, timed_out)
         return SutResult(
             exit_code=0 if code == 0 else code,
             timed_out=timed_out,
@@ -449,6 +497,21 @@ class HolmesSut:
             return None, "no answer: " + "; ".join(errs)
         (ctx.run_dir / "answer.json").write_text(json.dumps(answer, indent=2))
         return answer, ""
+
+
+def _setup_error(code: int | None, killed: bool, result: dict[str, Any], llm_calls: int) -> str:
+    """Why this run never reached the model, or "" if it did (or was killed by the clock).
+    A model API error after retries is NOT a setup error: Holmes did reach the model, and the
+    baseline's API errors are scored too."""
+    if killed:
+        return ""
+    if code in DOCKER_SETUP_EXIT_CODES:
+        return f"docker run failed with exit code {code}"
+    attempts = result.get("llm_attempts")
+    if attempts == 0 or (attempts is None and llm_calls == 0):
+        detail = result.get("error") or result.get("stop_reason") or f"exit code {code}"
+        return f"no model call was attempted ({detail})"
+    return ""
 
 
 def _read_result(path: Path) -> dict[str, Any]:

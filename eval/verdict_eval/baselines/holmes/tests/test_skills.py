@@ -58,3 +58,23 @@ def test_refuses_a_source_that_looks_like_fault_data(tmp_path, bad):
 def test_missing_source_gives_no_skills(tmp_path):
     assert runbooks_to_skills(tmp_path / "nope", tmp_path / "skills") == []
     assert not (tmp_path / "skills").exists()
+
+
+def test_refuses_symlinks_so_nothing_outside_the_corpus_is_copied(tmp_path):
+    src = tmp_path / "runbooks"
+    (src / "dns").mkdir(parents=True)
+    (src / "dns" / "SKILL.md").write_text("---\nname: dns\ndescription: d\n---\n")
+    secret = tmp_path / "secret.txt"
+    secret.write_text("x")
+    (src / "dns" / "notes.md").symlink_to(secret)
+    with pytest.raises(ValueError, match="symlink"):
+        runbooks_to_skills(src, tmp_path / "skills")
+
+
+def test_refuses_two_runbooks_with_the_same_skill_name(tmp_path):
+    src = tmp_path / "runbooks"
+    (src / "oom").mkdir(parents=True)
+    (src / "oom" / "SKILL.md").write_text("---\nname: oom\ndescription: d\n---\n")
+    (src / "OOM.md").write_text("# OOM\n")
+    with pytest.raises(ValueError, match="same skill name"):
+        runbooks_to_skills(src, tmp_path / "skills")

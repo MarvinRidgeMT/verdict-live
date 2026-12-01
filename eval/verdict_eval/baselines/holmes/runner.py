@@ -147,15 +147,20 @@ class EventLog:
             fh.write(json.dumps(line, default=str) + "\n")
 
 
-def _tool_event(data: Any) -> dict[str, Any]:
+OK_STATUSES = {"success", "no_data"}  # no_data: the command ran and returned nothing
+
+
+def tool_event(data: Any) -> dict[str, Any]:
+    """One TOOL_RESULT payload (ToolCallResult.as_streaming_tool_result_response, 0.49.0)."""
     result = _get(data, "result") or {}
     status = _get(result, "status")
+    value = str(getattr(status, "value", status) or "").lower()
     return {
         "tool": _get(data, "tool_name") or _get(data, "name"),
         "args": _get(data, "params") or _get(result, "params") or {},
         "invocation": _get(data, "description") or _get(result, "invocation"),
-        "ok": str(status).lower().endswith("success"),
-        "status": str(status),
+        "ok": value in OK_STATUSES,
+        "status": value,
         "error": _get(result, "error"),
     }
 
@@ -170,59 +175,86 @@ def _drain(ai: Any, messages: list[dict], log: EventLog, offset: int) -> dict[st
         iteration_offset=offset,
     ):
         if event.event == StreamEvents.TOOL_RESULT:
-            log.write("tool", **_tool_event(event.data))
+            log.write("tool", **tool_event(event.data))
         elif event.event == StreamEvents.ANSWER_END:
             return dict(event.data)
     raise RuntimeError("Holmes stream ended without ANSWER_END")
 
 
-def main() -> int:  # pragma: no cover - runs in the image; covered by the live smoke test
-    import litellm  # type: ignore
-    from holmes.config import Config  # type: ignore
-    from holmes.core.prompt import build_initial_ask_messages  # type: ignore
-    from holmes.core.tools import ToolsetTag  # type: ignore
+def _no_dump() -> None:  # pragma: no cover - Linux only, runs in the image
+    """Make /proc/<this pid>/environ and /proc/<pid>/mem root-only, so the bash tool (same
+    uid) can't read the API key from the runner's original environment block (prctl(2),
+    PR_SET_DUMPABLE)."""
+    import ctypes
 
-    spec = json.loads((IN / "run.json").read_text())
-    log = EventLog(OUT / "events.jsonl")
-    started = time.monotonic()
-    deadline = started + float(spec["wall_s"])
+    pr_set_dumpable = 4
+    if ctypes.CDLL(None, use_errno=True).prctl(pr_set_dumpable, 0, 0, 0, 0) != 0:
+        raise OSError(ctypes.get_errno(), "prctl(PR_SET_DUMPABLE, 0) failed")
 
-    def on_success(kwargs: Any, response: Any, start: Any, end: Any) -> None:
+
+class Guard:
+    """Wraps the LLM's completion: caps checked before each call, usage logged right after it
+    (synchronously, so the token count is never one call stale and events stay in order)."""
+
+    def __init__(self, inner: Any, log: EventLog, token_cap: int, deadline: float) -> None:
+        self.inner, self.log, self.cap, self.deadline = inner, log, token_cap, deadline
+        self.attempts = 0
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        check_budget(self.log.calls, self.cap, self.deadline, time.monotonic())
+        self.attempts += 1
+        t0 = time.monotonic()
+        response = self.inner(*args, **kwargs)
         choice = (_get(response, "choices") or [None])[0]
-        log.write(
+        self.log.write(
             "llm",
             model=_get(response, "model"),
-            latency_ms=(end - start).total_seconds() * 1000 if end and start else None,
+            latency_ms=(time.monotonic() - t0) * 1000,
             finish_reason=_get(choice, "finish_reason"),
             **usage_from_response(_get(response, "usage")),
         )
+        return response
 
-    litellm.success_callback = [*litellm.success_callback, on_success]
 
+def investigate(
+    spec: dict[str, Any], log: EventLog, guard_box: list
+) -> dict[str, Any]:  # pragma: no cover
+    import os
+
+    from holmes.config import Config  # type: ignore
+    from holmes.core.prompt import build_initial_ask_messages  # type: ignore
+    from holmes.core.tools import ToolsetTag  # type: ignore
+    from holmes.core.tools_utils.filesystem_result_storage import (  # type: ignore
+        tool_result_storage,
+    )
+
+    deadline = time.monotonic() + float(spec["wall_s"])
     config = Config.load_from_file(IN / "holmes_config.yaml")
-    ai = config.create_toolcalling_llm(
-        toolset_tag_filter=[ToolsetTag.CORE, ToolsetTag.CLI], enable_all_toolsets_possible=True
-    )
-    inner = ai.llm.completion
-
-    def guarded(*args: Any, **kwargs: Any) -> Any:
-        check_budget(log.calls, int(spec["token_cap"]), deadline, time.monotonic())
-        return inner(*args, **kwargs)
-
-    ai.llm.completion = guarded
-    messages = build_initial_ask_messages(
-        (IN / "incident.json").read_text(),
-        None,
-        ai.tool_executor,
-        config.get_skill_catalog(),
-        (IN / "task.md").read_text(),
-    )
-    result: dict[str, Any] = {"stop_reason": "error", "answer_text": None, "turns": 0}
-    try:
+    # Same as `holmes ask`: oversized tool results spill to disk instead of being dropped.
+    with tool_result_storage() as tool_results_dir:
+        ai = config.create_toolcalling_llm(
+            toolset_tag_filter=[ToolsetTag.CORE, ToolsetTag.CLI],
+            enable_all_toolsets_possible=True,
+            tool_results_dir=tool_results_dir,
+        )
+        # The model client holds the key now; tools must not see it.
+        os.environ.pop("ANTHROPIC_API_KEY", None)
+        _no_dump()
+        guard = Guard(ai.llm.completion, log, int(spec["token_cap"]), deadline)
+        guard_box.append(guard)
+        ai.llm.completion = guard
+        messages = build_initial_ask_messages(
+            (IN / "incident.json").read_text(),
+            None,
+            ai.tool_executor,
+            config.get_skill_catalog(),
+            (IN / "task.md").read_text(),
+        )
         end = _drain(ai, messages, log, 0)
         text, turns = end.get("content"), int(end.get("num_llm_calls") or 0)
         _, errs = parse_final_block(text, spec["labels"])
         if errs and turns < int(spec["max_steps"]):
+            # One repair prompt; tools stay available within the remaining step cap.
             log.write("repair", errors=errs)
             msgs = [
                 *end["messages"],
@@ -230,21 +262,31 @@ def main() -> int:  # pragma: no cover - runs in the image; covered by the live 
             ]
             end = _drain(ai, msgs, log, turns)
             text, turns = end.get("content"), int(end.get("num_llm_calls") or turns)
-        result = {
+        return {
             "stop_reason": "answer",
             "answer_text": text,
             "turns": turns,
             "messages": end.get("messages"),
         }
+
+
+def main() -> int:  # pragma: no cover - runs in the image; covered by the smoke tests
+    spec = json.loads((IN / "run.json").read_text())
+    log = EventLog(OUT / "events.jsonl")
+    guard_box: list[Guard] = []
+    try:
+        result = investigate(spec, log, guard_box)
     except TokenCapReached as exc:
-        result = {"stop_reason": exc.reason, "answer_text": None, "turns": len(log.calls)}
+        result = {"stop_reason": exc.reason, "answer_text": None}
     except Exception as exc:  # noqa: BLE001 - recorded for the adapter, which scores it
         result = {
             "stop_reason": "error",
             "error": f"{type(exc).__name__}: {exc}"[:2000],
             "answer_text": None,
-            "turns": len(log.calls),
         }
+    # 0 attempts: Holmes never reached the model (setup failure, not an investigation).
+    result["llm_attempts"] = guard_box[0].attempts if guard_box else 0
+    result.setdefault("turns", len(log.calls))
     result["holmes_version"] = _holmes_version()
     (OUT / "holmes_result.json").write_text(json.dumps(result, default=str, indent=1))
     return 0
