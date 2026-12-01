@@ -39,6 +39,7 @@ packages = [
     "incident",
     "mcp_read",
     "eval/verdict_eval",
+    "verdict_demo",
 ]
 
 [tool.ruff]
@@ -49,7 +50,9 @@ target-version = "py311"
 select = ["E", "F", "W", "I", "B", "UP"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "verdict_common", "faults", "verify", "incident", "mcp_read", "eval"]
+testpaths = [
+    "tests", "verdict_common", "faults", "verify", "incident", "mcp_read", "eval", "verdict_demo",
+]
 addopts = "-ra --strict-markers --import-mode=importlib"
 markers = [
     "live: needs the kind-verdict cluster; skipped unless RUN_LIVE=1",
