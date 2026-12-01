@@ -13,6 +13,7 @@ from verify.shadow.render import (
     COPY_LABEL,
     SHADOW_NAMESPACE,
     ShadowRenderError,
+    clamp_requests,
     parse_quantity,
     render_shadow,
     selects,
@@ -345,3 +346,44 @@ def test_leftover_production_redis_reference_refuses_to_render(render_for):
             {CART: ('REDIS_ADDR: "redis-cart:6379"', 'REDIS_ADDR: "redis://redis-cart:6379"')},
             "configmap_typo",
         )
+
+
+# --- requests never exceed the original's effective requests ---------------------------
+
+
+def test_dropped_requests_fall_back_to_the_original_not_the_new_limit():
+    # Kubernetes uses the limit as the request when none is set, so a patch that deletes
+    # requests and raises the limit must not raise the copy's effective request.
+    before = {
+        "requests": {"cpu": "200m", "memory": "64Mi"},
+        "limits": {"cpu": "300m", "memory": "128Mi"},
+    }
+    after = {"limits": {"cpu": "300m", "memory": "64Gi"}}
+    out = clamp_requests(after, before)
+    assert out == {
+        "limits": {"cpu": "300m", "memory": "64Gi"},
+        "requests": {"cpu": "200m", "memory": "64Mi"},
+    }
+
+
+def test_original_limit_counts_as_its_request_when_it_had_none():
+    before = {"limits": {"memory": "128Mi"}}
+    after = {"requests": {"memory": "512Mi"}, "limits": {"memory": "1Gi"}}
+    assert clamp_requests(after, before)["requests"] == {"memory": "128Mi"}
+
+
+def test_resource_the_original_never_requested_gets_an_explicit_zero():
+    before = {"requests": {"cpu": "100m"}, "limits": {"cpu": "200m"}}
+    after = {"requests": {"cpu": "100m"}, "limits": {"cpu": "200m", "memory": "1Gi"}}
+    assert clamp_requests(after, before)["requests"] == {"cpu": "100m", "memory": "0"}
+
+
+def test_no_limits_and_no_requests_stays_empty():
+    assert clamp_requests({}, {"requests": {"cpu": "100m"}}) == {}
+
+
+def test_clamp_does_not_mutate_inputs():
+    before = {"requests": {"cpu": "200m"}}
+    after = {"limits": {"cpu": "1"}}
+    clamp_requests(after, before)
+    assert after == {"limits": {"cpu": "1"}} and before == {"requests": {"cpu": "200m"}}

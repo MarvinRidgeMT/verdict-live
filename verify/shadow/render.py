@@ -143,7 +143,7 @@ class _Renderer:
         for source in out.get("envFrom") or []:
             if (source.get("configMapRef") or {}).get("name"):
                 source["configMapRef"]["name"] += SHADOW_SUFFIX
-        out["resources"] = _clamp_requests(
+        out["resources"] = clamp_requests(
             out.get("resources") or {}, (before or {}).get("resources") or {}
         )
         return self.tracing_off(after, out)
@@ -196,20 +196,31 @@ class _Renderer:
         return out
 
 
-def _clamp_requests(after: dict[str, Any], before: dict[str, Any]) -> dict[str, Any]:
-    """Keep the patched limits; requests become min(patched, original) per resource."""
+def _effective_request(resources: dict[str, Any], resource: str) -> Any:
+    """What Kubernetes reserves: the request, or the limit when no request is set."""
+    return (resources.get("requests") or {}).get(resource) or (resources.get("limits") or {}).get(
+        resource
+    )
+
+
+def clamp_requests(after: dict[str, Any], before: dict[str, Any]) -> dict[str, Any]:
+    """Keep the patched limits; write explicit requests no larger than the original's.
+
+    Per resource, the request is min(patched effective request, original effective
+    request), where "effective" means the request or else the limit. A resource the
+    original never reserved gets an explicit "0", so Kubernetes can't default it to the
+    (possibly raised) limit.
+    """
     out = copy.deepcopy(after)
-    original = before.get("requests") or {}
-    requests = {}
-    for resource, value in (after.get("requests") or {}).items():
-        if resource not in original:
-            continue  # no original to compare against: request nothing rather than more
-        keep = parse_quantity(value) <= parse_quantity(original[resource])
-        requests[resource] = value if keep else original[resource]
+    resources = [*(after.get("requests") or {}), *(after.get("limits") or {})]
+    requests: dict[str, Any] = {}
+    for resource in dict.fromkeys(resources):
+        patched = _effective_request(after, resource)
+        original = _effective_request(before, resource) or "0"
+        keep = parse_quantity(patched) <= parse_quantity(original)
+        requests[resource] = patched if keep else original
     if requests:
         out["requests"] = requests
-    else:
-        out.pop("requests", None)
     return out
 
 
