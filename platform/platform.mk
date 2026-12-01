@@ -23,5 +23,7 @@ ram-check: ## Check the stack fits the ~8 GB laptop budget
 mem: ## Show per-pod memory usage
 	@echo "TODO (P1/P3)"
 
-kubeconfigs: ## Write kubeconfigs for verdict-reader, verdict-patcher, baseline-patcher
-	@echo "TODO (P1/P3)"
+kubeconfigs: ## Apply RBAC; write .secrets/{reader,patcher,baseline,shadow}.kubeconfig (24h tokens)
+	$(LOCK) scripts/make-kubeconfigs.sh
+
+include platform/verify.mk
