@@ -174,6 +174,7 @@ def test_dry_run_changes_nothing_and_prints_the_plan(tmp_path: Path, capsys) -> 
 
 def test_open_gate_shows_its_note_when_no_evidence_yet() -> None:
     state = {"2026-12-01": {"status": "open", "note": "cluster control plane up; stack pending"}}
-    [gate] = [g for g in gate_status(CFG["gates"], _at("2026-11-30", 22), state)
-              if g.date == "2026-12-01"]
+    [gate] = [
+        g for g in gate_status(CFG["gates"], _at("2026-11-30", 22), state) if g.date == "2026-12-01"
+    ]
     assert (gate.state, gate.evidence) == ("upcoming", "cluster control plane up; stack pending")

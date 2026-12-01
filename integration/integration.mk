@@ -11,7 +11,7 @@ e2e: ## Live smoke test: [FAULT=<train variant>] [EVIDENCE=real|mock|auto] [AGEN
 	$(UV) run python -m integration.e2e $(if $(FAULT),--fault $(FAULT)) --evidence $(EVIDENCE) --agent $(AGENT)
 
 contract-test: ## Contract conformance + integration unit tests on fixtures (no cluster)
-	$(UV) run pytest tests/integration -q
+	$(UV) run pytest tests/integration integration/tests -q
 
 integrate: ## Evening routine: merge ready PRs into integration/<date>, run CI + e2e, write report
 	scripts/integrate.sh
