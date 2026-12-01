@@ -61,6 +61,8 @@ a deny-all-ingress policy. **No Calico, so no extra RAM.**
 - `make cluster-down YES=1 && make cluster-up` from nothing, unattended: **190 s**
   (kind 27 s, Helm 35 s, sync and rollouts 81 s, first traces/scrape 42 s), images
   cached in Docker Desktop but not in the fresh node.
+- Re-run from nothing on the PR commit 6fcadc5 (2026-12-01): **154 s**, all green, then
+  5/5 live tests passed.
 - `make cluster-up` on a running cluster: 9 s, no pod restarted.
 - The cluster survives a Docker Desktop restart (node, audit mount and all pods come
   back; traces and span metrics are green again ~2 min later).
