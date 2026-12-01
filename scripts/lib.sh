@@ -17,8 +17,12 @@ HOST_PORT_FRONTEND=8080
 HOST_PORT_PROMETHEUS=9090
 HOST_PORT_ALERTMANAGER=9093
 HOST_PORT_JAEGER=16686
-node_port_on_host() { # container port -> host port, empty if unknown
-  docker port "${CLUSTER_NAME}-control-plane" "$1/tcp" 2>/dev/null | head -1 | awk -F: '{print $NF}'
+node_port_on_host() { # container port -> host port; empty (and success) if unknown
+  local out port
+  out="$(docker port "${CLUSTER_NAME}-control-plane" "$1/tcp" 2>/dev/null)" || return 0
+  port="${out%%$'\n'*}"; port="${port##*:}"
+  [[ "$port" =~ ^[0-9]+$ ]] && echo "$port"
+  return 0
 }
 load_ports() {
   local p

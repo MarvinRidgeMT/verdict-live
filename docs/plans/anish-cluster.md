@@ -26,7 +26,7 @@
 ## Review Focus
 
 1. Re-running `make cluster-up` on an existing cluster must be a no-op that still ends green (idempotency).
-2. A busy host port (e.g. 9090 used by another tool) must not fail cluster creation; URLs/status must follow `platform/ports.env`.
+2. A busy host port (e.g. 9090 used by another tool) must not fail cluster creation; URLs/status must follow the node's real mapping (`docker port`, read by scripts/lib.sh).
 3. `make sync` with a dirty `platform/manifests/` must refuse before touching the cluster.
 4. `make sync` must not restart pods when only the commit changes (stamp metadata, not pod templates).
 5. Docker Desktop restart: the node must come back (audit policy lives outside the worktree).

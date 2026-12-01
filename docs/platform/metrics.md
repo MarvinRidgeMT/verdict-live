@@ -57,7 +57,7 @@ sum by (service_name, span_name) (rate(traces_span_metrics_calls_total{span_kind
 | `kube_pod_container_status_waiting_reason{reason}` | PodCrashLooping (`CrashLoopBackOff`), ImagePullFailing (`ErrImagePull`, `ImagePullBackOff`) |
 | `kube_pod_container_status_restarts_total` | ContainerOOMKilled |
 | `kube_pod_container_status_last_terminated_reason{reason="OOMKilled"}` | ContainerOOMKilled |
-| `kube_pod_status_ready{condition}` , `kube_pod_status_phase{phase}`, `kube_pod_owner{owner_kind}` | PodNotReady |
+| `kube_pod_status_ready{condition}`, `kube_pod_status_phase{phase}` | PodNotReady |
 | `kube_deployment_status_replicas_updated`, `kube_deployment_spec_replicas`, `kube_deployment_status_condition{condition="Progressing"}` | DeploymentRolloutStuck |
 | `kube_service_info`, `kube_endpointslice_endpoints{ready}`, `kube_endpointslice_labels{label_kubernetes_io_service_name}` | ServiceNoEndpoints |
 | `kube_pod_labels{label_app}`, `kube_deployment_labels{label_app}` | `service` label on pod alerts |
@@ -86,7 +86,7 @@ problem arrives about `for:` + 30s after the symptom starts.
 |---|---|---|---|---|
 | PodCrashLooping | a container is waiting in CrashLoopBackOff | 1m | critical | pod label `app` |
 | ContainerOOMKilled | restarts increased in the last 5m and last termination reason is OOMKilled | 1m | warning | pod label `app` |
-| PodNotReady | pod Ready=false (not Succeeded, not owned by a Job) | 2m | warning | pod label `app` |
+| PodNotReady | pod Ready=false, except pods that Succeeded (completed Jobs) | 2m | warning | pod label `app` |
 | DeploymentRolloutStuck | updated replicas < desired, or Progressing=false | 3m | warning | deployment name |
 | ServiceNoEndpoints | a Service in `boutique` has zero ready endpoints | 1m | critical | service name |
 | HighErrorRate | per-service server-span error ratio > 5% (2m rate) | 2m | critical | `service_name` |
