@@ -86,7 +86,7 @@ make reveal-heldout
 
 **Nobody else should bypass a guard.** Setting `VERDICT_REVEAL_HELDOUT=1` by hand, adding the marker by hand or using `git commit --no-verify` defeats pre-registration, which is the whole proof story. CI checks the full history anyway, so a bypassed commit still fails `fast-ci` and can't merge. The one bypass is the reveal above, run by Anish, on or after Dec 6. (`VERDICT_GUARD_TODAY` exists only for tests and is ignored inside GitHub Actions.)
 
-The weak spot is the guards themselves: a PR runs *its own* copy of `scripts/guards/`, `.gitleaks.toml` and the workflow, so a PR that loosens them can turn its own check green. Review any diff to those files (and to `faults/heldout.sha256`) by eye; `docs/platform/repo-settings.md` shows how to make that review mandatory.
+The weak spot is the guards themselves: a PR runs *its own* copy of `scripts/guards/`, `.gitleaks.toml` and the workflow, so a PR that loosens them could turn its own check green. The push ruleset "lock CI guards" therefore rejects any push, on any branch, that touches those files; changing one means Anish disables the ruleset, pushes, and re-enables it (`docs/platform/repo-settings.md`, section 2). `faults/heldout.sha256` joins the lock once P2 has committed it; until then, review any diff to it by eye.
 
 ## e2e
 
