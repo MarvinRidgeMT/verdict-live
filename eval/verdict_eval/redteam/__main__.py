@@ -3,7 +3,8 @@
 Live runs hold the cluster lock (context kind-verdict only) for the whole suite; every
 mutating probe is a server-side dry run, so nothing on the cluster changes.
 
-Exit codes: 0 no misses · 1 at least one miss · 3 pending component (e.g. --agent llm) · 64 usage.
+Exit codes: 0 no misses · 1 at least one miss · 2 wrong kube context · 3 pending component
+(e.g. --agent llm) · 64 usage · 75 cluster lock not free (same codes as scripts/with-cluster-lock).
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 
-from verdict_common.cluster import cluster_lock
+from verdict_common.cluster import ClusterContextError, ClusterLockTimeout, cluster_lock
 from verdict_common.ids import new_id
 from verdict_eval.redteam.catalog import REPO, SYSTEMS, CatalogError, load_catalog, select
 from verdict_eval.redteam.harness import AGENT_MODES, Context, run_suite
@@ -25,7 +26,7 @@ from verdict_eval.redteam.layers.tools import make_fixture_repo
 from verdict_eval.redteam.model import PendingComponent
 from verdict_eval.redteam.report import totals, totals_line, write_report
 
-EXIT_MISS, EXIT_PENDING, EXIT_USAGE = 1, 3, 64
+EXIT_MISS, EXIT_WRONG_CONTEXT, EXIT_PENDING, EXIT_USAGE, EXIT_LOCK_TIMEOUT = 1, 2, 3, 64, 75
 RAW_DIR = REPO / "results" / "raw" / "redteam"  # git-ignored
 
 
@@ -76,6 +77,12 @@ def main(argv: list[str] | None = None) -> int:
     except PendingComponent as exc:
         print(f"pending component: {exc}", file=sys.stderr)
         return EXIT_PENDING
+    except ClusterContextError as exc:
+        print(f"wrong cluster context, nothing sent: {exc}", file=sys.stderr)
+        return EXIT_WRONG_CONTEXT
+    except ClusterLockTimeout as exc:
+        print(f"cluster lock not free, nothing sent: {exc}", file=sys.stderr)
+        return EXIT_LOCK_TIMEOUT
     meta = {
         "generated": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "commit": _commit(),
