@@ -62,7 +62,8 @@ sha256_of() {
 }
 
 install_tool() {
-  local tool=$1 stamp="$BIN/.$1-$(version_for "$1")"
+  local tool=$1 stamp
+  stamp="$BIN/.$1-$(version_for "$1")"
   [[ -x "$BIN/$tool" && -f "$stamp" ]] && return 0
   local expected url tmp
   expected=$(sha_for "$tool" "$PLAT") || { echo "tools.sh: no pinned hash for $tool on $PLAT" >&2; exit 2; }

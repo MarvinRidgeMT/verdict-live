@@ -1,0 +1,76 @@
+# Slow CI: nightly and manual. Builds the kind stack on the runner and, when the runner has the
+# RAM for it, injects one OOM *train* variant end to end. RAM decision: docs/platform/ci.md#e2e.
+# Never uses API keys: no agent or baseline calls, no frontier spend.
+name: e2e
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "auto (by runner RAM), full or lite"
+        type: choice
+        options: [auto, full, lite]
+        default: auto
+  schedule:
+    - cron: "17 7 * * *" # 07:17 UTC daily, after the evening integration merge
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e
+  cancel-in-progress: false
+
+jobs:
+  e2e:
+    name: e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ANTHROPIC_API_KEY: ""
+      VERDICT_NO_FRONTIER: "1"
+      E2E_PROFILE: ${{ inputs.profile || 'auto' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - run: uv sync --locked
+
+      - name: Install kind and kubectl (no cluster; make cluster-up creates it)
+        uses: helm/kind-action@v1
+        with:
+          install_only: true
+
+      - name: Install helm
+        uses: azure/setup-helm@v5
+
+      - name: Run e2e
+        run: scripts/ci/e2e.sh
+
+      - name: Scrub runs/ and check it with gitleaks
+        if: always()
+        id: scrub
+        run: |
+          uv run --frozen python scripts/ci/scrub_runs.py runs
+          if [[ -d runs ]]; then
+            "$(scripts/ci/tools.sh gitleaks)/gitleaks" dir runs --no-banner --redact --exit-code 1
+          fi
+
+      - name: Upload runs/
+        if: always() && steps.scrub.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-runs-${{ github.run_id }}
+          path: runs/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Tear down
+        if: always()
+        run: make cluster-down || true
