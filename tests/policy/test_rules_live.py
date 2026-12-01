@@ -583,7 +583,11 @@ def assert_denied(out: Any, name: str, user: str, policy: str, rule: str) -> Non
     assert event["responseStatus"]["code"] == 403
     fired = ph.verdict_rules(event).get(policy, "")
     assert rule in fired.split(","), f"{policy} recorded {fired!r}, expected {rule}"
-    assert policy in ph.failed_policies(event)
+    # validation_failure is ONE shared audit key: the first failing audited policy writes it
+    # and later ones are dropped, so with several policies failing it may name another one.
+    # The per-policy `verdict-rule` key above is the reliable record; here only check that
+    # the Audit action recorded some ADD-04 failure.
+    assert any(p.startswith(OURS) for p in ph.failed_policies(event))
 
 
 def assert_admitted_by_add04(out: Any, name: str, user: str) -> None:
