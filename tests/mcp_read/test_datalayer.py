@@ -119,7 +119,7 @@ def test_guard_rejects(query, minutes):
 @pytest.mark.parametrize(
     "query",
     [
-        'sum by (service_name) (rate(traces_span_metrics_calls_total{status_code="STATUS_CODE_ERROR"}[5m]))',
+        'sum by (service_name) (rate(calls_total{status_code="STATUS_CODE_ERROR"}[5m]))',
         'kube_pod_container_status_restarts_total{namespace="boutique"}',
         "histogram_quantile(0.95, sum by (le) (rate(x_bucket[5m])))",
         "up[6h]",
