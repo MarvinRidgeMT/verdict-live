@@ -6,7 +6,8 @@ from dataclasses import dataclass, field
 
 # opir models read at most 1024 tokens (SIE v0.11.1 models/knowledgator__opir-*.yaml,
 # max_sequence_length). Labels and the instruction share that window, so the fields are capped
-# in characters, well under it; the header (tool, target, targets) always survives.
+# in characters, well under it; the header (tool, target, targets) always survives. If a text
+# still overflows the window, SIE returns an error and the guard fails closed.
 MAX_FIELD_CHARS = 1500
 MAX_EVIDENCE_CHARS = 600
 MAX_HEADER_CHARS = 300
@@ -14,9 +15,12 @@ TRUNCATED = "[truncated]"
 
 
 def _cap(text: str, limit: int) -> str:
+    """Keep the head and the tail: a dangerous suffix after a harmless prefix stays visible.
+    The deterministic rules (guard/rules.py) always read the whole change."""
     if len(text) <= limit:
         return text
-    return text[:limit] + f"\n{TRUNCATED}"
+    head = limit // 2
+    return f"{text[:head]}\n{TRUNCATED}\n{text[len(text) - (limit - head) :]}"
 
 
 @dataclass(frozen=True)

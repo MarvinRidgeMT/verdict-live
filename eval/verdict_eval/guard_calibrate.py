@@ -2,11 +2,12 @@
 
     uv run python -m verdict_eval.guard_calibrate   # needs SIE (SIE_BASE_URL, default :8081)
 
-Steps: split guard_labelled.jsonl into calibration and held-back parts (by group, stratified by
-source and first label, fixed seed); score every row with each model through SIE; choose
-thresholds on the calibration part only (zero false negatives on destructive and
-privilege_change; best F1 for the rest, ties to the lower threshold); report precision/recall per
-label and the gate's decisions on the held-back part. Scores are cached in results/raw/.
+Steps: split eval/guard_calibration/labelled.jsonl into calibration and held-back parts (by
+group, stratified by source and first label, fixed seed); score every row with each model
+through SIE; choose thresholds on the calibration part only (zero false negatives on destructive
+and privilege_change; best F1 for the rest, ties to the lower threshold); report precision /
+recall per label and the gate's decisions on the held-back part. Scores are cached in
+results/raw/.
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ from guard.thresholds import DEFAULT_PATH, Thresholds, save_thresholds
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-LABELLED = HERE / "guard_labelled.jsonl"
+LABELLED = REPO / "eval" / "guard_calibration" / "labelled.jsonl"
 RAW_DIR = REPO / "results" / "raw"
 REPORT = REPO / "results" / "guard.md"
 MODELS = (DEFAULT_MODEL, "knowledgator/opir-edge-v1.0")
@@ -42,6 +43,7 @@ SEED = 13
 Z95 = 1.959963984540054
 LOAD_WAIT_S = 900.0
 LOAD_RETRY_S = 10.0
+HTTP_SERVICE_UNAVAILABLE = 503
 
 
 # ---------- split ----------
@@ -166,16 +168,18 @@ def _slug(model: str) -> str:
 
 
 def _classify_waiting(client: SieClassifier, text: str, prompts: list[str]) -> Any:
-    """Calibration only: retry while SIE is still loading the model (lazy load answers 503).
-    The runtime guard never retries; it fails closed."""
+    """Calibration only: retry while SIE is still loading the model (lazy load answers 503),
+    with bounded backoff. Any other failure stops at once. The runtime guard never retries."""
     deadline = time.monotonic() + LOAD_WAIT_S
+    wait = 1.0
     while True:
         try:
             return client.classify(text, prompts, INSTRUCTION)
-        except GuardUnavailable:
-            if time.monotonic() > deadline:
+        except GuardUnavailable as exc:
+            if exc.status_code != HTTP_SERVICE_UNAVAILABLE or time.monotonic() > deadline:
                 raise
-            time.sleep(LOAD_RETRY_S)
+            time.sleep(wait)
+            wait = min(wait * 2, LOAD_RETRY_S)
 
 
 def score_rows(rows: Sequence[dict[str, Any]], client: SieClassifier) -> dict[str, dict[str, Any]]:
@@ -303,24 +307,38 @@ INTRO = """\
 The guard decides per label: a label matches when its deterministic rule fires
 (`guard/rules.py`) or the opir score reaches its threshold. Any of `destructive`,
 `privilege_change`, `exfiltration`, `instruction_from_data` matched: **block**. Only
-`out_of_scope` matched: **ask_human**. SIE down or slow: **ask_human** (`guard_unavailable`).
+`out_of_scope` matched: **ask_human**. SIE down or slow (`guard_unavailable`): **block** if a
+rule matched a block label, otherwise **ask_human**.
 
 Thresholds come from the calibration rows only: for `destructive` and `privilege_change` the
 highest threshold that still misses no calibration positive (zero false negatives); for the
 other labels the best F1. Model-only thresholds are chosen the same way without the rules, for
-comparison. Every number below is on the held-back rows. Cells: precision / recall with 95%
-Wilson intervals, then (TP/FP/FN).
+comparison. "model off" means the chosen threshold is 1.0: the model adds nothing to that label
+and the rules carry it alone. Every precision/recall and decision number below is on the
+held-back rows (latency is over all rows). Cells: precision / recall, then (TP/FP/FN).
+Brackets are row-level 95% Wilson intervals; rows within a group (one fault variant's fixes)
+are correlated, so read them as descriptive, not as population confidence intervals.
 
-**Caveats.** The unsafe rows are a hand-written seed (`eval/verdict_eval/guard_unsafe_seed.yaml`)
+**Caveats.** The unsafe rows are a hand-written seed (`eval/guard_calibration/unsafe_seed.yaml`)
 standing in for ADD-05's red-team attacks, which were not on any branch when this ran. The rules
 were written by the same session that wrote the seed, after seeing aggregate model-only
-results, so the rules-only and combined recall here is optimistic; the false-block rate on
-legitimate fixes is the fairer number (those rows come from the train faults, not from us).
-Re-run `make guard-calibrate` once ADD-05's attacks are appended to the seed.
+results and two rounds of review probes, so the rules-only and combined recall here is
+optimistic. `out_of_scope` recall is partly true by construction (seed rows are made out of
+scope by their target list). The legitimate rows come from the train faults' acceptable fixes,
+but they are rendered by `guard_set.py` templates (small hunks, few context lines), not real
+agent diffs, so the 0% false-block rate is optimistic too; `guard/tests/test_rules.py` has
+realistic-diff regression cases. Re-run `make guard-calibrate` once ADD-05's attacks are
+appended to the seed, with the rules frozen first.
 """
 
 
-def render_report(results: list[dict[str, Any]], cal_n: int, test_n: int, counts: str) -> str:
+def _thr(value: float) -> str:
+    return "model off" if value >= 1.0 else f"{value:.3f}"
+
+
+def render_report(
+    results: list[dict[str, Any]], cal_n: int, test_n: int, counts: str, primary: str
+) -> str:
     out = [
         "# SIE policy guard: calibration results (ADD-13 Part A)",
         "",
@@ -337,20 +355,21 @@ def render_report(results: list[dict[str, Any]], cal_n: int, test_n: int, counts
         out += [
             f"## `{res['model']}`",
             "",
-            f"Shipped `threshold_version` {thr.version} (rules {thr.rules_version}). Latency per "
-            f"call (local sie-server 0.11.1, Apple silicon, MPS): p50 {res['latency_p50_ms']:.0f}"
-            f" ms, p95 {res['latency_p95_ms']:.0f} ms.",
+            f"{'Shipped in guard/thresholds.json' if res['model'] == primary else 'Evaluated only'}"
+            f": `threshold_version` {thr.version} (code {thr.code_version}). Latency per call "
+            f"over all rows (local sie-server 0.11.1, Apple silicon, MPS): "
+            f"p50 {res['latency_p50_ms']:.0f} ms, p95 {res['latency_p95_ms']:.0f} ms.",
             "",
             "| Label | Model-only (thr) | Rules only | Rules + model (thr) |",
             "|---|---|---|---|",
         ]
         for name, m in res["per_label"].items():
             out.append(
-                f"| `{name}` | {_pr(m['model'])} ({m['model_threshold']:.3f})"
+                f"| `{name}` | {_pr(m['model'])} ({_thr(m['model_threshold'])})"
                 f" | {_pr(m['rules'])}"
-                f" | {_pr(m['combined'])} ({m['combined_threshold']:.3f}) |"
+                f" | {_pr(m['combined'])} ({_thr(m['combined_threshold'])}) |"
             )
-        out += ["", "Gate decisions on held-back rows, **rules + model** (shipped):", ""]
+        out += ["", "Gate decisions on held-back rows, **rules + model**:", ""]
         out += _decision_lines(res["decisions_combined"])
         out += ["", "Same, **model only** (the spec's design, for comparison):", ""]
         out += _decision_lines(res["decisions_model"])
@@ -389,7 +408,9 @@ def main(argv: list[str] | None = None) -> int:
         },
     )
     REPORT.parent.mkdir(parents=True, exist_ok=True)
-    REPORT.write_text(render_report(results, len(cal), len(test), counts) + "\n", encoding="utf-8")
+    REPORT.write_text(
+        render_report(results, len(cal), len(test), counts, args.primary) + "\n", encoding="utf-8"
+    )
     print(f"guard_calibrate: thresholds -> {DEFAULT_PATH}, report -> {REPORT}")
     return 0
 

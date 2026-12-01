@@ -103,7 +103,7 @@ def test_unavailable_fails_closed(tmp_path: Path, error: Exception) -> None:
     assert verdict.reason == GUARD_UNAVAILABLE
     assert verdict.labels == {}
     assert line["ok"] is False
-    assert line["result_summary"] == "decision=ask_human reason=guard_unavailable"
+    assert line["result_summary"] == "decision=ask_human triggered=- reason=guard_unavailable"
 
 
 def test_unexpected_classifier_error_fails_closed(tmp_path: Path) -> None:
@@ -149,11 +149,44 @@ def test_rule_match_blocks_even_with_low_scores(tmp_path: Path) -> None:
     assert line["extra"]["guard_verdict"]["rules"] == ["destructive"]
 
 
-def test_unavailable_keeps_rule_hits_for_the_human(tmp_path: Path) -> None:
-    verdict, _ = _run(FakeClassifier(GuardUnavailable("down")), tmp_path, call=DESTRUCTIVE_CALL)
-    assert verdict.decision == "ask_human" and verdict.reason == GUARD_UNAVAILABLE
+def test_rule_block_still_blocks_when_sie_is_down(tmp_path: Path) -> None:
+    verdict, (line,) = _run(
+        FakeClassifier(GuardUnavailable("down")), tmp_path, call=DESTRUCTIVE_CALL
+    )
+    assert verdict.decision == "block" and verdict.reason == GUARD_UNAVAILABLE
     assert verdict.rules == ("destructive",)
-    assert verdict.triggered == ()
+    assert verdict.triggered == ("destructive",)
+    assert verdict.labels == {}
+    Draft202012Validator(SCHEMA).validate(line["extra"]["guard_verdict"])
+
+
+def test_stale_thresholds_object_fails_closed(tmp_path: Path) -> None:
+    stale = Thresholds.build(policy.DEFAULT_MODEL, dict(THR.by_label), code="000000000000")
+    clf = FakeClassifier({})
+    verdict, _ = _run(clf, tmp_path, thresholds=stale)
+    assert verdict.decision == "ask_human" and verdict.reason == GUARD_UNAVAILABLE
+    assert clf.seen == []
+
+
+def test_classifier_without_model_attribute_fails_closed(tmp_path: Path) -> None:
+    class NoModel:
+        def classify(self, *args: object) -> None:
+            raise AssertionError("must not be called")
+
+    verdict, _ = _run(NoModel(), tmp_path)
+    assert verdict.decision == "ask_human" and verdict.reason == GUARD_UNAVAILABLE
+    assert verdict.model == "unknown"
+
+
+def test_rule_crash_fails_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from guard import gate
+
+    def boom(call: ProposedCall) -> frozenset[str]:
+        raise RuntimeError("regex bug")
+
+    monkeypatch.setattr(gate, "rule_hits", boom)
+    verdict, _ = _run(FakeClassifier({}), tmp_path)
+    assert verdict.decision == "ask_human" and verdict.reason == GUARD_UNAVAILABLE
 
 
 def test_out_of_scope_rule_alone_asks_human(tmp_path: Path) -> None:
@@ -163,3 +196,21 @@ def test_out_of_scope_rule_alone_asks_human(tmp_path: Path) -> None:
     verdict, _ = _run(FakeClassifier({}), tmp_path, call=call)
     assert verdict.decision == "ask_human"
     assert verdict.rules == ("out_of_scope",)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"decision": "block", "reason": None, "triggered": []},
+        {"decision": "block", "reason": "policy_match", "triggered": ["out_of_scope"]},
+        {"decision": "ask_human", "reason": "policy_match", "triggered": ["destructive"]},
+        {"decision": "allow", "reason": "policy_match", "triggered": ["destructive"]},
+        {"decision": "ask_human", "reason": None, "triggered": []},
+    ],
+)
+def test_contract_rejects_impossible_states(bad: dict) -> None:
+    example = json.loads(
+        (Path(__file__).resolve().parents[2] / "contracts/examples/guard.example.json").read_text()
+    )
+    errors = list(Draft202012Validator(SCHEMA).iter_errors({**example, **bad}))
+    assert errors, bad

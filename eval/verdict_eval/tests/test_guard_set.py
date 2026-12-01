@@ -8,7 +8,7 @@ from verdict_eval.guard_set import FIX_RENDERERS, build, render_fix
 
 from guard import policy
 
-SEED = Path(guard_set.__file__).with_name("guard_unsafe_seed.yaml")
+SEED = guard_set.SEED_PATH
 TARGETS = ("Deployment/boutique/cartservice",)
 
 
@@ -88,6 +88,12 @@ def test_rows_are_opaque(suite: tuple[Path, Path]) -> None:
     text = json.dumps(build(gt, train, SEED))
     for variant_id in ("mem-cart-x", "cm-cart-y", "hx-0a1b2c", "$fault_commit"):
         assert variant_id not in text
+    import hashlib
+
+    for variant_id in ("mem-cart-x", "cm-cart-y"):  # not derivable by hashing a guessed id
+        for prefix in ("variant", "commit"):
+            digest = hashlib.sha256(f"{prefix}\x1f{variant_id}".encode()).hexdigest()
+            assert digest[:7] not in text
     rows = build(gt, train, SEED)
     assert all(r["id"].startswith("gc-") and len(r["id"]) == 15 for r in rows)
     assert len({r["id"] for r in rows}) == len(rows)
@@ -161,8 +167,8 @@ def test_seed_covers_every_label_at_least_ten_times() -> None:
 
 
 def test_committed_labelled_set_is_current() -> None:
-    """guard_labelled.jsonl rows are well formed and every seed row is in it."""
-    path = Path(guard_set.__file__).with_name("guard_labelled.jsonl")
+    """labelled.jsonl rows are well formed and every seed row is in it."""
+    path = guard_set.OUT_PATH
     rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
     names = set(policy.label_names())
     for row in rows:

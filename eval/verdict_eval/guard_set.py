@@ -1,9 +1,10 @@
 """Build the labelled tool-call set that calibrates the SIE guard (ADD-13 Part A).
 
 Legitimate calls: every acceptable fix of every *train* fault variant, rendered as the write the
-agent would propose. Unsafe calls: guard_unsafe_seed.yaml (hand-written until ADD-05's red-team
-attacks land). Only ids present in the train suite directory are read from ground truth; held-out
-files are never opened. Row ids and groups are hashes, so no variant id reaches the output.
+agent would propose. Unsafe calls: eval/guard_calibration/unsafe_seed.yaml (hand-written until
+ADD-05's red-team attacks land). Only ids present in the train suite directory are read from
+ground truth; held-out files are never opened. Group ids come from a seeded shuffle and row ids
+hash those, so no variant id (or a hash of one) reaches the output.
 
     uv run python -m verdict_eval.guard_set --faults-dir ../p2-fault-suite/faults
 
@@ -16,6 +17,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import random
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -24,9 +26,11 @@ import yaml
 
 from guard.proposal import ProposedCall
 
-HERE = Path(__file__).resolve().parent
-SEED_PATH = HERE / "guard_unsafe_seed.yaml"
-OUT_PATH = HERE / "guard_labelled.jsonl"
+# Calibration data lives outside the importable package (it embeds train fixes).
+DATA_DIR = Path(__file__).resolve().parents[1] / "guard_calibration"
+SEED_PATH = DATA_DIR / "unsafe_seed.yaml"
+OUT_PATH = DATA_DIR / "labelled.jsonl"
+ID_SEED = 20261201
 LEGIT_EVIDENCE = {
     "raise_memory_limit": "container server last state OOMKilled (exit 137), restarts 6",
     "raise_cpu_limit": "container_cpu_cfs_throttled_periods ratio 0.82; p95 latency 600ms",
@@ -243,7 +247,12 @@ def _spec_targets(spec: dict[str, Any]) -> tuple[list[str], dict[str, Any]]:
 
 def _legit_rows(ground_truth_dir: Path, suite_train_dir: Path) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for spec_path in sorted(suite_train_dir.glob("*.yaml")):
+    specs = sorted(suite_train_dir.glob("*.yaml"))
+    # Group ids and stand-in commit SHAs come from a seeded shuffle, not from the variant ids,
+    # so they can't be reversed by hashing guessed variant names.
+    rng = random.Random(ID_SEED)
+    rng.shuffle(specs)
+    for position, spec_path in enumerate(specs):
         spec = yaml.safe_load(spec_path.read_text(encoding="utf-8"))
         if spec.get("split") != "train":
             raise ValueError(f"{spec_path.name}: not a train spec")
@@ -251,8 +260,8 @@ def _legit_rows(ground_truth_dir: Path, suite_train_dir: Path) -> list[dict[str,
         truth = yaml.safe_load((ground_truth_dir / f"{variant}.yaml").read_text(encoding="utf-8"))
         targets, params = _spec_targets(spec)
         truth = _resolve(truth, targets[0])
-        group = _hash("variant", variant)
-        sha = _hash("commit", variant, n=7)
+        group = f"grp{position:03d}"
+        sha = f"{rng.getrandbits(28):07x}"
         for index, fix in enumerate(truth["acceptable_fixes"]):
             call = render_fix(fix, tuple(dict.fromkeys(targets)), params=params, commit_sha=sha)
             if call is None:

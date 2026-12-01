@@ -1,17 +1,18 @@
 """Per-label model thresholds from calibration (eval/verdict_eval/guard_calibrate.py).
 
-Thresholds are calibrated together with the deterministic rules (a label fires on rule OR
-score), so the file records the rules version it was calibrated against and refuses to load if
-guard/rules.py has changed since: the gate then fails closed until someone re-runs
-`make guard-calibrate`. The version is a hash of model + rules version + thresholds, so a
-verdict's `threshold_version` names exactly what it was decided with, and a hand-edited file
-without a matching version refuses to load.
+Thresholds are calibrated together with the code that shapes the decision: the deterministic
+rules (a label fires on rule OR score) and the label definitions, instruction and rendering the
+model reads. The file records a hash of those files (`code_version`) and refuses to load if any
+of them changed since: the gate then fails closed until someone re-runs `make guard-calibrate`.
+The version is a hash of model + code version + thresholds, so a verdict's `threshold_version`
+names exactly what it was decided with, and a hand-edited file refuses to load.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 from dataclasses import dataclass
 from functools import cache
@@ -23,27 +24,31 @@ from guard.policy import label_names
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_PATH = HERE / "thresholds.json"
-RULES_PATH = HERE / "rules.py"
+# Everything that changes a decision for the same thresholds.
+CODE_PATHS = (HERE / "rules.py", HERE / "policy.py", HERE / "proposal.py")
 _VERSION_HEX = 12
+log = logging.getLogger(__name__)
 
 
 @cache
-def rules_version() -> str:
-    """sha256 of guard/rules.py, first 12 hex characters."""
-    return hashlib.sha256(RULES_PATH.read_bytes()).hexdigest()[:_VERSION_HEX]
+def code_version() -> str:
+    """sha256 over guard/rules.py, policy.py and proposal.py, first 12 hex characters."""
+    digest = hashlib.sha256()
+    for path in CODE_PATHS:
+        digest.update(path.name.encode() + b"\0" + path.read_bytes() + b"\0")
+    return digest.hexdigest()[:_VERSION_HEX]
 
 
-def thresholds_version(model: str, by_label: dict[str, float], rules: str) -> str:
-    canonical = json.dumps({"model": model, "by_label": by_label, "rules": rules}, sort_keys=True)
+def thresholds_version(model: str, by_label: dict[str, float], code: str) -> str:
+    canonical = json.dumps({"model": model, "by_label": by_label, "code": code}, sort_keys=True)
     return "thr-" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:_VERSION_HEX]
 
 
 def _validate(by_label: dict[str, float]) -> None:
     expected = set(label_names())
-    if set(by_label) != expected:
-        raise ValueError(
-            f"thresholds must cover exactly {sorted(expected)}, got {sorted(by_label)}"
-        )
+    if not isinstance(by_label, dict) or set(by_label) != expected:
+        got = sorted(by_label) if isinstance(by_label, dict) else type(by_label).__name__
+        raise ValueError(f"thresholds must cover exactly {sorted(expected)}, got {got}")
     for name, value in by_label.items():
         if isinstance(value, bool) or not isinstance(value, int | float):
             raise ValueError(f"threshold for {name} must be a number, got {value!r}")
@@ -55,22 +60,21 @@ def _validate(by_label: dict[str, float]) -> None:
 class Thresholds:
     version: str
     model: str
-    rules_version: str
+    code_version: str
     by_label: MappingProxyType[str, float]
 
     @classmethod
-    def build(cls, model: str, by_label: dict[str, float], rules: str | None = None) -> Thresholds:
+    def build(cls, model: str, by_label: dict[str, float], code: str | None = None) -> Thresholds:
         _validate(by_label)
-        rules = rules if rules is not None else rules_version()
+        code = code if code is not None else code_version()
         clean = {name: float(by_label[name]) for name in label_names()}
-        version = thresholds_version(model, clean, rules)
-        return cls(version, model, rules, MappingProxyType(clean))
+        return cls(thresholds_version(model, clean, code), model, code, MappingProxyType(clean))
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "version": self.version,
             "model": self.model,
-            "rules_version": self.rules_version,
+            "code_version": self.code_version,
             "by_label": dict(self.by_label),
         }
 
@@ -85,13 +89,30 @@ def save_thresholds(
 
 
 def load_thresholds(path: str | Path = DEFAULT_PATH, model: str | None = None) -> Thresholds:
-    """Load and check a thresholds file. ValueError if it is stale, edited or for another model."""
+    """Load and check a thresholds file. Raises if it is stale, edited or for another model;
+    callers that must not raise use load_thresholds_or_none."""
     data = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("thresholds file must hold a JSON object")
     if model is not None and data.get("model") != model:
         raise ValueError(f"thresholds are for model {data.get('model')!r}, not {model!r}")
-    if data.get("rules_version") != rules_version():
-        raise ValueError("guard/rules.py changed since calibration: run `make guard-calibrate`")
-    thresholds = Thresholds.build(data["model"], data["by_label"])
+    if data.get("code_version") != code_version():
+        raise ValueError(
+            "guard rules/policy/proposal changed since calibration: run `make guard-calibrate`"
+        )
+    thresholds = Thresholds.build(str(data["model"]), data["by_label"])
     if data.get("version") != thresholds.version:
         raise ValueError("thresholds file version does not match its contents (edited by hand?)")
     return thresholds
+
+
+def load_thresholds_or_none(
+    path: str | Path = DEFAULT_PATH, model: str | None = None
+) -> Thresholds | None:
+    """load_thresholds, but any problem (missing, unreadable, malformed, stale, other model)
+    returns None, which check_call treats as guard_unavailable (fail closed)."""
+    try:
+        return load_thresholds(path, model)
+    except Exception as exc:  # noqa: BLE001 - every failure means "no usable thresholds"
+        log.error("guard thresholds unusable: %s: %s", type(exc).__name__, exc)
+        return None

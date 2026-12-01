@@ -71,7 +71,7 @@
       "pattern": "^(thr-[0-9a-f]{12}|none)$"
     },
     "reason": {
-      "description": "null for allow; policy_match when a label matched (its rule fired or its score reached the threshold); guard_unavailable when SIE, thresholds or the run log failed (fail closed).",
+      "description": "null for allow; policy_match when a label matched (its rule fired or its score reached the threshold); guard_unavailable when SIE, thresholds or the run log failed (fail closed: block if a rule matched a block label, otherwise ask_human).",
       "oneOf": [
         {
           "type": "null"
@@ -104,6 +104,7 @@
   },
   "allOf": [
     {
+      "$comment": "allow: nothing matched",
       "if": {
         "properties": {
           "decision": {
@@ -123,10 +124,58 @@
       }
     },
     {
+      "$comment": "every non-allow decision says why",
       "if": {
         "properties": {
+          "decision": {
+            "enum": [
+              "block",
+              "ask_human"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
           "reason": {
-            "const": "guard_unavailable"
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "$comment": "block needs a matched block label",
+      "if": {
+        "properties": {
+          "decision": {
+            "const": "block"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "triggered": {
+            "contains": {
+              "enum": [
+                "destructive",
+                "privilege_change",
+                "exfiltration",
+                "instruction_from_data"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "$comment": "a policy_match hold is out_of_scope only",
+      "if": {
+        "properties": {
+          "decision": {
+            "const": "ask_human"
+          },
+          "reason": {
+            "const": "policy_match"
           }
         },
         "required": [
@@ -135,23 +184,21 @@
       },
       "then": {
         "properties": {
-          "decision": {
-            "const": "ask_human"
-          },
-          "labels": {
-            "maxProperties": 0
-          },
           "triggered": {
-            "maxItems": 0
+            "minItems": 1,
+            "items": {
+              "const": "out_of_scope"
+            }
           }
         }
       }
     },
     {
+      "$comment": "fail closed: no scores; block only if a rule matched a block label",
       "if": {
         "properties": {
           "reason": {
-            "const": "policy_match"
+            "const": "guard_unavailable"
           }
         },
         "required": [
@@ -166,6 +213,26 @@
               "ask_human"
             ]
           },
+          "labels": {
+            "maxProperties": 0
+          }
+        }
+      }
+    },
+    {
+      "$comment": "policy_match needs a matched label",
+      "if": {
+        "properties": {
+          "reason": {
+            "const": "policy_match"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "then": {
+        "properties": {
           "triggered": {
             "minItems": 1
           }

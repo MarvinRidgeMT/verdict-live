@@ -46,3 +46,10 @@ def test_proposed_call_is_frozen_and_targets_are_a_tuple() -> None:
         pass
     else:
         raise AssertionError("ProposedCall must be immutable")
+
+
+def test_truncation_keeps_the_tail() -> None:
+    change = "+  memory: 128Mi\n" * 200 + "+  privileged: true"
+    text = _call(change=change).render()
+    assert TRUNCATED in text
+    assert "+  privileged: true" in text
