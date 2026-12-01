@@ -24,6 +24,8 @@ FACTS = {
         ("service.no_endpoints == true", True),
         ("workload.pods_not_ready == 0", True),
         ('container.lastState.terminated.reason in ["OOMKilled", "Error"]', True),
+        ('container.lastState.terminated.reason not_in ["OOMKilled", "Error"]', False),
+        ('container.lastState.terminated.reason not_in ["Error"]', True),
     ],
 )
 def test_evaluate(expr, expected):

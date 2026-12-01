@@ -163,3 +163,10 @@ def test_callers_of_is_transitive_in_the_boutique_graph():
     assert "checkoutservice" in F.callers_of("cartservice")
     assert "frontend" in F.callers_of("redis-cart")  # via cartservice
     assert "productcatalogservice" not in F.callers_of("cartservice")
+
+
+def test_fact_names_match_what_candidates_produce():
+    crash = pod("cartservice", container(restarts=1))
+    inc = incident(pods=[crash], alerts=[alert("ServiceNoEndpoints", "cartservice")])
+    for c in F.candidates(inc, evidence()):
+        assert set(c.facts) == F.FACT_NAMES[c.target["kind"]]

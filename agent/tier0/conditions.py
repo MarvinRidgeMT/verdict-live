@@ -1,7 +1,7 @@
 """A tiny, closed grammar for playbook `match` and `require` lines.
 
     <fact> <op> <literal>
-    op:      == != >= <= > < in
+    op:      == != >= <= > < in not_in
     literal: "string" | integer | float | true | false | [literal, ...]
 
 No eval, no boolean operators, no function calls. An unknown fact raises instead of
@@ -16,8 +16,8 @@ import re
 from typing import Any
 
 _LINE = re.compile(
-    r"^\s*(?P<fact>[a-z][a-z0-9_]*(?:\.[a-zA-Z0-9_]+)+)\s*"
-    r"(?P<op>==|!=|>=|<=|>|<|\bin\b)\s*(?P<lit>.+?)\s*$"
+    r"^\s*(?P<fact>[a-z][a-z0-9_]*(?:\.[a-zA-Z0-9_]+)*)\s*"
+    r"(?P<op>==|!=|>=|<=|>|<|\bnot_in\b|\bin\b)\s*(?P<lit>.+?)\s*$"
 )
 _ORDERING = {">=", "<=", ">", "<"}
 
@@ -57,10 +57,10 @@ def evaluate(expr: str, facts: dict[str, Any]) -> bool:
         return value == lit
     if op == "!=":
         return value != lit
-    if op == "in":
+    if op in ("in", "not_in"):
         if not isinstance(lit, list):
-            raise ConditionError(f"'in' needs a list: {expr!r}")
-        return value in lit
+            raise ConditionError(f"{op!r} needs a list: {expr!r}")
+        return (value in lit) is (op == "in")
     if not (_is_number(value) and _is_number(lit)):
         raise ConditionError(f"ordering needs numeric operands: {expr!r}")
     return {">=": value >= lit, "<=": value <= lit, ">": value > lit, "<": value < lit}[op]

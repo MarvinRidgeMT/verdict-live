@@ -281,3 +281,33 @@ def candidates(incident: dict[str, Any], evidence: dict[str, Any]) -> list[Candi
     """Every (Deployment, container) seen in the incident's pods, then every Service with a
     ServiceNoEndpoints alert, each with its flat fact dict."""
     return _workload_containers(incident, evidence) + _service_candidates(incident)
+
+
+# Fact names `candidates()` produces, per target kind. Playbook rules are checked against
+# these at load time, so a rule can't name a fact that doesn't exist.
+FACT_NAMES: dict[str, frozenset[str]] = {
+    "Deployment": frozenset(
+        {
+            "container.lastState.terminated.reason",
+            "container.lastState.terminated.exitCode",
+            "container.state.waiting.reason",
+            "container.restart_count",
+            "container.ready",
+            "container.memory_limit",
+            "container.image",
+            "workload.pods_seen",
+            "workload.pods_not_ready",
+            "events.probe_failed",
+            "evidence.oom_killed",
+            "log.missing_env_var",
+        }
+    ),
+    "Service": frozenset(
+        {
+            "service.no_endpoints",
+            "workload.pods_seen",
+            "workload.pods_not_ready",
+            "workload.containers_waiting",
+        }
+    ),
+}

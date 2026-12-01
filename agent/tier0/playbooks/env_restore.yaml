@@ -1,0 +1,19 @@
+# Container crash-loops because a required environment variable is missing.
+id: env_restore
+cause: missing_env_var
+target_kind: Deployment
+match:
+  all:
+    - container.state.waiting.reason == "CrashLoopBackOff"
+    - log.missing_env_var != ""
+watch: [env]
+diagnose:
+  - check: env_var_absent_live
+fix_template:
+  kind: restore_field_from_commit
+  field: env
+  # Source: the parent of the newest window commit that removed the variable. Refuse if it
+  # isn't there either (-> Tier 1).
+limits: {max_patches: 1}
+verify_contract: {name: crashloop_env, ready_replicas: ">= desired", no_restarts_for: 120s}
+runbook_ref: runbooks/env.md
