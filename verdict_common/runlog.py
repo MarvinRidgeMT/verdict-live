@@ -24,7 +24,7 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, FormatChecker
 
 SCHEMA_PATH = Path(__file__).resolve().parents[1] / "contracts" / "runlog.schema.json"
 SCHEMA_VERSION = "0.1"
@@ -51,7 +51,15 @@ def args_digest(args: Any) -> str:
 def _validator() -> Draft202012Validator:
     schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
     Draft202012Validator.check_schema(schema)
-    return Draft202012Validator(schema)
+    return Draft202012Validator(schema, format_checker=FormatChecker())
+
+
+def _encode(line: dict[str, Any]) -> str:
+    """Strict JSON: NaN and Infinity pass `minimum: 0` but aren't valid JSON."""
+    try:
+        return json.dumps(line, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    except ValueError as exc:
+        raise RunlogValidationError(f"invalid run-log line: {exc}") from exc
 
 
 def validate_runlog_line(line: dict[str, Any]) -> None:
@@ -61,6 +69,7 @@ def validate_runlog_line(line: dict[str, Any]) -> None:
             f"{'/'.join(map(str, e.absolute_path)) or '<root>'}: {e.message}" for e in errors
         )
         raise RunlogValidationError(f"invalid run-log line: {details}")
+    _encode(line)
 
 
 def append_runlog(path: str | Path, **fields: Any) -> dict[str, Any]:
@@ -69,7 +78,7 @@ def append_runlog(path: str | Path, **fields: Any) -> dict[str, Any]:
     validate_runlog_line(line)
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    encoded = json.dumps(line, ensure_ascii=False, separators=(",", ":")) + "\n"
+    encoded = _encode(line) + "\n"
     # One write() per line in append mode keeps concurrent writers from interleaving.
     with target.open("a", encoding="utf-8") as fh:
         fh.write(encoded)
