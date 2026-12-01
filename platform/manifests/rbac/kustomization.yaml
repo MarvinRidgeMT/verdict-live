@@ -1,0 +1,11 @@
+# RBAC for the agent, the baseline and the fix-test copies (owner: Anish, P3).
+# Matrix and rationale: docs/platform/rbac.md. Applied by `make rbac` (and by `make sync`
+# once platform/manifests/kustomization.yaml lists rbac/).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace-verdict-shadow.yaml
+  - serviceaccounts.yaml
+  - read.yaml
+  - patch.yaml
+  - shadow.yaml

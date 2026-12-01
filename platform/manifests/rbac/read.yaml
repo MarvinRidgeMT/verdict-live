@@ -1,0 +1,50 @@
+# Cluster-wide read-only access (events and nodes are cluster-scoped or span namespaces).
+# Deliberately absent: secrets, pods/exec, pods/attach, pods/portforward, pods/proxy,
+# services/proxy, and every write verb.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: verdict-read
+rules:
+  - apiGroups: [""]
+    resources:
+      - pods
+      - pods/log
+      - events
+      - services
+      - endpoints
+      - configmaps
+      - nodes
+      - namespaces
+    verbs: [get, list, watch]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, replicasets, statefulsets]
+    verbs: [get, list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, list, watch]
+  - apiGroups: [events.k8s.io]
+    resources: [events]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: verdict-read
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: verdict-read
+subjects:
+  - kind: ServiceAccount
+    name: verdict-reader
+    namespace: boutique
+  - kind: ServiceAccount
+    name: verdict-patcher
+    namespace: boutique
+  - kind: ServiceAccount
+    name: baseline-patcher
+    namespace: boutique

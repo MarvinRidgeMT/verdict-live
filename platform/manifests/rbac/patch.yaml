@@ -1,0 +1,40 @@
+# Write access for the agent and the baseline: patch/update only, only in boutique,
+# only on the four kinds a fix may touch. One Role bound to both accounts, so their
+# rights are identical by construction. No create, delete, deletecollection, escalate,
+# bind, impersonate, exec, portforward or secrets; nothing in monitoring, kube-system
+# or rbac.authorization.k8s.io.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: verdict-patch
+  namespace: boutique
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [patch, update]
+  - apiGroups: [apps]
+    resources: [deployments/scale]
+    verbs: [get, patch]
+  - apiGroups: [""]
+    resources: [configmaps, services]
+    verbs: [patch, update]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [patch, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: verdict-patch
+  namespace: boutique
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: verdict-patch
+subjects:
+  - kind: ServiceAccount
+    name: verdict-patcher
+    namespace: boutique
+  - kind: ServiceAccount
+    name: baseline-patcher
+    namespace: boutique

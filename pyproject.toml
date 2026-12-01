@@ -15,6 +15,7 @@ dependencies = [
     "pydantic>=2",
     "pyyaml",      # runtime: faults/causes.yaml and manifests
     "requests",
+    "ruamel-yaml>=0.19.1",
     "uvicorn",
 ]
 

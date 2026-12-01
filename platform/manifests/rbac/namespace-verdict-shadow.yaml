@@ -1,0 +1,5 @@
+# Namespace for fix-test copies (P7). The shadow account can act only in here.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: verdict-shadow
