@@ -6,6 +6,8 @@ The copy keeps the image, env, probes and limits of the patched Deployment, but:
   selects it;
 - reaches real dependencies in `boutique` by fully qualified DNS name;
 - talks to a throwaway `redis-cart-shadow` instead of production `redis-cart`;
+- runs with tracing off (`ENABLE_TRACING=0`), so its spans can't move production
+  spanmetrics or fire alerts mid-incident;
 - requests no more CPU/memory than the original (Git HEAD before the patch);
 - gets no service-account token and no `verdict/*` annotations.
 """
@@ -27,6 +29,9 @@ COPY_LABEL = "verdict/copy"
 APP_LABEL = "app"
 ADDRESS_ENV_SUFFIX = "_ADDR"
 CLUSTER_DOMAIN = "svc.cluster.local"
+# Online Boutique's tracing switch; the copy always runs with tracing off.
+TRACING_ENV = "ENABLE_TRACING"
+TRACING_OFF = "0"
 
 # Stateful dependencies a copy must never write to, and their throwaway stand-ins.
 STATEFUL_SUBSTITUTES = {"redis-cart": "redis-cart-shadow"}
@@ -128,6 +133,38 @@ class _Renderer:
                 source["configMapRef"]["name"] += SHADOW_SUFFIX
         out["resources"] = _clamp_requests(
             out.get("resources") or {}, (before or {}).get("resources") or {}
+        )
+        return self.tracing_off(after, out)
+
+    def _envfrom_tracing_value(self, container: dict[str, Any]) -> str | None:
+        for source in container.get("envFrom") or []:
+            name = (source.get("configMapRef") or {}).get("name")
+            cm = self.all_after.get(ObjKey("ConfigMap", DEFAULT_NAMESPACE, str(name)))
+            data = (cm or {}).get("data") or {}
+            if TRACING_ENV in data:
+                return str(data[TRACING_ENV])
+        return None
+
+    def tracing_off(self, original: dict[str, Any], out: dict[str, Any]) -> dict[str, Any]:
+        """Force ENABLE_TRACING=0 so the copy's spans never reach production spanmetrics.
+
+        Every v0.10.7 service enables tracing only when ENABLE_TRACING == "1" and reads
+        COLLECTOR_SERVICE_ADDR only then, so the address is left as is. An explicit env
+        entry overrides one from envFrom.
+        """
+        off = {"name": TRACING_ENV, "value": TRACING_OFF}
+        entries = out.get("env") or []
+        explicit = [e for e in entries if e.get("name") == TRACING_ENV]
+        if explicit:
+            if explicit[0] == off:
+                return out
+            out["env"] = [dict(off) if e.get("name") == TRACING_ENV else e for e in entries]
+        elif self._envfrom_tracing_value(original) not in (None, TRACING_OFF):
+            out["env"] = [*entries, dict(off)]
+        else:
+            return out
+        self.substitutions.append(
+            f"tracing off: {TRACING_ENV}={TRACING_OFF} on container {out.get('name')}"
         )
         return out
 

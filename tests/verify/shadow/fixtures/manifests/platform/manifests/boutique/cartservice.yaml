@@ -4,6 +4,7 @@ metadata:
   name: cartservice-config
 data:
   REDIS_ADDR: "redis-cart:6379"
+  ENABLE_TRACING: "1"
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -33,6 +34,11 @@ spec:
                 configMapKeyRef:
                   name: cartservice-config
                   key: REDIS_ADDR
+            - name: ENABLE_TRACING
+              valueFrom:
+                configMapKeyRef:
+                  name: cartservice-config
+                  key: ENABLE_TRACING
           resources:
             requests:
               cpu: 200m

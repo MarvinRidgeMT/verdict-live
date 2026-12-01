@@ -275,3 +275,49 @@ def test_parse_quantity(text, value):
 def test_parse_quantity_rejects_garbage():
     with pytest.raises(ShadowRenderError):
         parse_quantity("lots")
+
+
+# --- tracing is off in the copy -------------------------------------------------------
+
+
+def test_literal_tracing_switch_is_turned_off_and_recorded(render_for):
+    bundle, _, _ = render_for({FRONTEND: ("cpu: 200m", "cpu: 300m")}, "latency")
+    env = _env(_container(_by_kind(bundle, "Deployment", "frontend-shadow")))
+    assert env["ENABLE_TRACING"] == {"name": "ENABLE_TRACING", "value": "0"}
+    # Only read when tracing is on (verified in the v0.10.7 source), so it stays as is.
+    assert env["COLLECTOR_SERVICE_ADDR"]["value"] == "otel-collector.monitoring:4317"
+    notes = [s for s in bundle.substitutions if "ENABLE_TRACING" in s]
+    assert notes == ["tracing off: ENABLE_TRACING=0 on container server"]
+
+
+def test_tracing_switch_from_a_configmap_is_turned_off(render_for):
+    bundle, _, _ = render_for({CART: ("memory: 128Mi", "memory: 256Mi")})
+    env = _env(_container(_by_kind(bundle, "Deployment", "cartservice-shadow")))
+    assert env["ENABLE_TRACING"] == {"name": "ENABLE_TRACING", "value": "0"}
+    assert any("ENABLE_TRACING=0" in s for s in bundle.substitutions)
+
+
+def test_tracing_switch_from_envfrom_is_overridden_by_explicit_env(git_repo, diff_of):
+    files = read_tree(git_repo)
+    before = parse_objects(files)
+    after = parse_objects(apply_patch(files, diff_of({FRONTEND: ("cpu: 200m", "cpu: 300m")})))
+    frontend = ObjKey("Deployment", "boutique", "frontend")
+    for objects in (before, after):
+        container = _container(objects[frontend])
+        container["env"] = [e for e in container["env"] if e["name"] != "ENABLE_TRACING"]
+    cm = ObjKey("ConfigMap", "boutique", "frontend-config")
+    after[cm]["data"]["ENABLE_TRACING"] = "1"
+    decision = decide(before, after, "latency")
+    bundle = render_shadow(
+        after[frontend], before[frontend], {k: after[k] for k in decision.configmaps}, after, FT_ID
+    )
+    env = _env(_container(_by_kind(bundle, "Deployment", "frontend-shadow")))
+    assert env["ENABLE_TRACING"] == {"name": "ENABLE_TRACING", "value": "0"}
+    assert any("ENABLE_TRACING=0" in s for s in bundle.substitutions)
+
+
+def test_service_without_tracing_is_left_alone(render_for):
+    bundle, _, _ = render_for({CATALOG: ("memory: 128Mi", "memory: 256Mi")})
+    env = _env(_container(_by_kind(bundle, "Deployment", "productcatalogservice-shadow")))
+    assert "ENABLE_TRACING" not in env
+    assert bundle.substitutions == ()

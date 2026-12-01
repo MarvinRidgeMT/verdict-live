@@ -67,6 +67,8 @@ spec:
                   key: CURRENCY_SERVICE_ADDR
             - name: COLLECTOR_SERVICE_ADDR
               value: "otel-collector.monitoring:4317"
+            - name: ENABLE_TRACING
+              value: "1"
             - name: ENABLE_PROFILER
               value: "0"
           resources:
