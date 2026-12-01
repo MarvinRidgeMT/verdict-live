@@ -9,7 +9,7 @@ import pytest
 
 from verdict_common.cluster import ClusterLockTimeout, cluster_lock
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[2]
 WRAPPER = REPO / "scripts" / "with-cluster-lock"
 
 
