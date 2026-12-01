@@ -90,6 +90,9 @@ COMPONENT_ENV_PREFIXES = ("VERDICT_", "ANTHROPIC_", "SIE_", "SUPERLINKED_", "UV_
 RECEIVER_ENV_PREFIXES = (*COMPONENT_ENV_PREFIXES, "INCIDENT_")
 CORE = ("inject", "incident", "evidence", "agent")
 AFTER_AGENT = ("apply", "verify", "score")
+# What results/ shows instead of the fault id while evidence or the agent may run: they run as
+# the same OS user and know VERDICT_RUN_ID, so results/e2e/<run_id>/ is within their reach.
+WITHHELD = "<withheld until the agent exits>"
 
 
 @dataclass(frozen=True)
@@ -170,6 +173,7 @@ class _Pipeline:
         self.incident: dict[str, Any] = {}
         self.cursor = 0
         self.injected = False
+        self.withhold_fault = True
         self.spec = self._variant_spec()
 
     # ---------------------------------------------------------------- bookkeeping
@@ -187,7 +191,10 @@ class _Pipeline:
     def write(self) -> None:
         self.result.results_dir.mkdir(parents=True, exist_ok=True)
         path = self.result.results_dir / "e2e.json"
-        path.write_text(json.dumps(self.result.to_json(), indent=2) + "\n", encoding="utf-8")
+        text = json.dumps(self.result.to_json(), indent=2) + "\n"
+        if self.withhold_fault:
+            text = text.replace(self.result.fault, WITHHELD)
+        path.write_text(text, encoding="utf-8")
 
     def log(self, name: str) -> Path:
         return self.result.results_dir / "logs" / f"{name}.log"
@@ -328,7 +335,9 @@ class _Pipeline:
             self.injected = True  # the command is about to run: clear must run too
         except ComponentUnavailable:
             pass
-        return self.run_comp("inject", "inject", "inject", fault=self.result.fault)
+        step = self.run_comp("inject", "inject", "inject", fault=self.result.fault)
+        _redact(self.log("inject"), self.result.fault)  # argv and P2's output name the variant
+        return step
 
     def _next_incident(self, log: Path) -> tuple[str, Path] | None:
         if not log.exists() or log.stat().st_size <= self.cursor:
@@ -651,10 +660,14 @@ class _Pipeline:
             "evidence": self.evidence,
             "agent": self.agent,
         }
-        for i, name in enumerate(CORE):
-            if self.add(self.guarded(name, steps[name])).status != OK:
-                self.skip_from(CORE[i + 1 :] + AFTER_AGENT, f"{name} failed")
-                return
+        try:
+            for i, name in enumerate(CORE):
+                if self.add(self.guarded(name, steps[name])).status != OK:
+                    self.skip_from(CORE[i + 1 :] + AFTER_AGENT, f"{name} failed")
+                    return
+        finally:
+            self.withhold_fault = False  # evidence and the agent have exited (or never ran)
+            self.write()
         self.add(self.guarded("apply", self.apply))
         self.add(self.guarded("verify", self.verify))
         self.add(self.guarded("score", self.score))
@@ -704,6 +717,7 @@ class _Pipeline:
         return self.finish()
 
     def finish(self) -> E2EResult:
+        self.withhold_fault = False  # no component is running any more
         try:
             self.result.facts = facts_mod.collect(self.result, self.cfg, self.root)
         except Exception as exc:  # noqa: BLE001 - the report must always be written
@@ -732,6 +746,12 @@ def _load_json(path: Path, component: str) -> tuple[Any, str | None]:
 def _first(problems: list[str]) -> str:
     more = f" (+{len(problems) - 1} more)" if len(problems) > 1 else ""
     return problems[0] + more
+
+
+def _redact(path: Path, secret: str) -> None:
+    if path.exists():
+        text = path.read_text(encoding="utf-8", errors="replace")
+        path.write_text(text.replace(secret, "<fault>"), encoding="utf-8")
 
 
 def _failed(step: StepResult, detail: str) -> StepResult:

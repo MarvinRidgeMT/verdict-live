@@ -522,3 +522,35 @@ def test_failed_apply_process_never_counts_as_verified(world: dict, tail: str) -
     step = _step(result, "apply")
     assert step.status == "fail" and "verified" in step.detail
     assert not result.passed
+
+
+SCAN = """
+import pathlib, sys
+root, out = pathlib.Path(sys.argv[1]), sys.argv[3]
+needle = pathlib.Path(sys.argv[2]).read_text()
+hits = [str(p) for p in root.rglob('*') if p.is_file() and needle in p.read_text(errors='ignore')]
+open(out, 'w').write('\\n'.join(hits))
+"""
+
+
+def test_fault_id_is_not_on_disk_under_results_while_the_agent_runs(world: dict, tmp_path):
+    # Components run as the same OS user and know VERDICT_RUN_ID, so results/e2e/<run_id>/
+    # must not hold the fault id until they have exited.
+    with (tmp_path / "inject.py").open("a") as fh:
+        fh.write("\nimport sys; print('injected variant', sys.argv[1])\n")
+    hits = tmp_path / "hits.txt"
+    needle = tmp_path / "needle.txt"  # not in argv: the agent log records the command line
+    needle.write_text("oom-train-1")
+    world["cfg"]["components"]["agent"]["mock"]["cmd"] = [
+        "{python}",
+        "-c",
+        SCAN,
+        str(world["root"] / "results"),
+        str(needle),
+        str(hits),
+    ]
+    result = _run(world)
+    assert _step(result, "inject").status == "ok"
+    assert hits.read_text() == ""
+    record = json.loads((result.results_dir / "e2e.json").read_text())
+    assert record["fault"] == "oom-train-1"  # the operator still gets it afterwards
