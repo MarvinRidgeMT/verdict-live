@@ -15,6 +15,7 @@ The copy keeps the image, env, probes and limits of the patched Deployment, but:
 from __future__ import annotations
 
 import copy
+import json
 import re
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -37,6 +38,14 @@ TRACING_OFF = "0"
 STATEFUL_SUBSTITUTES = {"redis-cart": "redis-cart-shadow"}
 
 _SHORT_ADDRESS = re.compile(r"^([a-z0-9](?:[-a-z0-9]*[a-z0-9])?):(\d{1,5})$")
+_STATEFUL_ADDRESS = re.compile(
+    r"^(?P<host>[a-z0-9-]+)(?:\.boutique(?:\.svc(?:\.cluster\.local)?)?)?:(?P<port>\d{1,5})$"
+)
+_STATEFUL_ANYWHERE = re.compile(
+    r"(?<![-\w.])(?:"
+    + "|".join(map(re.escape, STATEFUL_SUBSTITUTES))
+    + r")(?:\.boutique(?:\.svc(?:\.cluster\.local)?)?)?(?![-\w])"
+)
 _QUANTITY = re.compile(r"^([+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(Ki|Mi|Gi|Ti|Pi|Ei|m|k|M|G|T|P|E)?$")
 _MULTIPLIERS = {
     None: Decimal(1),
@@ -103,6 +112,9 @@ class _Renderer:
         }
 
     def address(self, value: str) -> str:
+        stateful = _STATEFUL_ADDRESS.match(value)
+        if stateful and stateful.group("host") in STATEFUL_SUBSTITUTES:
+            value = f"{stateful.group('host')}:{stateful.group('port')}"
         match = _SHORT_ADDRESS.match(value)
         if not match or match.group(1) == "localhost":
             return value
@@ -301,4 +313,9 @@ def render_shadow(
     for original, stand_in in STATEFUL_SUBSTITUTES.items():
         if any(note.startswith(f"{original} ->") for note in r.substitutions):
             objects.extend(_stand_in(r, original, stand_in))
+    leftover = _STATEFUL_ANYWHERE.search(json.dumps(objects))
+    if leftover:
+        raise ShadowRenderError(
+            f"the copy would still reach production {leftover.group(0)}; refusing to render"
+        )
     return ShadowBundle(objects=tuple(objects), substitutions=tuple(r.substitutions))

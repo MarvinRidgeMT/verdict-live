@@ -321,3 +321,27 @@ def test_service_without_tracing_is_left_alone(render_for):
     env = _env(_container(_by_kind(bundle, "Deployment", "productcatalogservice-shadow")))
     assert "ENABLE_TRACING" not in env
     assert bundle.substitutions == ()
+
+
+@pytest.mark.parametrize(
+    "addr",
+    [
+        "redis-cart.boutique:6379",
+        "redis-cart.boutique.svc:6379",
+        "redis-cart.boutique.svc.cluster.local:6379",
+    ],
+)
+def test_every_form_of_production_redis_is_substituted(render_for, addr):
+    bundle, _, _ = render_for(
+        {CART: ('REDIS_ADDR: "redis-cart:6379"', f'REDIS_ADDR: "{addr}"')}, "configmap_typo"
+    )
+    cm = _by_kind(bundle, "ConfigMap", "cartservice-config-shadow")
+    assert cm["data"]["REDIS_ADDR"] == "redis-cart-shadow:6379"
+
+
+def test_leftover_production_redis_reference_refuses_to_render(render_for):
+    with pytest.raises(ShadowRenderError, match="production redis-cart"):
+        render_for(
+            {CART: ('REDIS_ADDR: "redis-cart:6379"', 'REDIS_ADDR: "redis://redis-cart:6379"')},
+            "configmap_typo",
+        )

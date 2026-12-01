@@ -374,9 +374,11 @@ def test_probe_host_is_refused(scope_of):
         scope_of(
             {
                 CART: (
-                    "            initialDelaySeconds: 15\n            grpc:\n              port: 7070",
+                    "            initialDelaySeconds: 15\n"
+                    "            grpc:\n              port: 7070",
                     "            initialDelaySeconds: 15\n            httpGet:\n"
-                    "              host: 169.254.169.254\n              path: /computeMetadata/v1/\n"
+                    "              host: 169.254.169.254\n"
+                    "              path: /computeMetadata/v1/\n"
                     "              port: 80",
                 )
             },
@@ -408,9 +410,11 @@ def test_duplicate_container_names_are_refused(scope_of):
         ),
         (
             (
-                "        - name: server\n          image: us-central1-docker.pkg.dev/online-boutique-ci/"
+                "        - name: server\n"
+                "          image: us-central1-docker.pkg.dev/online-boutique-ci/"
                 "microservices-demo/productcatalogservice",
-                "        - name: [server]\n          image: us-central1-docker.pkg.dev/online-boutique-ci/"
+                "        - name: [server]\n"
+                "          image: us-central1-docker.pkg.dev/online-boutique-ci/"
                 "microservices-demo/productcatalogservice",
             ),
             ["malformed"],
@@ -470,7 +474,8 @@ def test_malformed_shapes_are_refused_not_crashed(scope_of, edit, words):
             (
                 "          ports:\n            - containerPort: 7070",
                 "          lifecycle:\n            postStart:\n              exec:\n"
-                "                command: [id]\n          ports:\n            - containerPort: 7070",
+                "                command: [id]\n"
+                "          ports:\n            - containerPort: 7070",
             ),
             ["lifecycle"],
         ),
