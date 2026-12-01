@@ -10,26 +10,34 @@ if cluster_exists; then
   kubectl config use-context "$KUBE_CONTEXT" >/dev/null
   exit 0
 fi
+# Host ports are read back from the node by scripts/lib.sh (docker port), so nothing
+# needs to be stored per worktree.
 
-port_free() { ! (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+# Pick a free host port for each NodePort, never the same one twice. A bind test
+# (not a connect test) tells whether kind will be able to publish it.
+picked=()
+port_free() {
+  local p=$1 q
+  for q in "${picked[@]:-}"; do [[ "$q" == "$p" ]] && return 1; done
+  "$PY" -c 'import socket,sys
+s=socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+try: s.bind(("127.0.0.1", int(sys.argv[1])))
+except OSError: sys.exit(1)' "$p"
+}
 pick_port() { # default -> first free port in default..default+20
   local p
   for p in $(seq "$1" $(( $1 + 20 ))); do
-    if port_free "$p"; then echo "$p"; return; fi
+    if port_free "$p"; then picked+=("$p"); echo "$p"; return; fi
   done
   die "no free host port near $1"
 }
 
-# Always re-pick from the defaults: a fresh cluster should get the standard ports.
-fe=$(pick_port 8080); prom=$(pick_port 9090); am=$(pick_port 9093); jg=$(pick_port 16686)
-cat >"$ROOT/platform/ports.env" <<EOF
-# Written by scripts/kind-create.sh at $(date -u +%FT%TZ). Host ports in use by the cluster.
-HOST_PORT_FRONTEND=$fe
-HOST_PORT_PROMETHEUS=$prom
-HOST_PORT_ALERTMANAGER=$am
-HOST_PORT_JAEGER=$jg
-EOF
-[[ "$fe$prom$am$jg" == "80809090909316686" ]] || log "some default ports were busy; using frontend=$fe prometheus=$prom alertmanager=$am jaeger=$jg"
+fe=$(pick_port 8080); picked+=("$fe")
+prom=$(pick_port 9090); picked+=("$prom")
+am=$(pick_port 9093); picked+=("$am")
+jg=$(pick_port 16686)
+[[ "$fe $prom $am $jg" == "8080 9090 9093 16686" ]] \
+  || log "some default ports were busy; using frontend=$fe prometheus=$prom alertmanager=$am jaeger=$jg"
 
 mkdir -p "$AUDIT_DIR"
 cp "$ROOT/platform/audit/policy.yaml" "$AUDIT_DIR/.policy-in-use.yaml"

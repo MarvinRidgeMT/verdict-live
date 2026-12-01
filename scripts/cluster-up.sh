@@ -14,13 +14,15 @@ step "ram-check"
 "$ROOT/scripts/ram-check.sh" --no-write >/dev/null || die "ram-check failed (run: make ram-check)"
 
 step "python env"
-command -v uv >/dev/null && (cd "$ROOT" && uv sync -q) || log "uv not found; using system python3"
+if command -v uv >/dev/null; then
+  (cd "$ROOT" && uv sync -q) || die "uv sync failed"
+else
+  log "uv not found; using system python3 (needs PyYAML and jsonschema)"
+fi
 
 step "kind cluster"
 with_lock_no_context "$ROOT/scripts/kind-create.sh"
-# Ports may have changed if the cluster was just created.
-# shellcheck disable=SC1091
-source "$ROOT/platform/ports.env"
+load_ports  # the node may have just been created on fallback ports
 
 step "monitoring (helm)"
 "$LOCK" "$ROOT/scripts/monitoring-install.sh"

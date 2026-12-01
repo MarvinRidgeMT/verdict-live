@@ -190,3 +190,54 @@ def test_rendered_helm_output_is_not_applied_by_sync(objects: list[dict]) -> Non
         if (o["metadata"].get("labels") or {}).get("app.kubernetes.io/managed-by") == "Helm"
     ]
     assert not helm_owned, helm_owned
+
+
+RENDERED = MANIFESTS / "monitoring" / "rendered.yaml"
+
+
+def _rendered() -> list[dict]:
+    return [d for d in yaml.safe_load_all(RENDERED.read_text()) if d]
+
+
+def test_rendered_ksm_allowlists_endpointslice_service_name() -> None:
+    # ServiceNoEndpoints joins EndpointSlices to Services through this label.
+    ksm = next(
+        d
+        for d in _rendered()
+        if d["kind"] == "Deployment" and "kube-state-metrics" in d["metadata"]["name"]
+    )
+    args = " ".join(ksm["spec"]["template"]["spec"]["containers"][0]["args"])
+    assert "endpointslices=[kubernetes.io/service-name]" in args, args
+
+
+def test_rendered_ksm_has_no_access_to_secrets() -> None:
+    roles = [
+        d
+        for d in _rendered()
+        if d["kind"] == "ClusterRole" and "kube-state-metrics" in d["metadata"]["name"]
+    ]
+    assert roles
+    for role in roles:
+        for rule in role.get("rules", []):
+            assert "secrets" not in rule.get("resources", []), rule
+
+
+def test_rendered_routes_alerts_to_verdict_incident() -> None:
+    import base64
+
+    secret = next(
+        d
+        for d in _rendered()
+        if d["kind"] == "Secret" and d["metadata"]["name"].startswith("alertmanager-")
+    )
+    config = yaml.safe_load(base64.b64decode(secret["data"]["alertmanager.yaml"]))
+    route = config["route"]
+    assert route["receiver"] == "verdict-incident"
+    assert route["group_by"] == ["namespace", "alertname"]
+    assert (route["group_wait"], route["group_interval"], route["repeat_interval"]) == (
+        "30s",
+        "1m",
+        "30m",
+    )
+    receiver = next(r for r in config["receivers"] if r["name"] == "verdict-incident")
+    assert receiver["webhook_configs"][0]["url"].endswith(":9095/alerts")

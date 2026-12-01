@@ -3,7 +3,8 @@
 
 Placeholder until P4's incident builder replaces it. Listens on 0.0.0.0:9095 (so
 Alertmanager inside kind can reach it via host.docker.internal or the kind gateway)
-and writes each POST body to runs/_echo/<utc-timestamp>-<n>.json.
+and writes each POST /alerts body to runs/_echo/<utc-timestamp>-<n>.json. It has no
+authentication: run it only on a trusted network, and stop it when not needed.
 
     python3 scripts/echo-receiver.py [--port 9095] [--out runs/_echo]
 """
@@ -32,7 +33,13 @@ def make_handler(out_dir: Path) -> type[BaseHTTPRequestHandler]:
             self._reply(200, b"ok\n")
 
         def do_POST(self) -> None:
-            length = int(self.headers.get("Content-Length") or 0)
+            if self.path.split("?", 1)[0] != "/alerts":
+                self._reply(404, b"not found\n")
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = -1
             if length <= 0 or length > MAX_BODY_BYTES:
                 self._reply(400, b"bad content length\n")
                 return
@@ -47,7 +54,15 @@ def make_handler(out_dir: Path) -> type[BaseHTTPRequestHandler]:
             target = out_dir / f"{stamp}-{next(counter)}.json"
             target.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
             alerts = payload.get("alerts", []) if isinstance(payload, dict) else []
-            names = sorted({a.get("labels", {}).get("alertname", "?") for a in alerts})
+            if not isinstance(alerts, list):
+                alerts = []
+            names = sorted(
+                {
+                    str((a.get("labels") or {}).get("alertname", "?"))
+                    for a in alerts
+                    if isinstance(a, dict)
+                }
+            )
             log.info(
                 "POST %s status=%s alerts=%d names=%s -> %s",
                 self.path,

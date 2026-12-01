@@ -6,8 +6,10 @@
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 
-NS_SRV=netpol-probe-srv
-NS_CLI=netpol-probe-cli
+# Unique names, so a run that was interrupted before cleanup never blocks the next one.
+suffix="$(date +%s)"
+NS_SRV="netpol-probe-srv-$suffix"
+NS_CLI="netpol-probe-cli-$suffix"
 IMG=busybox:1.38.0
 cleanup() { "${KCTL[@]}" delete ns "$NS_SRV" "$NS_CLI" --ignore-not-found --wait=false >/dev/null 2>&1 || true; }
 trap cleanup EXIT
@@ -35,9 +37,12 @@ spec:
   policyTypes: [Ingress]
 EOF
 
-for _ in 1 2 3 4 5 6 7 8 9 10; do
-  if ! probe | grep -q ok; then
-    echo "after deny-all ingress: BLOCKED -> NetworkPolicy is enforced"
+# Enforcement must hold for 3 consecutive probes: one failed request could be a blip.
+blocked=0
+for _ in $(seq 1 15); do
+  if probe | grep -q ok; then blocked=0; else blocked=$((blocked + 1)); fi
+  if [[ $blocked -ge 3 ]]; then
+    echo "after deny-all ingress: BLOCKED 3x in a row -> NetworkPolicy is enforced"
     exit 0
   fi
   sleep 2

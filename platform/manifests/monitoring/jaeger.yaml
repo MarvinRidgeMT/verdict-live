@@ -1,6 +1,6 @@
 # Jaeger v2 all-in-one (an OpenTelemetry Collector distribution), in-memory storage
 # capped at 20k traces to bound RAM. Receives OTLP from otel-collector only.
-# UI: NodePort 30686 (host port in platform/ports.env, default 16686).
+# UI: NodePort 30686 (host port: `docker port verdict-control-plane`, default 16686).
 apiVersion: v1
 kind: ConfigMap
 metadata:

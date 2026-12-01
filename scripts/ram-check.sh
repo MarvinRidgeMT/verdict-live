@@ -21,18 +21,22 @@ install_hint() {
       docker) echo "install Docker Desktop: https://docs.docker.com/desktop/setup/install/mac-install/ (then: open -a Docker)" ;;
       kubectl) echo "brew install kubectl" ;;
       kind|helm) echo "scripts/install-tools.sh   (pinned, into .tools/bin; or: brew install $tool)" ;;
+      jq) echo "brew install jq   (macOS 15+ ships /usr/bin/jq)" ;;
+      python3) echo "xcode-select --install   (or: brew install python)" ;;
+      curl) echo "ships with macOS" ;;
     esac
   else
     case $tool in
       docker) echo "curl -fsSL https://get.docker.com | sh" ;;
       kubectl) echo "see https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/" ;;
       kind|helm) echo "scripts/install-tools.sh   (pinned, into .tools/bin)" ;;
+      jq|python3|curl) echo "sudo apt-get install -y $tool   (or your distro's package manager)" ;;
     esac
   fi
 }
 
 missing=0
-for t in docker kubectl kind helm; do
+for t in docker kubectl kind helm jq python3 curl; do
   if ! command -v "$t" >/dev/null 2>&1; then
     echo "MISSING: $t -> $(install_hint "$t")" >&2; missing=1
   fi

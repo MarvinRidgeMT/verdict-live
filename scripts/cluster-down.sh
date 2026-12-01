@@ -10,5 +10,4 @@ if [[ "${YES:-}" != "1" ]]; then
   [[ "$answer" == "y" || "$answer" == "Y" ]] || { log "aborted"; exit 1; }
 fi
 with_lock_no_context kind delete cluster --name "$CLUSTER_NAME"
-rm -f "$ROOT/platform/ports.env"
 log "deleted kind cluster '$CLUSTER_NAME' (audit logs kept in $AUDIT_DIR)"

@@ -10,14 +10,25 @@ export PATH="$ROOT/.tools/bin:$PATH"
 KCTL=(kubectl --context "$KUBE_CONTEXT")
 LOCK="$ROOT/scripts/with-cluster-lock"
 
-# Ports the cluster publishes on the host. platform/ports.env (written by
-# cluster-up when a default port is busy) overrides the defaults.
+# Host ports the cluster publishes. Read from the kind node container itself
+# (`docker port`), so every worktree sees the real mapping even if kind-create fell
+# back from a busy default. Defaults apply when the node is not running.
 HOST_PORT_FRONTEND=8080
 HOST_PORT_PROMETHEUS=9090
 HOST_PORT_ALERTMANAGER=9093
 HOST_PORT_JAEGER=16686
-# shellcheck disable=SC1091
-[[ -f "$ROOT/platform/ports.env" ]] && source "$ROOT/platform/ports.env"
+node_port_on_host() { # container port -> host port, empty if unknown
+  docker port "${CLUSTER_NAME}-control-plane" "$1/tcp" 2>/dev/null | head -1 | awk -F: '{print $NF}'
+}
+load_ports() {
+  local p
+  p=$(node_port_on_host 30080); [[ -n "$p" ]] && HOST_PORT_FRONTEND=$p
+  p=$(node_port_on_host 30090); [[ -n "$p" ]] && HOST_PORT_PROMETHEUS=$p
+  p=$(node_port_on_host 30093); [[ -n "$p" ]] && HOST_PORT_ALERTMANAGER=$p
+  p=$(node_port_on_host 30686); [[ -n "$p" ]] && HOST_PORT_JAEGER=$p
+  return 0
+}
+load_ports
 
 # The audit log must outlive any one git worktree, so it lives in the MAIN
 # checkout's platform/audit/ (gitignored *.log). Override with VERDICT_AUDIT_DIR.

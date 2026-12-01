@@ -16,7 +16,17 @@ RENDERED="$ROOT/platform/manifests/monitoring/rendered.yaml"
 url="$("$ROOT/scripts/webhook-url.sh")"
 values="$(mktemp -t verdict-values.XXXXXX)"
 trap 'rm -f "$values"' EXIT
-sed "s|__INCIDENT_WEBHOOK_URL__|${url}|" "$VALUES" >"$values"
+# Substitute with Python, not sed: no escaping pitfalls ("&", "|"), and the URL is
+# validated and written as a quoted YAML string.
+"$PY" - "$VALUES" "$values" "$url" <<'PYEOF'
+import json, re, sys
+src, dst, url = sys.argv[1:]
+if not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~/\-]*)?", url):
+    sys.exit(f"refusing webhook URL {url!r}: expected http(s)://host[:port]/path, no credentials or query")
+text = open(src).read()
+assert text.count("__INCIDENT_WEBHOOK_URL__") == 1, "placeholder missing from values-lite.yaml"
+open(dst, "w").write(text.replace("__INCIDENT_WEBHOOK_URL__", json.dumps(url)))
+PYEOF
 
 chart_args=(kube-prometheus-stack --repo "$REPO" --version "$KPS_CHART_VERSION"
             --namespace "$NAMESPACE" -f "$values")

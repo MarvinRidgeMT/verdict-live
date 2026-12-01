@@ -13,5 +13,4 @@ platform/audit/*.log
 .env
 .DS_Store
 .tools/
-platform/ports.env
 platform/audit/.policy-in-use.yaml

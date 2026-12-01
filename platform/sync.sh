@@ -1,28 +1,30 @@
 #!/usr/bin/env bash
 # make sync: apply platform/manifests at HEAD to kind-verdict (GitOps-lite).
 #
-#   platform/sync.sh [--prune] [--timeout 300s]
+#   platform/sync.sh [--timeout 300s]
 #
 # - Refuses if platform/manifests/ has uncommitted changes: the commit is the change.
 # - Builds with kustomize and stamps every object's metadata with
 #   verdict/commit=<HEAD sha> (metadata only, never pod templates, so a new commit
-#   does not restart pods by itself).
+#   does not restart pods by itself). Workloads that read a ConfigMap get a pod-template
+#   hash of that ConfigMap's data (scripts/sync_transform.py), so a committed ConfigMap
+#   change rolls exactly the pods that read it.
 # - Run it through scripts/with-cluster-lock (make sync does).
 # - Server-side apply, field manager verdict-sync, --force-conflicts (Git wins over
 #   anyone who patched the same fields by hand), under the cluster lock.
 # - Waits for every Deployment/StatefulSet/DaemonSet to finish rolling out.
-# - Leaves objects created outside Git alone. --prune (opt-in) deletes objects that
-#   were applied by an earlier sync but are gone from Git (kubectl ApplySet).
+# - Leaves objects created outside Git alone (no pruning). --prune is reserved for a
+#   later version and currently refuses: a correct ApplySet across two namespaces plus
+#   cluster-scoped Namespaces needs a cluster-scoped parent we have not added yet.
 # - Appends one run-log line (component platform, tool sync).
 # Helm-managed kube-prometheus-stack objects are not part of this (make monitoring).
 set -euo pipefail
 source "$(dirname "$0")/../scripts/lib.sh"
 
-prune=0
 timeout=300s
 while [[ $# -gt 0 ]]; do
   case $1 in
-    --prune) prune=1 ;;
+    --prune) die "--prune is not implemented yet (objects removed from Git stay in the cluster; delete them by hand)" ;;
     --timeout) timeout=$2; shift ;;
     *) die "unknown argument: $1 (usage: platform/sync.sh [--prune] [--timeout 300s])" ;;
   esac
@@ -63,25 +65,17 @@ fieldSpecs:
   - path: metadata/annotations
     create: true
 EOF
-kubectl kustomize "$work" >"$work/all.yaml"
-"$PY" - "$work/all.yaml" "$work/namespaces.yaml" <<'PY'
-import sys, yaml
-docs = [d for d in yaml.safe_load_all(open(sys.argv[1])) if d]
-yaml.safe_dump_all([d for d in docs if d["kind"] == "Namespace"], open(sys.argv[2], "w"))
-PY
+kubectl kustomize "$work" >"$work/built.yaml"
+"$PY" "$ROOT/scripts/sync_transform.py" "$work/built.yaml" "$work/namespaces.yaml" \
+  "$work/all.yaml" >"$work/workloads.txt"
 
 apply=("${KCTL[@]}" apply --server-side --field-manager=verdict-sync --force-conflicts)
-if [[ $prune -eq 1 ]]; then
-  export KUBECTL_APPLYSET=true
-  apply+=(--prune --applyset=verdict-sync)
-fi
 
-log "sync $sha -> $KUBE_CONTEXT ($(grep -c '^kind:' "$work/all.yaml") objects)"
+log "sync $sha -> $KUBE_CONTEXT ($(grep -c '^kind:' "$work/built.yaml") objects)"
 ok=true
 summary=""
 # Namespaces first, so namespaced objects never race their namespace.
-if ! "${KCTL[@]}" apply --server-side --field-manager=verdict-sync --force-conflicts \
-      -f "$work/namespaces.yaml" >"$work/apply.out" 2>&1 \
+if ! "${apply[@]}" -f "$work/namespaces.yaml" >"$work/apply.out" 2>&1 \
    || ! "${apply[@]}" -f "$work/all.yaml" >>"$work/apply.out" 2>&1; then
   ok=false
 fi
@@ -94,13 +88,7 @@ if $ok; then
       echo "${RED}rollout not finished:${RESET} $ns $kind/$name" >&2
       rollouts_failed=$((rollouts_failed + 1))
     fi
-  done < <("$PY" - "$work/all.yaml" <<'PY'
-import sys, yaml
-for d in yaml.safe_load_all(open(sys.argv[1])):
-    if d and d["kind"] in ("Deployment", "StatefulSet", "DaemonSet"):
-        print(d["kind"].lower(), d["metadata"].get("namespace", "default"), d["metadata"]["name"])
-PY
-)
+  done <"$work/workloads.txt"
   [[ $rollouts_failed -eq 0 ]] || ok=false
 fi
 
@@ -109,18 +97,22 @@ end_ms=$(python3 -c 'import time; print(int(time.time()*1000))')
 summary="sync ${sha:0:12}: ${applied} objects applied, ${rollouts_failed} rollouts unfinished, $(( (end_ms - start_ms) / 1000 ))s"
 if $ok; then echo "${GREEN}ok${RESET} $summary"; else echo "${RED}FAILED${RESET} $summary" >&2; fi
 
-PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}" "$PY" - "$RUNLOG" "$ok" "$summary" "$sha" "$prune" \
-  "$((end_ms - start_ms))" <<'PY' || log "warning: could not write run-log line to $RUNLOG"
+# A sync that cannot record itself counts as failed: the eval relies on the run log.
+if ! PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}" "$PY" - "$RUNLOG" "$ok" "$summary" "$sha" \
+  "$((end_ms - start_ms))" <<'PY'; then
 import sys
 from verdict_common.ids import new_id
 from verdict_common.runlog import append_runlog, args_digest
-path, ok, summary, sha, prune, latency = sys.argv[1:]
+path, ok, summary, sha, latency = sys.argv[1:]
 append_runlog(
     path, run_id=new_id("run"), incident_id=None, component="platform", tier="platform",
     model=None, tokens_in=0, tokens_out=0, cost_usd=0.0, latency_ms=float(latency),
-    tool="sync", args_digest=args_digest({"commit": sha, "prune": prune == "1"}),
+    tool="sync", args_digest=args_digest({"commit": sha}),
     ok=ok == "true", result_summary=summary[:300], evidence_id=new_id("ev"),
 )
 PY
+  echo "${RED}FAILED${RESET} could not write the run-log line to $RUNLOG" >&2
+  exit 1
+fi
 
 $ok

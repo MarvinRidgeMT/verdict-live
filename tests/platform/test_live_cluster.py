@@ -25,15 +25,16 @@ ALERT_DEADLINE_S = 90
 AUDIT_DEADLINE_S = 20
 
 
-def _ports() -> dict[str, int]:
-    ports = {"HOST_PORT_ALERTMANAGER": 9093}
-    env_file = ROOT / "platform" / "ports.env"
-    if env_file.exists():
-        for line in env_file.read_text().splitlines():
-            key, _, value = line.partition("=")
-            if key.startswith("HOST_PORT_") and value.isdigit():
-                ports[key] = int(value)
-    return ports
+def _alertmanager_port() -> int:
+    """Host port published for Alertmanager's NodePort 30093 (default 9093)."""
+    out = subprocess.run(
+        ["docker", "port", "verdict-control-plane", "30093/tcp"],
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.strip()
+    port = out.splitlines()[0].rsplit(":", 1)[-1] if out else ""
+    return int(port) if port.isdigit() else 9093
 
 
 def _audit_log() -> Path:
@@ -80,7 +81,7 @@ def test_synthetic_alert_reaches_echo_receiver_within_90s(tmp_path: Path) -> Non
                 "endsAt": (now + timedelta(minutes=3)).isoformat(),
             }
         ]
-        am = _ports()["HOST_PORT_ALERTMANAGER"]
+        am = _alertmanager_port()
         request = urllib.request.Request(
             f"http://127.0.0.1:{am}/api/v2/alerts",
             data=json.dumps(alert).encode(),

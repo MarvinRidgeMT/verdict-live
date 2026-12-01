@@ -52,7 +52,6 @@ spec:
               (
                 max by (namespace, pod) (kube_pod_status_ready{condition="false"}) == 1
                 unless on (namespace, pod) max by (namespace, pod) (kube_pod_status_phase{phase="Succeeded"}) == 1
-                unless on (namespace, pod) max by (namespace, pod) (kube_pod_owner{owner_kind="Job"})
               )
               * on (namespace, pod) group_left (label_app) max by (namespace, pod, label_app) (kube_pod_labels),
               "service", "$1", "label_app", "(.*)"
@@ -83,7 +82,7 @@ spec:
         - alert: ImagePullFailing
           expr: |
             label_replace(
-              max by (namespace, pod, container) (
+              max by (namespace, pod, container, reason) (
                 kube_pod_container_status_waiting_reason{reason=~"ErrImagePull|ImagePullBackOff"} == 1
               )
               * on (namespace, pod) group_left (label_app) max by (namespace, pod, label_app) (kube_pod_labels),
@@ -139,12 +138,13 @@ spec:
             summary: "{{ $labels.service }}: {{ $value | humanizePercentage }} of requests ended in error over the last 2 minutes (threshold 5%)."
 
         - alert: HighLatencyP95
-          # Threshold = about 3x the healthy p95 baseline; see docs/platform/metrics.md.
+          # 100 ms ~= 3x the slowest healthy p95 (frontend, 31 ms over 10 min under the
+          # load generator); see docs/platform/metrics.md.
           expr: |
             label_replace(
               histogram_quantile(0.95,
                 sum by (service_name, le) (rate(traces_span_metrics_duration_milliseconds_bucket{span_kind="SPAN_KIND_SERVER"}[2m]))
-              ) > 500,
+              ) > 100,
               "service", "$1", "service_name", "(.*)"
             )
           for: 2m
@@ -152,4 +152,4 @@ spec:
             severity: warning
             namespace: boutique
           annotations:
-            summary: "{{ $labels.service }}: p95 request latency is {{ $value | humanize }} ms over the last 2 minutes (threshold 500 ms)."
+            summary: "{{ $labels.service }}: p95 request latency is {{ $value | humanize }} ms over the last 2 minutes (threshold 100 ms)."

@@ -4,7 +4,7 @@
 LOCK := scripts/with-cluster-lock
 N ?= 20
 
-.PHONY: cluster-up cluster-down sync sync-prune status ram-check mem urls audit-tail \
+.PHONY: cluster-up cluster-down sync status ram-check mem urls audit-tail \
         monitoring render-monitoring tools netpol-test echo-receiver kubeconfigs measure
 
 cluster-up: ## Create the kind cluster and install the whole stack (idempotent, unattended)
@@ -15,9 +15,6 @@ cluster-down: ## Delete the kind cluster (asks first unless YES=1)
 
 sync: ## Apply platform/manifests at HEAD to the cluster (server-side apply)
 	$(LOCK) platform/sync.sh
-
-sync-prune: ## Like sync, and delete objects removed from Git (opt-in)
-	$(LOCK) platform/sync.sh --prune
 
 status: ## Green/red health table; exits non-zero on any red
 	scripts/status.sh

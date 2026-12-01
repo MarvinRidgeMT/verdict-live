@@ -136,11 +136,6 @@ metadata:
   name: kps-kube-state-metrics
 rules:
 
-- apiGroups: ["certificates.k8s.io"]
-  resources:
-  - certificatesigningrequests
-  verbs: ["list", "watch"]
-
 - apiGroups: [""]
   resources:
   - configmaps
@@ -171,29 +166,9 @@ rules:
   - horizontalpodautoscalers
   verbs: ["list", "watch"]
 
-- apiGroups: ["networking.k8s.io"]
-  resources:
-  - ingresses
-  verbs: ["list", "watch"]
-
 - apiGroups: ["batch"]
   resources:
   - jobs
-  verbs: ["list", "watch"]
-
-- apiGroups: ["coordination.k8s.io"]
-  resources:
-  - leases
-  verbs: ["list", "watch"]
-
-- apiGroups: [""]
-  resources:
-  - limitranges
-  verbs: ["list", "watch"]
-
-- apiGroups: ["admissionregistration.k8s.io"]
-  resources:
-    - mutatingwebhookconfigurations
   verbs: ["list", "watch"]
 
 - apiGroups: [""]
@@ -216,11 +191,6 @@ rules:
   - persistentvolumeclaims
   verbs: ["list", "watch"]
 
-- apiGroups: [""]
-  resources:
-  - persistentvolumes
-  verbs: ["list", "watch"]
-
 - apiGroups: ["policy"]
   resources:
     - poddisruptionbudgets
@@ -238,17 +208,7 @@ rules:
 
 - apiGroups: [""]
   resources:
-  - replicationcontrollers
-  verbs: ["list", "watch"]
-
-- apiGroups: [""]
-  resources:
   - resourcequotas
-  verbs: ["list", "watch"]
-
-- apiGroups: [""]
-  resources:
-  - secrets
   verbs: ["list", "watch"]
 
 - apiGroups: [""]
@@ -259,21 +219,6 @@ rules:
 - apiGroups: ["apps"]
   resources:
   - statefulsets
-  verbs: ["list", "watch"]
-
-- apiGroups: ["storage.k8s.io"]
-  resources:
-    - storageclasses
-  verbs: ["list", "watch"]
-
-- apiGroups: ["admissionregistration.k8s.io"]
-  resources:
-    - validatingwebhookconfigurations
-  verbs: ["list", "watch"]
-
-- apiGroups: ["storage.k8s.io"]
-  resources:
-    - volumeattachments
   verbs: ["list", "watch"]
 ---
 # Source: kube-prometheus-stack/templates/prometheus-operator/clusterrole.yaml
@@ -730,8 +675,8 @@ spec:
       - name: kube-state-metrics
         args:
         - --port=8080
-        - --resources=certificatesigningrequests,configmaps,cronjobs,daemonsets,deployments,endpointslices,horizontalpodautoscalers,ingresses,jobs,leases,limitranges,mutatingwebhookconfigurations,namespaces,networkpolicies,nodes,persistentvolumeclaims,persistentvolumes,poddisruptionbudgets,pods,replicasets,replicationcontrollers,resourcequotas,secrets,services,statefulsets,storageclasses,validatingwebhookconfigurations,volumeattachments
-        - --metric-labels-allowlist=pods=[app],deployments=[app]
+        - --resources=configmaps,cronjobs,daemonsets,deployments,endpointslices,horizontalpodautoscalers,jobs,namespaces,networkpolicies,nodes,persistentvolumeclaims,poddisruptionbudgets,pods,replicasets,resourcequotas,services,statefulsets
+        - --metric-labels-allowlist=pods=[app],deployments=[app],endpointslices=[kubernetes.io/service-name]
         imagePullPolicy: IfNotPresent
         image: registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0
         ports:

@@ -7,7 +7,8 @@
 #
 fullnameOverride: kps
 
-# __INCIDENT_WEBHOOK_URL__ is replaced at install time by scripts/webhook-url.sh.
+# The webhook URL placeholder in alertmanager.config is filled in at install time
+# from scripts/webhook-url.sh (override with INCIDENT_WEBHOOK_URL).
 
 # Only our rules (platform/manifests/monitoring/rules.yaml) should page the incident
 # builder; the chart's ~150 default alerts would flood it.
@@ -43,6 +44,26 @@ kubelet:
   enabled: true
 
 kube-state-metrics:
+  # Only the objects our rules and the agent's evidence need. Notably NO `secrets`
+  # collector, so kube-state-metrics gets no RBAC on Secrets at all.
+  collectors:
+    - configmaps
+    - cronjobs
+    - daemonsets
+    - deployments
+    - endpointslices
+    - horizontalpodautoscalers
+    - jobs
+    - namespaces
+    - networkpolicies
+    - nodes
+    - persistentvolumeclaims
+    - poddisruptionbudgets
+    - pods
+    - replicasets
+    - resourcequotas
+    - services
+    - statefulsets
   # Exposes kube_pod_labels{label_app=...} / kube_deployment_labels so alert rules can
   # carry a `service` label (`app` is the upstream Online Boutique label), and
   # kube_endpointslice_labels{label_kubernetes_io_service_name=...} so ServiceNoEndpoints
