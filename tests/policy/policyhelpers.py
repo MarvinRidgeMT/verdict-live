@@ -19,6 +19,7 @@ import subprocess
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -176,8 +177,20 @@ def _actor(event: dict[str, Any]) -> str:
     return (event.get("impersonatedUser") or event.get("user") or {}).get("username", "")
 
 
-def audit_events(name: str, user: str, verb: str | None = None) -> list[dict[str, Any]]:
-    """Every ResponseComplete event on object `name` by `user` (waits for at least one)."""
+def _received(event: dict[str, Any]) -> datetime:
+    return datetime.fromisoformat(event.get("requestReceivedTimestamp", "1970-01-01T00:00:00Z"))
+
+
+def audit_events(
+    name: str | None,
+    user: str,
+    verb: str | None = None,
+    resource: str | None = None,
+    since: datetime | None = None,
+) -> list[dict[str, Any]]:
+    """Every ResponseComplete event by `user` matching the filters (waits for at least one).
+
+    `name=None` matches any object (a create carries no name in objectRef)."""
     path = audit_log_path()
     deadline = time.monotonic() + AUDIT_WAIT_S
     while True:
@@ -185,9 +198,11 @@ def audit_events(name: str, user: str, verb: str | None = None) -> list[dict[str
             e
             for e in _tail_events(path)
             if e.get("stage") == "ResponseComplete"
-            and (e.get("objectRef") or {}).get("name") == name
             and _actor(e) == user
+            and (name is None or (e.get("objectRef") or {}).get("name") == name)
             and (verb is None or e.get("verb") == verb)
+            and (resource is None or (e.get("objectRef") or {}).get("resource") == resource)
+            and (since is None or _received(e) >= since)
         ]
         if found or time.monotonic() > deadline:
             return found
