@@ -4,6 +4,14 @@ Branch `anish/holmes-baseline`, cut from `anish/eval` (`fa6a3e2`). Spec: ADD-11
 (`11-holmesgpt-baseline.md`). Plan: [docs/plans/anish-holmes-baseline.md](../plans/anish-holmes-baseline.md).
 Exact config: [eval/verdict_eval/baselines/holmes/CONFIG.md](../../eval/verdict_eval/baselines/holmes/CONFIG.md).
 
+## Status: paused (2026-12-01, Anish)
+
+The eval runs on the Max plan with no Anthropic API key, and Holmes can only use an API key
+(LiteLLM has no Claude Code or Max-plan provider). So Holmes is **built, not run**: PR #24 is a
+draft, the Deviations entry says so, and `holmes` is never in the default systems. To resume,
+get an API key and a budget, add a dated Deviations entry lifting the pause and naming the
+comparison route, then follow "Not done" below.
+
 ## Done (offline, checked in the image)
 
 - **Image and versions:** pinned image `verdict-holmes:0.49.0` (`make holmes-image`):

@@ -3,8 +3,10 @@
 HolmesGPT is the CNCF Sandbox open-source SRE agent. We run it as a **secondary** comparison
 (`holmes`) next to Verdict and the plain Claude + kubectl baseline (`baseline`), on the same
 model, the same incidents and the same cluster rights. It is not part of hypotheses H1–H5 (see
-`PREREGISTRATION.md`, Deviations). Owner: Anish. Status: **offline parts done and checked in the
-image 2026-12-01; live runs pending** (see "Open items").
+`PREREGISTRATION.md`, Deviations). Owner: Anish. Status: **paused 2026-12-01 (built, not run).** The eval calls the model through `claude -p`
+on the Max plan with no API key, and Holmes can only use an API key (see "Model route"). The
+offline parts are done and checked in the image; nothing here runs unless the pause is lifted
+in `PREREGISTRATION.md` Deviations. "Open items" lists what a run would still need.
 
 ## Versions
 
