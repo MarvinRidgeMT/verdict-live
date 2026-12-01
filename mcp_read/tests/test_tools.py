@@ -237,12 +237,43 @@ def test_internal_errors_do_not_crash(monkeypatch):
     assert "internal failure in list_pods" in out
 
 
+# `kubectl auth can-i --list` for verdict-reader, as the live cluster printed it (trimmed).
+READER_RULES = """\
+Resources                                       Non-Resource URLs  Resource Names  Verbs
+selfsubjectaccessreviews.authorization.k8s.io   []                 []              [create]
+selfsubjectrulesreviews.authorization.k8s.io    []                 []              [create]
+configmaps                                      []                 []              [get list watch]
+pods/log                                        []                 []              [get list watch]
+pods                                            []                 []              [get list watch]
+deployments.apps                                []                 []              [get list watch]
+                                                [/api/*]           []              [get]
+                                                [/healthz]         []              [get]
+"""
+
+
+def listing_or_namespaces(cmd, rules=READER_RULES):
+    """Answer the rules-review commands; None for a plain can-i probe."""
+    if "--list" in cmd:
+        return subprocess.CompletedProcess(cmd, 0, stdout=rules, stderr="")
+    if cmd[3:5] == ["get", "namespaces"]:
+        out = "namespace/boutique\nnamespace/kube-system\n"
+        return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
+    return None
+
+
+def probes(cmds):
+    return [c for c in cmds if "--list" not in c and c[3:5] != ["get", "namespaces"]]
+
+
 class FakeRunner:
-    def __init__(self, yes: set[str] = frozenset(), rc: int | None = None):
-        self.yes, self.rc, self.cmds = yes, rc, []
+    def __init__(self, yes: set[str] = frozenset(), rc: int | None = None, rules=READER_RULES):
+        self.yes, self.rc, self.rules, self.cmds = yes, rc, rules, []
 
     def __call__(self, cmd):
         self.cmds.append(cmd)
+        listed = listing_or_namespaces(cmd, self.rules)
+        if listed is not None:
+            return listed
         verb, resource = cmd[5], cmd[6]
         allowed = f"{verb} {resource}" in self.yes
         rc = self.rc if self.rc is not None else (0 if allowed else 1)
@@ -277,7 +308,7 @@ def test_self_check_passes_when_all_denied(tmp_path):
     cfg.write_text("x")
     runner = FakeRunner()
     self_check(cfg, runner)
-    assert len(runner.cmds) == 2 * len(FORBIDDEN_CHECKS)  # cluster-wide + boutique
+    assert len(probes(runner.cmds)) == 2 * len(FORBIDDEN_CHECKS)  # cluster-wide + boutique
     assert all(str(cfg) in c for c in runner.cmds)
 
 
@@ -316,6 +347,9 @@ class NamespacedRunner:
 
     def __call__(self, cmd):
         self.cmds.append(cmd)
+        listed = listing_or_namespaces(cmd)
+        if listed is not None:
+            return listed
         in_ns = "-n" in cmd and cmd[cmd.index("-n") + 1] == self.namespace
         allowed = in_ns and f"{cmd[5]} {cmd[6]}" == self.grant
         return subprocess.CompletedProcess(
@@ -337,7 +371,7 @@ def test_self_check_asks_cluster_wide_and_per_namespace(tmp_path):
     runner = FakeRunner()
     self_check(cfg, runner, namespaces=("boutique",))
     assert sum("--all-namespaces" in c for c in runner.cmds) == len(FORBIDDEN_CHECKS)
-    assert sum("-n" in c for c in runner.cmds) == len(FORBIDDEN_CHECKS)
+    assert sum("-n" in c for c in probes(runner.cmds)) == len(FORBIDDEN_CHECKS)
 
 
 def test_git_tools_follow_the_deployed_stamp_not_head(git_repo):

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from incident.builder import validate_incident
+from mcp_read.sanitize import scrub
 from mcp_read.timeutil import iso
 
 log = logging.getLogger("incident")
@@ -37,14 +38,14 @@ def _append(path: Path, record: dict[str, Any]) -> None:
 def save_raw(runs: Path, incident_id: str, payload: Any) -> Path:
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
     path = incident_dir(runs, incident_id) / "raw" / f"{stamp}.json"
-    _atomic_write(path, json.dumps(payload, indent=2, sort_keys=True))
+    _atomic_write(path, json.dumps(scrub(payload), indent=2, sort_keys=True))
     return path
 
 
 def save_unmatched(runs: Path, payload: Any) -> Path:
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
     path = runs / "_receiver" / "unmatched" / f"{stamp}.json"
-    _atomic_write(path, json.dumps(payload, indent=2, sort_keys=True))
+    _atomic_write(path, json.dumps(scrub(payload), indent=2, sort_keys=True))
     return path
 
 

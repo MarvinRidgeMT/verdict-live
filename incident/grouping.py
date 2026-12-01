@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Protocol
 
+from mcp_read.sanitize import scrub_group_key, scrub_map
 from mcp_read.timeutil import iso, now_utc, parse_ts
 from verdict_common.ids import new_id
 
@@ -44,8 +45,8 @@ def instance_key(alert: dict[str, Any]) -> str:
 def normalize_alert(raw: dict[str, Any]) -> dict[str, Any]:
     """Alertmanager webhook v4 alert -> incident.json alert. The raw severity label stays in
     ``labels``; ``severity`` is mapped onto the contract's enum (unknown -> "none")."""
-    labels = {str(k): str(v) for k, v in (raw.get("labels") or {}).items()}
-    annotations = {str(k): str(v) for k, v in (raw.get("annotations") or {}).items()}
+    labels = scrub_map({str(k): str(v) for k, v in (raw.get("labels") or {}).items()})
+    annotations = scrub_map({str(k): str(v) for k, v in (raw.get("annotations") or {}).items()})
     status = "resolved" if raw.get("status") == "resolved" else "firing"
     starts = parse_ts(raw.get("startsAt")) or now_utc()
     ends = parse_ts(raw.get("endsAt")) if status == "resolved" else None
@@ -185,7 +186,7 @@ class IncidentTracker:
 
     def ingest(self, payload: dict[str, Any], now: datetime | None = None) -> list[Change]:
         now = now or now_utc()
-        group_key = str(payload.get("groupKey") or "")
+        group_key = scrub_group_key(str(payload.get("groupKey") or ""))
         changes: list[Change] = []
         with self._lock:
             self.registry.prune(now)

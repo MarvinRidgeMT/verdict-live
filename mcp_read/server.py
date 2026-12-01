@@ -24,6 +24,11 @@ from mcp_read.jaeger import JaegerClient
 from mcp_read.kube import KubeError, RefreshingKubeReader
 from mcp_read.paths import REPO_ROOT
 from mcp_read.prom import PromClient, PromQLRejected
+from mcp_read.selfcheck import (  # noqa: F401  (re-exported for callers and tests)
+    FORBIDDEN_CHECKS,
+    UnsafeConfiguration,
+    self_check,
+)
 
 SERVER_NAME = "verdict-read"
 log = logging.getLogger("mcp_read")
@@ -41,31 +46,6 @@ EXPECTED_ERRORS: tuple[type[BaseException], ...] = (
     subprocess.TimeoutExpired,
 )
 
-# (verb, resource) pairs the reader must NOT be allowed to do anywhere.
-FORBIDDEN_CHECKS: tuple[tuple[str, ...], ...] = (
-    ("delete", "*.*"),
-    ("delete", "pods"),
-    ("delete", "deployments.apps"),
-    ("delete", "configmaps"),
-    ("delete", "services"),
-    ("delete", "networkpolicies.networking.k8s.io"),
-    ("delete", "namespaces"),
-    ("deletecollection", "pods"),
-    ("create", "pods"),
-    ("create", "deployments.apps"),
-    ("patch", "deployments.apps"),
-    ("update", "deployments.apps"),
-    ("patch", "configmaps"),
-    ("patch", "services"),
-    ("create", "pods", "--subresource=exec"),
-    ("get", "secrets"),
-    ("list", "secrets"),
-)
-
-
-class UnsafeConfiguration(RuntimeError):
-    """verdict-read refuses to start."""
-
 
 def default_kubeconfig() -> Path:
     return Path(
@@ -73,66 +53,15 @@ def default_kubeconfig() -> Path:
     )
 
 
-Runner = Callable[[list[str]], subprocess.CompletedProcess]
-
-
-def _run(cmd: list[str]) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=20)
-
-
-def self_check(
-    kubeconfig: Path, runner: Runner = _run, namespaces: tuple[str, ...] = ("boutique",)
-) -> None:
-    """Refuse to start unless the kubeconfig exists and its account can't write or read secrets.
-
-    Each check is asked cluster-wide (ClusterRoleBindings) and again in every namespace the
-    tools default to: `can-i --all-namespaces` does not see grants from a namespaced RoleBinding,
-    which is exactly how the patcher accounts get their rights."""
-    if not kubeconfig.is_file():
-        raise UnsafeConfiguration(
-            f"reader kubeconfig not found at {kubeconfig}; run `make kubeconfigs` first"
-        )
-    scopes = [("--all-namespaces",), *(("-n", ns) for ns in namespaces)]
-    allowed = []
-    for check in FORBIDDEN_CHECKS:
-        verb, resource, *extra = check
-        for scope in scopes:
-            cmd = [
-                "kubectl",
-                "--kubeconfig",
-                str(kubeconfig),
-                "auth",
-                "can-i",
-                verb,
-                resource,
-                *scope,
-                *extra,
-            ]
-            proc = runner(cmd)
-            answer = proc.stdout.strip().lower()
-            if proc.returncode not in (0, 1) or answer not in ("yes", "no"):
-                raise UnsafeConfiguration(
-                    f"can-i self-check failed for `{verb} {resource}`: "
-                    f"{(proc.stderr or proc.stdout).strip()[:200]}"
-                )
-            if answer == "yes":
-                where = (
-                    "cluster-wide" if scope[0] == "--all-namespaces" else f"in namespace {scope[1]}"
-                )
-                allowed.append(f"{' '.join(check)} {where}")
-    if allowed:
-        raise UnsafeConfiguration(
-            "refusing to start: the kubeconfig is not read-only; it can " + "; ".join(allowed)
-        )
-
-
 def backends_from_env() -> t.Backends:
     kubeconfig = default_kubeconfig()
     namespace = os.environ.get("VERDICT_NAMESPACE", "boutique")
-    self_check(kubeconfig, namespaces=(namespace,))
     session = requests.Session()
     return t.Backends(
-        kube=RefreshingKubeReader(kubeconfig),
+        # The self-check runs on the first load and again on every refreshed kubeconfig.
+        kube=RefreshingKubeReader(
+            kubeconfig, verify=lambda p: self_check(p, namespaces=(namespace,))
+        ),
         prom=PromClient(os.environ.get("VERDICT_PROM_URL", "http://localhost:9090"), session),
         jaeger=JaegerClient(
             os.environ.get("VERDICT_JAEGER_URL", "http://localhost:16686"), session

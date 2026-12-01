@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -200,15 +201,32 @@ class RefreshingKubeReader(KubeReader):
     """KubeReader for long-lived processes (the MCP server): P3's reader token lasts 24h and
     ``make kubeconfigs`` rewrites the file, so reload credentials whenever its mtime changes."""
 
-    def __init__(self, path: str | Path, timeout_s: float = DEFAULT_TIMEOUT_S) -> None:
+    def __init__(
+        self,
+        path: str | Path,
+        timeout_s: float = DEFAULT_TIMEOUT_S,
+        verify: Callable[[Path], None] | None = None,
+    ) -> None:
         self.path = Path(path)
         self.timeout_s = timeout_s
+        self.verify = verify
         self._mtime: float | None = None
         self._reload()
 
     def _reload(self) -> None:
-        mtime = self.path.stat().st_mtime
-        if mtime != self._mtime:
+        """Load credentials when the file changed. ``verify`` (the read-only self-check) runs
+        before a new file is accepted; if it raises, the old credentials are dropped too, so
+        every later call fails until a safe kubeconfig appears."""
+        try:
+            mtime: float | None = self.path.stat().st_mtime
+        except FileNotFoundError:
+            mtime = None
+        if mtime is None or mtime != self._mtime:
+            self.base_url, self.http, self._mtime = "", None, None
+            if mtime is None and self.verify is None:
+                raise KubeError(f"kubeconfig not found: {self.path}")
+            if self.verify is not None:
+                self.verify(self.path)
             fresh = reader_from_kubeconfig(self.path, self.timeout_s)
             self.base_url, self.http, self._mtime = fresh.base_url, fresh.http, mtime
 

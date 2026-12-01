@@ -20,6 +20,7 @@ from mcp_read import kube as k
 from mcp_read.gitread import GitReader
 from mcp_read.jaeger import JaegerClient, is_telemetry_noise, now_s, span_tree, trace_summary
 from mcp_read.prom import PromClient, summarize_instant, summarize_range
+from mcp_read.sanitize import scrub
 from mcp_read.timeutil import now_utc
 
 MAX_SINCE_MINUTES = 360
@@ -89,7 +90,7 @@ def strip_object(obj: dict[str, Any]) -> dict[str, Any]:
             ann.pop(key, None)
         if not ann:
             meta.pop("annotations", None)
-    return out
+    return scrub(out)
 
 
 def get_resource(b: Backends, kind: str, name: str, namespace: str) -> str:
@@ -350,7 +351,7 @@ def _clean_meta(obj: dict[str, Any]) -> dict[str, Any]:
         if not keep["annotations"]:
             keep.pop("annotations")
     out["metadata"] = keep
-    return out
+    return scrub(out)
 
 
 def git_diff_live(b: Backends, kind: str, name: str, namespace: str) -> str:
