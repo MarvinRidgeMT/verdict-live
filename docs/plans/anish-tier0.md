@@ -225,3 +225,25 @@ The run-log `route` line has `extra` = the spec's record: `{tier, rule, sie_clas
 3. **A manifest file holding several documents of the same kind** (Deployment + Service named alike) → edit only the matching kind/name document. Test in Task 4.
 4. **Prometheus returns NaN or an empty vector**, or several series → take the max finite value, or 0 when empty; NaN never reaches the formula. Test in Task 5.
 5. **Incident alerts with a missing `service` label** or for a namespace other than `boutique` → those alerts are ignored for targeting, and a target outside `boutique` is never produced. Test in Task 3.
+
+## Revisions after the independent plan review (Dec 1)
+
+Codex was unavailable (usage limit until 17:49), so an independent architect-agent review stood in for it. Each finding was checked against the code before changing the plan.
+
+| # | Finding | Change |
+|---|---|---|
+| 1 | A live-vs-HEAD compare sees API-server defaults as drift | Drift means a watched field path is owned in `managedFields[].fieldsV1` by a manager other than `verdict-sync`, with `operation: Update` and no `subresource`, **and** that path's live value differs from HEAD. The time comes from that entry. Test: a defaulted live object with no foreign owner → no drift. |
+| 2 | `make sync` re-applies everything, monitoring included | A resync proposal names one object; the pipeline must re-apply only that document (told to S0). Image-field drift steps down, because admission R2 denies image changes by agent accounts. |
+| 3 | Two-fault guard fails open on unknown or unlabelled alerts | Any firing alert whose name isn't in rules.yaml, or a workload alert with no `service` label → Tier 1 (`unrecognized_alert`). Task 9 uses our own rules.yaml-shaped fixture, not the stale `docs/examples/oom-train` example. |
+| 4 | 2 × 24Mi = 48Mi falls below the 64Mi request | `new_limit = min(ceiling, max(2 × current, 1.5 × peak, request, prev_good))`. `prev_good` is the container's limit at C^ when a window commit lowered it. The request is never lowered. Peak query over `[30m]`, so the surviving old-ReplicaSet pod's working set counts (live check Dec 1: old cart pod peaked at 148 MB while the new pod has no samples). Deviation from the spec's formula, documented in the OOM runbook. |
+| 5 | The verdict contract can't carry revert or resync | Sent to S0 (verdict v1.0 owner) with a request for `fix.action` + `fix.revert_sha`, and `patch` allowed empty for non-patch actions. Tier 0 doesn't write verdict.json itself. |
+| 6 | Image revert is not confined | `revert_commit` only if C's diff touches nothing but that container's `image:` line(s). Otherwise step down (`revert_not_confined`). Two-fault commit fixture added. |
+| 7 | Drift attribution is too loose | Resync only when the drifted path is in the matched playbook's `watch` list. Drift after the first alert → step down (`drift_during_incident`). Drift older than `window.start - drift_slack` (config, 30m) → ignored. |
+| 8 | Wrong restart signal | Diagnose PromQL `max(increase(kube_pod_container_status_restarts_total{...}[10m])) >= 2` and `count(max_over_time(kube_pod_container_status_last_terminated_reason{reason="OOMKilled",...}[30m]) == 1) >= 1`. Both tested against live Prometheus on Dec 1. The routing rule keeps `restart_count >= 2` as the status-field prefilter. |
+| 9 | The selector rule can match on no evidence | The routing rule requires `workload.pods_seen >= 1`. Diagnose reads live: Service selector, Ready pods of Deployment S. Requires selector ⊄ pod template labels and ≥ 1 Ready pod. |
+| 10 | Memory bonus vs calibration | Memory entries come only from verify-passed Tier 0 fixes on train runs. Tier 0 reads, never writes. The store is frozen for held-out eval. The bonus (0.05) is reported separately in the threshold doc. |
+| 11 | ConfigMap/NetworkPolicy drift never reaches Tier 0 | Recorded as a coverage gap in docs/agent/tier0-threshold.md (no status rule points at them). |
+| 12a | Decide not used | `class.decide` with label `escalate` and score ≥ threshold → Tier 1 (`decide_escalate`). |
+| 12b | Replace only the field, not the document | **Not adopted:** the restore already requires that C^ and HEAD differ only under the watched path, so the document-level diff is exactly the field's lines. No noise is possible. |
+| 12c | Order | Tasks 0–6 and 9–10 before Tasks 7–8 (Dec 2 gate first). |
+| sec | Importing `agent.tier0` must not import `agent.llm` | Added to Task 6. |
