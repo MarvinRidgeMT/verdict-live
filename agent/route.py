@@ -1,41 +1,260 @@
-"""Which tier handles the incident. STUB (S0): always Tier 1. S1 owns the real router.
+"""Which tier handles an incident: Tier 0 (playbook, zero frontier tokens) or Tier 1 (Claude).
 
-Interface (docs/agent/spec.md): rules first, then incident memory, then the Decide /
-fault-cause classifier facts (`class.decide`, `class.fault_cause`) against
-`routing.tier0_min_class_score`.
+Tier 0 only when, in order:
+1. every firing alert is one we know (rules.yaml) and points at a boutique service;
+2. exactly one (playbook rule, target) matches on status fields;
+3. no other workload alerts, and every trace alert is on the target or one of its callers;
+4. with SIE on: the SIE class for the target equals the rule's cause, Decide doesn't say
+   escalate, and the class score (+ a small bonus on an incident-memory hit) reaches the
+   calibrated threshold. With SIE off (the ablation) step 4 is skipped.
+Every input is logged with an evidence id and the decision cites them all.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from typing import Any
 
 from agent.runlog import RunLogger
+from agent.tier0 import facts as F
+from agent.tier0.conditions import evaluate
+from agent.tier0.memory import IncidentMemory, signature
+from agent.tier0.playbook import Playbook, load_playbooks
 from agent.types import RouteDecision
+
+COMPONENT = "route"
+
+
+def _unrecognized_alerts(incident: dict[str, Any]) -> list[str]:
+    bad = []
+    for a in incident.get("alerts", []):
+        if a.get("status") != "firing":
+            continue
+        name = a.get("name")
+        labels = a.get("labels", {})
+        if name not in F.WORKLOAD_ALERTS | F.TRACE_ALERTS:
+            bad.append(str(name))
+        elif not labels.get("service") or labels.get("namespace", F.NAMESPACE) != F.NAMESPACE:
+            bad.append(f"{name}(no boutique service)")
+    return bad
+
+
+def _matches(books: dict[str, Playbook], cands: list[F.Candidate]):
+    found: dict[tuple[str, str, str], tuple[Playbook, F.Candidate]] = {}
+    for cand in cands:
+        for book in books.values():
+            if book.target_kind == cand.target["kind"] and all(
+                evaluate(m, cand.facts) for m in book.match
+            ):
+                found.setdefault((book.id, cand.target["kind"], cand.target["name"]), (book, cand))
+    return list(found.values())
+
+
+def _unexplained_services(incident: dict[str, Any], target_name: str) -> set[str]:
+    workload, trace = F.alerting_services(incident)
+    allowed = {target_name} | F.callers_of(target_name)
+    return (workload - {target_name}) | (trace - allowed)
+
+
+def _tier1(
+    run_log,
+    reasons,
+    ids,
+    *,
+    rule=None,
+    cause=None,
+    target=None,
+    sie=(None, None),
+    threshold=None,
+    memory_hit=None,
+) -> RouteDecision:
+    return _decide(
+        run_log,
+        "1",
+        reasons,
+        ids,
+        rule=rule,
+        cause=cause,
+        target=target,
+        sie=sie,
+        threshold=threshold,
+        memory_hit=memory_hit,
+    )
+
+
+def _decide(
+    run_log: RunLogger, tier, reasons, ids, *, rule, cause, target, sie, threshold, memory_hit
+) -> RouteDecision:
+    record = {
+        "tier": int(tier),
+        "rule": rule,
+        "cause_label": cause,
+        "sie_class": sie[0],
+        "sie_score": sie[1],
+        "threshold": threshold,
+        "memory_hit": memory_hit,
+        "evidence_ids": list(ids),
+        "reasons": list(reasons),
+        "target": target,
+    }
+    summary = f"tier {tier}: {rule or 'no rule'}" + (f" ({', '.join(reasons)})" if reasons else "")
+    line_id = run_log.log(
+        component=COMPONENT,
+        tier=tier,
+        ok=True,
+        result_summary=summary,
+        args={"rule": rule, "target": target},
+        extra=record,
+    )
+    return RouteDecision(
+        tier=tier,
+        rule=rule,
+        cause_label=cause,
+        sie_class=sie[0],
+        sie_score=sie[1],
+        threshold=threshold,
+        memory_hit=memory_hit,
+        evidence_ids=(*ids, line_id),
+        reasons=tuple(reasons),
+        target=target,
+    )
 
 
 def route(
-    incident: Mapping[str, Any],
-    evidence: Mapping[str, Any],
+    incident: dict[str, Any],
+    evidence: dict[str, Any],
     *,
-    config: Mapping[str, Any],
+    config: dict[str, Any],
     sie_on: bool,
     run_log: RunLogger,
-    memory: Any = None,
+    memory: IncidentMemory | None = None,
 ) -> RouteDecision:
-    threshold = float(config["routing"]["tier0_min_class_score"])
-    eid = run_log.log(
-        component="route",
-        tier="0",
-        ok=True,
-        tool="route.stub",
-        args={"sie": sie_on},
-        result_summary="tier 1: routing not built yet (S1), every incident goes to Tier 1",
+    ids: list[str] = []
+    unknown = _unrecognized_alerts(incident)
+    if unknown:
+        ids.append(
+            run_log.log(
+                component="route.alerts",
+                tier="0",
+                ok=True,
+                result_summary=f"unrecognized alerts: {', '.join(unknown)[:250]}",
+                extra={"unrecognized": unknown},
+            )
+        )
+        return _tier1(run_log, ["unrecognized_alert"], ids)
+
+    matches = _matches(load_playbooks(), F.candidates(incident, evidence))
+    if not matches:
+        return _tier1(run_log, ["no_rule"], ids)
+    if len(matches) > 1:
+        ids.append(
+            run_log.log(
+                component="route.rules",
+                tier="0",
+                ok=True,
+                result_summary=f"{len(matches)} rules matched",
+                extra={"matches": [[b.id, c.target["name"]] for b, c in matches]},
+            )
+        )
+        return _tier1(run_log, ["multiple_candidates"], ids)
+
+    book, cand = matches[0]
+    target = dict(cand.target)
+    ids.extend(cand.evidence_refs)
+    ids.append(
+        run_log.log(
+            component="route.rules",
+            tier="0",
+            ok=True,
+            result_summary=f"rule {book.id} matched {target['kind']}/{target['name']}",
+            args=target,
+            extra={"rule": book.id, "facts": {k: cand.facts[k] for k in sorted(cand.facts)}},
+        )
     )
-    return RouteDecision(
-        tier="1",
-        rule="stub_no_router",
-        threshold=threshold,
-        evidence_ids=(eid,),
-        reasons=("router stub (S0)",),
+    common = {"rule": book.id, "cause": book.cause, "target": target}
+
+    others = _unexplained_services(incident, target["name"])
+    if others:
+        ids.append(
+            run_log.log(
+                component="route.alerts",
+                tier="0",
+                ok=True,
+                result_summary=f"other alerting services: {sorted(others)}",
+                extra={"unexplained_services": sorted(others)},
+            )
+        )
+        return _tier1(run_log, ["multiple_candidates"], ids, **common)
+
+    hit = None
+    if memory is not None:
+        hit = memory.lookup(signature(book.id, book.cause, target))
+        if hit:
+            ids.append(
+                run_log.log(
+                    component="route.memory",
+                    tier="0",
+                    ok=True,
+                    result_summary=f"memory hit {hit.incident_id}",
+                    extra={"memory_hit": hit.incident_id, "playbook": hit.playbook_id},
+                )
+            )
+    memory_hit = hit.incident_id if hit else None
+
+    if not sie_on:
+        return _decide(
+            run_log,
+            "0",
+            ["sie_off"],
+            ids,
+            sie=(None, None),
+            threshold=None,
+            memory_hit=memory_hit,
+            **common,
+        )
+
+    threshold = float(config["routing"]["tier0_min_class_score"])
+    scored = F.class_score(evidence, target)
+    if scored is None:
+        return _tier1(
+            run_log, ["sie_missing"], ids, threshold=threshold, memory_hit=memory_hit, **common
+        )
+    label, score, fact_id = scored
+    ids.append(fact_id)
+    sie = (label, score)
+    if label != book.cause:
+        return _tier1(
+            run_log,
+            ["sie_disagrees"],
+            ids,
+            sie=sie,
+            threshold=threshold,
+            memory_hit=memory_hit,
+            **common,
+        )
+    decide = F.decide_score(evidence, target)
+    if decide is not None:
+        ids.append(decide[2])
+        if decide[0] == "escalate" and decide[1] >= threshold:
+            return _tier1(
+                run_log,
+                ["decide_escalate"],
+                ids,
+                sie=sie,
+                threshold=threshold,
+                memory_hit=memory_hit,
+                **common,
+            )
+    bonus = float(config.get("tier0", {}).get("memory_bonus", 0.05)) if hit else 0.0
+    if score + bonus < threshold:
+        return _tier1(
+            run_log,
+            ["below_threshold"],
+            ids,
+            sie=sie,
+            threshold=threshold,
+            memory_hit=memory_hit,
+            **common,
+        )
+    return _decide(
+        run_log, "0", [], ids, sie=sie, threshold=threshold, memory_hit=memory_hit, **common
     )
