@@ -8,7 +8,9 @@
 """
 
 import os
+import sys
 from collections.abc import Iterator
+from contextlib import nullcontext
 
 import pytest
 
@@ -30,7 +32,21 @@ def kind_cluster() -> None:
 
 
 @pytest.fixture
-def locked_cluster(request: pytest.FixtureRequest) -> Iterator[None]:
-    with cluster_lock(f"pytest {request.node.nodeid}"):
-        assert_kind_context()
+def locked_cluster(pytestconfig: pytest.Config) -> Iterator[None]:
+    # pytest captures output at the fd level, which would hide a wait of up to 30 minutes,
+    # so wait messages are printed with capture briefly suspended.
+    capture = pytestconfig.pluginmanager.getplugin("capturemanager")
+
+    def report_wait(holder: str, waited_s: float) -> None:
+        suspended = capture.global_and_fixture_disabled() if capture else nullcontext()
+        with suspended:
+            print(
+                f"\n[cluster-lock] test waiting ({waited_s:.0f}s) for lock held by: {holder}",
+                file=sys.stderr,
+                flush=True,
+            )
+
+    # Label is just "pytest": test ids can name faults, and other processes see the label.
+    # cluster_lock() checks the context and pins KUBECONFIG to kind-verdict for the test.
+    with cluster_lock("pytest", on_wait=report_wait):
         yield
