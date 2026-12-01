@@ -1,0 +1,117 @@
+# integration/ configuration (owner: Anish, P11).
+#
+# Every component the E2E pipeline runs is a command template. Placeholders in {braces}
+# are filled per run; {python} is the interpreter running the harness (the uv venv).
+# Lines marked CONFIRM are the interface we *assume* from the owner, copied from what
+# P5's eval harness already codes against. Change them here once the owner confirms;
+# nothing else in integration/ hard-codes a teammate's command.
+#
+# Swap any mix of real and mock parts:
+#   make e2e EVIDENCE=real|mock|auto AGENT=real|mock|auto
+#   VERDICT_EVIDENCE_CMD / VERDICT_AGENT_CMD replace the template outright (same placeholders).
+version: 1
+
+paths:
+  runs_dir: runs                      # runs/<run_id>/: what the agent sees (no ground truth)
+  results_dir: results/e2e            # results/e2e/<run_id>/: operator side (fault id, logs, score)
+  incidents_log: runs/incidents.jsonl # CONFIRM (P4): one {incident_id, path} row per incident
+  manifests_root: platform/manifests
+  causes: faults/causes.yaml          # CONFIRM (P2)
+  train_specs: faults/suite/train     # CONFIRM (P2): <variant>.yaml with family, time_to_alert_s
+  fixtures: docs/examples/oom-train
+
+e2e:
+  default_fault: oom-train-1          # CONFIRM (P2): an OOM train variant id
+  approval_policy: auto-approve-if-gate-passes
+  incident_grace_s: 120               # wait = variant time_to_alert_s + this
+  default_time_to_alert_s: 180        # used when the variant spec has none (P5 config: oom 180)
+  default_verify_contract: pod_stable_and_slo
+  verify_window_s: 120
+  verify_timeout_s: 420
+  # Per-step timeouts (seconds). A step that overruns is killed and reported as failed.
+  timeouts:
+    status: 120
+    receiver_check: 10
+    receiver_start: 60
+    inject: 120
+    evidence: 180
+    agent: 600
+    apply: 600
+    verify: 600                       # must exceed verify_timeout_s
+    score: 120
+    clear: 180
+
+mock:
+  oom_cause_label: resource.memory_limit_too_low   # CONFIRM (P2): must exist in faults/causes.yaml
+  coverage_level: 0.9
+  memory_multiplier: 2
+
+components:
+  status:
+    owner: Anish (P1/P3)
+    real: {cmd: [make, status]}
+  receiver_check:
+    owner: Anish (P4)
+    real: {cmd: [curl, -fsS, --max-time, "3", "http://localhost:8787/healthz"]}   # CONFIRM (P4)
+  receiver_start:
+    owner: Anish (P4)
+    real: {module: incident, cmd: ["{python}", -m, incident, serve]}               # CONFIRM (P4)
+  inject:
+    owner: Anish (P2)
+    real: {module: faults, cmd: ["{python}", -m, faults, inject, "{fault}", --run-id, "{run_id}"]}  # CONFIRM (P2)
+  clear:
+    owner: Anish (P2)
+    real: {module: faults, cmd: ["{python}", -m, faults, clear, --run-id, "{run_id}"]}  # CONFIRM (P2)
+  evidence:
+    owner: Abhinav
+    override_env: VERDICT_EVIDENCE_CMD
+    # CONFIRM (Abhinav): writes {run_dir}/evidence.json and run-log lines to {run_dir}/runlog.jsonl
+    real: {module: sie, cmd: ["{python}", -m, sie.evidence, --incident, "{incident}", --run-dir, "{run_dir}"]}
+    mock: {cmd: ["{python}", -m, integration.mocks.evidence, --incident, "{incident}", --run-dir, "{run_dir}"]}
+  agent:
+    owner: Sid
+    override_env: VERDICT_AGENT_CMD
+    # CONFIRM (Sid): writes {run_dir}/verdict.json; if it applies the fix it also writes
+    # {run_dir}/apply.json (agent_applies: true), holding no lock of its own while
+    # VERDICT_CLUSTER_LOCK_HELD is set.
+    real:
+      module: agent
+      agent_applies: true
+      cmd: ["{python}", -m, agent, --incident, "{incident}", --evidence, "{evidence}",
+            --run-dir, "{run_dir}", --approval-policy, "{approval_policy}"]
+    mock:
+      agent_applies: true
+      cmd: ["{python}", -m, integration.mocks.agent, --incident, "{incident}", --evidence, "{evidence}",
+            --run-dir, "{run_dir}", --approval-policy, "{approval_policy}"]
+  verify_apply:
+    owner: Anish (P3)
+    # CONFIRM (P3): commit the patch, sync, run the family's checks, revert on fail; writes {out}
+    real: {module: verify, cmd: ["{python}", -m, verify, apply-and-check, --verdict, "{verdict}",
+                                 --run-dir, "{run_dir}", --out, "{out}"]}
+  verify_run:
+    owner: Anish (P3)
+    real: {module: verify, cmd: ["{python}", -m, verify, run, --contract, "{contract}",
+                                 --incident-id, "{incident_id}", --window-s, "{window_s}",
+                                 --timeout-s, "{timeout_s}", --out, "{out}"]}       # CONFIRM (P3)
+  score:
+    owner: Anish (P5)
+    optional: true                    # "if available": missing scorer is a skip, not a failure
+    real: {module: verdict_eval.score, cmd: ["{python}", -m, verdict_eval.score, --run-dir, "{run_dir}",
+                                             --variant, "{fault}", --out, "{out}"]}  # CONFIRM (P5)
+
+# Daily team gates from the plan (Part E). `check` is what proves the gate.
+gates:
+  - {date: 2026-12-01, name: "Contracts agreed; cluster up; Decide works on K8s evidence", owner: "Anish, Abhinav",
+     check: "contracts signed off in contracts/README.md; make status green; Abhinav reports"}
+  - {date: 2026-12-02, name: "Tier 0 fixes OOMKilled live", owner: "Sid, Anish",
+     check: "make e2e AGENT=real FAULT=<oom variant> passes"}
+  - {date: 2026-12-03, name: "Tier 1 gets the cascade right in >=2 of 3 runs", owner: Sid,
+     check: "3 runs of the train cascade variant, >=2 with the right cause"}
+  - {date: 2026-12-04, name: "All demo cases run end to end", owner: Team,
+     check: "make e2e passes for each demo family"}
+  - {date: 2026-12-05, name: "Numbers in hand; features frozen at 18:00", owner: Team,
+     check: "eval results committed; no feature commits after 18:00"}
+gate_at_risk_hour: 12
+# The plan's cut order, first cut first. Copy it from the team plan (not in the repo yet);
+# the daily report suggests the first cut that would save an at-risk gate.
+cut_order: []

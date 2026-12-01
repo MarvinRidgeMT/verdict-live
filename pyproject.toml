@@ -39,6 +39,7 @@ packages = [
     "incident",
     "mcp_read",
     "eval/verdict_eval",
+    "integration",
 ]
 
 [tool.ruff]
