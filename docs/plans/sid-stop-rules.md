@@ -70,7 +70,7 @@
 ### Task 5: Reference loop (rules 3, 6, wiring) + prompt
 **Files:** create `agent/stop_rules/loop.py`, `agent/stop_rules/PROMPT.md`, `agent/stop_rules/README.md`, test `test_loop.py` (mock model).
 
-**Produces:** `ToolCall(name, args)`, `ModelTurn(tool_calls: list[ToolCall], cause_set: list[dict] | None = None, declare: dict | None = None, model: str | None = None, tokens_in=0, tokens_out=0)`. `Model` protocol `turn(prompt: str) -> ModelTurn`. `LoopConfig(budget_s, turn_budget, coverage_level=0.9, write_tools, read_tools)`. `run_tier1(*, model, tools: Mapping[str, Callable[[dict], Any]], verify_fn: Callable[[str], Mapping], incident_id, run_id, runlog_path, config, system_prompt: str, clock=None, signature_ok=None) -> dict` (the final verdict). Per turn: check exhaustion → never-declare; build the prompt (system + header + last results); call the model; process tool calls through the gate (a write marks `awaiting_verify`); at the end of the turn, or before a declare, run verify (blocking) if awaiting; on a declare, `finalize_verdict`. Never-declare: `decision="ask_human"`, the latest cause set, a claim citing the `budget_exhausted_no_decision` evidence id.
+**Produces:** `ToolCall(name, args)`, `ModelTurn(tool_calls: list[ToolCall], cause_set: list[dict] | None = None, declare: dict | None = None, model: str | None = None, tokens_in=0, tokens_out=0)`. `Model` protocol `turn(system: str, user: str) -> ModelTurn`. `LoopConfig(budget_s, turn_budget, coverage_level=0.9, write_tools, read_tools)`. `run_tier1(*, model, tools: Mapping[str, Callable[[dict], Any]], verify_fn: Callable[[str], Mapping], incident_id, run_id, runlog_path, config, system_prompt: str, now=time.monotonic, signature_ok=None) -> dict` (the final verdict). Per turn: check exhaustion → never-declare; build the prompt (system + header + last results); call the model; process tool calls through the gate (a write marks `awaiting_verify`); at the end of the turn, or before a declare, run verify (blocking) if awaiting; on a declare, `finalize_verdict`. Never-declare: `decision="ask_human"`, the latest cause set, a claim citing the `budget_exhausted_no_decision` evidence id.
 
 - [ ] Tests (the spec's five): a fixed claim before verify; a second write after a pass; two writes in one cycle; budget exhaustion → `ask_human` with the cause set; clock fields in every turn's prompt. Plus: a declare in the same turn as a write runs verify first; the final verdict validates against the schema.
 - [ ] RED → GREEN → commit. PROMPT.md is the Tier 1 system-prompt section (stop rules + how the clock and verify results appear).
@@ -78,3 +78,9 @@
 ### Task 6: Review, PR
 - [ ] `make test`, `make lint`; independent review (code-reviewer subagent + `codex-review:code`); fix; push `sid/stop-rules`; open the PR into `main` with the prompt diff and reason codes.
 - Live train-fault run: **blocked** (no Tier 1 loop or model client, and `verify/` and `faults/` aren't on `main`). Listed as an open item in the PR.
+
+## As built (deviations from the plan)
+- The review added `verdict_guard.escalation_verdict` (the public rule 6 hand-off) and reason `model_error_no_decision`. A failed model call hands off instead of crashing.
+- `VerifyRecord.from_result(..., not_before=gate.last_write_at)`: a verify must start after the write it follows.
+- While verify is unavailable, an `ask_human` declaration is accepted.
+- Codex second-model review: not run. The CLI hit its usage limit on 2026-12-01. Re-run `codex-review:code` before merge.
