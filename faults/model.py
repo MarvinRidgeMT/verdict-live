@@ -24,6 +24,9 @@ KNOWN_ALERTS = (
     "HighErrorRate",
     "HighLatencyP95",
     "ImagePullFailing",
+    # Requested from P1 (docs/platform/requests.md): client-span error ratio for calls to the
+    # untraced services (cart, shipping, ad), the query P1 documents in docs/platform/metrics.md.
+    "DependencyErrorRate",
 )
 
 # Verify contract names agreed with P3 (verify/contracts.yaml).

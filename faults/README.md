@@ -42,7 +42,7 @@ skeptical judge:
 | `latency` | injected_latency, cpu_limit_too_low | productcatalogservice's built-in `EXTRA_LATENCY`, or a very low CPU limit (CFS throttling) |
 | `configmap_typo` | configmap_value_wrong | one value in a ConfigMap (Redis address etc.) plus the restart a real deploy does |
 | `wrong_selector` | service_selector_mismatch | the Service selects no pods, so it has zero endpoints while every pod is healthy |
-| `benign_noise` | benign_noise | adservice misses the frontend's 100 ms best-effort ad deadline; noisy, no user impact → `no_action` |
+| `benign_noise` | benign_noise | a CPU cut makes adservice miss the frontend's 100 ms best-effort ad deadline; `DependencyErrorRate` fires, no page fails → `no_action` |
 | `two_faults` | two labels | two families on two services, injected within a minute |
 
 A rolling-update detail matters for every family. Each Deployment has 1 replica, maxSurge 1 and
@@ -233,8 +233,11 @@ codes against their specs and keeps all contact behind `faults/platform.py`:
   `python -m faults validate --manifests platform/manifests` after P1 merges to confirm.
 - NetworkPolicy enforcement must be on (P1 checks kindnet, or else Calico). Policies are created
   if absent and replaced if P1 vendors upstream's network-policies component.
-- Alert names come from P1's rule list. Whether `benign_noise` variants raise an incident depends
-  on whether P1's `HighErrorRate` counts client spans; confirm this live.
+- Alert names come from P1's rule list, plus `DependencyErrorRate`, requested from P1 in
+  `docs/platform/requests.md`. P1's `HighErrorRate` counts server spans only, and adservice,
+  cartservice and shippingservice are untraced, so ad errors swallowed by the frontend fire
+  nothing today. Benign-noise variants raise an incident only once that alert exists. They are
+  the one family that depends on it.
 - Runtime dependency: `ruamel.yaml` (round-trip edits that keep comments). P0 should add it to
   `pyproject.toml`.
 

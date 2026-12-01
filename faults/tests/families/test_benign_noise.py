@@ -34,7 +34,7 @@ SERVICES = (
     "shippingservice",
     "redis-cart",
 )
-TRAIN_IDS = ("benign-ads-cpu-a", "benign-ads-restart", "benign-ads-cpu-b", "benign-ads-cpu-c")
+TRAIN_IDS = ("benign-ads-cpu-a", "benign-ads-cpu-d", "benign-ads-cpu-b", "benign-ads-cpu-c")
 
 
 def _comp(params: dict, method: str = "commit") -> Component:

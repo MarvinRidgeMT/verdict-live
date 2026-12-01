@@ -16,6 +16,6 @@ onset_delay_s:
 decoy_commit: false
 distractor: null
 expected_alerts:
-- HighErrorRate
+- DependencyErrorRate
 timeout_s: 600
 difficulty: medium
