@@ -16,9 +16,10 @@ from verdict_common.runlog import append_runlog, args_digest
 log = logging.getLogger("mcp_read")
 
 DEFAULT_MAX_CHARS = 8000
-# The run-log contract requires opaque ids, so "no RUN_ID" is logged under one per-process
-# id that still reads as ad hoc (e.g. adhoc-3f9a1c0b7e2d).
-ADHOC_RUN_ID = new_id("adhoc")
+# The run-log contract requires run_id = run-<12 hex>, so "no RUN_ID" is logged under one
+# per-process run id, marked with extra.adhoc = true (the spec's run_id "adhoc").
+ADHOC_RUN_ID = new_id("run")
+ENV_ID_PREFIX = {"RUN_ID": "run-", "INCIDENT_ID": "inc-"}
 
 
 def max_chars() -> int:
@@ -45,7 +46,8 @@ def env_id(name: str) -> str | None:
     """An opaque id from the environment, or None when missing or malformed. The pattern
     (``prefix-12hex``) also guarantees it is safe as a path component."""
     value = os.environ.get(name, "")
-    return value if is_valid_id(value) else None
+    prefix = ENV_ID_PREFIX.get(name, "")
+    return value if is_valid_id(value) and value.startswith(prefix) else None
 
 
 def runlog_path() -> Path:
@@ -84,10 +86,11 @@ def logged_call(
     latency_ms = round((time.monotonic() - started) * 1000, 1)
     first_line = text.splitlines()[0] if text else ""
     summary = f"{first_line[:220]} ({len(body)} chars{', truncated' if truncated else ''})"
+    run_id = env_id("RUN_ID")
     try:
         append_runlog(
             runlog_path(),
-            run_id=env_id("RUN_ID") or ADHOC_RUN_ID,
+            run_id=run_id or ADHOC_RUN_ID,
             incident_id=env_id("INCIDENT_ID"),
             component="mcp_read",
             tier=_tier(),
@@ -101,6 +104,7 @@ def logged_call(
             ok=ok,
             result_summary=summary,
             evidence_id=evidence_id,
+            **({} if run_id else {"extra": {"adhoc": True}}),
         )
     except Exception:  # noqa: BLE001 - logging must not break the tool
         log.exception("could not write run-log line for %s", tool)

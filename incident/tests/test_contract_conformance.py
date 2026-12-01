@@ -107,13 +107,13 @@ def test_pod_phase_and_event_enums(backends):
 
 
 def test_runlog_ids_are_opaque_when_env_missing(isolated_runs):
-    assert is_valid_id(ADHOC_RUN_ID) and ADHOC_RUN_ID.startswith("adhoc-")
+    assert is_valid_id(ADHOC_RUN_ID) and ADHOC_RUN_ID.startswith("run-")
     logged_call("list_pods", {}, "h", lambda: "ok", EXPECTED_ERRORS)
     (line,) = [
         json.loads(x) for x in (isolated_runs / "adhoc" / "runlog.jsonl").read_text().splitlines()
     ]
     assert line["run_id"] == ADHOC_RUN_ID and line["incident_id"] is None
-    assert line["schema_version"] == "0.1"
+    assert line["schema_version"] == "0.1" and line["extra"] == {"adhoc": True}
 
 
 def test_runlog_uses_valid_env_ids(isolated_runs, monkeypatch):
@@ -125,3 +125,32 @@ def test_runlog_uses_valid_env_ids(isolated_runs, monkeypatch):
         for x in (isolated_runs / "inc-0123456789ab" / "runlog.jsonl").read_text().splitlines()
     ]
     assert (line["run_id"], line["incident_id"]) == ("run-0123456789ab", "inc-0123456789ab")
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        ("RUN_ID", "inc-0123456789ab"),
+        ("INCIDENT_ID", "run-0123456789ab"),
+        ("RUN_ID", "ev-0123456789ab"),
+    ],
+)
+def test_env_ids_with_the_wrong_prefix_are_ignored(isolated_runs, monkeypatch, env):
+    monkeypatch.setenv(*env)
+    logged_call("list_pods", {}, "h", lambda: "ok", EXPECTED_ERRORS)
+    (line,) = [
+        json.loads(x) for x in (isolated_runs / "adhoc" / "runlog.jsonl").read_text().splitlines()
+    ]
+    assert line["run_id"] == ADHOC_RUN_ID and line["incident_id"] is None
+
+
+def test_nan_in_incident_is_invalid_not_written(isolated_runs, backends):
+    from incident import store
+
+    srcs = Sources(kube=backends.kube, jaeger=backends.jaeger, git=backends.git)
+    incident, meta = build_incident("inc-0123456789ab", [normalize_alert(raw())], srcs, now_utc())
+    incident["trace_pointers"] = [{**incident["trace_pointers"][0], "duration_ms": float("nan")}]
+    assert store.write_incident(isolated_runs, incident, meta, "inc-0123456789ab") is None
+    folder = isolated_runs / "inc-0123456789ab"
+    assert not (folder / "incident.json").exists()
+    assert "NaN" in (folder / "incident.invalid.error.txt").read_text()

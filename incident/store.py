@@ -56,6 +56,11 @@ def write_incident(
     folder = incident_dir(runs, incident_id)
     _atomic_write(folder / "build.json", json.dumps(meta, indent=2, sort_keys=True))
     errors = validate_incident(incident)
+    try:
+        encoded = json.dumps(incident, indent=2, allow_nan=False)  # strict JSON, like the run log
+    except ValueError as exc:
+        errors.append(f"<root>: not strict JSON (NaN or Infinity): {exc}")
+        encoded = None
     if errors:
         _atomic_write(folder / "incident.invalid.json", json.dumps(incident, indent=2))
         _atomic_write(folder / "incident.invalid.error.txt", "\n".join(errors) + "\n")
@@ -67,7 +72,7 @@ def write_incident(
         )
         return None
     path = folder / "incident.json"
-    _atomic_write(path, json.dumps(incident, indent=2))
+    _atomic_write(path, encoded)
     return path
 
 

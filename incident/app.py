@@ -139,6 +139,7 @@ def process(
             ok=ok,
             result_summary=summary,
             evidence_id=new_id("ev"),
+            extra={"adhoc": True},  # the receiver is not part of an eval run
         )
     except Exception:  # noqa: BLE001
         log.exception("could not write run-log line for %s", iid)

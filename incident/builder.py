@@ -63,7 +63,8 @@ class Sources:
 @lru_cache(maxsize=1)
 def _validator() -> jsonschema.Draft202012Validator:
     schema = json.loads((CONTRACTS_DIR / "incident.schema.json").read_text())
-    return jsonschema.Draft202012Validator(schema)
+    # Same format checking as verdict_common.runlog (date-time etc.).
+    return jsonschema.Draft202012Validator(schema, format_checker=jsonschema.FormatChecker())
 
 
 def validate_incident(incident: dict[str, Any]) -> list[str]:
