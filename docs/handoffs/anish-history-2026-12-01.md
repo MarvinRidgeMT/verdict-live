@@ -41,7 +41,7 @@
 ## Changes
 Branch `anish/history` (pushed). Commits: `13abb41` feat (first version), `ef73fd9` merge P0 +
 layout, `fcdbac8` / `ca328cf` / `5fb6d75` review fixes, `f1d9b93` merge main (#2),
-`6d086a8` tests moved next to the package. Draft PR: see the PR link in the session report.
+`6d086a8` tests moved next to the package. Draft PR: https://github.com/MarvinRidgeMT/verdict-live/pull/7
 Files: `eval/verdict_eval/history/*.py`, `eval/verdict_eval/history/tests/`, `eval/history.mk`,
 one `include` line in `Makefile`, `.gitignore` (`data/history-sim/`, `history-*.tar.zst`,
 `.coverage`), `docs/plans/anish-history.md`, this file.
