@@ -20,6 +20,7 @@ bad line in it) and exits 1. A missing or unsafe key exits 2. See docs/platform/
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -68,12 +69,14 @@ class AuditReport:
     checked_docs: int
     findings: tuple[Finding, ...] = ()
     notes: tuple[str, ...] = field(default=())
+    index_head: str | None = None  # publish this outside the machine; check it later
 
 
 @dataclass(frozen=True)
 class _Scan:
     hashes: tuple[str, ...]
     finding: Finding | None
+    lines: tuple[dict[str, Any], ...] = ()
 
 
 def runs_dir() -> Path:
@@ -97,21 +100,25 @@ def _scan_chain(
 ) -> _Scan:
     """Walk the chain; stop at the first bad line. Returns every good line's hash."""
     shown = _display(path, base)
-    raw = path.read_bytes()
+    with path.open("rb") as fh:
+        fcntl.flock(fh, fcntl.LOCK_SH)  # never read a line that a writer is halfway through
+        raw = fh.read()
     rows = raw.split(b"\n")
     if rows and rows[-1] == b"":
         rows.pop()
     elif rows:
         return _Scan((), Finding(shown, len(rows), "no trailing newline (torn or edited)"))
     hashes: list[str] = []
+    lines: list[dict[str, Any]] = []
     prev = GENESIS
     for n, row in enumerate(rows, start=1):
         reason = _check_line(row, n, prev, hash_of)
         if reason:
-            return _Scan(tuple(hashes), Finding(shown, n, reason))
-        prev = json.loads(row)["hash"]
+            return _Scan(tuple(hashes), Finding(shown, n, reason), tuple(lines))
+        lines.append(json.loads(row))
+        prev = lines[-1]["hash"]
         hashes.append(prev)
-    return _Scan(tuple(hashes), None)
+    return _Scan(tuple(hashes), None, tuple(lines))
 
 
 def _check_line(
@@ -206,24 +213,33 @@ def seal_runlog(
     return chained_append(runs / INDEX_NAME, build)
 
 
-def _read_index(runs: Path, key: bytes) -> tuple[dict[str, dict[str, Any]], Finding | None]:
+def _read_index(
+    runs: Path, key: bytes, expect_head: str | None = None
+) -> tuple[dict[str, dict[str, Any]], Finding | None, str | None]:
+    """(latest seal per run log, the index's first problem, the index's head hash).
+
+    Without `expect_head`, a deleted index or one rolled back to an older state can't be
+    told apart from a genuine one; with it (the head published after an earlier run), it
+    can: the published head must still be one of the index's lines.
+    """
     base = runs.parent
-    """Latest seal per run log, or the index's first bad line."""
     index = runs / INDEX_NAME
+    shown = _display(index, base)
+    lost = f"published index head {expect_head} not found (index deleted or rolled back)"
     if not index.exists():
-        return {}, None
+        return {}, (Finding(shown, None, lost) if expect_head else None), None
     scan = _scan_chain(index, hash_of=_index_hash, base=base)
     if scan.finding:
-        return {}, scan.finding
+        return {}, scan.finding, None
     seals: dict[str, dict[str, Any]] = {}
-    for n, row in enumerate(index.read_text(encoding="utf-8").splitlines(), start=1):
-        entry = json.loads(row)
+    for n, entry in enumerate(scan.lines, start=1):
         if entry.get("kind") != SEAL_KIND or not verify_sig(entry, key=key):
-            return {}, Finding(
-                _display(index, base), n, "seal entry has a bad or missing signature"
-            )
+            return {}, Finding(shown, n, "seal entry has a bad or missing signature"), None
         seals[entry["run"]] = entry
-    return seals, None
+    head = scan.hashes[-1] if scan.hashes else None
+    if expect_head and expect_head not in scan.hashes:
+        return seals, Finding(shown, None, lost), head
+    return seals, None, head
 
 
 def _check_seal(
@@ -267,19 +283,24 @@ def _walk(roots: list[Path], runs: Path) -> Iterator[Path]:
 
 
 def audit(
-    runs: Path | None = None, run: str | None = None, key: bytes | None = None
+    runs: Path | None = None,
+    run: str | None = None,
+    key: bytes | None = None,
+    expect_index_head: str | None = None,
 ) -> AuditReport:
     runs = (runs or runs_dir()).resolve()
     roots = _selected(runs, run) if runs.exists() else []
     files = list(_walk(roots, runs))
     logs = [p for p in files if p.suffix == ".jsonl"]
     docs = [p for p in files if p.name in SIGNED_DOCUMENTS]
-    needs_key = bool(docs) or (runs / INDEX_NAME).exists()
+    needs_key = bool(docs) or (runs / INDEX_NAME).exists() or bool(expect_index_head)
     key = key if key is not None else (load_key() if needs_key else None)
 
     findings: list[Finding] = []
     notes: list[str] = []
-    seals, index_finding = _read_index(runs, key) if key is not None else ({}, None)
+    seals, index_finding, head = (
+        _read_index(runs, key, expect_index_head) if key is not None else ({}, None, None)
+    )
     if index_finding:
         findings.append(index_finding)
     for log in logs:
@@ -296,7 +317,9 @@ def audit(
         notes += [note] if note else []
     findings += _missing_sealed_logs(runs, roots, seals)
     findings += [f for d in docs if (f := verify_document(d, key=key, base=runs.parent))]
-    return AuditReport(not findings, len(logs), len(docs), tuple(findings), tuple(notes))
+    return AuditReport(
+        not findings, len(logs), len(docs), tuple(findings), tuple(notes), index_head=head
+    )
 
 
 def _missing_sealed_logs(
@@ -323,6 +346,11 @@ def _parser() -> argparse.ArgumentParser:
     check = sub.add_parser("verify", help="re-check chains, seals and signatures")
     check.add_argument("--run", default=None, help="one run folder under runs/")
     check.add_argument("--runs-dir", type=Path, default=None)
+    check.add_argument(
+        "--expect-index-head",
+        default=None,
+        help="an index head published after an earlier run; it must still be in the index",
+    )
     seal = sub.add_parser("seal", help="record a run log's final hash in chain_index.jsonl")
     seal.add_argument("log", type=Path)
     seal.add_argument("--runs-dir", type=Path, default=None)
@@ -336,7 +364,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             entry = seal_runlog(args.log, runs=args.runs_dir)
             print(f"sealed {entry['run']}: {entry['lines']} lines, {entry['final_hash'][:16]}…")
             return 0
-        report = audit(runs=args.runs_dir, run=args.run)
+        report = audit(runs=args.runs_dir, run=args.run, expect_index_head=args.expect_index_head)
     except SigningKeyError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
@@ -347,6 +375,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"note: {note}")
     for finding in report.findings:
         print(f"FAIL {finding}")
+    if report.index_head:
+        print(f"index head: {report.index_head}  (publish it; check with INDEX_HEAD=...)")
     if report.ok:
         print(f"OK: {report.checked_logs} run logs, {report.checked_docs} signed documents")
         return 0

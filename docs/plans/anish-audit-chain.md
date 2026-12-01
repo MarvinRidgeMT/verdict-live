@@ -50,7 +50,7 @@
 ### Task 2: Hash-chained `append_runlog`
 **Files:** Modify `verdict_common/runlog.py`, `contracts/runlog.schema.json` (optional `prev_hash` `^(GENESIS|[0-9a-f]{64})$`, `hash` `^[0-9a-f]{64}$`), `verdict_common/tests/test_runlog.py`. Create `verdict_common/tests/test_runlog_chain.py`.
 
-**Interfaces (produces):** `GENESIS = "GENESIS"`; `line_hash(line: dict) -> str` (sha256 over `prev_hash + canonical_json(line minus hash)`); `append_runlog` unchanged in signature, returns the line with `prev_hash` and `hash`; raises `RunlogValidationError` if a caller passes `prev_hash` or `hash`; raises `RunlogChainError(RunlogValidationError)` if the last line has no valid hash.
+**Interfaces (produces):** `GENESIS = "GENESIS"`; `line_hash(line: dict) -> str` (sha256 over `prev_hash + canonical_json(line minus hash)`); `append_runlog` unchanged in signature, returns the line with `prev_hash` and `hash`; raises `RunlogValidationError` if a caller passes `prev_hash` or `hash`; if the last line is damaged (no valid hash, or torn) it chains onto sha256 of that line's raw bytes and logs a warning (changed after review: never block a platform writer); audit reports the damaged line.
 - Lock: open the file in `a+b`, take `fcntl.flock(LOCK_EX)`, read the last line by seeking back from the end, write one line, flush and fsync, unlock.
 
 - [ ] Tests: first line is GENESIS; second line's `prev_hash` equals the first line's `hash`; `line_hash` recomputes the stored hash; caller-supplied `hash` is rejected; appending after an unchained line raises; 4 processes × 500 lines (multiprocessing spawn) produce a valid chain of 2000 lines.

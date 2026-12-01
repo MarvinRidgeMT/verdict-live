@@ -258,3 +258,67 @@ def test_cli_missing_key_is_an_error(
     monkeypatch.setenv("VERDICT_VERIFY_KEY", str(tmp_path / "absent.key"))
     assert audit.main(["verify"]) == 2
     assert "make keys" in capsys.readouterr().err
+
+
+def _index_head(runs: Path) -> str:
+    rows = (runs / "chain_index.jsonl").read_text(encoding="utf-8").splitlines()
+    return json.loads(rows[-1])["hash"]
+
+
+def test_report_gives_the_index_head(runs: Path) -> None:
+    seal_runlog(make_run(runs, "run-a"))
+    assert run_audit().index_head == _index_head(runs)
+
+
+def test_published_head_catches_deleted_index(runs: Path) -> None:
+    log = make_run(runs, "run-a")
+    seal_runlog(log)
+    head = _index_head(runs)
+    (runs / "chain_index.jsonl").unlink()
+    _write(log, _rows(log)[:-2])
+    assert run_audit().ok  # without the anchor this is undetectable (documented)
+    report = run_audit(expect_index_head=head)
+    assert not report.ok
+    assert "published index head" in report.findings[0].reason
+
+
+def test_published_head_catches_rolled_back_index(runs: Path) -> None:
+    log = make_run(runs, "run-a")
+    seal_runlog(log)
+    old = (runs / "chain_index.jsonl").read_text(encoding="utf-8")
+    make_run(runs, "run-a", lines=2)
+    seal_runlog(log)
+    head = _index_head(runs)
+    (runs / "chain_index.jsonl").write_text(old, encoding="utf-8")  # drop the newest seal
+    _write(log, _rows(log)[:LINES_PER_RUN])
+    assert not run_audit(expect_index_head=head).ok
+
+
+def test_published_head_still_ok_after_more_seals(runs: Path) -> None:
+    seal_runlog(make_run(runs, "run-a"))
+    head = _index_head(runs)
+    seal_runlog(make_run(runs, "run-b"))
+    assert run_audit(expect_index_head=head).ok
+
+
+def test_seal_entry_without_kind_rejected(runs: Path) -> None:
+    from verdict_common.audit import _index_hash
+    from verdict_common.signing import sign
+
+    log = make_run(runs, "run-a")
+    seal_runlog(log)
+    index = runs / "chain_index.jsonl"
+    entry = json.loads(index.read_text(encoding="utf-8"))
+    entry.pop("kind")
+    entry.pop("signature")
+    entry["hash"] = _index_hash(entry)
+    index.write_text(json.dumps(sign(entry)) + "\n", encoding="utf-8")  # validly signed
+    assert "signature" in run_audit().findings[0].reason
+
+
+def test_cli_prints_index_head_and_checks_it(runs: Path, capsys: pytest.CaptureFixture) -> None:
+    seal_runlog(make_run(runs, "run-a"))
+    head = _index_head(runs)
+    assert audit.main(["verify"]) == 0
+    assert f"index head: {head}" in capsys.readouterr().out
+    assert audit.main(["verify", "--expect-index-head", "f" * 64]) == 1
