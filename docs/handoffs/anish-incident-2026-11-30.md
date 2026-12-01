@@ -18,8 +18,8 @@ Reference for the team: `docs/platform/incident-and-mcp-read.md`. PR: MarvinRidg
     f764479, except a text-level leak filter, which was declined with reasons in the commit
     message and the reference doc.
   - Codex round 3 is blocked: usage limit until 5:49 PM. Re-run with
-    `codex exec resume 01a231c1-ca97-7031-a089-6d705ebcd9ad` and the f764479 diff, and ask whether
-    the text-filter reasoning is accepted.
+    `codex exec resume 01a231c1-ca97-7031-a089-6d705ebcd9ad` and the f764479 diff. The text-level
+    leak filter stays out (Anish decided, 2026-12-01); don't reopen it.
 - P9's L1.2 adversarial payloads are pinned in `mcp_read/tests/test_audit_l12.py`.
 - Live, read-only, against the rebuilt kind-verdict (07:27), with a reader kubeconfig minted
   after the rebuild:
