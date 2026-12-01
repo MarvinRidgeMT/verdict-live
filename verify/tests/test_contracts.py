@@ -61,7 +61,7 @@ def prom_with(**changes) -> FakeProm:
         error_ratio={**base.error_ratio, **changes.get("error_ratio", {})},
         rps={**base.rps, **changes.get("rps", {})},
         p95_ms={**base.p95_ms, **changes.get("p95_ms", {})},
-        memory_ratio=changes.get("memory_ratio", {}),
+        memory_ratio={**base.memory_ratio, **changes.get("memory_ratio", {})},
     )
 
 

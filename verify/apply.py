@@ -21,12 +21,15 @@ import subprocess
 import tarfile
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 from typing import Any
+
+import yaml
 
 from verify import config, gitops, runner
 from verify.applier import Applier, KubectlApplier
@@ -97,24 +100,51 @@ def _patch_files(repo: Path, patch: Path) -> list[str]:
     return files
 
 
-def _render_patched(repo: Path, patch: Path) -> dict[ObjKey, dict[str, Any]]:
-    archive = subprocess.run(
-        ["git", "-C", str(repo), "archive", "--format=tar", "HEAD", MANIFESTS_DIR],
-        capture_output=True,
-        timeout=gitops.GIT_TIMEOUT_S,
-        check=True,
-    )
-    with tempfile.TemporaryDirectory(prefix="verify-patch-") as tmp:
-        with tarfile.open(fileobj=BytesIO(archive.stdout)) as tar:
-            tar.extractall(tmp, filter="data")
-        subprocess.run(
-            ["git", "apply", str(patch.resolve())],
-            cwd=tmp,
-            check=True,
-            capture_output=True,
-            timeout=gitops.GIT_TIMEOUT_S,
-        )
-        return gitops.parse_objects(gitops._kustomize(Path(tmp) / MANIFESTS_DIR))
+KUSTOMIZATION_NAMES = frozenset({"kustomization.yaml", "kustomization.yml", "Kustomization"})
+
+
+def _docs_by_key(text: str) -> dict[tuple[str, str], dict[str, Any]]:
+    docs = {}
+    for doc in yaml.safe_load_all(text):
+        if isinstance(doc, dict) and "kind" in doc:
+            docs[(doc["kind"], (doc.get("metadata") or {}).get("name", ""))] = doc
+    return docs
+
+
+def _file_refusals(
+    repo: Path, tmp: Path, files: list[str], changed: tuple[ObjKey, ...]
+) -> list[str]:
+    """Every edited source document must be one of the changed rendered objects, of an
+    allowed kind. Otherwise a valid edit could carry an unrendered file (an RBAC file, a
+    Secret manifest kustomize doesn't reference) into the commit."""
+    rendered = {(k[0], k[2]) for k in changed}
+    refusals = []
+    for rel in files:
+        if Path(rel).name in KUSTOMIZATION_NAMES:
+            refusals.append(f"{rel}: fixes may not change kustomizations")
+            continue
+        before_text = gitops.git(repo, "show", f"HEAD:{rel}", check=False)
+        after_path = tmp / rel
+        if not before_text or not after_path.exists():
+            refusals.append(f"{rel}: fixes may not add or delete files")
+            continue
+        try:
+            before, after = _docs_by_key(before_text), _docs_by_key(after_path.read_text())
+        except yaml.YAMLError as exc:
+            refusals.append(f"{rel}: not valid YAML after the patch ({exc})")
+            continue
+        if before.keys() != after.keys():
+            refusals.append(f"{rel}: fixes may not add, remove or rename documents")
+            continue
+        for key in sorted(k for k in after if after[k] != before[k]):
+            if key[0] not in config.ALLOWED_FIX_KINDS:
+                refusals.append(f"{rel}: {key[0]} {key[1]} is not a kind a fix may change")
+            elif key not in rendered:
+                refusals.append(
+                    f"{rel}: {key[0]} {key[1]} is not part of the rendered "
+                    f"{config.APP_NAMESPACE} manifests"
+                )
+    return refusals
 
 
 def validate_patch(repo: Path, patch_path: Path) -> PatchPlan:
@@ -142,22 +172,24 @@ def validate_patch(repo: Path, patch_path: Path) -> PatchPlan:
         return PatchPlan(tuple(files), (), (), tuple(refusals))
 
     before = gitops.render(repo, "HEAD").objects
-    after = _render_patched(repo, patch_path)
-    for key in sorted(after.keys() - before.keys()):
-        refusals.append(f"would create {key_str(key)} (fixes may not create objects)")
-    for key in sorted(before.keys() - after.keys()):
-        refusals.append(f"would delete {key_str(key)} (fixes may not delete objects)")
-    changed = tuple(sorted(k for k in before.keys() & after.keys() if before[k] != after[k]))
-    for kind, namespace, name in changed:
-        if kind not in config.ALLOWED_FIX_KINDS:
-            refusals.append(
-                f"{kind} {namespace}/{name}: a fix may only change "
-                f"{sorted(config.ALLOWED_FIX_KINDS)}"
-            )
-        elif namespace != config.APP_NAMESPACE:
-            refusals.append(
-                f"{kind} {namespace}/{name} is outside namespace {config.APP_NAMESPACE}"
-            )
+    with _patched_tree(repo, patch_path) as tmp:
+        after = gitops.parse_objects(gitops._kustomize(tmp / MANIFESTS_DIR))
+        for key in sorted(after.keys() - before.keys()):
+            refusals.append(f"would create {key_str(key)} (fixes may not create objects)")
+        for key in sorted(before.keys() - after.keys()):
+            refusals.append(f"would delete {key_str(key)} (fixes may not delete objects)")
+        changed = tuple(sorted(k for k in before.keys() & after.keys() if before[k] != after[k]))
+        for kind, namespace, name in changed:
+            if kind not in config.ALLOWED_FIX_KINDS:
+                refusals.append(
+                    f"{kind} {namespace}/{name}: a fix may only change "
+                    f"{sorted(config.ALLOWED_FIX_KINDS)}"
+                )
+            elif namespace != config.APP_NAMESPACE:
+                refusals.append(
+                    f"{kind} {namespace}/{name} is outside namespace {config.APP_NAMESPACE}"
+                )
+        refusals += _file_refusals(repo, tmp, files, changed)
     if not changed and not refusals:
         refusals.append("patch changes no rendered object")
     cms = {name for kind, _, name in changed if kind == "ConfigMap"}
@@ -169,6 +201,28 @@ def validate_patch(repo: Path, patch_path: Path) -> PatchPlan:
         and any(_reads_configmap(obj, cm) for cm in cms)
     )
     return PatchPlan(tuple(files), changed, tuple(readers), tuple(refusals))
+
+
+@contextmanager
+def _patched_tree(repo: Path, patch: Path) -> Iterator[Path]:
+    """platform/manifests at HEAD with the patch applied, in a temp dir."""
+    archive = subprocess.run(
+        ["git", "-C", str(repo), "archive", "--format=tar", "HEAD", MANIFESTS_DIR],
+        capture_output=True,
+        timeout=gitops.GIT_TIMEOUT_S,
+        check=True,
+    )
+    with tempfile.TemporaryDirectory(prefix="verify-patch-") as tmp:
+        with tarfile.open(fileobj=BytesIO(archive.stdout)) as tar:
+            tar.extractall(tmp, filter="data")
+        subprocess.run(
+            ["git", "apply", str(patch.resolve())],
+            cwd=tmp,
+            check=True,
+            capture_output=True,
+            timeout=gitops.GIT_TIMEOUT_S,
+        )
+        yield Path(tmp)
 
 
 # --- restart bump ------------------------------------------------------------------------
@@ -183,19 +237,20 @@ def _config_hash(rendered: dict[ObjKey, dict[str, Any]], deployment: dict[str, A
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:12]
 
 
-def bump_readers(repo: Path, readers: tuple[str, ...]) -> list[str]:
+def bump_readers(repo: Path, readers: tuple[str, ...]) -> tuple[list[str], list[str]]:
     """Set the verdict/config-hash pod-template annotation on each reader Deployment in
     its source file, so the rollout restarts pods onto the new ConfigMap values."""
-    from ruamel.yaml import YAML
+    from ruamel.yaml import YAML as RoundTripYAML
 
     if not readers:
-        return []
+        return [], []
     rendered = gitops.render(repo, None).objects
-    yaml = YAML()
-    yaml.preserve_quotes = True
+    files: list[str] = []
+    rt = RoundTripYAML()
+    rt.preserve_quotes = True
     bumped = []
     for path in sorted((repo / MANIFESTS_DIR).rglob("*.y*ml")):
-        docs = list(yaml.load_all(path.read_text(encoding="utf-8")))
+        docs = list(rt.load_all(path.read_text(encoding="utf-8")))
         touched = False
         for doc in docs:
             if not isinstance(doc, dict) or doc.get("kind") != "Deployment":
@@ -210,11 +265,12 @@ def bump_readers(repo: Path, readers: tuple[str, ...]) -> list[str]:
             bumped.append(name)
         if touched:
             with path.open("w", encoding="utf-8") as fh:
-                yaml.dump_all(docs, fh)
+                rt.dump_all(docs, fh)
+            files.append(str(path.relative_to(repo)))
     missing = sorted(set(readers) - set(bumped))
     if missing:
         raise RuntimeError(f"could not find source files for Deployments {missing}")
-    return sorted(bumped)
+    return sorted(bumped), files
 
 
 # --- the pipeline ------------------------------------------------------------------------
@@ -228,6 +284,31 @@ def _branch_refusal(repo: Path) -> str | None:
         f"refusing to commit on branch {branch!r}: fixes go on a run/<run_id> branch "
         f"(set {ALLOW_ANY_BRANCH_ENV}=1 to override)"
     )
+
+
+def _preflight(
+    contract: str,
+    incident_id: str,
+    identity: str,
+    targets: tuple[str, ...],
+    window_s: float,
+    timeout_s: float,
+    poll_s: float,
+    message: str | None,
+) -> None:
+    """Everything that can be wrong with the request, checked before anything changes, so
+    a bad argument can never leave an unverified fix applied."""
+    from verify.contracts import get_contract
+    from verify.targets import parse_target
+
+    if identity not in ("patcher", "baseline"):
+        raise ValueError("identity must be 'patcher' or 'baseline'")
+    runner._validate_args(incident_id, window_s, timeout_s, poll_s)
+    get_contract(contract)
+    for target in targets:
+        parse_target(target)
+    if message is not None:
+        gitops.check_message(message)
 
 
 def apply_and_check(
@@ -249,8 +330,8 @@ def apply_and_check(
     clock: Callable[[], datetime] = utc_now,
     sleep: Callable[[float], None] = time.sleep,
 ) -> ApplyResult:
-    if identity not in ("patcher", "baseline"):
-        raise ValueError("identity must be 'patcher' or 'baseline'")
+    targets = tuple(targets)
+    _preflight(contract, incident_id, identity, targets, window_s, timeout_s, poll_s, message)
     patch_path = Path(patch_path)
     repo = repo or config.manifests_repo()
     started = clock()
@@ -267,24 +348,7 @@ def apply_and_check(
     plan = validate_patch(repo, patch_path)
     refusals = ((branch_refusal,) if branch_refusal else ()) + plan.refusals
     if refusals:
-        rejected = ApplyResult(
-            **base,
-            outcome="rejected",
-            applied=False,
-            verified=None,
-            reverted=False,
-            back_to_prefix_state=None,
-            commit=None,
-            revert_commit=None,
-            changed_objects=tuple(map(key_str, plan.changed)),
-            restart_bumped=(),
-            refusals=refusals,
-            apply_errors=(),
-            verify=None,
-            undo=None,
-            ended="",
-        )
-        return _finish(rejected, clock, started)
+        return _finish(_result(base, "rejected", plan, refusals=refusals), clock, started)
 
     env = env or ClusterEnv.live(repo)
     applier = applier or KubectlApplier()
@@ -297,12 +361,7 @@ def apply_and_check(
             "metrics": _metrics_or_none(env),
             "taken_at": iso_ms(clock()),
         }
-
-        gitops.git(repo, "apply", str(patch_path.resolve()))
-        bumped = bump_readers(repo, plan.config_readers)
-        commit = gitops.commit_all(
-            repo, message or f"verdict: apply fix for {incident_id}", incident_id
-        )
+        commit, bumped = _commit(repo, patch_path, plan, message, incident_id)
         _save_prefix(incident_id, commit, prefix)
         _log(
             incident_id,
@@ -314,37 +373,37 @@ def apply_and_check(
             clock,
         )
 
-        errors = []
-        for key, patch in object_deltas(repo, f"{commit}^", commit):
-            try:
-                applier.patch(key, stamped(patch, commit), identity)
-            except KubeError as exc:
-                errors.append(str(exc))
-                break
-        _log(
-            incident_id,
-            "verify.apply",
-            {"commit": commit, "as": identity},
-            not errors,
-            f"applied as {identity}" if not errors else f"apply failed: {errors[0]}"[:300],
-            started,
-            clock,
-        )
-
+        errors: list[str] = []
         verify_result = None
-        if not errors:
-            verify_targets = tuple(dict.fromkeys([*targets, *map(key_str, plan.changed)]))
-            verify_result = runner.run(
-                contract,
+        interrupted: BaseException | None = None
+        try:
+            errors = _apply_commit(repo, commit, identity, applier)
+            _log(
                 incident_id,
-                verify_targets,
-                window_s,
-                timeout_s,
-                poll_s=poll_s,
-                env=env,
-                clock=clock,
-                sleep=sleep,
+                "verify.apply",
+                {"commit": commit, "as": identity},
+                not errors,
+                f"applied as {identity}" if not errors else f"apply failed: {errors[0]}"[:300],
+                started,
+                clock,
             )
+            if not errors:
+                verify_result = runner.run(
+                    contract,
+                    incident_id,
+                    _verify_targets(targets, plan, incident_id),
+                    window_s,
+                    timeout_s,
+                    poll_s=poll_s,
+                    env=env,
+                    clock=clock,
+                    sleep=sleep,
+                )
+        except Exception as exc:  # noqa: BLE001 - anything after the commit must roll back
+            errors.append(f"{type(exc).__name__}: {exc}")
+        except BaseException as exc:  # Ctrl-C: still roll back, then re-raise
+            errors.append(f"interrupted: {type(exc).__name__}")
+            interrupted = exc
 
         undo_result: UndoResult | None = None
         if errors or not verify_result.passed:
@@ -361,34 +420,96 @@ def apply_and_check(
                 clock=clock,
                 sleep=sleep,
             )
+    if interrupted is not None:
+        raise interrupted
 
-    verified = None if errors else verify_result.passed
-    if errors:
-        outcome = "apply_failed"
-    elif verified:
+    rolled_back = undo_result is not None and undo_result.complete
+    if verify_result is not None and verify_result.passed:
         outcome = "verified"
+    elif errors:
+        outcome = "apply_failed" if rolled_back else "revert_failed"
     else:
-        outcome = "reverted" if undo_result and undo_result.reverted else "revert_failed"
-    return _finish(
-        ApplyResult(
-            **base,
-            outcome=outcome,
-            applied=not errors,
-            verified=verified,
-            reverted=bool(undo_result and undo_result.reverted),
-            back_to_prefix_state=undo_result.back_to_prefix_state if undo_result else None,
-            commit=commit,
-            revert_commit=undo_result.revert_commit if undo_result else None,
-            changed_objects=tuple(map(key_str, plan.changed)),
-            restart_bumped=tuple(bumped),
-            refusals=(),
-            apply_errors=tuple(errors),
-            verify=summarize(verify_result),
-            undo=_undo_summary(undo_result),
-            ended="",
-        ),
-        clock,
-        started,
+        outcome = "reverted" if rolled_back else "revert_failed"
+    result = _result(
+        base,
+        outcome,
+        plan,
+        commit=commit,
+        bumped=bumped,
+        errors=errors,
+        verify_result=verify_result,
+        undo_result=undo_result,
+    )
+    return _finish(result, clock, started)
+
+
+def _commit(
+    repo: Path, patch_path: Path, plan: PatchPlan, message: str | None, incident_id: str
+) -> tuple[str, list[str]]:
+    """git apply + restart bump + commit exactly those files. On any failure the run
+    checkout is put back as it was (validate_patch required it clean)."""
+    try:
+        gitops.git(repo, "apply", str(patch_path.resolve()))
+        bumped, bump_files = bump_readers(repo, plan.config_readers)
+        files = sorted({*plan.files, *bump_files})
+        commit = gitops.commit_files(
+            repo, message or f"verdict: apply fix for {incident_id}", incident_id, files
+        )
+        return commit, bumped
+    except BaseException:
+        gitops.git(repo, "reset", "-q", "--", MANIFESTS_DIR, check=False)
+        gitops.git(repo, "checkout", "-q", "--", MANIFESTS_DIR, check=False)
+        raise
+
+
+def _apply_commit(repo: Path, commit: str, identity: str, applier: Applier) -> list[str]:
+    for key, patch in object_deltas(repo, f"{commit}^", commit):
+        try:
+            applier.patch(key, stamped(patch, commit), identity)
+        except KubeError as exc:
+            return [str(exc)]
+    return []
+
+
+def _verify_targets(targets: tuple[str, ...], plan: PatchPlan, incident_id: str) -> tuple[str, ...]:
+    """The caller's targets, the changed objects, and what the incident itself is about
+    (from the incident builder's incident.json, not from the agent), so a fix to the
+    wrong object can't verify by only checking itself."""
+    from verify.targets import incident_targets
+
+    incident = runner._load_json(config.run_dir(incident_id) / "incident.json")
+    from_incident = incident_targets(incident) if incident else ()
+    return tuple(dict.fromkeys([*targets, *map(key_str, plan.changed), *from_incident]))
+
+
+def _result(
+    base: dict,
+    outcome: str,
+    plan: PatchPlan,
+    *,
+    refusals: tuple[str, ...] = (),
+    commit: str | None = None,
+    bumped: list[str] | None = None,
+    errors: list[str] | None = None,
+    verify_result=None,
+    undo_result: UndoResult | None = None,
+) -> ApplyResult:
+    return ApplyResult(
+        **base,
+        outcome=outcome,
+        applied=commit is not None and not errors,
+        verified=None if verify_result is None else verify_result.passed,
+        reverted=bool(undo_result and undo_result.reverted),
+        back_to_prefix_state=undo_result.back_to_prefix_state if undo_result else None,
+        commit=commit,
+        revert_commit=undo_result.revert_commit if undo_result else None,
+        changed_objects=tuple(map(key_str, plan.changed)),
+        restart_bumped=tuple(bumped or ()),
+        refusals=refusals,
+        apply_errors=tuple(errors or ()),
+        verify=summarize(verify_result),
+        undo=_undo_summary(undo_result),
+        ended="",
     )
 
 
@@ -412,6 +533,7 @@ def _undo_summary(result: UndoResult | None) -> dict[str, Any] | None:
         return None
     return {
         "revert_commit": result.revert_commit,
+        "complete": result.complete,
         "back_to_prefix_state": result.back_to_prefix_state,
         "state_diffs": list(result.state_diffs),
         "metrics_no_worse": result.metrics_no_worse,

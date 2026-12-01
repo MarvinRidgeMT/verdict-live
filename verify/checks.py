@@ -336,6 +336,8 @@ def _metric_check(
         if values[svc] > limit:
             bad.append(f"{svc}: {values[svc]:.3g}{unit} > {limit:.3g}{unit}")
     detail = "; ".join(bad) if bad else f"within threshold ({params.get('scope', 'system')})"
+    if params.get("scope") == "targets" and not ctx.snapshot:
+        detail += "; no pre-injection snapshot, so absolute thresholds (weaker)"
     if skipped:
         detail += f"; low/no traffic, skipped: {', '.join(skipped)}"
     return CheckResult(name, not bad, round(worst, 4), base, detail)
@@ -392,8 +394,18 @@ def memory_headroom(ctx: CheckContext, params: dict, state: dict) -> CheckResult
     usage = ctx.prom.vector(memory_headroom_query(), label="pod")
     pods = [p["metadata"]["name"] for pods in by_dep.values() for p in pods]
     seen = {p: usage[p] for p in pods if p in usage}
-    if not seen:
-        return CheckResult(name, True, None, ratio_max, "no memory data for target pods; skipped")
+    missing = [p for p in pods if p not in usage]
+    if not pods:
+        return CheckResult(name, False, None, ratio_max, "no pods for the target deployments")
+    if missing:
+        # Fail closed: without data a slow-crash OOM between kills would look healthy.
+        return CheckResult(
+            name,
+            False,
+            None,
+            ratio_max,
+            f"no memory working-set/limit data for {', '.join(missing)}",
+        )
     over = [f"{p} {r:.0%}" for p, r in seen.items() if r > ratio_max]
     detail = "near limit: " + ", ".join(over) if over else "working set below limit"
     return CheckResult(name, not over, round(max(seen.values()), 3), ratio_max, detail)

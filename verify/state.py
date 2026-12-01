@@ -44,8 +44,21 @@ def normalized(obj: dict[str, Any] | None) -> dict[str, Any] | None:
     out: dict[str, Any] = {"labels": dict(meta.get("labels") or {}), "annotations": annotations}
     for name in STATE_FIELDS:
         if name in obj:
-            out[name] = copy.deepcopy(obj[name])
+            out[name] = _order_insensitive(copy.deepcopy(obj[name]))
     return out
+
+
+def _order_insensitive(value: Any) -> Any:
+    """Sort lists of named items (containers, env, volumes...) by name: a strategic merge
+    patch that re-adds an item appends it, and order carries no meaning there."""
+    if isinstance(value, dict):
+        return {k: _order_insensitive(v) for k, v in value.items()}
+    if isinstance(value, list):
+        items = [_order_insensitive(v) for v in value]
+        if items and all(isinstance(i, dict) and "name" in i for i in items):
+            return sorted(items, key=lambda i: str(i["name"]))
+        return items
+    return value
 
 
 def capture(kube: KubeReader, keys: list[ObjKey]) -> dict[str, dict[str, Any] | None]:
@@ -86,3 +99,18 @@ def already_at(live: dict[str, Any] | None, patch: dict[str, Any]) -> bool:
     if live is None:
         return False
     return normalized(apply_delta(live, patch)) == normalized(live)
+
+
+def _state_view(obj: dict[str, Any]) -> dict[str, Any]:
+    """The writable part of an object, shaped like the object (for a merge patch)."""
+    view = normalized(obj) or {}
+    out: dict[str, Any] = {
+        "metadata": {"labels": view.pop("labels"), "annotations": view.pop("annotations")}
+    }
+    return {**out, **view}
+
+
+def restore_patch(live: dict[str, Any], target: dict[str, Any]) -> dict[str, Any]:
+    """Strategic merge patch that brings `live`'s state back to `target`'s (both live
+    objects, so server defaults match). Bookkeeping annotations are left alone."""
+    return delta(_state_view(live), _state_view(target))

@@ -259,7 +259,7 @@ def healthy_prom() -> FakeProm:
         error_ratio={s: 0.0 for s in TRACED},
         rps={s: 2.0 for s in TRACED},
         p95_ms={s: 40.0 for s in TRACED},
-        memory_ratio={},
+        memory_ratio={f"{s}-7d9f8-abcde": 0.5 for s in BOUTIQUE},
     )
 
 

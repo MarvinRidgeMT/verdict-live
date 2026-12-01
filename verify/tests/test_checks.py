@@ -395,3 +395,21 @@ def test_no_fix_commits_fails_with_incident_trailer(tmp_path: Path):
     msg = f"raise limit\n\nVerdict-Incident: {INCIDENT}\n"
     subprocess.run(["git", "-C", str(repo), "commit", "-qam", msg], check=True)
     assert not run("no_fix_commits", context(repo=repo)).passed
+
+
+def test_memory_headroom_fails_closed_without_data():
+    result = run("memory_headroom", context(prom=FakeProm(memory_ratio={}), targets=CART))
+    assert not result.passed and "no memory" in result.detail
+
+
+def test_target_metric_check_says_when_it_has_no_snapshot():
+    result = run("error_rate_below", context(targets=CART), {"scope": "targets"})
+    assert result.passed and "no pre-injection snapshot" in result.detail
+
+
+def test_normalized_ignores_order_of_named_list_items():
+    from verify.state import normalized
+
+    a = deployment("cartservice", env=[{"name": "A", "value": "1"}, {"name": "B", "value": "2"}])
+    b = deployment("cartservice", env=[{"name": "B", "value": "2"}, {"name": "A", "value": "1"}])
+    assert normalized(a) == normalized(b)

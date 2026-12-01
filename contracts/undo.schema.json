@@ -8,7 +8,7 @@
   "additionalProperties": false,
   "required": [
     "schema_version", "incident_id", "commit", "revert_commit", "already_reverted", "reverted",
-    "inverse_applied", "apply_errors", "back_to_prefix_state", "prefix_source", "state_diffs",
+    "complete", "inverse_applied", "skipped", "apply_errors", "back_to_prefix_state", "prefix_source", "state_diffs",
     "metrics_no_worse", "metrics_detail", "started", "ended"
   ],
   "properties": {
@@ -17,8 +17,17 @@
     "commit": { "type": "string" },
     "revert_commit": { "type": ["string", "null"] },
     "already_reverted": { "type": "boolean", "description": "A revert already existed (second run is a no-op)." },
-    "reverted": { "type": "boolean" },
+    "reverted": { "type": "boolean", "description": "Git revert done and every undo write succeeded." },
+    "complete": {
+      "type": "boolean",
+      "description": "reverted, the touched objects are back to the pre-fix state, and metrics are not worse (unknown counts as not worse but is reported)."
+    },
     "inverse_applied": { "type": "array", "items": { "type": "string" } },
+    "skipped": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Objects left alone, with why (e.g. changed since an earlier undo)."
+    },
     "apply_errors": { "type": "array", "items": { "type": "string" } },
     "back_to_prefix_state": { "type": "boolean" },
     "prefix_source": { "type": "string", "enum": ["pre-fix snapshot", "git parent of the commit"] },

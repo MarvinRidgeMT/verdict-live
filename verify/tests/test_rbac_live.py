@@ -146,6 +146,13 @@ GUARDED = {
         "spec": {"template": {"spec": {"volumes": [{"name": "host", "hostPath": {"path": "/"}}]}}}
     },
     "scale to zero": {"spec": {"replicas": 0}},
+    "scale to 50": {"spec": {"replicas": 50}},
+    "exec readiness probe": _container_patch(readinessProbe={"exec": {"command": ["cat", "/x"]}}),
+    "lifecycle hook": _container_patch(lifecycle={"postStart": {"exec": {"command": ["true"]}}}),
+    "change container ports": _container_patch(ports=[{"containerPort": 9999, "hostPort": 80}]),
+    "pin to a node": {"spec": {"template": {"spec": {"nodeName": "verdict-control-plane"}}}},
+    "share process namespace": {"spec": {"template": {"spec": {"shareProcessNamespace": True}}}},
+    "new image repository": _container_patch(image="docker.io/library/busybox:1.36"),
 }
 
 
@@ -164,6 +171,56 @@ def test_guardrails_admit_a_real_fix(identity: str):
     limits = current["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"]
     proc = _patch(identity, _container_patch(resources={"limits": {**limits, "memory": "512Mi"}}))
     assert proc.returncode == 0, proc.stderr
+
+
+@pytest.mark.parametrize("identity", AGENTS)
+@pytest.mark.parametrize("replicas", ["0", "50"])
+def test_guardrails_cover_the_scale_subresource(identity: str, replicas: str):
+    proc = kubectl(
+        identity,
+        "scale",
+        "deployment",
+        "frontend",
+        "-n",
+        "boutique",
+        f"--replicas={replicas}",
+        "--dry-run=server",
+    )
+    assert proc.returncode != 0 and "forbidden" in proc.stderr.lower(), proc.stderr
+
+
+def test_shadow_namespace_rejects_privileged_pods():
+    deployment = {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": {"name": "verdict-psa-probe", "namespace": "verdict-shadow"},
+        "spec": {
+            "selector": {"matchLabels": {"app": "psa-probe"}},
+            "template": {
+                "metadata": {"labels": {"app": "psa-probe"}},
+                "spec": {
+                    "containers": [
+                        {
+                            "name": "c",
+                            "image": "busybox:1.36",
+                            "securityContext": {"privileged": True},
+                        }
+                    ],
+                    "volumes": [{"name": "h", "hostPath": {"path": "/"}}],
+                },
+            },
+        },
+    }
+    # The Deployment itself is admitted; Pod Security rejects its pods. A bare Pod with the
+    # same spec shows the rejection directly (dry run, as admin: the check is the namespace).
+    pod = {
+        "apiVersion": "v1",
+        "kind": "Pod",
+        "metadata": {"name": "verdict-psa-probe", "namespace": "verdict-shadow"},
+        "spec": deployment["spec"]["template"]["spec"],
+    }
+    proc = kubectl(None, "apply", "--dry-run=server", "-f", "-", stdin=json.dumps(pod))
+    assert proc.returncode != 0 and "violates PodSecurity" in proc.stderr, proc.stderr
 
 
 def test_admin_is_not_affected_by_guardrails():

@@ -5,6 +5,7 @@ Standard library only, so verify has no extra runtime dependency on the request 
 
 from __future__ import annotations
 
+import http.client
 import http.cookiejar
 import json
 import math
@@ -27,7 +28,7 @@ def _get_json(url: str) -> Any:
     try:
         with urllib.request.urlopen(url, timeout=HTTP_TIMEOUT_S) as resp:  # noqa: S310
             return json.loads(resp.read().decode("utf-8"))
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+    except (urllib.error.URLError, http.client.HTTPException, OSError, json.JSONDecodeError) as exc:
         raise HttpError(f"GET {url}: {exc}") from exc
 
 
@@ -116,7 +117,7 @@ def _fetch(opener: urllib.request.OpenerDirector, url: str, data: bytes | None =
             return resp.status == 200, body, f"HTTP {resp.status}"
     except urllib.error.HTTPError as exc:
         return False, "", f"HTTP {exc.code}"
-    except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+    except (urllib.error.URLError, http.client.HTTPException, OSError) as exc:
         return False, "", f"error: {exc}"
 
 

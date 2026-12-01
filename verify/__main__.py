@@ -134,7 +134,7 @@ def _dispatch(args: argparse.Namespace, verify) -> int:  # noqa: ANN001
             settle_timeout_s=args.settle_timeout,
         )
         _print(u.to_json() | {"path": u.path})
-        return EXIT_OK if u.reverted and u.back_to_prefix_state else EXIT_FAILED
+        return EXIT_OK if u.complete else EXIT_FAILED
     if args.command == "resync":
         s = verify.resync(
             args.incident,

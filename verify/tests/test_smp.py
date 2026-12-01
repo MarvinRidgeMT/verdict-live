@@ -112,3 +112,24 @@ def test_inverse_delta_restores_exactly():
     forward = apply_delta(copy.deepcopy(before), delta(before, after))
     assert forward == after
     assert apply_delta(forward, delta(after, before)) == before
+
+
+def test_volume_mounts_merge_by_mount_path():
+    old = {
+        "spec": {
+            "containers": [
+                {
+                    "name": "s",
+                    "volumeMounts": [
+                        {"name": "cfg", "mountPath": "/a"},
+                        {"name": "cfg", "mountPath": "/b"},
+                    ],
+                }
+            ]
+        }
+    }
+    new = copy.deepcopy(old)
+    new["spec"]["containers"][0]["volumeMounts"][1]["readOnly"] = True
+    assert delta(old, new)["spec"]["containers"][0]["volumeMounts"] == [
+        {"mountPath": "/b", "readOnly": True}
+    ]

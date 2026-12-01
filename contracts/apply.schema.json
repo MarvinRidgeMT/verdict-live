@@ -18,7 +18,7 @@
     "contract": { "type": "string" },
     "identity": { "type": "string", "enum": ["patcher", "baseline"] },
     "outcome": {
-      "description": "rejected: patch refused before any commit. apply_failed: the API server refused the write (e.g. RBAC); rolled back. verified: verify passed. reverted: verify failed and the fix was undone. revert_failed: verify failed and undo did not complete.",
+      "description": "rejected: patch refused before any commit. apply_failed: the write was refused (e.g. RBAC) or errored, and was rolled back completely. verified: verify passed. reverted: verify failed and the fix was undone. revert_failed: the fix (or a failed apply) could not be fully rolled back to the pre-fix state.",
       "type": "string",
       "enum": ["rejected", "apply_failed", "verified", "reverted", "revert_failed"]
     },
@@ -50,9 +50,10 @@
     "undo": {
       "type": ["object", "null"],
       "additionalProperties": false,
-      "required": ["revert_commit", "back_to_prefix_state", "state_diffs", "metrics_no_worse", "metrics_detail", "path"],
+      "required": ["revert_commit", "complete", "back_to_prefix_state", "state_diffs", "metrics_no_worse", "metrics_detail", "path"],
       "properties": {
         "revert_commit": { "type": ["string", "null"] },
+        "complete": { "type": "boolean" },
         "back_to_prefix_state": { "type": "boolean" },
         "state_diffs": { "type": "array", "items": { "type": "string" } },
         "metrics_no_worse": { "type": ["boolean", "null"] },

@@ -92,11 +92,17 @@ edits for `verdict-patcher` and `baseline-patcher` only:
 | change `serviceAccountName` / `automountServiceAccountToken` | borrowing a token = new rights |
 | add/remove/change pod `volumes`, init containers | Secret or hostPath mounts |
 | change `hostNetwork`/`hostPID`/`hostIPC`, pod or container `securityContext` | node escape |
-| add or remove containers; change `command`, `args`, `volumeMounts`, `envFrom` | arbitrary code / Secret mounts |
-| any `env.valueFrom.secretKeyRef` | Secret read via logs |
-| change an image's repository (the tag may change) | arbitrary code; a bad-tag fix still works |
-| `replicas: 0` on a Deployment or its `scale` subresource | hiding a symptom by switching it off |
+| change `shareProcessNamespace`, `nodeName`, `nodeSelector`, `tolerations`, `hostAliases` | reach other containers, pick a node, redirect names |
+| add or remove containers; change `command`, `args`, `ports` (incl. `hostPort`), `volumeMounts`, `envFrom`, `lifecycle` | arbitrary code, Secret mounts, host ports |
+| add or change an `exec` liveness/readiness/startup probe | a probe command runs arbitrary code; its output lands in Events |
+| a new `env.valueFrom.secretKeyRef` (existing ones may stay) | Secret read via logs |
+| change an image's repository (the tag may change), robust to registry ports | arbitrary code; a bad-tag fix still works |
+| `replicas: 0` (unless already 0) or above 5 (unless already above), on the Deployment or its `scale` subresource | hiding a symptom by switching it off; exhausting the laptop |
 | change a Service's `type` or `externalIPs` | exposure / traffic interception |
+
+The fix-test namespace `verdict-shadow` enforces Pod Security `baseline` (warns at
+`restricted`), so the shadow account's create rights can't start privileged or hostPath
+pods there.
 
 Every denial uses `reason: Forbidden`, so it is an HTTP 403 and lands in the audit log
 like an RBAC denial. Every fix class in the fault suite (resources, env values, probes,
@@ -104,9 +110,11 @@ image tag, rollout strategy, Service selector, ConfigMap data, template annotati
 still admitted (live test `test_guardrails_admit_a_real_fix`). The admin context, `make
 sync` and verify's undo are not matched by the policies.
 
-Residual risk, stated plainly: an agent can still change an image **tag**, env values and
-resource limits, which is what fixes need. A malicious tag in the same repository would run
-with the pod's own ServiceAccount, which has no RBAC rights.
+Residual risk, stated plainly: an agent can still change an image **tag**, env values,
+probes that aren't `exec` (ports, paths, thresholds) and resource limits, which is what
+fixes need. A malicious tag in the same repository would run with the pod's own
+ServiceAccount, which has no RBAC rights. Online Boutique's manifests use no exec probes,
+lifecycle hooks or Secret env refs, so freezing those costs no legitimate fix.
 
 ## Proving it
 

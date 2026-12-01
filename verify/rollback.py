@@ -30,7 +30,14 @@ from verify.checks import metrics_config
 from verify.kube import KubeError, get_object
 from verify.locking import held_cluster_lock
 from verify.runner import ClusterEnv, iso_ms, utc_now, validate_against
-from verify.state import already_at, diff_against, key_str, object_deltas, stamped
+from verify.state import (
+    already_at,
+    diff_against,
+    key_str,
+    object_deltas,
+    restore_patch,
+    stamped,
+)
 from verify.targets import parse_target
 
 UNDO_SCHEMA = config.REPO_ROOT / "contracts" / "undo.schema.json"
@@ -49,7 +56,9 @@ class UndoResult:
     revert_commit: str | None
     already_reverted: bool
     reverted: bool
+    complete: bool
     inverse_applied: tuple[str, ...]
+    skipped: tuple[str, ...]
     apply_errors: tuple[str, ...]
     back_to_prefix_state: bool
     prefix_source: str
@@ -168,27 +177,41 @@ def undo(
 
     errors: list[str] = []
     applied: list[str] = []
+    skipped: list[str] = []
+    forward = dict(object_deltas(repo, f"{sha}^", sha))
+    inverse = dict(object_deltas(repo, sha, f"{sha}^"))
+    prefix_objects = (prefix or {}).get("objects") or {}
     with held_cluster_lock(f"verify undo {incident_id}"):
-        existing = gitops.find_revert(repo, sha)
+        existing = gitops.find_revert(repo, sha, incident_id)
         try:
             revert_sha = existing or gitops.revert(repo, sha, incident_id)
         except gitops.GitError as exc:
             revert_sha, errors = None, [f"git revert failed: {exc}"]
-        inverse = object_deltas(repo, sha, f"{sha}^") if revert_sha else []
-        for key, patch in inverse:
+        for key, fwd in forward.items() if revert_sha else ():
+            patch, why = _undo_patch(
+                env,
+                key,
+                fwd,
+                inverse.get(key, {}),
+                prefix_objects.get(key_str(key)),
+                existing is not None,
+            )
+            if patch is None:
+                skipped.append(f"{key_str(key)}: {why}")
+                continue
             try:
                 applier.patch(key, stamped(patch, revert_sha), None)
                 applied.append(key_str(key))
             except KubeError as exc:
                 errors.append(str(exc))
 
-    if prefix and prefix.get("objects"):
-        source, diffs = "pre-fix snapshot", diff_against(env.kube, prefix["objects"])
+    if prefix_objects:
+        source, diffs = "pre-fix snapshot", diff_against(env.kube, prefix_objects)
     else:
         source = "git parent of the commit"
         diffs = [
             key_str(k)
-            for k, p in inverse
+            for k, p in inverse.items()
             if not already_at(get_object(env.kube, k[0], k[1], k[2]), p)
         ]
     no_worse, detail = _settle_metrics(
@@ -200,7 +223,9 @@ def undo(
         revert_commit=revert_sha,
         already_reverted=existing is not None,
         reverted=revert_sha is not None and not errors,
+        complete=revert_sha is not None and not errors and not diffs and no_worse is not False,
         inverse_applied=tuple(applied),
+        skipped=tuple(skipped),
         apply_errors=tuple(errors),
         back_to_prefix_state=revert_sha is not None and not errors and not diffs,
         prefix_source=source,
@@ -220,11 +245,36 @@ def undo(
         incident_id,
         "verify.undo",
         {"commit": sha},
-        result.reverted,
+        result.complete,
         summary,
         (clock() - started).total_seconds() * 1000,
     )
     return UndoResult(**{**result.__dict__, "path": str(path)})
+
+
+def _undo_patch(
+    env: ClusterEnv,
+    key: tuple[str, str, str],
+    forward: dict[str, Any],
+    inverse: dict[str, Any],
+    prefix_obj: dict[str, Any] | None,
+    already_reverted: bool,
+) -> tuple[dict[str, Any] | None, str]:
+    """What to write to undo one object, or (None, why not).
+
+    Only an object that still carries the fix's values is touched on a repeat undo, so
+    running undo again never clobbers a later fix. With a pre-fix snapshot the object is
+    restored to it exactly (a drift fault in the same field comes back too); without one,
+    the commit's own changes are inverted.
+    """
+    live = get_object(env.kube, key[0], key[1], key[2])
+    if live is None:
+        return None, "not in the cluster"
+    carries_fix = already_at(live, forward)
+    if not carries_fix and (already_reverted or prefix_obj is None):
+        return None, "does not carry the fix (never applied, or changed since)"
+    patch = restore_patch(live, prefix_obj) if prefix_obj is not None else inverse
+    return (patch, "") if patch else (None, "already at the pre-fix state")
 
 
 def _write(doc: dict[str, Any], path: Path, schema: Path) -> None:

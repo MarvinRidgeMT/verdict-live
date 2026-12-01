@@ -211,7 +211,8 @@ def run(
             reason = _timeout_reason(last, held, window_s, timeout_s)
             break
         prev = now
-        sleep(max(0.0, min(poll_s, timeout_s - elapsed)))
+        spent = (clock() - now).total_seconds()  # time the checks themselves took
+        sleep(max(0.0, min(poll_s - spent, timeout_s - (elapsed + spent))))
 
     ended = clock()
     result = VerifyResult(

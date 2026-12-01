@@ -66,8 +66,28 @@ def is_ancestor(repo: Path, commit: str, of: str = "HEAD") -> bool:
 
 
 def trailer_value(message: str, key: str = INCIDENT_TRAILER) -> list[str]:
+    """Values of `key:` in the trailer block (the last paragraph) only, so a mention in
+    the body can't pose as a trailer."""
+    paragraphs = [p for p in message.strip().split("\n\n") if p.strip()]
+    if len(paragraphs) < 2:
+        return []
     prefix = f"{key}:"
-    return [line[len(prefix) :].strip() for line in message.splitlines() if line.startswith(prefix)]
+    return [
+        line[len(prefix) :].strip()
+        for line in paragraphs[-1].splitlines()
+        if line.startswith(prefix)
+    ]
+
+
+def check_message(message: str) -> str:
+    """A caller-supplied commit subject: one line, no trailer of ours."""
+    if "\n" in message or "\r" in message:
+        raise ValueError("commit message must be a single line (the subject)")
+    if INCIDENT_TRAILER.lower() in message.lower():
+        raise ValueError(f"commit message may not contain {INCIDENT_TRAILER}")
+    if not message.strip():
+        raise ValueError("commit message is empty")
+    return message.strip()
 
 
 def message_of(repo: Path, commit: str) -> str:
@@ -75,7 +95,8 @@ def message_of(repo: Path, commit: str) -> str:
 
 
 def belongs_to_incident(repo: Path, commit: str, incident_id: str) -> bool:
-    return incident_id in trailer_value(message_of(repo, commit))
+    """Exactly one incident trailer, and it names `incident_id`."""
+    return trailer_value(message_of(repo, commit)) == [incident_id]
 
 
 def commits_for_incident(repo: Path, incident_id: str, ref: str = "HEAD") -> list[str]:
@@ -86,15 +107,31 @@ def commits_for_incident(repo: Path, incident_id: str, ref: str = "HEAD") -> lis
         if "\x00" not in record:
             continue
         sha, body = record.strip("\n").split("\x00", 1)
-        if incident_id in trailer_value(body):
+        if trailer_value(body) == [incident_id]:
             found.append(sha.strip())
     return found
 
 
-def find_revert(repo: Path, commit: str, ref: str = "HEAD") -> str | None:
-    out = git(repo, "log", "--format=%H", f"--grep=This reverts commit {commit}", "-F", ref)
-    shas = [line for line in out.splitlines() if line.strip()]
-    return shas[0] if shas else None
+def _patch_text(repo: Path, a: str, b: str) -> str:
+    out = git(repo, "diff", "--no-color", "--no-ext-diff", a, b, "--", MANIFESTS_DIR)
+    return "\n".join(line for line in out.splitlines() if not line.startswith("index "))
+
+
+def find_revert(repo: Path, commit: str, incident_id: str, ref: str = "HEAD") -> str | None:
+    """A commit after `commit` that carries this incident's trailer, says it reverts
+    `commit`, and really is its inverse (its diff equals `commit`'s diff reversed). A
+    message that only mentions the sha doesn't count."""
+    out = git(
+        repo, "log", "--format=%H", f"--grep=This reverts commit {commit}", "-F", f"{commit}..{ref}"
+    )
+    inverse = _patch_text(repo, commit, f"{commit}^")
+    for sha in (line.strip() for line in out.splitlines() if line.strip()):
+        if (
+            belongs_to_incident(repo, sha, incident_id)
+            and _patch_text(repo, f"{sha}^", sha) == inverse
+        ):
+            return sha
+    return None
 
 
 def files_changed(repo: Path, commit: str) -> list[str]:
@@ -102,10 +139,23 @@ def files_changed(repo: Path, commit: str) -> list[str]:
     return [line for line in out.splitlines() if line]
 
 
-def commit_all(repo: Path, message: str, incident_id: str, path: str = MANIFESTS_DIR) -> str:
-    git(repo, "add", "-A", "--", path)
-    git(repo, "commit", "-q", "-F", "-", stdin=f"{message}\n\n{INCIDENT_TRAILER}: {incident_id}\n")
+def commit_files(repo: Path, message: str, incident_id: str, files: list[str]) -> str:
+    """Commit exactly `files` (nothing else that happens to be in the tree)."""
+    if not files:
+        raise ValueError("nothing to commit")
+    subject = check_message(message)
+    git(repo, "add", "--", *files)
+    body = f"{subject}\n\n{INCIDENT_TRAILER}: {incident_id}\n"
+    git(repo, "commit", "-q", "-F", "-", "--", *files, stdin=body)
     return head(repo)
+
+
+def commit_all(repo: Path, message: str, incident_id: str, path: str = MANIFESTS_DIR) -> str:
+    """Commit every change under `path` (tests and tooling; apply-and-check uses
+    commit_files with the patch's own files)."""
+    git(repo, "add", "-A", "--", path)
+    changed = git(repo, "diff", "--cached", "--name-only", "--", path).split()
+    return commit_files(repo, message, incident_id, changed)
 
 
 def revert(repo: Path, commit: str, incident_id: str) -> str:

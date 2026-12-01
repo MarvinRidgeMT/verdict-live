@@ -23,6 +23,11 @@ from verify.kube import Kube, get_object
 _NOISE = ("generation:", "resourceVersion:", "managedFields", COMMIT_ANNOTATION, "uid:")
 
 
+# Objects Kubernetes creates in every namespace by itself; never in Git, never drift.
+SYSTEM_NAMES = frozenset({"kube-root-ca.crt"})
+SYSTEM_OBJECTS: frozenset[ObjKey] = frozenset()
+
+
 @dataclass(frozen=True)
 class DriftReport:
     key: ObjKey
@@ -57,10 +62,13 @@ def check_drift(keys: Iterable[ObjKey], repo: Path, kube: Kube | None = None) ->
     reports = []
     for key in sorted(set(keys)):
         desired = rendered.get(key)
-        if desired is None:
-            reports.append(DriftReport(key, False, False, ("not in git; skipped",)))
-            continue
         live = get_object(kube, key[0], key[1], key[2])
+        if desired is None:
+            if live is None or key in SYSTEM_OBJECTS or key[2] in SYSTEM_NAMES:
+                reports.append(DriftReport(key, False, False, ("not in git; skipped",)))
+            else:
+                reports.append(DriftReport(key, False, True, ("exists live but not in Git",)))
+            continue
         if live is None:
             reports.append(DriftReport(key, True, True, ("missing from the cluster",)))
             continue

@@ -17,7 +17,7 @@ duration="${VERDICT_TOKEN_DURATION:-24h}"
 "$repo_root/scripts/cluster-context-check"
 
 # .secrets/ must never be committed.
-if ! git -C "$repo_root" check-ignore -q "$secrets_dir/probe.kubeconfig"; then
+if ! git -C "$repo_root" check-ignore -q "$secrets_dir/gitignore-probe.txt"; then
   echo "refusing: .secrets/ is not gitignored" >&2
   exit 1
 fi

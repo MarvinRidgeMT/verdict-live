@@ -108,6 +108,9 @@ def _reads_configmap(deployment: dict[str, Any], cm_name: str) -> bool:
     for vol in spec.get("volumes", []) or []:
         if (vol.get("configMap") or {}).get("name") == cm_name:
             return True
+        for source in (vol.get("projected") or {}).get("sources", []) or []:
+            if (source.get("configMap") or {}).get("name") == cm_name:
+                return True
     containers = [*(spec.get("containers") or []), *(spec.get("initContainers") or [])]
     for container in containers:
         for env in container.get("env", []) or []:
@@ -190,3 +193,26 @@ def _get_policy(kube: KubeReader, ref: Ref) -> dict[str, Any] | None:
         if item["metadata"]["name"] == ref.name:
             return item
     return None
+
+
+def incident_targets(incident: dict[str, Any]) -> tuple[str, ...]:
+    """Deployments an incident is about, from the incident builder's incident.json: the
+    owners of its pods and the `service` label of its alerts. Never from the agent."""
+    names: list[str] = []
+    for pod in incident.get("pods", []) or []:
+        owner = pod.get("owner") or {}
+        if pod.get("namespace", APP_NAMESPACE) != APP_NAMESPACE:
+            continue
+        if owner.get("kind") == "ReplicaSet" and "-" in owner.get("name", ""):
+            names.append(owner["name"].rsplit("-", 1)[0])
+        elif owner.get("kind") == "Deployment":
+            names.append(owner["name"])
+    for alert in incident.get("alerts", []) or []:
+        labels = alert.get("labels") or {}
+        if labels.get("namespace", APP_NAMESPACE) != APP_NAMESPACE:
+            continue
+        for key in ("service", "service_name", "deployment"):
+            if labels.get(key):
+                names.append(labels[key])
+                break
+    return tuple(f"Deployment/{APP_NAMESPACE}/{n}" for n in dict.fromkeys(names))

@@ -5,8 +5,8 @@ Why a delta and not a full apply: a fix must change only what its commit changed
 live object also carries a drift fault, a full apply from Git would silently remove it,
 and a wrong fix would pass verify. Undo applies the inverse delta for the same reason.
 
-Merge keys follow the Kubernetes API: containers, initContainers, env, volumes,
-volumeMounts and imagePullSecrets by `name`; container ports by `containerPort`; Service
+Merge keys follow the Kubernetes API: containers, initContainers, env, volumes and
+imagePullSecrets by `name`; volumeMounts by `mountPath`; container ports by `containerPort`; Service
 ports by `port`. Every other list is replaced whole, as the API server does.
 """
 
@@ -15,9 +15,7 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-_NAME_KEYED = frozenset(
-    {"containers", "initContainers", "env", "volumes", "volumeMounts", "imagePullSecrets"}
-)
+_NAME_KEYED = frozenset({"containers", "initContainers", "env", "volumes", "imagePullSecrets"})
 DELETE = "$patch"
 
 
@@ -26,6 +24,8 @@ def _merge_key(field: str, items: list[Any]) -> str | None:
         return None
     if field in _NAME_KEYED:
         return "name"
+    if field == "volumeMounts":
+        return "mountPath"
     if field == "ports":
         if all("containerPort" in i for i in items):
             return "containerPort"

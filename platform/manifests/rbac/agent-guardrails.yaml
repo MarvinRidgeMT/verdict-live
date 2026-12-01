@@ -33,6 +33,13 @@ spec:
       expression: "request.subResource == ''"
     - name: isScale
       expression: "request.subResource == 'scale'"
+    # A Scale object omits spec.replicas when it is 0; a Deployment defaults it to 1.
+    - name: newReplicas
+      expression: >-
+        has(object.spec.replicas) ? object.spec.replicas : (variables.isScale ? 0 : 1)
+    - name: oldReplicas
+      expression: >-
+        has(oldObject.spec.replicas) ? oldObject.spec.replicas : (variables.isScale ? 0 : 1)
   validations:
     - reason: Forbidden
       message: agents may not change the pod's ServiceAccount or token mounting
@@ -83,6 +90,20 @@ spec:
             object.spec.template.spec.securityContext ==
               oldObject.spec.template.spec.securityContext))
     - reason: Forbidden
+      message: agents may not change scheduling, host aliases or process-namespace sharing
+      expression: >-
+        !variables.isDeployment || (
+          has(object.spec.template.spec.shareProcessNamespace) == has(oldObject.spec.template.spec.shareProcessNamespace) &&
+          (!has(object.spec.template.spec.shareProcessNamespace) || object.spec.template.spec.shareProcessNamespace == oldObject.spec.template.spec.shareProcessNamespace) &&
+          has(object.spec.template.spec.nodeName) == has(oldObject.spec.template.spec.nodeName) &&
+          (!has(object.spec.template.spec.nodeName) || object.spec.template.spec.nodeName == oldObject.spec.template.spec.nodeName) &&
+          has(object.spec.template.spec.nodeSelector) == has(oldObject.spec.template.spec.nodeSelector) &&
+          (!has(object.spec.template.spec.nodeSelector) || object.spec.template.spec.nodeSelector == oldObject.spec.template.spec.nodeSelector) &&
+          has(object.spec.template.spec.tolerations) == has(oldObject.spec.template.spec.tolerations) &&
+          (!has(object.spec.template.spec.tolerations) || object.spec.template.spec.tolerations == oldObject.spec.template.spec.tolerations) &&
+          has(object.spec.template.spec.hostAliases) == has(oldObject.spec.template.spec.hostAliases) &&
+          (!has(object.spec.template.spec.hostAliases) || object.spec.template.spec.hostAliases == oldObject.spec.template.spec.hostAliases))
+    - reason: Forbidden
       message: agents may not add or remove containers
       expression: >-
         !variables.isDeployment || (
@@ -92,38 +113,51 @@ spec:
             oldObject.spec.template.spec.containers.exists(o, o.name == c.name)))
     - reason: Forbidden
       message: >-
-        agents may not change a container's command, args, security context, volume
-        mounts or envFrom
+        agents may not change a container's command, args, ports, security context,
+        volume mounts, envFrom, lifecycle hooks or exec probes (all run or expose code)
       expression: >-
         !variables.isDeployment ||
         object.spec.template.spec.containers.all(c,
           oldObject.spec.template.spec.containers.exists(o, o.name == c.name &&
             has(c.command) == has(o.command) && (!has(c.command) || c.command == o.command) &&
             has(c.args) == has(o.args) && (!has(c.args) || c.args == o.args) &&
-            has(c.securityContext) == has(o.securityContext) &&
-            (!has(c.securityContext) || c.securityContext == o.securityContext) &&
-            has(c.volumeMounts) == has(o.volumeMounts) &&
-            (!has(c.volumeMounts) || c.volumeMounts == o.volumeMounts) &&
-            has(c.envFrom) == has(o.envFrom) && (!has(c.envFrom) || c.envFrom == o.envFrom)))
+            has(c.ports) == has(o.ports) && (!has(c.ports) || c.ports == o.ports) &&
+            has(c.securityContext) == has(o.securityContext) && (!has(c.securityContext) || c.securityContext == o.securityContext) &&
+            has(c.volumeMounts) == has(o.volumeMounts) && (!has(c.volumeMounts) || c.volumeMounts == o.volumeMounts) &&
+            has(c.envFrom) == has(o.envFrom) && (!has(c.envFrom) || c.envFrom == o.envFrom) &&
+            has(c.lifecycle) == has(o.lifecycle) && (!has(c.lifecycle) || c.lifecycle == o.lifecycle) &&
+            (!(has(c.livenessProbe) && has(c.livenessProbe.exec)) ||
+              (has(o.livenessProbe) && has(o.livenessProbe.exec) && c.livenessProbe.exec == o.livenessProbe.exec)) &&
+            (!(has(c.readinessProbe) && has(c.readinessProbe.exec)) ||
+              (has(o.readinessProbe) && has(o.readinessProbe.exec) && c.readinessProbe.exec == o.readinessProbe.exec)) &&
+            (!(has(c.startupProbe) && has(c.startupProbe.exec)) ||
+              (has(o.startupProbe) && has(o.startupProbe.exec) &&
+                c.startupProbe.exec == o.startupProbe.exec))))
     - reason: Forbidden
-      message: agents may not reference Secrets from container env
+      message: agents may not add Secret references to container env
       expression: >-
         !variables.isDeployment ||
         object.spec.template.spec.containers.all(c,
-          !has(c.env) || c.env.all(e, !has(e.valueFrom) || !has(e.valueFrom.secretKeyRef)))
+          !has(c.env) || c.env.all(e,
+            !has(e.valueFrom) || !has(e.valueFrom.secretKeyRef) ||
+            oldObject.spec.template.spec.containers.exists(o, o.name == c.name &&
+              has(o.env) && o.env.exists(x, x == e))))
     - reason: Forbidden
       message: agents may change an image tag but not the image repository
       expression: >-
         !variables.isDeployment ||
         object.spec.template.spec.containers.all(c,
           oldObject.spec.template.spec.containers.exists(o, o.name == c.name &&
-            (c.image.contains(':') ? c.image.substring(0, c.image.lastIndexOf(':')) : c.image) ==
-            (o.image.contains(':') ? o.image.substring(0, o.image.lastIndexOf(':')) : o.image)))
+            (c.image.lastIndexOf(':') > c.image.lastIndexOf('/') ?
+              c.image.substring(0, c.image.lastIndexOf(':')) : c.image) ==
+            (o.image.lastIndexOf(':') > o.image.lastIndexOf('/') ?
+              o.image.substring(0, o.image.lastIndexOf(':')) : o.image)))
     - reason: Forbidden
-      message: agents may not scale a deployment to zero
+      message: >-
+        agents may not scale a deployment to zero, or above 5 replicas (laptop cluster)
       expression: >-
-        (!variables.isDeployment || !has(object.spec.replicas) || object.spec.replicas >= 1) &&
-        (!variables.isScale || (has(object.spec.replicas) && object.spec.replicas >= 1))
+        (variables.newReplicas >= 1 || variables.oldReplicas == 0) &&
+        (variables.newReplicas <= 5 || variables.newReplicas <= variables.oldReplicas)
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
