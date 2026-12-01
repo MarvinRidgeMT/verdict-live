@@ -200,6 +200,7 @@ def build_report(
     summary = {
         **(blocks[main_split][0] if main_split else {}),
         "headline_split": headline,
+        "main_split": main_split,
         "splits": {sp: b for sp, (b, _) in blocks.items()},
     }
     if headline is None:

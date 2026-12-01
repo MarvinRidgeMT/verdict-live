@@ -131,4 +131,6 @@ def test_train_only_results_are_labelled_not_preregistered(tmp_path):
     train = [{**r, "split": "train"} for r in rows()]
     s = build_report(train, CFG, tmp_path, figures=False)
     assert s["headline_split"] is None and s["hypotheses"][0]["supported"] is None
-    assert "not the pre-registered evaluation" in (tmp_path / "summary.md").read_text()
+    md = (tmp_path / "summary.md").read_text()
+    assert "not the pre-registered evaluation" in md
+    assert "Development results" not in md and s["main_split"] == "train"  # not repeated
