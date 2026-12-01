@@ -143,6 +143,13 @@ def check_tool(tool: Tool) -> Check:
     if result.code == sh.NOT_FOUND:
         return Check(tool.name, "fail", "not installed", f"install it: {install}")
     version = parse_version(result.out + result.err, tool.version_re)
+    if version is None and not result.ok:
+        return Check(
+            tool.name,
+            "fail",
+            f"installed, but `{' '.join(tool.version_cmd)}` exited with code {result.code}",
+            f"run that command to see the error; reinstall with: {install}",
+        )
     if version is None:
         return Check(
             tool.name,
@@ -267,9 +274,27 @@ def our_service_ports(services_dir: Path) -> set[int]:
     }
 
 
+LOOPBACKS = ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1"))
+
+
+def _something_listens(family: int, host: str, port: int) -> bool:
+    with socket.socket(family, socket.SOCK_STREAM) as sock:
+        sock.settimeout(0.5)
+        try:
+            return sock.connect_ex((host, port)) == 0
+        except OSError:  # e.g. IPv6 disabled
+            return False
+
+
 def port_is_free(port: int) -> bool:
+    """True if nothing listens on the port on any address.
+
+    Binding 0.0.0.0 alone is not enough: on macOS it succeeds even while another process
+    listens on 127.0.0.1 or ::1 only, so loopback listeners are probed with a connect too.
+    """
+    if any(_something_listens(family, host, port) for family, host in LOOPBACKS):
+        return False
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             sock.bind(("0.0.0.0", port))
         except OSError:

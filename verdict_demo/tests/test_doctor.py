@@ -130,3 +130,42 @@ def test_report_fails_only_on_fail():
     failing = doctor.Report((doctor.Check("a", "fail"),), frozenset())
     assert not warn_only.failed and warn_only.warned
     assert failing.failed
+
+
+@pytest.mark.parametrize(
+    ("host", "family"), [("127.0.0.1", socket.AF_INET), ("::1", socket.AF_INET6)]
+)
+def test_port_held_on_loopback_only_is_busy(host, family):
+    # On macOS, binding 0.0.0.0 succeeds even when a loopback-only listener exists.
+    sock = socket.socket(family, socket.SOCK_STREAM)
+    try:
+        sock.bind((host, 0))
+    except OSError:
+        pytest.skip(f"{host} not available on this machine")
+    sock.listen(1)
+    try:
+        assert doctor.port_is_free(sock.getsockname()[1]) is False
+    finally:
+        sock.close()
+
+
+def test_free_port_is_free():
+    probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    probe.bind(("127.0.0.1", 0))
+    port = probe.getsockname()[1]
+    probe.close()
+    assert doctor.port_is_free(port) is True
+
+
+def test_unreadable_version_with_failing_command_blocks(monkeypatch):
+    monkeypatch.setattr(doctor.sh, "run", lambda *a, **k: sh.Result(1, "", "dyld: library missing"))
+    check = doctor.check_tool(_tool("helm"))
+    assert check.status == "fail"
+    assert "exited with code 1" in check.detail
+
+
+def test_version_still_read_when_command_exits_nonzero(monkeypatch):
+    # `docker version` prints the client version but exits 1 when the daemon is down;
+    # the daemon is reported by its own check, so the tool itself is fine.
+    monkeypatch.setattr(doctor.sh, "run", lambda *a, **k: sh.Result(1, "29.7.2", "daemon down"))
+    assert doctor.check_tool(_tool("docker")).status == "ok"
