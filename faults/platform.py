@@ -59,8 +59,6 @@ class DefaultPlatform:
     repo: Path = field(default_factory=lambda: paths.REPO_ROOT)
     kube: Kube = field(default_factory=KubectlKube)
     rng: random.Random = field(default_factory=random.SystemRandom)
-    # Harmless commits added to each run branch before the fault (see engine._background_history).
-    background_commits: tuple[int, int] = (5, 15)
 
     def __post_init__(self) -> None:
         self.git = Git(self.repo)
@@ -69,18 +67,13 @@ class DefaultPlatform:
     def lock(self) -> Iterator[None]:
         cluster, _, _ = _verdict_common()
         cluster.assert_kind_context()
-        if os.environ.get(LOCK_HELD_ENV) == "1":
-            yield
-            return
+        # cluster_lock() re-enters when an ancestor holds it, and sets VERDICT_CLUSTER_LOCK_HELD
+        # to the lock path for children (P0's protocol since PR #5).
         with cluster.cluster_lock("python -m faults (inject/clear)"):
-            os.environ[LOCK_HELD_ENV] = "1"
-            try:
-                yield
-            finally:
-                os.environ.pop(LOCK_HELD_ENV, None)
+            yield
 
     def _make(self, target: str, cwd: Path, extra_env: dict[str, str] | None = None) -> bool:
-        env = {**os.environ, LOCK_HELD_ENV: "1", **(extra_env or {})}
+        env = {**os.environ, **(extra_env or {})}
         proc = subprocess.run(
             ["make", "-C", str(cwd), target], env=env, capture_output=True, text=True, timeout=900
         )
