@@ -347,7 +347,7 @@ class LivePlatform:
             self._make("sync")
             outcome = self.verify(
                 "baseline_health",
-                _compat.new_id("reset"),
+                _compat.new_id("inc"),
                 [],
                 ev["reset_window_s"],
                 ev["reset_window_s"] * 4,
@@ -398,7 +398,7 @@ class LivePlatform:
     def make_poller(
         self, contracts: tuple[str, ...], targets: list[str], interval_s: float
     ) -> Poller:
-        tag = _compat.new_id("poll")
+        tag = _compat.new_id("inc")  # verify requires an inc- id
         exclude = tuple(self.cfg["eval"]["score_exclude_checks"])
 
         def check() -> bool:

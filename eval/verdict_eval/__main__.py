@@ -18,7 +18,14 @@ from pathlib import Path
 
 from verdict_eval import _compat
 from verdict_eval.budget import estimate, format_options, reduction_options
-from verdict_eval.config import REPO_ROOT, ConfigError, load_config, prices_ready, tier1_settings
+from verdict_eval.config import (
+    REPO_ROOT,
+    ConfigError,
+    load_config,
+    prices_ready,
+    tier1_settings,
+    with_overrides,
+)
 from verdict_eval.fixmatch import KNOWN_CLASSES
 from verdict_eval.models import Variant
 
@@ -81,6 +88,8 @@ def cmd_run(args: argparse.Namespace, cfg: dict) -> int:
     from verdict_eval.sut import StubRandom
 
     systems = _systems(args.systems, args.sie)
+    if args.approval_policy:
+        cfg = with_overrides(cfg, {"eval.approval_policy": args.approval_policy})
     seed = args.seed if args.seed is not None else cfg["eval"]["run_order_seed"]
     if seed is None:
         print(
@@ -204,6 +213,11 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--seed", type=int)
             p.add_argument("--results-dir")
             p.add_argument("--runs-dir")
+            p.add_argument(
+                "--approval-policy",
+                help="override eval.approval_policy for this run (recorded on every row;"
+                " e.g. a human-approval policy for the interactive demo)",
+            )
     rp = sub.add_parser("report")
     rp.add_argument("--results-dir")
     rp.add_argument("--allow-oracle", action="store_true")

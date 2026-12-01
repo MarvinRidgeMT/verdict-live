@@ -76,3 +76,36 @@ def test_fixture_run_then_report(tmp_path, capsys):
 def test_run_requires_a_seed(capsys):
     assert main(["run", "--fixtures", "--systems", "stub_random"]) == 2
     assert "run_order_seed" in capsys.readouterr().err
+
+
+def test_approval_policy_override_is_recorded(tmp_path):
+    from verdict_eval import _compat
+
+    res, runs = tmp_path / "results", tmp_path / "runs"
+    assert (
+        main(
+            [
+                "run",
+                "--fixtures",
+                "--systems",
+                "stub_random",
+                "--split",
+                "train",
+                "--n",
+                "1",
+                "--variants",
+                "oom-cart-f1",
+                "--seed",
+                "4",
+                "--results-dir",
+                str(res),
+                "--runs-dir",
+                str(runs),
+                "--approval-policy",
+                "human",
+            ]
+        )
+        == 0
+    )
+    rows = _compat.read_jsonl(res / "raw" / "runs.jsonl")
+    assert [r["approval_policy"] for r in rows] == ["human"]
