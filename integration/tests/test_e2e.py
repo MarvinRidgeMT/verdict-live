@@ -99,7 +99,7 @@ def test_happy_path_every_step_passes_and_scorer_is_skipped(world: dict) -> None
         "status_after": "ok",
     }
     assert result.passed
-    assert result.facts["cause"] == "resource.memory_limit_too_low"
+    assert result.facts["cause"] == "memory_limit_too_low"
     assert result.facts["fixed"] is True and result.facts["verified"] is True
     assert result.facts["frontier_tokens"] == 0
     assert result.modes == {"evidence": "mock", "agent": "mock"}
@@ -255,3 +255,51 @@ def test_paths_under_the_working_directory_are_shown_relative(monkeypatch, tmp_p
     monkeypatch.chdir(tmp_path)
     assert short_path(tmp_path / "runs" / "run-x") == "runs/run-x"
     assert short_path(Path("/elsewhere/x")) == "/elsewhere/x"
+
+
+def test_agent_folder_is_runs_incident_id_and_runlog_carries_the_run_id(world: dict) -> None:
+    result = _run(world)
+    assert result.run_dir == world["root"] / "runs" / "inc-3f9a1c0b7e2d"
+    lines = [json.loads(x) for x in (result.run_dir / "runlog.jsonl").read_text().splitlines()]
+    assert {ln["run_id"] for ln in lines} == {result.run_id}
+
+
+def test_verify_contract_comes_from_the_variant_family(world: dict) -> None:
+    spec_dir = world["root"] / "faults" / "suite" / "train"
+    spec_dir.mkdir(parents=True)
+    (spec_dir / "oom-train-1.yaml").write_text("id: oom-train-1\nfamily: oom\n")
+    seen = world["root"] / "contract.txt"
+    world["cfg"]["components"]["verify_run"]["real"]["cmd"] = [
+        "{python}",
+        "-c",
+        "import shutil,sys; open(sys.argv[3],'w').write(sys.argv[1]); "
+        "shutil.copy(sys.argv[2], sys.argv[4])",
+        "{contract}",
+        str(FIXTURE / "verify.json"),
+        str(seen),
+        "{out}",
+    ]
+    _run(world)
+    assert seen.read_text() == "oom"
+
+
+def test_reverted_fix_fails_apply_with_outcome_and_failed_checks(world: dict, tmp_path: Path):
+    doc = json.loads((FIXTURE / "apply.json").read_text())
+    doc.update(
+        outcome="reverted",
+        verified=False,
+        reverted=True,
+        verify={**doc["verify"], "pass": False, "failed_checks": ["no_oom_kills"]},
+    )
+    bad = tmp_path / "apply-reverted.json"
+    bad.write_text(json.dumps(doc))
+    world["cfg"]["components"]["verify_apply"]["real"]["cmd"] = [
+        "{python}",
+        "-c",
+        "import shutil, sys; shutil.copy(sys.argv[1], sys.argv[2])",
+        str(bad),
+        "{out}",
+    ]
+    step = _step(_run(world), "apply")
+    assert step.status == "fail"
+    assert "reverted" in step.detail and "no_oom_kills" in step.detail

@@ -51,7 +51,7 @@ def collect(result: Any, cfg: dict[str, Any], root: Path) -> dict[str, Any]:
         "cause": cause_set[0]["cause"] if cause_set else None,
         "decision": verdict.get("decision"),
         "tier": verdict.get("tier"),
-        "fixed": bool(apply.get("applied") and (apply.get("verify") or {}).get("pass")),
+        "fixed": apply.get("outcome") == "verified",
         "commit": apply.get("commit"),
         "verified": verify.get("pass") is True,
         "verify_contract": verify.get("contract"),

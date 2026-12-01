@@ -27,9 +27,11 @@ def test_every_contract_has_a_valid_schema_and_its_example_passes(name: str) -> 
     assert violations(name, _example(name), f"{name}.json") == []
 
 
-def test_draft_schemas_live_outside_p0_contracts_dir() -> None:
-    for name in ("evidence", "apply"):
-        assert CONTRACTS[name].schema_path.parent == REPO / "integration" / "schemas"
+def test_contracts_dir_wins_over_drafts_when_both_exist() -> None:
+    for name, info in CONTRACTS.items():
+        official = REPO / "contracts" / f"{name}.schema.json"
+        expected = official if official.exists() else REPO / "integration/schemas" / official.name
+        assert info.schema_path == expected, name
 
 
 def test_violation_names_producer_consumer_artifact_and_field() -> None:

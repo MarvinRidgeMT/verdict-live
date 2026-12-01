@@ -3,7 +3,8 @@
     python -m integration.mocks.agent --incident I --evidence E --run-dir D \
         --approval-policy auto-approve-if-gate-passes [--manifests-root R] [--no-apply]
 
-The manifests root defaults to $VERDICT_MANIFESTS_ROOT, else platform/manifests.
+The manifests root: --manifests-root, $VERDICT_MANIFESTS_ROOT, the tree at the incident's
+cluster.manifests_head (the faulted state on P2's run branch), else platform/manifests.
 
 OOMKilled fact -> raise the container's memory limit by mock.memory_multiplier (2x),
 decision proceed, Tier 0, zero frontier tokens. Anything else, or no limit/manifest to
@@ -20,13 +21,21 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
 
-from integration.config import ComponentUnavailable, load_config, render, repo_path, resolve_mode
-from integration.mocks.manifests import double_memory_limit
-from verdict_common.ids import is_valid_id, new_id
+from integration.config import (
+    REPO_ROOT,
+    ComponentUnavailable,
+    load_config,
+    render,
+    repo_path,
+    resolve_mode,
+)
+from integration.mocks.manifests import double_memory_limit, manifests_at, run_id_for
+from verdict_common.ids import new_id
 from verdict_common.runlog import append_runlog, args_digest, utc_now_iso
 
 COMPONENT = "tier0.mock"
@@ -121,10 +130,9 @@ def plan(incident: dict, evidence: dict, cfg: dict, manifests_root: Path, policy
 def write_verdict(incident: dict, body: dict, cfg: dict, run_dir: Path) -> dict[str, Any]:
     t0 = time.perf_counter()
     playbook_id = new_id("ev")
-    run_id = run_dir.name if is_valid_id(run_dir.name) else new_id("run")
     append_runlog(
         run_dir / "runlog.jsonl",
-        run_id=run_id,
+        run_id=run_id_for(run_dir),
         incident_id=incident["incident_id"],
         component=COMPONENT,
         tier="0",
@@ -155,15 +163,23 @@ def write_verdict(incident: dict, body: dict, cfg: dict, run_dir: Path) -> dict[
     return verdict
 
 
-def call_apply(cfg: dict, run_dir: Path) -> int:
-    """Run verify apply-and-check on run_dir/verdict.json; returns its exit code (or 127)."""
+def call_apply(cfg: dict, incident: dict, run_dir: Path, patch: str) -> int:
+    """Write run_dir/fix.patch and run verify apply-and-check on it; returns its exit code."""
     try:
         _, template = resolve_mode(cfg, "verify_apply", "real")
     except ComponentUnavailable as exc:
         print(f"[tier0.mock] apply-and-check not run: {exc}", file=sys.stderr)
         return 127
+    patch_file = run_dir / "fix.patch"
+    patch_file.write_text(patch, encoding="utf-8")
     argv = render(
-        template, verdict=run_dir / "verdict.json", run_dir=run_dir, out=run_dir / "apply.json"
+        template,
+        patch=patch_file,
+        contract=cfg["mock"]["oom_verify_contract"],
+        incident_id=incident["incident_id"],
+        verdict=run_dir / "verdict.json",
+        run_dir=run_dir,
+        out=run_dir / "apply.json",
     )
     timeout = cfg["e2e"]["timeouts"]["apply"]
     try:
@@ -180,6 +196,18 @@ def call_apply(cfg: dict, run_dir: Path) -> int:
     return proc.returncode
 
 
+def manifests_root(explicit: Path | None, incident: dict, cfg: dict, scratch: Path) -> Path:
+    """--manifests-root, else $VERDICT_MANIFESTS_ROOT, else the manifests at the incident's
+    cluster.manifests_head (the faulted state), else platform/manifests at HEAD."""
+    if explicit:
+        return explicit
+    if os.environ.get("VERDICT_MANIFESTS_ROOT"):
+        return Path(os.environ["VERDICT_MANIFESTS_ROOT"])
+    head = (incident.get("cluster") or {}).get("manifests_head")
+    exported = manifests_at(head, REPO_ROOT, scratch) if head else None
+    return exported or repo_path(cfg, "manifests_root")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m integration.mocks.agent")
     parser.add_argument("--incident", type=Path, required=True)
@@ -192,17 +220,15 @@ def main(argv: list[str] | None = None) -> int:
     cfg = load_config()
     incident = json.loads(args.incident.read_text(encoding="utf-8"))
     evidence = json.loads(args.evidence.read_text(encoding="utf-8"))
-    env_root = os.environ.get("VERDICT_MANIFESTS_ROOT")
-    manifests = args.manifests_root or (
-        Path(env_root) if env_root else repo_path(cfg, "manifests_root")
-    )
     args.run_dir.mkdir(parents=True, exist_ok=True)
-    body = plan(incident, evidence, cfg, manifests, args.approval_policy)
+    with tempfile.TemporaryDirectory(prefix="verdict-manifests-") as scratch:
+        manifests = manifests_root(args.manifests_root, incident, cfg, Path(scratch))
+        body = plan(incident, evidence, cfg, manifests, args.approval_policy)
     verdict = write_verdict(incident, body, cfg, args.run_dir)
     print(f"[tier0.mock] decision={verdict['decision']} {body['note']}")
     approved = (verdict["approval"] or {}).get("approved") is True
     if verdict["fix"] and approved and not args.no_apply:
-        code = call_apply(cfg, args.run_dir)
+        code = call_apply(cfg, incident, args.run_dir, verdict["fix"]["patch"])
         print(f"[tier0.mock] apply-and-check exit {code}")
     return 0
 

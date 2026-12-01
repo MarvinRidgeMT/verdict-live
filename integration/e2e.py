@@ -112,7 +112,7 @@ class _Pipeline:
             approval_policy=self.e2e["approval_policy"],
             started=utc_now_iso(),
         )
-        self.env = dict(os.environ)
+        self.env = {**os.environ, "VERDICT_RUN_ID": run_id}
         self.templates: dict[str, list[str]] = {}
         self.incident_path: Path | None = None
         self.incident: dict[str, Any] = {}
@@ -302,8 +302,12 @@ class _Pipeline:
         if problems:
             return StepResult("incident", label, FAIL, secs, _first(problems))
         self.incident_path = path
+        # The agent's folder is runs/<incident_id>/, the convention P3 verify and P5 eval use.
+        self.result.run_dir = repo_path(self.cfg, "runs_dir", self.root) / incident_id
         self.result.run_dir.mkdir(parents=True, exist_ok=True)
-        shutil.copy(path, self.result.run_dir / "incident.json")
+        copy = self.result.run_dir / "incident.json"
+        if not copy.exists() or not copy.samefile(path):
+            shutil.copy(path, copy)
         return StepResult(
             "incident", label, OK, secs, f"{incident_id} ({len(self.incident['alerts'])} alerts)"
         )
@@ -400,40 +404,58 @@ class _Pipeline:
                 )
             step = StepResult("apply", self.label("verify_apply"), OK, 0.0, "", None)
         else:
+            patch = rd / "fix.patch"
+            patch.write_text(verdict["fix"]["patch"], encoding="utf-8")
             step = self.run_comp(
-                "apply", "verify_apply", "apply", verdict=rd / "verdict.json", run_dir=rd, out=out
+                "apply",
+                "verify_apply",
+                "apply",
+                verdict=rd / "verdict.json",
+                run_dir=rd,
+                out=out,
+                patch=patch,
+                contract=self.contract(),
+                incident_id=self.incident["incident_id"],
             )
             if step.status != OK:
                 return step
         return self._check_apply(step, out)
 
+    def contract(self) -> str:
+        """Verify contract for this variant: spec verify_contract, else its family (P3 names
+        contracts by family), else the configured default."""
+        spec = self.spec
+        return (
+            spec.get("verify_contract") or spec.get("family") or self.e2e["default_verify_contract"]
+        )
+
     def _check_apply(self, step: StepResult, out: Path) -> StepResult:
+        """P3's apply.json: outcome verified is the only success."""
         if not out.exists():
             return _failed(step, f"{step.component} wrote no {out}")
         doc = json.loads(out.read_text())
         problems = violations("apply", doc, str(out))
         if problems:
             return _failed(step, _first(problems))
-        if not doc["applied"]:
-            return _failed(step, f"fix not applied: {doc['detail']}")
-        if not (doc["verify"] or {}).get("pass"):
+        if doc["outcome"] != "verified":
+            check = doc["verify"] or {}
+            why = check.get("failed_checks") or doc["refusals"] or doc["apply_errors"]
             return _failed(
                 step,
-                f"fix applied but its verify did not pass "
-                f"(reverted={doc['reverted']}): {doc['detail']}",
+                f"fix outcome {doc['outcome']} (contract {doc['contract']}, "
+                f"reverted={doc['reverted']}): {', '.join(why) or check.get('reason') or '?'}",
             )
-        commit = (doc["commit"] or "")[:7]
         return StepResult(
             "apply",
             step.component,
             OK,
             step.seconds,
-            f"commit {commit}, {doc['verify']['contract']} passed",
+            f"commit {(doc['commit'] or '')[:7]}, {doc['contract']} verified",
             step.log,
         )
 
     def verify(self) -> StepResult:
-        contract = self.spec.get("verify_contract") or self.e2e["default_verify_contract"]
+        contract = self.contract()
         out = self.result.run_dir / "verify.json"
         step = self.run_comp(
             "verify",

@@ -3,8 +3,8 @@
     violations("verdict", doc, "runs/run-x/verdict.json")
     -> ["agent (Sid) -> verify/eval (Anish): runs/run-x/verdict.json field 'tier': ..."]
 
-Schemas come from contracts/ (P0) and, for the two contracts not drafted there yet
-(evidence, apply), from integration/schemas/.
+Schemas come from contracts/ (P0) when present, else from integration/schemas/: a draft
+evidence schema, and a verbatim copy of P3's apply schema until anish/verify merges.
 """
 
 from __future__ import annotations
@@ -30,25 +30,23 @@ class ContractInfo:
     consumer: str
 
 
+def schema_path(name: str) -> Path:
+    """contracts/<name>.schema.json when P0 has it, else the draft in integration/schemas/."""
+    official = P0_CONTRACTS / f"{name}.schema.json"
+    return official if official.exists() else DRAFTS / official.name
+
+
+_ROLES = {
+    "incident": ("incident builder (Anish, P4)", "evidence (Abhinav), agent (Sid)"),
+    "evidence": ("evidence (Abhinav)", "agent (Sid)"),
+    "verdict": ("agent (Sid)", "verify/eval (Anish)"),
+    "apply": ("verify apply-and-check (Anish, P3)", "agent (Sid), eval (Anish, P5)"),
+    "verify": ("verify (Anish, P3)", "gate/undo/eval (Anish)"),
+    "runlog": ("run-log writer", "eval (Anish, P5)"),
+}
 CONTRACTS: dict[str, ContractInfo] = {
-    "incident": ContractInfo(
-        P0_CONTRACTS / "incident.schema.json",
-        "incident builder (Anish, P4)",
-        "evidence (Abhinav), agent (Sid)",
-    ),
-    "evidence": ContractInfo(DRAFTS / "evidence.schema.json", "evidence (Abhinav)", "agent (Sid)"),
-    "verdict": ContractInfo(
-        P0_CONTRACTS / "verdict.schema.json", "agent (Sid)", "verify/eval (Anish)"
-    ),
-    "apply": ContractInfo(
-        DRAFTS / "apply.schema.json", "verify apply-and-check (Anish, P3)", "eval (Anish, P5)"
-    ),
-    "verify": ContractInfo(
-        P0_CONTRACTS / "verify.schema.json", "verify (Anish, P3)", "gate/undo/eval (Anish)"
-    ),
-    "runlog": ContractInfo(
-        P0_CONTRACTS / "runlog.schema.json", "run-log writer", "eval (Anish, P5)"
-    ),
+    name: ContractInfo(schema_path(name), producer, consumer)
+    for name, (producer, consumer) in _ROLES.items()
 }
 
 

@@ -22,7 +22,8 @@ import time
 from pathlib import Path
 from typing import Any
 
-from verdict_common.ids import is_valid_id, new_id
+from integration.mocks.manifests import run_id_for
+from verdict_common.ids import new_id
 from verdict_common.runlog import append_runlog, args_digest, utc_now_iso
 
 COMPONENT = "sie.mock"
@@ -157,9 +158,7 @@ def log_facts(incident: dict[str, Any], logs_dir: Path, mode: str) -> list[dict[
 
 
 def _run_id(run_dir: Path, explicit: str | None) -> str:
-    if explicit:
-        return explicit
-    return run_dir.name if is_valid_id(run_dir.name) else new_id("run")
+    return explicit or run_id_for(run_dir)
 
 
 def build_evidence(incident_path: Path, run_dir: Path, logs: str, run_id: str | None) -> dict:

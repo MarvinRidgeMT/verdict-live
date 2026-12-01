@@ -21,11 +21,11 @@ paths:
   fixtures: docs/examples/oom-train
 
 e2e:
-  default_fault: oom-train-1          # CONFIRM (P2): an OOM train variant id
+  default_fault: oom-cart-fast        # P2 train variant (faults/suite/train/oom-cart-fast.yaml)
   approval_policy: auto-approve-if-gate-passes
   incident_grace_s: 120               # wait = variant time_to_alert_s + this
   default_time_to_alert_s: 180        # used when the variant spec has none (P5 config: oom 180)
-  default_verify_contract: pod_stable_and_slo
+  default_verify_contract: oom        # used when the variant spec has no family (P3 contracts are per family)
   verify_window_s: 120
   verify_timeout_s: 420
   # Per-step timeouts (seconds). A step that overruns is killed and reported as failed.
@@ -42,7 +42,8 @@ e2e:
     clear: 180
 
 mock:
-  oom_cause_label: resource.memory_limit_too_low   # CONFIRM (P2): must exist in faults/causes.yaml
+  oom_cause_label: memory_limit_too_low   # faults/causes.yaml (P2)
+  oom_verify_contract: oom                # verify/contracts.yaml (P3)
   coverage_level: 0.9
   memory_multiplier: 2
 
@@ -62,11 +63,11 @@ components:
   inject:
     owner: Anish, P2
     label: faults inject
-    real: {module: faults, cmd: ["{python}", -m, faults, inject, "{fault}", --run-id, "{run_id}"]}  # CONFIRM (P2)
+    real: {module: faults, cmd: ["{python}", -m, faults, inject, "{fault}", --run-id, "{run_id}"]}  # anish/faults
   clear:
     owner: Anish, P2
     label: faults clear
-    real: {module: faults, cmd: ["{python}", -m, faults, clear, --run-id, "{run_id}"]}  # CONFIRM (P2)
+    real: {module: faults, cmd: ["{python}", -m, faults, clear, "{run_id}"]}   # anish/faults
   evidence:
     owner: Abhinav
     label: evidence
@@ -94,21 +95,26 @@ components:
     owner: Anish, P3
     label: verify apply-and-check
     override_env: VERDICT_VERIFY_APPLY_CMD
-    # CONFIRM (P3): commit the patch, sync, run the family's checks, revert on fail; writes {out}
-    real: {module: verify, cmd: ["{python}", -m, verify, apply-and-check, --verdict, "{verdict}",
-                                 --run-dir, "{run_dir}", --out, "{out}"]}
+    # anish/verify: validates the patch, commits it on the run branch, applies it as the
+    # patcher, verifies {contract}, reverts on failure; writes runs/{incident_id}/apply.json.
+    # Placeholders available: {patch} {contract} {incident_id} {verdict} {run_dir} {out}.
+    real: {module: verify, cmd: ["{python}", -m, verify, apply-and-check, --contract, "{contract}",
+                                 --incident, "{incident_id}", --patch, "{patch}"]}
   verify_run:
     owner: Anish, P3
     label: verify run
     real: {module: verify, cmd: ["{python}", -m, verify, run, --contract, "{contract}",
-                                 --incident-id, "{incident_id}", --window-s, "{window_s}",
-                                 --timeout-s, "{timeout_s}", --out, "{out}"]}       # CONFIRM (P3)
+                                 --incident, "{incident_id}", --window, "{window_s}",
+                                 --timeout, "{timeout_s}", --out, "{out}"]}       # anish/verify
   score:
     owner: Anish, P5
     label: scorer
     optional: true                    # "if available": missing scorer is a skip, not a failure
-    real: {module: verdict_eval.score, cmd: ["{python}", -m, verdict_eval.score, --run-dir, "{run_dir}",
-                                             --variant, "{fault}", --out, "{out}"]}  # CONFIRM (P5)
+    # P5's score_run() needs poller/audit inputs; a per-run CLI is requested in
+    # docs/platform/requests.md. Until it exists this step is skipped.
+    real: {module: verdict_eval.e2e_score, cmd: ["{python}", -m, verdict_eval.e2e_score,
+                                                 --run-dir, "{run_dir}", --variant, "{fault}",
+                                                 --out, "{out}"]}
 
 # Daily team gates from the plan (Part E). `check` is what proves the gate.
 gates:

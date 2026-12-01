@@ -176,11 +176,17 @@ def test_mock_agent_asks_a_human_for_anything_but_oom(incident_dir: Path, tmp_pa
 def test_mock_agent_calls_verify_apply_and_check(incident_dir: Path, tmp_path: Path) -> None:
     run_dir = tmp_path / "run"
     _evidence(incident_dir, run_dir)
-    fake = f"{sys.executable} -c \"import sys; open(sys.argv[1], 'w').write('{{}}')\" {{out}}"
+    fake = (
+        f"{sys.executable} -c \"import sys; open(sys.argv[1], 'w').write(' '.join(sys.argv[2:]))\""
+        " {out} {contract} {incident_id} {patch}"
+    )
     env = {**__import__("os").environ, "VERDICT_VERIFY_APPLY_CMD": fake}
     proc = _agent(incident_dir / "incident.json", run_dir, env=env)
     assert proc.returncode == 0, proc.stderr
-    assert (run_dir / "apply.json").read_text() == "{}"
+    contract, incident_id, patch = (run_dir / "apply.json").read_text().split()
+    assert (contract, incident_id) == ("oom", "inc-3f9a1c0b7e2d")
+    assert Path(patch) == run_dir / "fix.patch"
+    assert "+            memory: 192Mi" in Path(patch).read_text()
 
 
 def test_mock_agent_reports_missing_verify_without_failing(incident_dir: Path, tmp_path: Path):
@@ -212,3 +218,44 @@ def test_mock_agent_reads_manifests_root_from_env(incident_dir: Path, tmp_path: 
     )
     assert proc.returncode == 0, proc.stderr
     assert json.loads((run_dir / "verdict.json").read_text())["decision"] == "proceed"
+
+
+def _git(repo: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+def test_manifests_at_exports_the_tree_of_a_commit(tmp_path: Path) -> None:
+    from integration.mocks.manifests import manifests_at
+
+    repo = tmp_path / "repo"
+    target = repo / "platform" / "manifests" / "boutique" / "cartservice.yaml"
+    target.parent.mkdir(parents=True)
+    target.write_text((FIXTURE / "manifests/boutique/cartservice.yaml").read_text())
+    _git(repo, "init", "-q")
+    _git(repo, "add", "-A")
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "faulted")
+    sha = _git(repo, "rev-parse", "HEAD")
+    target.write_text("changed after the incident\n")
+    root = manifests_at(sha, repo, tmp_path / "export")
+    assert root is not None
+    assert "memory: 96Mi" in (root / "boutique" / "cartservice.yaml").read_text()
+    assert manifests_at("0" * 40, repo, tmp_path / "export2") is None
+
+
+def test_mock_evidence_takes_run_id_from_env(incident_dir: Path, tmp_path: Path) -> None:
+    run_dir = tmp_path / "inc-3f9a1c0b7e2d"
+    env = {**__import__("os").environ, "VERDICT_RUN_ID": "run-aaaaaaaaaaaa"}
+    proc = _run(
+        "integration.mocks.evidence",
+        "--incident",
+        str(incident_dir / "incident.json"),
+        "--run-dir",
+        str(run_dir),
+        "--logs",
+        "files",
+        env=env,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert {ln["run_id"] for ln in read_runlog(run_dir / "runlog.jsonl")} == {"run-aaaaaaaaaaaa"}

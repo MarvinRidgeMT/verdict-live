@@ -7,7 +7,11 @@ is minimal and `git apply` takes it against the real file.
 from __future__ import annotations
 
 import difflib
+import io
+import os
 import re
+import subprocess
+import tarfile
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
@@ -123,3 +127,42 @@ def double_memory_limit(
         diff = difflib.unified_diff(before, after, fromfile=f"a/{label}", tofile=f"b/{label}")
         return PatchResult(patch="".join(diff), file=rel, old=old, new=new)
     return None
+
+
+def manifests_at(commit: str, repo: Path, dest: Path) -> Path | None:
+    """Export platform/manifests as of `commit` into dest; None if the commit is unknown.
+
+    During an incident the faulted manifests live on P2's run branch, not at the
+    checkout's HEAD; the incident records that commit as cluster.manifests_head.
+    """
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(repo), "archive", "--format=tar", commit, PATCH_PREFIX],
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if proc.returncode != 0:
+        return None
+    dest.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(fileobj=io.BytesIO(proc.stdout)) as tar:
+        tar.extractall(dest, filter="data")
+    root = dest / PATCH_PREFIX
+    return root if root.exists() else None
+
+
+def run_id_for(run_dir: Path) -> str:
+    """Run id for run-log lines: $VERDICT_RUN_ID (set by make e2e), else the folder name if it
+    is a run id, else a new one."""
+    from verdict_common.ids import is_valid_id, new_id
+
+    env = os.environ.get("VERDICT_RUN_ID")
+    if env and is_valid_id(env):
+        return env
+    return (
+        run_dir.name
+        if run_dir.name.startswith("run-") and is_valid_id(run_dir.name)
+        else new_id("run")
+    )
