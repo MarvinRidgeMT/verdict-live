@@ -9,8 +9,10 @@ RUN_STATUSES = ("ok", "timeout", "sut_crash", "infra_error", "no_incident", "har
 # Excluded from scores, reported separately. PREREG. infra_error and no_incident happen before
 # the system under test starts; harness_error is a bug in our own code after it ran.
 EXCLUDED_STATUSES = ("infra_error", "no_incident", "harness_error")
-# Re-run (at most eval.infra_error_reruns times): only failures before the system ran.
+# Re-run (at most eval.infra_error_reruns times): only failures before the system ran, plus
+# usage/rate limits hit while it ran (their own cap: model_route.usage_limit.max_reruns).
 RERUNNABLE = ("infra_error",)
+USAGE_LIMIT = "usage_limit"  # infra_reason of a run stopped by a plan usage or rate limit
 
 
 @dataclass(frozen=True)
@@ -148,6 +150,11 @@ class SutResult:
     ended: float
     verdict: dict[str, Any] | None
     error: str | None = None
+    # Set when the run failed for a reason outside the system (a plan usage limit or rate
+    # limit, the MCP server down before the first model call): the run is an infra_error,
+    # never scored, and re-run later. retry_at is when the limit resets, if known (epoch s).
+    infra_reason: str | None = None
+    retry_at: float | None = None
 
     @property
     def crashed(self) -> bool:

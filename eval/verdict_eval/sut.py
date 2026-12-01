@@ -17,9 +17,18 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+from verdict_eval import _compat
+from verdict_eval.claude_route import (
+    API_CREDENTIAL_ENV,
+    ROUTE_ENV,
+    USAGE_LIMIT_EXIT,
+    reset_epoch_from,
+    selected_route,
+    usage_limit_in_runlog,
+)
 from verdict_eval.config import REPO_ROOT
 from verdict_eval.k8sstate import MISSING, diff_paths, flatten, template_annotations
-from verdict_eval.models import GroundTruth, SutResult
+from verdict_eval.models import USAGE_LIMIT, GroundTruth, SutResult
 from verdict_eval.platform import Platform
 
 ORACLE_ENV = "EVAL_ALLOW_ORACLE"
@@ -57,7 +66,11 @@ class Sut(Protocol):
 
 def sut_env(ctx: SutContext, kubeconfig_key: str) -> dict[str, str]:
     ev = ctx.cfg["eval"]
+    route = selected_route(ctx.cfg)
     env = {k: v for k, v in os.environ.items() if not k.startswith(SCRUBBED_ENV_PREFIXES)}
+    if route == "claude_code":
+        # Same billing for both systems: no API key reaches a system on the Max-plan route.
+        env = {k: v for k, v in env.items() if k not in API_CREDENTIAL_ENV}
     env.update(
         {
             "RUN_ID": ctx.run_id,
@@ -70,6 +83,7 @@ def sut_env(ctx: SutContext, kubeconfig_key: str) -> dict[str, str]:
             "VERDICT_BUDGET_USD": str(ev["sut_max_usd"]),
             "VERDICT_APPROVAL_POLICY": str(ev["approval_policy"]),
             "VERDICT_SIE": "on" if ctx.sie else "off",
+            ROUTE_ENV: route,
         }
     )
     return env
@@ -130,14 +144,29 @@ class VerdictSut:
                 # while we clean up or start the next run.
                 _kill_group(proc)
         verdict, err = _read_json(ctx.run_dir / "verdict.json")
+        limit = _usage_limit(ctx, proc.returncode)
         return SutResult(
             exit_code=proc.returncode,
             timed_out=timed_out,
             started=start,
             ended=ctx.platform.now(),
             verdict=verdict,
-            error=None if verdict or timed_out else err,
+            error=limit or (None if verdict or timed_out else err),
+            infra_reason=USAGE_LIMIT if limit else None,
+            retry_at=reset_epoch_from(limit) if limit else None,
         )
+
+
+def _usage_limit(ctx: SutContext, returncode: int | None) -> str | None:
+    """Verdict stopped on a usage or rate limit: exit code 75 or a USAGE_LIMIT: run-log line
+    (docs/eval/sut-contract.md). Such a run is an infra_error, re-run later, never scored."""
+    lines, _ = _compat.read_jsonl_tolerant(ctx.runlog_path)
+    marked = usage_limit_in_runlog(lines)
+    if marked:
+        return marked
+    if returncode == USAGE_LIMIT_EXIT:
+        return f"exit code {USAGE_LIMIT_EXIT} (usage limit)"
+    return None
 
 
 def _kill_group(proc: subprocess.Popen, grace_s: float = 10) -> None:

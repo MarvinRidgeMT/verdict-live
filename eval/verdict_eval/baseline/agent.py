@@ -1,8 +1,11 @@
-"""The baseline: plain Claude + kubectl in a manual tool-use loop (Part D).
+"""The baseline: plain Claude + kubectl (Part D).
 
 Same model, max_tokens, effort, turn cap, wall clock and token cap as Verdict's Tier 1 (all
-from `models.tier1` in config.yaml). Same input: the full incident.json as the first user
-message. Every model call and tool call writes a run-log line (tier `baseline`).
+from `models.tier1` in config.yaml), and the same model route (`model_route.route`):
+- `claude_code` (pre-registered): Claude Code headless on the Max plan, see `cc_agent.py`;
+- `api` (fallback): the Anthropic SDK in the manual tool-use loop below.
+Same input: the full incident.json as the first user message. Every model call and tool call
+writes a run-log line (tier `baseline`).
 """
 
 from __future__ import annotations
@@ -18,6 +21,7 @@ from typing import Any
 import yaml
 
 from verdict_eval import _compat
+from verdict_eval.claude_route import selected_route
 from verdict_eval.config import (
     REPO_ROOT,
     ConfigError,
@@ -159,10 +163,21 @@ def _labels_block(cfg: dict[str, Any], root: Path) -> tuple[str, list[str]]:
     return "\n".join(lines), labels
 
 
-def render_prompt(cfg: dict[str, Any], root: Path = REPO_ROOT) -> tuple[str, str]:
-    """Return (rendered system prompt, sha256). Only the two placeholders are replaced."""
+def _tools_block(raw: str, route: str) -> str:
+    start, end = f"<!-- TOOLS {route} START -->", f"<!-- TOOLS {route} END -->"
+    if start not in raw or end not in raw:
+        raise ConfigError(f"PROMPT.md has no tool section for route {route!r}")
+    return raw[raw.index(start) + len(start) : raw.index(end)].strip()
+
+
+def render_prompt(
+    cfg: dict[str, Any], root: Path = REPO_ROOT, route: str | None = None
+) -> tuple[str, str]:
+    """Return (rendered system prompt, sha256) for a model route (default: the configured
+    one). Only the three placeholders are replaced."""
     raw = PROMPT_FILE.read_text()
     body = raw[raw.index(START) + len(START) : raw.index(END)].strip()
+    tools = _tools_block(raw, route or selected_route(cfg))
     labels, _ = _labels_block(cfg, root)
     metrics_file = root / "docs" / "platform" / "metrics.md"
     metrics = (
@@ -170,7 +185,11 @@ def render_prompt(cfg: dict[str, Any], root: Path = REPO_ROOT) -> tuple[str, str
         if metrics_file.exists()
         else "(docs/platform/metrics.md not available; discover metrics with PromQL.)"
     )
-    text = body.replace("{{CAUSE_LABELS}}", labels).replace("{{METRICS_REFERENCE}}", metrics)
+    text = (
+        body.replace("{{TOOLS}}", tools)
+        .replace("{{CAUSE_LABELS}}", labels)
+        .replace("{{METRICS_REFERENCE}}", metrics)
+    )
     return text, hashlib.sha256(text.encode()).hexdigest()
 
 
@@ -273,7 +292,7 @@ def _log(
         ok=ok,
         result_summary=summary[:300],
         evidence_id=ev_id,
-        extra=extra,
+        extra={"route": "api", **extra},
     )
     return ev_id
 
@@ -431,7 +450,30 @@ def write_transcript(path: Path, outcome: BaselineOutcome, prompt_sha: str) -> N
 
 
 def run_baseline_sut(ctx: Any) -> Any:
-    """Adapter used by sut.BaselineSut: real client, real tools, files in the run folder."""
+    """Adapter used by sut.BaselineSut: the configured model route, files in the run folder."""
+    if selected_route(ctx.cfg) == "claude_code":
+        return _run_claude_code_sut(ctx)
+    return _run_api_sut(ctx)
+
+
+def _finish(ctx: Any, outcome: BaselineOutcome, sha: str) -> dict[str, Any] | None:
+    ctx.run_dir.mkdir(parents=True, exist_ok=True)
+    (ctx.run_dir / "transcript.json").write_text(json.dumps(outcome.transcript, indent=1))
+    write_transcript(ctx.run_dir / "transcript.md", outcome, sha)
+    if outcome.answer is None:
+        return None
+    answer = {**outcome.answer, "escalate": bool(outcome.answer.get("escalate", False))}
+    (ctx.run_dir / "answer.json").write_text(json.dumps(answer, indent=2))
+    return answer
+
+
+def _is_limit_error(exc: Exception) -> bool:
+    """An API rate limit (429) or overload (529) that outlasted the SDK's own retries."""
+    status = getattr(exc, "status_code", None)
+    return status in (429, 529) or type(exc).__name__ in ("RateLimitError", "OverloadedError")
+
+
+def _run_api_sut(ctx: Any) -> Any:
     import anthropic
 
     from verdict_eval.baseline.tools import (
@@ -439,13 +481,13 @@ def run_baseline_sut(ctx: Any) -> Any:
         KubectlRunner,
         observability_from_mcp_read,
     )
-    from verdict_eval.models import SutResult
+    from verdict_eval.models import USAGE_LIMIT, SutResult
 
     start = ctx.platform.now()
     read_tools = observability_from_mcp_read()
     kubeconfig = repo_path(ctx.cfg, ctx.cfg["systems"]["baseline"]["kubeconfig_key"], ctx.root)
     tools = BaselineTools(kubectl=KubectlRunner(str(kubeconfig)).run, **read_tools)
-    prompt, sha = render_prompt(ctx.cfg, ctx.root)
+    prompt, sha = render_prompt(ctx.cfg, ctx.root, "api")
     run = BaselineRun(
         cfg=ctx.cfg,
         client=anthropic.Anthropic(),
@@ -458,14 +500,21 @@ def run_baseline_sut(ctx: Any) -> Any:
         prompt_sha256=sha,
     )
     incident = json.loads(Path(ctx.incident_path).read_text())
-    outcome = run_baseline(incident, run)
-    ctx.run_dir.mkdir(parents=True, exist_ok=True)
-    (ctx.run_dir / "transcript.json").write_text(json.dumps(outcome.transcript, indent=1))
-    write_transcript(ctx.run_dir / "transcript.md", outcome, sha)
-    answer = None
-    if outcome.answer is not None:
-        answer = {**outcome.answer, "escalate": bool(outcome.answer.get("escalate", False))}
-        (ctx.run_dir / "answer.json").write_text(json.dumps(answer, indent=2))
+    try:
+        outcome = run_baseline(incident, run)
+    except Exception as exc:
+        if not _is_limit_error(exc):
+            raise
+        return SutResult(
+            exit_code=0,
+            timed_out=False,
+            started=start,
+            ended=ctx.platform.now(),
+            verdict=None,
+            error=f"{type(exc).__name__}: {exc}"[:300],
+            infra_reason=USAGE_LIMIT,
+        )
+    answer = _finish(ctx, outcome, sha)
     timed_out = outcome.stop_reason == "wall_cap"
     return SutResult(
         exit_code=0,
@@ -474,4 +523,59 @@ def run_baseline_sut(ctx: Any) -> Any:
         ended=ctx.platform.now(),
         verdict=answer,
         error=None if answer or timed_out else f"no answer: {outcome.stop_reason}",
+    )
+
+
+def _run_claude_code_sut(ctx: Any) -> Any:
+    from verdict_eval.baseline.cc_agent import init_summary, run_claude_code, unexpected_tools
+    from verdict_eval.models import USAGE_LIMIT, SutResult
+
+    start = ctx.platform.now()
+    prompt, sha = render_prompt(ctx.cfg, ctx.root, "claude_code")
+    labels = cause_labels(ctx.cfg, ctx.root)
+    out = run_claude_code(ctx, prompt, sha, labels)
+    state, failure = out["state"], out["failure"]
+    info = {**init_summary(state), "unexpected_tools": unexpected_tools(state)}
+    ctx.run_dir.mkdir(parents=True, exist_ok=True)
+    (ctx.run_dir / "claude_init.json").write_text(json.dumps(info, indent=2))
+    if info["apiKeySource"] not in (None, "none"):
+        raise ConfigError(
+            f"claude -p authenticated with {info['apiKeySource']!r}, not the Max plan; "
+            "stopping so no run is billed to an API key by accident"
+        )
+    if failure is not None and failure.kind == "auth":
+        raise ConfigError(f"claude -p is not signed in to the Max plan: {failure.message}")
+    result = state.result or {}
+    answer = result.get("structured_output") if isinstance(result, dict) else None
+    errs = validate_final_answer(answer, labels) if isinstance(answer, dict) else ["no answer"]
+    stop = out["stop"]
+    if stop == "eof":
+        if result.get("subtype") == "error_max_turns":
+            stop = "turn_cap"
+        else:
+            stop = "no_answer" if errs else "final_answer"
+    outcome = BaselineOutcome(
+        answer if not errs else None, stop, len(state.calls), state.usage, state.transcript
+    )
+    final = _finish(ctx, outcome, sha)
+    infra = None
+    if stop == "mcp_unavailable":
+        infra = "mcp_unavailable"
+    elif failure is not None and failure.kind == USAGE_LIMIT:
+        infra = USAGE_LIMIT
+    timed_out = stop == "wall_cap"
+    error = None
+    if infra:
+        error = failure.message if failure else "verdict-read MCP server not connected"
+    elif final is None and not timed_out:
+        error = f"no answer: {stop}"
+    return SutResult(
+        exit_code=0,
+        timed_out=timed_out,
+        started=start,
+        ended=ctx.platform.now(),
+        verdict=final,
+        error=error,
+        infra_reason=infra,
+        retry_at=failure.retry_at if failure else None,
     )

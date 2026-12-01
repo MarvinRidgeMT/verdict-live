@@ -50,8 +50,33 @@ systems:
     kubeconfig_key: baseline_kubeconfig
     service_accounts: [system:serviceaccount:boutique:baseline-patcher]
 
+# How frontier-model calls are made, the SAME for Verdict's Tier 1 and the baseline (see
+# docs/eval/sut-contract.md and claude_route.py). Costs are always reported as the API
+# list-price equivalent (tokens x `prices` below), whatever the route actually charged.
+model_route:
+  route: claude_code           # PREREG: `claude -p` on the Max plan. `api` = API key (fallback,
+                               # `run --model-route api`); a switch is logged in Deviations
+  claude_bin: claude
+  claude_code_version: 2.1.331 # version tested; each run records the version it used
+  oauth_token_env: CLAUDE_CODE_OAUTH_TOKEN   # from `claude setup-token`; env only, never a file
+  usage_limit:                 # a run stopped by a usage/rate limit is infra_error, never scored
+    backoff_s: [600, 1200, 2400, 3600]   # wait before going on (or until the reported reset)
+    max_wait_s: 18000          # never wait longer than one 5-hour window at a time
+    max_reruns: 6              # per planned run; separate from eval.infra_error_reruns
+  plan:                        # pre-flight only (`budget`, start of `run`)
+    name: max                  # CONFIRM: Max 5x or 20x (Anthropic publishes no token numbers)
+    window_h: 5                # rolling session window
+    # Capacity in API list-price-equivalent USD, measured (docs/eval/budget.md, "Calibrating").
+    # Null = unknown: the pre-flight then reports demand per window and per week only.
+    window_capacity_usd: null
+    weekly_capacity_usd: null
+    reserve_share: 0.2         # keep 20% of each limit for the team's other Claude use
+
 # Frontier model settings. The baseline reads the SAME block as Verdict's Tier 1, so the
 # two cannot drift apart. CONFIRM every value with Sid before pre-registration.
+# On the claude_code route: model -> --model, effort -> --effort, max_turns -> --max-turns,
+# max_tokens -> CLAUDE_CODE_MAX_OUTPUT_TOKENS; temperature must be null (not settable);
+# Claude Code always uses prompt caching; wall_s and token_cap are enforced by the caller.
 models:
   tier1:
     model: claude-opus-5-5     # CONFIRM: must equal Sid's Tier 1 model
@@ -64,8 +89,10 @@ models:
     token_cap: 600000          # total tokens (input incl. cache + output) per run
     refusal_fallback: false    # a fallback would change the model mid-run; keep both systems equal
 
-# USD per million tokens. Fill from Anthropic's pricing page; scoring and budgeting fail
-# loudly while any value used is null.
+# USD per million tokens (API list prices). Fill from Anthropic's pricing page; scoring and
+# budgeting fail loudly while any value used is null. On the claude_code route these give the
+# "API list-price equivalent" cost; any other model Claude Code reports in a run (side calls)
+# needs a row here too, or scoring stops.
 prices:
   claude-opus-5-5: {input: null, output: null, cache_write: null, cache_read: null}
 

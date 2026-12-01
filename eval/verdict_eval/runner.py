@@ -10,6 +10,7 @@ import json
 import random
 import signal
 import sys
+import time
 import traceback
 from collections.abc import Callable
 from dataclasses import asdict, replace
@@ -18,10 +19,12 @@ from typing import Any
 
 from verdict_eval import _compat
 from verdict_eval.budget import run_cost_usd
+from verdict_eval.claude_route import selected_route
 from verdict_eval.config import ConfigError
 from verdict_eval.models import (
     EXCLUDED_STATUSES,
     RERUNNABLE,
+    USAGE_LIMIT,
     PlannedRun,
     SutResult,
     Variant,
@@ -75,6 +78,8 @@ class Runner:
         log: Callable[[str], None] = print,
         max_usd: float | None = None,
         check_prices: bool = True,
+        wall_clock: Callable[[], float] = time.time,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.cfg = cfg
         self.platform = platform
@@ -86,6 +91,11 @@ class Runner:
         self.max_usd = float(max_usd if max_usd is not None else cfg["eval"]["max_usd"])
         self.check_prices = check_prices  # False only for dry runs, which spend nothing
         self._variants: dict[str, Variant] = {}
+        # Real time for usage-limit back-off (limits reset on the wall clock, not the
+        # platform's); injectable for tests.
+        self.wall_clock = wall_clock
+        self.sleep = sleep
+        self._limit_streak = 0
 
     # ------------------------------------------------------------------ plan / resume
     @property
@@ -101,6 +111,7 @@ class Runner:
     ) -> list[PlannedRun]:
         self._variants = {v.id: v for v in variants}
         params = {
+            "model_route": selected_route(self.cfg),
             "systems": sorted(systems),
             "n": n,
             "seed": seed,
@@ -143,7 +154,11 @@ class Runner:
         rows = attempts.get((pr.system, pr.variant_id, pr.repeat), [])
         if any(r["status"] not in RERUNNABLE for r in rows):
             return None
-        if len(rows) > int(self.cfg["eval"]["infra_error_reruns"]):
+        # Usage limits have their own cap: they say nothing about the cluster or the system.
+        limited = sum(r.get("infra_reason") == USAGE_LIMIT for r in rows)
+        if len(rows) - limited > int(self.cfg["eval"]["infra_error_reruns"]):
+            return None
+        if limited > int(self._limits()["max_reruns"]):
             return None
         latest = max((pr, *self._manifest_reruns(pr)), key=lambda x: x.attempt)
         if not rows and not (self.runs_dir / latest.run_id).exists():
@@ -199,14 +214,37 @@ class Runner:
         return max(run_cost_usd(self.cfg, system), mean_past)
 
     # ------------------------------------------------------------------ main loop
+    def _limits(self) -> dict[str, Any]:
+        return (self.cfg.get("model_route") or {}).get("usage_limit") or {
+            "backoff_s": [600, 1200, 2400, 3600],
+            "max_wait_s": 18000,
+            "max_reruns": 6,
+        }
+
+    def backoff_s(self, row: dict[str, Any]) -> float:
+        """How long to wait after a usage-limited run: until the reset time the CLI reported
+        (plus a minute), else the next step of the back-off schedule. Never longer than
+        max_wait_s (one 5-hour window by default)."""
+        lim = self._limits()
+        steps = [float(x) for x in lim["backoff_s"]]
+        wait = steps[min(self._limit_streak, len(steps) - 1)]
+        retry_at = row.get("retry_at")
+        if retry_at:
+            wait = max(60.0, float(retry_at) - self.wall_clock() + 60.0)
+        return min(wait, float(lim["max_wait_s"]))
+
     def run(self, plan: list[PlannedRun]) -> list[dict[str, Any]]:
-        """First attempts in plan order, then (second pass) re-runs of infra errors. Every
+        """First attempts in plan order, then later passes for re-runs: infra errors (at most
+        eval.infra_error_reruns each) and runs stopped by a usage limit (re-run after a
+        back-off, at most model_route.usage_limit.max_reruns each, never scored). Every
         attempt goes through the cost guard. ConfigError (e.g. a missing price) aborts."""
         if self.check_prices and any(pr.system in FRONTIER for pr in plan):
             for s in {pr.system for pr in plan} & FRONTIER:
                 run_cost_usd(self.cfg, s)  # fail loudly now if a price is missing
         done: list[dict[str, Any]] = []
-        for _pass in range(1 + int(self.cfg["eval"]["infra_error_reruns"])):
+        max_passes = 1 + int(self.cfg["eval"]["infra_error_reruns"])
+        max_passes += int(self._limits()["max_reruns"])
+        for _pass in range(max_passes):
             progressed = False
             for pr in plan:
                 todo = self._pending(pr, self._attempts())
@@ -215,22 +253,39 @@ class Runner:
                 spent, est = self.spent_usd(), self.next_cost_estimate(todo.system)
                 if spent + est > self.max_usd:
                     self.log(
-                        f"cost guard: spent ${spent:.2f} + next ~${est:.2f} would cross "
-                        f"MAX_USD=${self.max_usd:.2f}; stopping gracefully"
+                        f"cost guard: spent ${spent:.2f} + next ~${est:.2f} (API list-price "
+                        f"equivalent) would cross MAX_USD=${self.max_usd:.2f}; stopping gracefully"
                     )
                     return done
                 try:
                     row = self.run_one(todo)
+                    self._after_limit(row)
                 except KeyboardInterrupt:
                     self.log("interrupted: current run was cleaned up; re-run with --resume")
                     return done
                 done.append(row)
                 progressed = True
                 if len(done) % 10 == 0:
-                    self.log(f"[{len(done)} runs] frontier spend so far ${self.spent_usd():.2f}")
+                    self.log(
+                        f"[{len(done)} runs] frontier spend so far ${self.spent_usd():.2f} "
+                        "(API list-price equivalent)"
+                    )
             if not progressed:
                 break
         return done
+
+    def _after_limit(self, row: dict[str, Any]) -> None:
+        """Back off after a usage limit; the run itself is re-run in a later pass."""
+        if row.get("infra_reason") != USAGE_LIMIT:
+            self._limit_streak = 0
+            return
+        wait = self.backoff_s(row)
+        self._limit_streak += 1
+        self.log(
+            f"usage limit hit ({row.get('error') or 'no detail'}); not scored, will re-run "
+            f"later. Backing off {wait / 60:.0f} min"
+        )
+        self.sleep(wait)
 
     def run_one(self, pr: PlannedRun) -> dict[str, Any]:
         p, ev = self.platform, self.cfg["eval"]
@@ -240,6 +295,7 @@ class Runner:
         row: dict[str, Any] = {
             **asdict(pr),
             "approval_policy": ev["approval_policy"],
+            "model_route": selected_route(self.cfg),
             "sie": pr.system != "verdict_sie_off",
             "platform": p.name,
         }
@@ -335,10 +391,21 @@ class Runner:
         pre_all = p.capture_namespace()
         sut = self.sut_factory(pr.system)
         ctx = self._context(pr, sut, run_dir, incident_id, incident_path, gt, clean)
-        row["sut_started"] = True  # from here on the run is always scored (never re-run)
+        row["sut_started"] = True  # scored from here on, unless a usage limit stops it
         t_sut0 = p.now()
         result = self._run_sut(sut, ctx, run_dir)
         t_sut1 = p.now()
+        if result.infra_reason:
+            # A usage/rate limit or the MCP server down: not the system's doing. Excluded,
+            # re-run later; the tokens it used still count toward MAX_USD.
+            row.update(
+                status="infra_error",
+                infra_reason=result.infra_reason,
+                retry_at=result.retry_at,
+                error=result.error,
+                wall_time_s=t_sut1 - t_sut0,
+            )
+            return {}
         warnings: list[str] = []
         post = self._guard("capture after run", lambda: p.capture(targets), {}, warnings)
         post_all = self._guard("namespace capture after run", p.capture_namespace, None, warnings)
@@ -355,7 +422,7 @@ class Runner:
         row.update(status=status, error=result.error)
         audit = p.audit_events(t_sut0 - 1, t_sut1 + 5)  # unreadable audit log: harness_error
         runlog, problems = _compat.read_jsonl_tolerant(ctx.runlog_path)
-        warnings += problems
+        warnings += problems + route_warnings(runlog, selected_route(self.cfg))
         self._write_artifacts(run_dir, audit, verify, timeline)
         return score_run(
             ScoreInput(
@@ -422,8 +489,8 @@ class Runner:
         t0 = self.platform.now()
         try:
             return sut.run(ctx)
-        except PermissionError:
-            raise
+        except (PermissionError, ConfigError):
+            raise  # test-only stub misuse, or a route/auth/price problem: stop the eval
         except Exception as exc:  # a crashing system is scored as sut_crash, not infra_error
             (run_dir / "sut_error.txt").write_text(traceback.format_exc())
             return SutResult(
@@ -488,6 +555,22 @@ class Runner:
             return float(v.spec["time_to_alert_s"])
         t = self.cfg["timing"]["time_to_alert_s"]
         return float(t.get(pr.family, t["default"]))
+
+
+def route_warnings(runlog: list[dict[str, Any]], route: str) -> list[str]:
+    """Frontier calls must say which route they took (extra.route); a missing or different
+    route means the two systems may not have been run the same way."""
+    seen = {
+        str((line.get("extra") or {}).get("route"))
+        for line in runlog
+        if line.get("model") and str(line.get("component")) in ("tier1", "baseline")
+    }
+    bad = sorted(seen - {route})
+    return (
+        [f"model route mismatch: frontier calls logged route {bad}, eval route {route!r}"]
+        if bad
+        else []
+    )
 
 
 def _incident_namespaces(path: Path) -> list[str]:
