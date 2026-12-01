@@ -59,10 +59,13 @@ one `include` line in `Makefile`, `.gitignore` (`data/history-sim/`, `history-*.
 
 ## Blockers
 - **P1–P4 not merged** (expected 2026-12-03). Unblocked by: those PRs landing on `main`.
-- **Lock re-entrancy.** `cluster_lock()` is an flock on a fresh fd, so it's not re-entrant. The runner holds
-  it around each sample, so the P1–P4 functions called from `ClusterPlatform` must be the inner
-  ones that **don't** take the lock. Unblocked by: P1/P2 exposing unlocked functions, or P0
-  making `cluster_lock` re-entrant per process.
+- ~~**Lock re-entrancy.**~~ RESOLVED 2026-12-01 by PR #5 (merged to `main`): nested
+  `cluster_lock()` calls and child processes see `VERDICT_CLUSTER_LOCK_HELD` and don't re-lock.
+  An earlier version of this note said P1–P4 functions must not take the lock; that no longer
+  applies once `main` (with #5) is merged into this branch.
+- **Status re-checked 2026-12-01:** P1 #8, P3 #11, P4 #12 are open; P2 (`anish/faults`) has no PR
+  yet. Decision (Anish): wait for all four to merge rather than wire against open branches.
+  Re-verify: `git fetch && git ls-tree -r --name-only origin/main faults incident verify`.
 - **P4 must produce a schema-valid incident for a window with no alert.** The schema needs ≥ 1 alert,
   so use the always-firing `Watchdog` alert (severity `none`), as the simulator does. Unblocked by:
   P4 agreeing to that (or a schema change from P0).
