@@ -73,7 +73,16 @@ def test_fixture_run_then_report(tmp_path, capsys):
     assert "finished 0 runs" in capsys.readouterr().out
 
 
-def test_run_requires_a_seed(capsys):
+def test_run_requires_a_seed(capsys, monkeypatch):
+    import verdict_eval.__main__ as cli
+
+    real_load = cli.load_config
+
+    def load_without_seed(path=None):
+        cfg = real_load(path)
+        return {**cfg, "eval": {**cfg["eval"], "run_order_seed": None}}
+
+    monkeypatch.setattr(cli, "load_config", load_without_seed)
     assert main(["run", "--fixtures", "--systems", "stub_random"]) == 2
     assert "run_order_seed" in capsys.readouterr().err
 

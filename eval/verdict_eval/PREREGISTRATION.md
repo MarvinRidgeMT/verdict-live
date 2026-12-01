@@ -44,7 +44,7 @@ Every headline number comes from our own evidence: a fresh verify run, the backg
 | Held-out variants | all held-out variants in `faults/heldout.sha256` (P2's offline wave: 22; P2 minimum is 2 per family × 10 families = 20) |
 | Repeats N (headline) | **3** per (variant, system) (decided 2026-12-01; N=5 would take about 42 h, see `docs/eval/budget.md`) |
 | Repeats N (SIE ablation) | **2**, held-out variants, Verdict with SIE off only |
-| Run order | seeded shuffle of (variant, repeat) blocks; inside a block every system runs back to back in shuffled order. Seed `run_order_seed` = `[TBC]`, recorded in `results/raw/manifest.jsonl`. |
+| Run order | seeded shuffle of (variant, repeat) blocks; inside a block every system runs back to back in shuffled order. Seed `run_order_seed` = 20261207, recorded in `results/raw/manifest.jsonl`. |
 | Verify window / timeout | 60 s / 300 s |
 | Poller interval | 15 s |
 | Incident wait | variant time-to-alert + `incident_grace_s` = 60 s |

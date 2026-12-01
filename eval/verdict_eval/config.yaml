@@ -20,7 +20,7 @@ paths:
 eval:
   n_repeats: 3                 # PREREG (headline). Decided 2026-12-01, see docs/eval/budget.md
   n_repeats_ablation: 2        # PREREG (SIE ablation, held-out Verdict only)
-  run_order_seed: null         # PREREG: set once, recorded in the manifest
+  run_order_seed: 20261207     # PREREG (set 2026-12-01); recorded in the manifest
   approval_policy: auto-approve-if-gate-passes   # PREREG; recorded on every run
   sut_wall_s: 600              # PREREG: per-run wall clock for the system under test
   sut_grace_s: 20              # PREREG: same grace for both systems to write their answer
