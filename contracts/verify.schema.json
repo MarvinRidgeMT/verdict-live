@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://verdict-live.local/contracts/verify.schema.json",
+  "$comment": "DRAFT v0.1 — owner Anish; Sid finalizes with team",
+  "title": "Verify result",
+  "description": "Outcome of independent health checks after a fix (verify/ -> gate, undo, eval). pass=false triggers automatic revert.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "incident_id", "contract", "pass", "started", "ended", "checks"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "0.1" },
+    "incident_id": { "type": "string", "pattern": "^[a-z][a-z0-9]{1,7}-[0-9a-f]{12}$" },
+    "contract": {
+      "description": "Name of the verify contract applied, e.g. pod_stable_and_slo.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_.-]*$"
+    },
+    "pass": { "type": "boolean", "description": "True only if every check passed." },
+    "started": { "type": "string", "format": "date-time" },
+    "ended": { "type": "string", "format": "date-time" },
+    "checks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "pass", "observed", "threshold", "detail"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "pass": { "type": "boolean" },
+          "observed": { "type": ["number", "string", "boolean", "null"] },
+          "threshold": { "type": ["number", "string", "boolean", "null"] },
+          "detail": { "type": "string" }
+        }
+      }
+    }
+  }
+}
