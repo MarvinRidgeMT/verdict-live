@@ -82,9 +82,8 @@ def test_every_component_names_an_owner(cfg: dict) -> None:
 
 
 def test_package_without_dunder_main_is_not_runnable() -> None:
-    # faults/, verify/, incident/ exist on main as empty packages: `python -m faults` fails.
+    # An empty package (like faults/ on main before P2 merged) can't run with `python -m`.
     assert not module_available("email")
-    assert not module_available("faults")
 
 
 def test_render_leaves_non_placeholder_braces_alone() -> None:

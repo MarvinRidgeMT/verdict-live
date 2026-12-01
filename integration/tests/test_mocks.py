@@ -189,13 +189,15 @@ def test_mock_agent_calls_verify_apply_and_check(incident_dir: Path, tmp_path: P
     assert "+            memory: 192Mi" in Path(patch).read_text()
 
 
-def test_mock_agent_reports_missing_verify_without_failing(incident_dir: Path, tmp_path: Path):
+def test_mock_agent_reports_failed_apply_without_failing(incident_dir: Path, tmp_path: Path):
+    # Never let a unit test reach the real verify: it would commit and touch the cluster.
     run_dir = tmp_path / "run"
     _evidence(incident_dir, run_dir)
-    env = {k: v for k, v in __import__("os").environ.items() if k != "VERDICT_VERIFY_APPLY_CMD"}
+    fail = f"{sys.executable} -c 'raise SystemExit(5)' {{patch}}"
+    env = {**__import__("os").environ, "VERDICT_VERIFY_APPLY_CMD": fail}
     proc = _agent(incident_dir / "incident.json", run_dir, env=env)
     assert proc.returncode == 0
-    assert "apply-and-check not run" in proc.stderr
+    assert "apply-and-check exit 5" in proc.stdout
     assert (run_dir / "verdict.json").exists() and not (run_dir / "apply.json").exists()
 
 
