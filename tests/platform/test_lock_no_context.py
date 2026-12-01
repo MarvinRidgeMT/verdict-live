@@ -29,8 +29,10 @@ def _script(command: str) -> str:
 
 def _run(tmp_path: Path, command: str, **extra: str) -> subprocess.CompletedProcess:
     return subprocess.run(
-        ["bash", "-c", _script(command)], env=_env(tmp_path, **extra),
-        capture_output=True, text=True,
+        ["bash", "-c", _script(command)],
+        env=_env(tmp_path, **extra),
+        capture_output=True,
+        text=True,
     )
 
 
@@ -49,11 +51,15 @@ def test_marks_lock_as_held_for_nested_calls(tmp_path: Path) -> None:
 def test_lock_timeout_exits_75(tmp_path: Path) -> None:
     lock = tmp_path / "cluster.lock"
     holder = subprocess.Popen(
-        ["python3", "-c",
-         "import fcntl,os,sys,time; fd=os.open(sys.argv[1], os.O_RDWR|os.O_CREAT);"
-         " fcntl.flock(fd, fcntl.LOCK_EX); print('held', flush=True); time.sleep(30)",
-         str(lock)],
-        stdout=subprocess.PIPE, text=True,
+        [
+            "python3",
+            "-c",
+            "import fcntl,os,sys,time; fd=os.open(sys.argv[1], os.O_RDWR|os.O_CREAT);"
+            " fcntl.flock(fd, fcntl.LOCK_EX); print('held', flush=True); time.sleep(30)",
+            str(lock),
+        ],
+        stdout=subprocess.PIPE,
+        text=True,
     )
     try:
         assert holder.stdout.readline().strip() == "held"
@@ -78,7 +84,7 @@ def test_missing_command_exits_127(tmp_path: Path) -> None:
 def test_sigterm_to_lock_holder_reaches_the_command(tmp_path: Path) -> None:
     pidfile, marker = tmp_path / "holder.pid", tmp_path / "got-term"
     child = (
-        f"sh -c 'trap \"touch {marker}; exit 0\" TERM; echo $PPID > {pidfile}; "
+        f'sh -c \'trap "touch {marker}; exit 0" TERM; echo $PPID > {pidfile}; '
         "while :; do sleep 0.1; done'"
     )
     proc = subprocess.Popen(["bash", "-c", _script(child)], env=_env(tmp_path))

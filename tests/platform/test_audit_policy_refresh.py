@@ -35,8 +35,10 @@ def _refresh(tmp_path: Path, exec_rc: int) -> subprocess.CompletedProcess:
         "FAKE_EXEC_RC": str(exec_rc),
     }
     return subprocess.run(
-        [str(ROOT / "scripts" / "audit-policy-refresh.sh")], env=env,
-        capture_output=True, text=True,
+        [str(ROOT / "scripts" / "audit-policy-refresh.sh")],
+        env=env,
+        capture_output=True,
+        text=True,
     )
 
 
