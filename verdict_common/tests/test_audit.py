@@ -206,12 +206,12 @@ def test_document_checks(runs: Path) -> None:
 
 def test_all_document_names_checked(runs: Path) -> None:
     make_run(runs, "run-a")
-    for name in ("undo.json", "apply.json", "fixtest.json"):
+    for name in ("undo.json", "apply.json", "resync.json", "fixtest.json"):
         write_signed_json(runs / "run-a" / name, verify_doc())
     (runs / "run-a" / "snapshot.json").write_text("{}", encoding="utf-8")  # not signed by design
     report = run_audit()
     assert report.ok
-    assert report.checked_docs == 4
+    assert report.checked_docs == 5
 
 
 def test_run_filter(runs: Path) -> None:

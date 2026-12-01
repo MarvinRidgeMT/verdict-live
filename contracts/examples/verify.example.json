@@ -34,5 +34,10 @@
       "threshold": 800.0,
       "detail": "histogram_quantile(0.95) over 3m"
     }
-  ]
+  ],
+  "signature": {
+    "alg": "HMAC-SHA256",
+    "key_id": "3f1c9a7e52d04b86",
+    "value": "9b2f6c0d4e8a1f3b7c5d9e2a6b0c4d8e1f5a9b3c7d0e4f8a2b6c9d1e5f7a3b0c"
+  }
 }

@@ -13,6 +13,17 @@
     "started", "ended"
   ],
   "properties": {
+    "signature": {
+      "description": "Optional (ADD-06): HMAC-SHA256 by the platform over the canonical JSON of this document without `signature`. Consumers treat unsigned or bad documents as not verified (verdict_common.signing.verify_sig).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["alg", "key_id", "value"],
+      "properties": {
+        "alg": { "const": "HMAC-SHA256" },
+        "key_id": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+        "value": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
     "schema_version": { "type": "string", "const": "0.1" },
     "incident_id": { "type": "string", "pattern": "^inc-[0-9a-f]{12}$" },
     "contract": { "type": "string" },

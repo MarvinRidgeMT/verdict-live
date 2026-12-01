@@ -10,7 +10,8 @@ What `verify` checks under runs/ (or $VERDICT_RUNS_DIR):
   sealed number of lines and the sealed line's hash is the sealed final hash. This is what
   catches a cut-off tail, a whole log deleted, or a log rewritten and fully re-hashed;
 - runs/chain_index.jsonl itself: a chain, and every entry signed with the platform key;
-- every verify.json, undo.json, apply.json and fixtest.json: a valid platform signature.
+- every verify.json, undo.json, apply.json, resync.json and fixtest.json: a valid platform
+  signature.
 
 It prints `OK: ...` (exit 0), or one `FAIL <path>:<line>: <reason>` per bad file (the first
 bad line in it) and exits 1. A missing or unsafe key exits 2. See docs/platform/audit-chain.md.
@@ -42,7 +43,9 @@ from verdict_common.signing import (
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 INDEX_NAME = "chain_index.jsonl"
-SIGNED_DOCUMENTS = frozenset({"verify.json", "undo.json", "apply.json", "fixtest.json"})
+SIGNED_DOCUMENTS = frozenset(
+    {"verify.json", "undo.json", "apply.json", "resync.json", "fixtest.json"}
+)
 RUN_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 

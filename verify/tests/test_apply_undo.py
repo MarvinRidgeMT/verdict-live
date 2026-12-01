@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from verdict_common.cluster import lock_path
+from verdict_common.signing import verify_sig
 from verify import apply as apply_mod
 from verify import gitops, runner
 from verify import rollback as undo_mod
@@ -287,7 +288,9 @@ def test_rejected_patch_writes_apply_json_and_commits_nothing(repo, tmp_path, mo
     result = go(repo, patch, live)
     assert result.outcome == "rejected" and not result.applied
     assert gitops.head(repo) == head and live.calls == []
-    validate_against(json.loads(Path(result.path).read_text()), apply_mod.APPLY_SCHEMA)
+    doc = json.loads(Path(result.path).read_text())
+    validate_against(doc, apply_mod.APPLY_SCHEMA)
+    assert verify_sig(doc)  # ADD-06: signed by the platform
 
 
 def test_refuses_to_commit_outside_a_run_branch(repo, tmp_path, monkeypatch):
@@ -441,7 +444,9 @@ def test_undo_twice_creates_one_revert(repo):
     assert log.count("Revert ") == 1
     assert limits(live)["cpu"] == "200m"
     assert first.back_to_prefix_state and second.back_to_prefix_state
-    validate_against(json.loads(Path(second.path).read_text()), undo_mod.UNDO_SCHEMA)
+    doc = json.loads(Path(second.path).read_text())
+    validate_against(doc, undo_mod.UNDO_SCHEMA)
+    assert verify_sig(doc)  # ADD-06: signed by the platform
 
 
 def test_undo_does_not_require_baseline_health(repo, monkeypatch):
@@ -477,7 +482,9 @@ def test_resync_reapplies_git_head_over_drift_as_the_patcher(repo):
     assert limits(live)["memory"] == "64Mi"
     assert {c[:3] for c in live.calls} == {("apply", "patcher", CART)}
     assert result.applied == ("Deployment/boutique/cartservice",)
-    validate_against(json.loads(Path(result.path).read_text()), undo_mod.RESYNC_SCHEMA)
+    doc = json.loads(Path(result.path).read_text())
+    validate_against(doc, undo_mod.RESYNC_SCHEMA)
+    assert verify_sig(doc)  # ADD-06: signed by the platform
 
 
 # --- regression tests from code review ---------------------------------------------------
