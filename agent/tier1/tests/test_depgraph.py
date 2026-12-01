@@ -58,3 +58,18 @@ def test_service_of(graph, target, service):
 def test_prompt_lists_edges(graph):
     text = graph.to_prompt()
     assert "frontend -> " in text and "cartservice -> redis-cart" in text
+
+
+def test_pinned_graph_matches_known_good_manifests(graph):
+    pinned = DepGraph.load_pinned()
+    assert pinned.edges == graph.edges
+    assert pinned.configmap_owner == graph.configmap_owner
+
+
+def test_networkpolicy_with_odd_name_uses_live_selector(graph):
+    def lookup(kind, name):
+        return "currencyservice" if name == "deny-most" else None
+
+    assert graph.service_of("NetworkPolicy/boutique/deny-most", lookup) == "currencyservice"
+    assert graph.service_of("NetworkPolicy/boutique/other", lookup) is None
+    assert graph.service_of("NetworkPolicy/boutique/deny-most") is None

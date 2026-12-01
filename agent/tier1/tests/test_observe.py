@@ -13,7 +13,7 @@ AFTER = "2026-12-02T14:05:00Z"  # 300 s before NOW
 
 @pytest.fixture
 def cascade() -> RecordedTelemetry:
-    return RecordedTelemetry(FIXTURES / "cascade.json")
+    return RecordedTelemetry(FIXTURES / "t1-a.json")
 
 
 def obs(**raw):
@@ -134,36 +134,36 @@ def test_object_field_list_selector(cascade):
     assert check(bad, cascade).verdict == "false"
 
 
-def test_object_field_index_and_missing_path(cascade):
-    assert (
-        check(
-            obs(
-                kind="object_field_equals",
-                object_kind="NetworkPolicy",
-                name="productcatalogservice",
-                path="spec.ingress[0].ports[0].port",
-                value="3550",
-            ),
-            cascade,
-        ).verdict
-        == "true"
+def test_object_field_index(cascade):
+    r = check(
+        obs(
+            kind="object_field_equals",
+            object_kind="NetworkPolicy",
+            name="productcatalogservice",
+            path="spec.ingress[0].ports[0].port",
+            value="3550",
+        ),
+        cascade,
     )
-    assert (
-        check(
-            obs(
-                kind="object_field_equals",
-                object_kind="Deployment",
-                name="cartservice",
-                path="spec.nope.deeper",
-                value="1",
-            ),
-            cascade,
-        ).verdict
-        == "false"
-    )
+    assert r.verdict == "true"
 
 
-def test_object_missing_is_false_and_secret_is_unknown(cascade):
+@pytest.mark.parametrize(
+    ("path", "verdict"),
+    [("spec.paused", "false"), ("spec.nope.deeper", "unknown"), ("spec.replicas[0]", "unknown")],
+)
+def test_missing_path_is_false_only_under_an_existing_parent(cascade, path, verdict):
+    o = obs(
+        kind="object_field_equals",
+        object_kind="Deployment",
+        name="cartservice",
+        path=path,
+        value="1",
+    )
+    assert check(o, cascade).verdict == verdict
+
+
+def test_object_missing_and_secret_are_unknown(cascade):
     assert (
         check(
             obs(
@@ -175,7 +175,7 @@ def test_object_missing_is_false_and_secret_is_unknown(cascade):
             ),
             cascade,
         ).verdict
-        == "false"
+        == "unknown"
     )
     assert (
         check(
@@ -186,6 +186,16 @@ def test_object_missing_is_false_and_secret_is_unknown(cascade):
         ).verdict
         == "unknown"
     )
+
+
+def test_error_numerator_defaults_to_zero():
+    q = promql_for(obs(kind="error_rate_above", service="frontend", value=0.05, after=AFTER), NOW)
+    assert q.startswith("(sum(rate(") and "or vector(0))" in q
+
+
+def test_restart_regex_escapes_dots():
+    q = promql_for(obs(kind="restarts_rising", deployment="a.b"), NOW)
+    assert 'pod=~"a[.]b-' in q
 
 
 def test_log_pattern_unknown_without_template_index(cascade):

@@ -18,8 +18,9 @@ EVIDENCE_ID = re.compile(r"^ev[-_][0-9a-f]{4,}$")
 
 
 class EventLog(Protocol):
-    def event(self, component: str, *, tool: str | None, args: Any, ok: bool, summary: str,
-              **kw: Any) -> str: ...
+    def event(
+        self, component: str, *, tool: str | None, args: Any, ok: bool, summary: str, **kw: Any
+    ) -> str: ...
 
 
 @dataclass(frozen=True)
@@ -61,8 +62,9 @@ def _alert_texts(incident: dict[str, Any], services: frozenset[str]):
         if a.get("status") != "firing":
             continue
         summary = (a.get("annotations") or {}).get("summary", "")
-        yield f"alert {a.get('name')} firing since {a.get('starts_at')}: {summary}", alert_service(
-            a, services
+        yield (
+            f"alert {a.get('name')} firing since {a.get('starts_at')}: {summary}",
+            alert_service(a, services),
         )
 
 
@@ -99,7 +101,10 @@ def _event_texts(incident: dict[str, Any], services: frozenset[str]):
 def _commit_texts(incident: dict[str, Any], services: frozenset[str]):
     for c in incident.get("recent_commits", []):
         files = ", ".join(c.get("files", [])[:5])
-        yield f"commit {str(c.get('sha'))[:12]} at {c.get('ts')}: {c.get('message')} ({files})", None
+        yield (
+            f"commit {str(c.get('sha'))[:12]} at {c.get('ts')}: {c.get('message')} ({files})",
+            None,
+        )
 
 
 def facts_from_incident(
@@ -111,8 +116,13 @@ def facts_from_incident(
             if len(facts) >= MAX_FACTS:
                 return facts
             clipped = _clip(text)
-            ev = log.event("tier1.facts", tool=source.__name__.strip("_"), args={"text": clipped},
-                           ok=True, summary=clipped)
+            ev = log.event(
+                "tier1.facts",
+                tool=source.__name__.strip("_"),
+                args={"text": clipped},
+                ok=True,
+                summary=clipped,
+            )
             facts.append(EvidenceFact(ev, clipped, svc))
     return facts
 

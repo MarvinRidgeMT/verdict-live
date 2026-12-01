@@ -110,13 +110,15 @@ def _error_rate_query(service: str, w: int) -> str | None:
     else:
         sel = f'span_kind="SPAN_KIND_SERVER",service_name="{service}"'
     errors = sel + ',status_code="STATUS_CODE_ERROR"'
-    return f"{_calls(errors, w)} / {_calls(sel, w)}"
+    # No error series at all means zero errors; a zero denominator (no calls) gives NaN.
+    return f"({_calls(errors, w)} or vector(0)) / {_calls(sel, w)}"
 
 
 def promql_for(obs: Observation, now: datetime) -> str | None:
     """The PromQL that answers `obs`, or None when Prometheus can't (or the window is empty)."""
     if isinstance(obs, RestartsRising):
-        pods = f'namespace="{NAMESPACE}",pod=~"{obs.deployment}-[a-z0-9]+-[a-z0-9]+"'
+        name = obs.deployment.replace(".", "[.]")
+        pods = f'namespace="{NAMESPACE}",pod=~"{name}-[a-z0-9]+-[a-z0-9]+"'
         return (
             f"sum(increase(kube_pod_container_status_restarts_total{{{pods}}}"
             f"[{RESTART_WINDOW_S}s]))"
@@ -212,6 +214,15 @@ def get_path(obj: Any, path: str) -> Any:
     return node
 
 
+def _parent_exists(obj: Any, path: str) -> bool:
+    """True if everything but the last step of `path` resolves to a container."""
+    if path.endswith("]"):
+        parent = path[: path.rindex("[")]
+        return isinstance(get_path(obj, parent), list)
+    head, dot, _ = path.rpartition(".")
+    return isinstance(get_path(obj, head) if dot else obj, dict)
+
+
 def _as_text(value: Any) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
@@ -229,10 +240,12 @@ def _check_object(obs: ObjectFieldEquals, t: Telemetry) -> CheckResult:
     if found.status == "error":
         return CheckResult("unknown", "object lookup failed")
     if found.status == "not_found" or found.obj is None:
-        return CheckResult("false", "object not found")
+        return CheckResult("unknown", "object not found (name may be wrong)")
     value = get_path(found.obj, obs.path)
     if value is _MISSING:
-        return CheckResult("false", "path not present")
+        if _parent_exists(found.obj, obs.path):
+            return CheckResult("false", "field not set")
+        return CheckResult("unknown", "path does not exist on this object")
     actual = _as_text(value)
     verdict: Verdict = "true" if actual == obs.value.strip() else "false"
     return CheckResult(verdict, f"actual={actual[:80]}")
