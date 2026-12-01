@@ -12,6 +12,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
+from mcp_read.httpread import bounded_get
 from mcp_read.kube import HttpSession
 
 MAX_RANGE_MINUTES = 360  # 6h
@@ -92,9 +93,7 @@ class PromClient:
 
     def _call(self, path: str, params: dict[str, Any]) -> dict[str, Any]:
         params = {**params, "timeout": f"{int(self.timeout_s)}s"}
-        resp = self.http.get(
-            self.base_url.rstrip("/") + path, params=params, timeout=self.timeout_s
-        )
+        resp = bounded_get(self.http, self.base_url.rstrip("/") + path, params, self.timeout_s)
         try:
             body = resp.json()
         except Exception as exc:  # noqa: BLE001

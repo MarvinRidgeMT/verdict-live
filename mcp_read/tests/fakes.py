@@ -43,6 +43,18 @@ class FakeResponse:
     def text(self) -> str:
         return self.text_body if self.text_body is not None else json.dumps(self.body)
 
+    # streaming interface used by mcp_read.httpread.bounded_get
+    headers: dict[str, str] = field(default_factory=dict)
+    closed: bool = False
+
+    def iter_content(self, chunk_size: int):
+        data = self.text.encode()
+        for i in range(0, len(data), chunk_size):
+            yield data[i : i + chunk_size]
+
+    def close(self) -> None:
+        self.closed = True
+
 
 Route = FakeResponse | Callable[[dict[str, Any]], FakeResponse]
 
@@ -54,7 +66,9 @@ class FakeHttp:
     routes: dict[str, Route] = field(default_factory=dict)
     calls: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
 
-    def get(self, url: str, params: Any = None, timeout: float | None = None) -> FakeResponse:
+    def get(
+        self, url: str, params: Any = None, timeout: float | None = None, stream: bool = False
+    ) -> FakeResponse:
         path = urlparse(url).path
         params = dict(params or {})
         self.calls.append((path, params))

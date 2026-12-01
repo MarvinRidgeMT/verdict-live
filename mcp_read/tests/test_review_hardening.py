@@ -68,7 +68,7 @@ def test_log_and_show_list_odd_file_names_exactly(tmp_path):
 
 # -- self-check: rules review and refresh --------------------------------------------------------
 
-from test_tools import READER_RULES, FakeRunner  # noqa: E402
+from test_tools import READER_RULES, FakeRunner, call  # noqa: E402
 
 from mcp_read.selfcheck import UnsafeConfiguration, rule_problems, self_check  # noqa: E402
 
@@ -230,3 +230,70 @@ def test_raw_payload_copy_is_scrubbed(tmp_path):
     text = store.save_raw(tmp_path, "inc-0123456789ab", payload).read_text()
     assert "oom-cart-a" not in text and '"family"' not in text and "PodOOM" in text
     assert json.loads(text)["commonLabels"] == {"alertname": "PodOOM"}
+
+
+# -- bounded reads -------------------------------------------------------------------------------
+
+from fakes import FakeHttp, FakeResponse  # noqa: E402
+
+from mcp_read.httpread import ResponseTooLarge, bounded_get  # noqa: E402
+
+
+def test_bounded_get_refuses_declared_oversize_without_reading():
+    resp = FakeResponse(200, text_body="x" * 10, headers={"Content-Length": "999999999"})
+    http = FakeHttp({"/big": resp})
+    with pytest.raises(ResponseTooLarge, match="narrow the query"):
+        bounded_get(http, "https://k/big", None, 5, max_bytes=4096)
+    assert resp.closed
+
+
+def test_bounded_get_stops_reading_at_the_budget():
+    resp = FakeResponse(200, text_body="y" * 100_000)
+    with pytest.raises(ResponseTooLarge):
+        bounded_get(FakeHttp({"/big": resp}), "https://k/big", None, 5, max_bytes=4096)
+    assert resp.closed
+
+
+def test_clients_read_through_the_budget(backends, monkeypatch):
+    from mcp_read import tools as t
+
+    monkeypatch.setenv("VERDICT_READ_MAX_RESPONSE_BYTES", "2048")
+    out = call(backends, "list_pods", namespace="boutique")
+    assert "error: backend answer exceeds 2048 bytes" in out
+    monkeypatch.setenv("VERDICT_READ_MAX_RESPONSE_BYTES", str(8 * 1024 * 1024))
+    assert t.list_pods(backends, "boutique").startswith("4 pods")
+
+
+def test_git_output_is_bounded(git_repo, monkeypatch):
+    from mcp_read import gitread
+
+    monkeypatch.setattr(gitread, "GIT_MAX_BYTES", 64)
+    with pytest.raises(gitread.GitError, match="narrow"):
+        gitread.GitReader(git_repo.path).show(git_repo.shas["initial"])
+
+
+def test_git_runner_times_out(monkeypatch):
+    import os
+    import subprocess
+
+    from mcp_read import gitread
+
+    monkeypatch.setattr(gitread, "GIT_TIMEOUT_S", 0.3)
+    with pytest.raises(subprocess.TimeoutExpired):
+        gitread._run_bounded(["sleep", "5"], dict(os.environ))
+
+
+# -- run log: no evidence id without a recorded line ---------------------------------------------
+
+
+def test_tool_result_withheld_when_run_log_cannot_be_written(monkeypatch, isolated_runs):
+    from mcp_read import calllog
+    from mcp_read.server import EXPECTED_ERRORS
+
+    def broken(*a, **k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(calllog, "append_runlog", broken)
+    out = calllog.logged_call("list_pods", {}, "h", lambda: "SECRET RESULT", EXPECTED_ERRORS)
+    assert out.startswith("error: ") and "run log" in out
+    assert "SECRET RESULT" not in out and "evidence_id" not in out

@@ -11,6 +11,8 @@ import os
 import posixpath
 import re
 import subprocess
+import tempfile
+import threading
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -37,6 +39,7 @@ DENIED_PREFIXES = (
 )
 MANIFESTS_DIR = "platform/manifests"
 GIT_TIMEOUT_S = 15
+GIT_MAX_BYTES = 4 * 1024 * 1024
 _SHA_RE = re.compile(r"^[0-9a-fA-F]{4,40}$")
 WITHHELD = "[message withheld: this commit also touches restricted paths]"
 _REC, _FLD = "\x1e", "\x1f"
@@ -75,29 +78,60 @@ def _denied_prefix(norm: str) -> bool:
     return not _under(norm, ALLOWED_PREFIXES) or _under(norm.lower(), DENIED_PREFIXES)
 
 
+def _run_bounded(cmd: list[str], env: dict[str, str]) -> tuple[int, str, str]:
+    """Run git with a time limit and a stdout byte budget (a huge diff is refused, not read)."""
+    timed_out = threading.Event()
+    with tempfile.TemporaryFile() as err:
+        proc = subprocess.Popen(
+            cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err, env=env
+        )
+        stdout = proc.stdout
+        assert stdout is not None
+
+        def on_timeout() -> None:
+            timed_out.set()
+            proc.kill()
+
+        timer = threading.Timer(GIT_TIMEOUT_S, on_timeout)
+        timer.start()
+        out = bytearray()
+        try:
+            while chunk := stdout.read(65536):
+                out.extend(chunk)
+                if len(out) > GIT_MAX_BYTES:
+                    raise GitError(
+                        f"git output exceeds {GIT_MAX_BYTES} bytes; narrow the query (pass a path)"
+                    )
+            rc = proc.wait()
+        finally:
+            timer.cancel()
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait()
+            stdout.close()
+        if timed_out.is_set():
+            raise subprocess.TimeoutExpired(cmd, GIT_TIMEOUT_S)
+        err.seek(0)
+        return rc, out.decode("utf-8", errors="replace"), err.read(4096).decode(errors="replace")
+
+
 @dataclass
 class GitReader:
     repo_root: Path
     ref_override: str | None = None
 
-    def _git(self, *args: str, input_text: str | None = None, check: bool = True) -> str:
+    def _git(self, *args: str, check: bool = True) -> str:
         env = {
             **os.environ,
             "GIT_PAGER": "cat",
             "GIT_OPTIONAL_LOCKS": "0",
             "GIT_CONFIG_NOSYSTEM": "1",
         }
-        proc = subprocess.run(
-            ["git", "-C", str(self.repo_root), "-c", "core.quotepath=off", "--no-pager", *args],
-            capture_output=True,
-            text=True,
-            timeout=GIT_TIMEOUT_S,
-            input=input_text,
-            env=env,
-        )
-        if check and proc.returncode != 0:
-            raise GitError(proc.stderr.strip()[:300] or f"git {args[0]} failed")
-        return proc.stdout
+        cmd = ["git", "-C", str(self.repo_root), "-c", "core.quotepath=off", "--no-pager", *args]
+        rc, out, err = _run_bounded(cmd, env)
+        if check and rc != 0:
+            raise GitError(err.strip()[:300] or f"git {args[0]} failed")
+        return out
 
     # -- policy ------------------------------------------------------------------------------
     def ignored(self, paths: list[str]) -> set[str]:

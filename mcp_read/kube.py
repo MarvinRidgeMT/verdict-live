@@ -14,6 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol
 
+from mcp_read.httpread import bounded_get
 from mcp_read.timeutil import age, iso, parse_ts
 
 DEFAULT_TIMEOUT_S = 10.0
@@ -90,7 +91,9 @@ class KubeError(RuntimeError):
 class HttpSession(Protocol):
     """The subset of requests.Session we use (GET only). Tests pass a fake."""
 
-    def get(self, url: str, params: Any = None, timeout: float | None = None) -> Any: ...
+    def get(
+        self, url: str, params: Any = None, timeout: float | None = None, stream: bool = False
+    ) -> Any: ...
 
 
 def canonical_kind(kind: str) -> str:
@@ -130,11 +133,9 @@ class KubeReader:
     timeout_s: float = DEFAULT_TIMEOUT_S
 
     def _get(self, path: str, params: dict[str, Any] | None) -> Any:
-        resp = self.http.get(
-            self.base_url.rstrip("/") + path, params=params, timeout=self.timeout_s
-        )
+        resp = bounded_get(self.http, self.base_url.rstrip("/") + path, params, self.timeout_s)
         if resp.status_code >= 400:
-            message = resp.text[:300] if hasattr(resp, "text") else ""
+            message = resp.text[:300]
             try:
                 message = resp.json().get("message", message)
             except Exception:  # noqa: BLE001 - non-JSON error body

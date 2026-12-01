@@ -334,9 +334,13 @@ def test_no_write_calls_in_source():
     assert offenders == []
 
 
-def test_kube_reader_session_only_used_with_get():
-    src = (REPO / "mcp_read" / "kube.py").read_text()
-    assert re.findall(r"self\.http\.(\w+)\(", src) == ["get"]
+def test_http_sessions_only_used_with_get():
+    """Every backend client reads through httpread.bounded_get, whose one call is http.get."""
+    calls = {
+        name: re.findall(r"\bhttp\.(\w+)\(", (REPO / "mcp_read" / name).read_text())
+        for name in ("kube.py", "prom.py", "jaeger.py", "httpread.py")
+    }
+    assert calls == {"kube.py": [], "prom.py": [], "jaeger.py": [], "httpread.py": ["get"]}
 
 
 class NamespacedRunner:
