@@ -18,7 +18,7 @@ case "${1:-}" in
   staged)
     exec "${GITLEAKS[@]}" --pre-commit --staged --verbose "$ROOT" ;;
   history)
-    exec "${GITLEAKS[@]}" --log-opts="${2:-HEAD}" "$ROOT" ;;
+    exec "${GITLEAKS[@]}" --verbose --log-opts="${2:-HEAD}" "$ROOT" ;;
   *)
     echo "usage: $0 staged | history [REV]" >&2
     exit 2 ;;

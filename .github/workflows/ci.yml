@@ -1,6 +1,7 @@
 # Fast CI: every push and PR, target < 5 minutes. Each step calls scripts/ci/run.sh, the same
 # script `make ci` runs, and skips with a notice when the code it checks doesn't exist yet.
 # Required status check for main: "fast-ci". See docs/platform/ci.md.
+# Check steps all run even if an earlier one fails, so one run shows every problem.
 name: ci
 
 on:
@@ -38,6 +39,7 @@ jobs:
           cache-dependency-glob: uv.lock
 
       - name: Install dependencies (uv.lock must be current)
+        id: deps
         run: uv sync --locked
 
       - name: Cache pinned CI tools (gitleaks, kustomize, kubeconform)
@@ -47,22 +49,29 @@ jobs:
           key: ci-tools-${{ runner.os }}-${{ hashFiles('scripts/ci/tools.sh') }}
 
       - name: Lint (ruff check, ruff format --check)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: scripts/ci/run.sh lint
 
       - name: Tests (pytest, no live tests)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: scripts/ci/run.sh test
 
       - name: Contracts (examples, samples/, fixtures/)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: scripts/ci/run.sh contracts
 
       - name: Faults (validate + leak test)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: scripts/ci/run.sh faults
 
       - name: Manifests (kustomize build | kubeconform -strict)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: scripts/ci/run.sh manifests
 
       - name: Guards (held-out, hash copies, secret paths, ground-truth paths, large files)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: scripts/ci/run.sh guards
 
       - name: Secrets (gitleaks, full history)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: scripts/ci/run.sh secrets

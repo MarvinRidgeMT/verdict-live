@@ -34,7 +34,7 @@ While the repo is private, the badge only renders for people signed in with acce
 
 Every fast-CI step calls `scripts/ci/run.sh <step>`, the same script `make ci` runs, so local and CI results match. A step whose code doesn't exist yet prints a notice and passes (for example `SKIP manifests: no platform/manifests/kustomization.yaml yet (P1)`), so nobody fixes CI for code that isn't there. The workflow job is called **fast-ci**; that's the required status check for `main`.
 
-Typical fast-CI time: about 1 minute on `ubuntu-latest` (2 vCPU / 8 GB while the repo is private), well under the 5-minute target. `make ci` locally takes about 6 s after the first run.
+Typical fast-CI time: about 20 seconds of job time on `ubuntu-latest` (2 vCPU / 8 GB while the repo is private; first run measured at 19 s), well under the 5-minute target. `make ci` locally takes about 6 s after the first run. Every check step runs even if an earlier one failed, so one run shows every problem.
 
 Pinned tools (gitleaks 8.30.1, kubeconform 0.8.0, kustomize 5.8.3) are downloaded by `scripts/ci/tools.sh` into `.tools/bin` (git-ignored). Each download is checked against the sha256 committed in that script, and the install refuses on a mismatch.
 
