@@ -207,7 +207,12 @@ class Snapshot:
         db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, check_same_thread=False)
         db.row_factory = sqlite3.Row
         meta = dict(db.execute("SELECT key, value FROM meta").fetchall())
+        # The application namespace: where most application logs come from (pods alone would
+        # pick kube-system, which runs more pods than the demo app in these snapshots).
         ns = db.execute(
+            "SELECT namespace, count(*) AS n FROM logs WHERE namespace != '' "
+            "GROUP BY namespace ORDER BY n DESC LIMIT 1"
+        ).fetchone() or db.execute(
             "SELECT namespace, count(*) AS n FROM objects WHERE kind = 'Pod' "
             "GROUP BY namespace ORDER BY n DESC LIMIT 1"
         ).fetchone()

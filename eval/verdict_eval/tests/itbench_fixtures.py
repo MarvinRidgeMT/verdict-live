@@ -67,28 +67,31 @@ def _alert(name: str, service: str, active: str) -> dict:
     }
 
 
-OBJECTS = [
-    ("2026-03-12 21:31:00.000000001", _pod(CART_POD, "cart-7d4b9c", None, 0)),
-    ("2026-03-12 21:39:00.000000001", _pod(CART_POD, "cart-7d4b9c", "CrashLoopBackOff", 4)),
-    ("2026-03-12 21:31:00.000000001", _pod(FE_POD, "frontend-5f6d", None, 0)),
-    (
-        "2026-03-12 21:31:00.000000001",
-        _obj(
-            "ReplicaSet",
-            "cart-7d4b9c",
-            metadata={"ownerReferences": [{"kind": "Deployment", "name": "cart"}]},
-        ),
+ROUND_1 = "2026-03-12 21:31:00.000000001"
+ROUND_2 = "2026-03-12 21:39:00.000000001"  # k8sobjectsreceiver pulls every object each round
+OLD_POD = "cart-7d4b9c-old11"  # in round 1 only: deleted before the end of the snapshot
+SYSTEM_PODS = [
+    {**_pod(f"coredns-{i}", "coredns", None, 0), "metadata": {"name": f"coredns-{i}",
+     "namespace": "kube-system"}} for i in range(4)
+]  # fmt: skip
+_STABLE = [
+    _pod(FE_POD, "frontend-5f6d", None, 0),
+    _obj(
+        "ReplicaSet",
+        "cart-7d4b9c",
+        metadata={"ownerReferences": [{"kind": "Deployment", "name": "cart"}]},
     ),
-    (
-        "2026-03-12 21:31:00.000000001",
-        _obj("Deployment", "cart", spec={"replicas": 1}, status={"availableReplicas": 0}),
-    ),
-    (
-        "2026-03-12 21:31:00.000000001",
-        _obj("ConfigMap", "flagd-config", data={"demo.flagd.json": '{"cartFailure": "on"}'}),
-    ),
-    ("2026-03-12 21:31:00.000000001", _obj("Secret", "db-pass", data={"password": "c2VjcmV0"})),
+    _obj("Deployment", "cart", spec={"replicas": 1}, status={"availableReplicas": 0}),
+    _obj("ConfigMap", "flagd-config", data={"demo.flagd.json": '{"cartFailure": "on"}'}),
+    _obj("Secret", "db-pass", data={"password": "c2VjcmV0"}),
+    *SYSTEM_PODS,
 ]
+OBJECTS = (
+    [(ROUND_1, o) for o in (_pod(CART_POD, "cart-7d4b9c", None, 0), _pod(OLD_POD, "x", None, 0))]
+    + [(ROUND_1, o) for o in _STABLE]
+    + [(ROUND_2, _pod(CART_POD, "cart-7d4b9c", "CrashLoopBackOff", 4))]
+    + [(ROUND_2, o) for o in _STABLE]
+)
 # (ts, type, reason, message, count, kind, name, first, last, source)
 EVENTS = [
     ("2026-03-12 21:36:00.0", "Warning", "BackOff", "Back-off restarting", 3, "Pod", CART_POD,
@@ -123,8 +126,8 @@ def _write_flat(d: Path) -> None:
         d / "k8s_objects_raw.tsv",
         ["timestamp", "body", "namespace", "resource_type", "object_kind", "object_name",
          "api_version"],
-        [[ts, json.dumps(o), NS, o["kind"].lower() + "s", o["kind"], o["metadata"]["name"], "v1"]
-         for ts, o in OBJECTS],
+        [[ts, json.dumps(o), o["metadata"]["namespace"], o["kind"].lower() + "s", o["kind"],
+          o["metadata"]["name"], "v1"] for ts, o in OBJECTS],
     )  # fmt: skip
     _tsv(
         d / "k8s_events_raw.tsv",
@@ -198,7 +201,10 @@ def _write_otel(d: Path) -> None:
     _tsv(
         d / "k8s_objects_raw.tsv",
         OTEL_LOG_HEADER,
-        [_otel_log(ts, json.dumps(o), repr({"k8s.namespace.name": NS})) for ts, o in OBJECTS],
+        [
+            _otel_log(ts, json.dumps(o), repr({"k8s.namespace.name": o["metadata"]["namespace"]}))
+            for ts, o in OBJECTS
+        ],
     )
     _tsv(
         d / "k8s_events_raw.tsv",

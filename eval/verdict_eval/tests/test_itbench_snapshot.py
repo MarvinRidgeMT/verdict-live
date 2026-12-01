@@ -12,7 +12,7 @@ def snap(itbench_scenario, tmp_path):
 
 
 def test_indexes_every_table(snap):
-    for table, n in {"objects": 7, "events": 2, "logs": 9, "spans": 4, "alerts": 3}.items():
+    for table, n in {"objects": 21, "events": 2, "logs": 9, "spans": 4, "alerts": 3}.items():
         assert snap.query(f"SELECT count(*) AS n FROM {table}")[0]["n"] == n
     assert snap.query("SELECT count(*) AS n FROM metrics")[0]["n"] == 30
 
@@ -30,6 +30,11 @@ def test_single_alert_file_layout(tmp_path):
     # One file: the window starts at the earliest activeAt among non-Watchdog alerts.
     assert snap.start == datetime(2026, 3, 12, 21, 35, tzinfo=UTC)
     assert snap.query("SELECT count(*) AS n FROM alerts")[0]["n"] == 2
+
+
+def test_namespace_is_where_the_app_logs_are(snap):
+    # kube-system has more pods than otel-demo in the fixture, as in the real snapshots.
+    assert snap.namespace == "otel-demo"
 
 
 def test_objects_are_normalized(snap):
