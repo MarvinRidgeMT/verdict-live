@@ -1,0 +1,201 @@
+"""Post-run validation of data/history/.
+
+Grain: one sample per sample_id. labels.jsonl is the label table (primary key
+sample_id); each sample folder holds the features. Checks:
+
+- every incident.json validates against contracts/incident.schema.json
+- leak checks (train variant ids here, P4's vocabulary check via the platform)
+- labels: unique key, required fields present, split == train, and
+  healthy <=> no variant_id
+- every labelled sample has a complete folder and every folder has a label
+- timeline values are non-negative and ordered
+- fault families within +/-20% of each other (healthy excluded)
+
+The healthy share (target ~15%) is reported as a warning, not a failure.
+"""
+
+from __future__ import annotations
+
+import json
+from collections import Counter
+from collections.abc import Iterable, Mapping
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+
+from .config import HEALTHY_FAMILY, HEALTHY_FRACTION
+from .contract import incident_errors
+from .leaks import EXPECTED_FILES, all_findings
+from .plan import imbalanced
+from .platform import Platform
+from .store import HistoryStore
+
+REQUIRED_LABEL_FIELDS = (
+    "sample_id",
+    "variant_id",
+    "family",
+    "label",
+    "root_cause",
+    "split",
+    "method",
+    "distractor",
+)
+HEALTHY_SHARE_TOLERANCE = 0.05  # warn when more than 5 points away from the target
+TIMELINE_ORDER = ("window_start_s", "t_inject_s", "incident_built_s", "cleared_s")
+
+
+@dataclass(frozen=True)
+class ValidationReport:
+    n_samples: int
+    family_counts: dict[str, int]
+    healthy_fraction: float
+    schema_errors: dict[str, list[str]] = field(default_factory=dict)
+    leaks: dict[str, list[str]] = field(default_factory=dict)
+    duplicate_label_ids: list[str] = field(default_factory=list)
+    invalid_labels: dict[str, list[str]] = field(default_factory=dict)
+    incomplete_samples: dict[str, list[str]] = field(default_factory=dict)
+    timeline_errors: dict[str, list[str]] = field(default_factory=dict)
+    folders_without_labels: list[str] = field(default_factory=list)
+    labels_without_folders: list[str] = field(default_factory=list)
+    imbalanced_families: dict[str, int] = field(default_factory=dict)
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def passed(self) -> bool:
+        return self.n_samples > 0 and not (
+            self.schema_errors
+            or self.leaks
+            or self.duplicate_label_ids
+            or self.invalid_labels
+            or self.incomplete_samples
+            or self.timeline_errors
+            or self.folders_without_labels
+            or self.labels_without_folders
+            or self.imbalanced_families
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return asdict(self) | {"passed": self.passed}
+
+    def lines(self) -> list[str]:
+        def n(d: Any) -> int:
+            return len(d)
+
+        balance = (
+            "ok" if not self.imbalanced_families else f"off by >20%: {self.imbalanced_families}"
+        )
+        out = [
+            f"Validation: {'PASS' if self.passed else 'FAIL'} over {self.n_samples} samples",
+            f"  schema: {n(self.schema_errors)} sample(s) with errors",
+            f"  leaks: {n(self.leaks)} sample(s) with findings",
+            f"  labels: {n(self.duplicate_label_ids)} duplicate id(s), "
+            f"{n(self.invalid_labels)} invalid row(s)",
+            f"  folders: {n(self.incomplete_samples)} incomplete, "
+            f"{n(self.timeline_errors)} bad timeline(s)",
+            f"  join: {n(self.folders_without_labels)} folder(s) without labels, "
+            f"{n(self.labels_without_folders)} label(s) without folders",
+            f"  family balance: {balance}",
+            f"  healthy share: {self.healthy_fraction:.0%}",
+        ]
+        return out + [f"  warning: {w}" for w in self.warnings]
+
+
+def label_row_errors(row: Mapping[str, Any]) -> list[str]:
+    errors = [f"missing field {f!r}" for f in REQUIRED_LABEL_FIELDS if f not in row]
+    if errors:
+        return errors
+    if row["split"] != "train":
+        errors.append(f"split is {row['split']!r}, not 'train'")
+    is_healthy = row["family"] == HEALTHY_FAMILY
+    if is_healthy and row["variant_id"] is not None:
+        errors.append("healthy sample has a variant_id")
+    if not is_healthy and not row["variant_id"]:
+        errors.append("fault sample has no variant_id")
+    if not row["family"] or not row["label"]:
+        errors.append("empty family or label")
+    return errors
+
+
+def timeline_row_errors(timeline: Mapping[str, Any]) -> list[str]:
+    missing = [k for k in TIMELINE_ORDER if not isinstance(timeline.get(k), int | float)]
+    if missing:
+        return [f"missing or non-numeric {missing}"]
+    values = [float(timeline[k]) for k in TIMELINE_ORDER]
+    errors = [f"{k} is negative" for k, v in zip(TIMELINE_ORDER, values, strict=True) if v < 0]
+    if values != sorted(values):
+        errors.append(f"out of order: {dict(zip(TIMELINE_ORDER, values, strict=True))}")
+    alert = timeline.get("first_alert_s")
+    if alert is not None and not (values[0] <= float(alert) <= values[-1]):
+        errors.append(f"first_alert_s {alert} outside the window")
+    return errors
+
+
+def _read_json(path: Path) -> tuple[Any, str | None]:
+    try:
+        return json.loads(path.read_text(encoding="utf-8")), None
+    except (OSError, json.JSONDecodeError) as exc:
+        return None, f"unreadable {path.name}: {exc}"
+
+
+def _check_folder(path: Path) -> tuple[list[str], list[str], list[str]]:
+    """(missing files, schema errors, timeline errors) for one sample folder."""
+    missing = sorted(EXPECTED_FILES - {p.name for p in path.iterdir()})
+    incident, err = _read_json(path / "incident.json")
+    schema = [err] if err else incident_errors(incident)
+    timeline, err = _read_json(path / "timeline.json")
+    timeline_errs = [err] if err else timeline_row_errors(timeline)
+    return missing, schema, timeline_errs
+
+
+def _healthy_warning(fraction: float, total: int) -> list[str]:
+    if total and abs(fraction - HEALTHY_FRACTION) > HEALTHY_SHARE_TOLERANCE:
+        return [f"healthy share {fraction:.0%} is far from the {HEALTHY_FRACTION:.0%} target"]
+    return []
+
+
+def validate_history(
+    store: HistoryStore, platform: Platform, variant_ids: Iterable[str]
+) -> ValidationReport:
+    variant_ids = tuple(variant_ids)
+    rows = store.labels()
+    id_counts = Counter(r.get("sample_id") for r in rows)
+    labels = {r["sample_id"]: r for r in rows if r.get("sample_id")}
+    folders = {p.name: p for p in store.sample_dirs()}
+
+    schema_errors: dict[str, list[str]] = {}
+    incomplete: dict[str, list[str]] = {}
+    timeline_errors: dict[str, list[str]] = {}
+    leaks: dict[str, list[str]] = {}
+    for sid, path in sorted(folders.items()):
+        missing, schema, timeline = _check_folder(path)
+        for target, value in (
+            (incomplete, missing),
+            (schema_errors, schema),
+            (timeline_errors, timeline),
+        ):
+            if value:
+                target[sid] = value
+        findings = all_findings(path, variant_ids, platform.leak_findings(path))
+        if findings:
+            leaks[sid] = findings
+
+    invalid = {sid: errs for sid, r in labels.items() if (errs := label_row_errors(r))}
+    joined = {sid: r for sid, r in labels.items() if sid in folders and sid not in invalid}
+    family_counts = Counter(r["family"] for r in joined.values())
+    total = sum(family_counts.values())
+    healthy_fraction = family_counts.get(HEALTHY_FAMILY, 0) / total if total else 0.0
+    return ValidationReport(
+        n_samples=len(folders),
+        family_counts=dict(sorted(family_counts.items())),
+        healthy_fraction=healthy_fraction,
+        schema_errors=schema_errors,
+        leaks=leaks,
+        duplicate_label_ids=sorted(str(sid) for sid, n in id_counts.items() if n > 1),
+        invalid_labels=invalid,
+        incomplete_samples=incomplete,
+        timeline_errors=timeline_errors,
+        folders_without_labels=sorted(set(folders) - set(labels)),
+        labels_without_folders=sorted(set(labels) - set(folders)),
+        imbalanced_families=imbalanced(family_counts),
+        warnings=_healthy_warning(healthy_fraction, total),
+    )

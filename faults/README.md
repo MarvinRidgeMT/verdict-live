@@ -1,0 +1,3 @@
+# faults/ (owner: Anish)
+
+The fault injector (Python package `faults`), the fault suite (10 families, each with train and held-out variants), the root-cause taxonomy (`causes.yaml`, whose labels are what `verdict.cause_set[].cause` uses) and ground truth in `faults/ground_truth/`. Ground truth must never be reachable by the agent or the baseline through any tool, file path, env var, label, annotation, commit message or log line. Held-out variants live in `faults/heldout/` (git-ignored) and stay off shared branches until Dec 6; only their hashes are committed. Injected faults get opaque IDs from `verdict_common.ids.new_id`, never names derived from the fault.

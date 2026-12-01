@@ -1,22 +1,56 @@
 [project]
 name = "verdict-live"
 version = "0.1.0"
-requires-python = ">=3.14"
-dependencies = []
+description = "On-call agent for Kubernetes with a statistical coverage guarantee (Infer-a-Thon Track 2)"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = [
+    "anthropic",
+    "fastapi",
+    "jsonschema",  # runtime: verdict_common.runlog validates every line
+    "kubernetes",
+    "mcp",
+    "numpy",
+    "pydantic>=2",
+    "pyyaml",      # runtime: faults/causes.yaml and manifests
+    "requests",
+    "uvicorn",
+]
 
-[project.optional-dependencies]
-dev = ["pytest>=8"]
+[dependency-groups]
+dev = [
+    "jsonschema",
+    "pytest",
+    "pyyaml",
+    "ruff",
+]
 
 [build-system]
-requires = ["setuptools>=68"]
-build-backend = "setuptools.build_meta"
+requires = ["hatchling"]
+build-backend = "hatchling.build"
 
-[tool.setuptools.packages.find]
-include = ["verdict_eval*"]
+[tool.hatch.build.targets.wheel]
+# Anish's packages. Sid and Abhinav add theirs here.
+packages = [
+    "verdict_common",
+    "faults",
+    "verify",
+    "incident",
+    "mcp_read",
+    "eval/verdict_eval",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = "-m 'not live'"
+testpaths = ["tests", "verdict_common", "faults", "verify", "incident", "mcp_read", "eval"]
+addopts = "-ra --strict-markers --import-mode=importlib"
 markers = [
-    "live: needs the real cluster and P1-P4 wired in (run with -m live)",
+    "live: needs the kind-verdict cluster; skipped unless RUN_LIVE=1",
 ]

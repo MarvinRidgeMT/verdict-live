@@ -1,6 +1,6 @@
 """One real sample end to end on an OOM train variant. Needs the cluster and P1-P4 wired in.
 
-Run with: python -m pytest -m live tests/history/test_live.py
+Run with: RUN_LIVE=1 uv run pytest -m live tests/history/test_live.py
 It takes the cluster lock for one sample (~3-6 min).
 """
 
@@ -11,8 +11,8 @@ import time
 from pathlib import Path
 
 import pytest
-
 from verdict_eval.history.config import SAMPLE_ID_PREFIX
+from verdict_eval.history.contract import incident_errors
 from verdict_eval.history.guard import select_train_variants
 from verdict_eval.history.models import SampleSpec
 from verdict_eval.history.plan import build_plan
@@ -34,19 +34,30 @@ def test_one_oom_sample_end_to_end(tmp_path: Path) -> None:
         pytest.skip("no OOM train variant in the catalog")
 
     plan = build_plan([oom], platform.timing_estimate(), 0.1, 1, platform.new_id, SAMPLE_ID_PREFIX)
-    spec: SampleSpec = plan.specs[0] if plan.specs[0].kind == "fault" else next(
-        s for s in plan.specs if s.kind == "fault"
+    spec: SampleSpec = (
+        plan.specs[0]
+        if plan.specs[0].kind == "fault"
+        else next(s for s in plan.specs if s.kind == "fault")
     )
     store = HistoryStore(tmp_path / "history")
     store.write_plan(plan)
-    ctx = RunContext(platform, store, plan, {oom.variant_id: oom}, time.time, time.sleep, print)
+    ctx = RunContext(
+        platform,
+        store,
+        plan,
+        platform.new_id("run"),
+        {oom.variant_id: oom},
+        time.time,
+        time.sleep,
+        print,
+    )
 
     row = run_sample(ctx, spec)
     try:
         assert row["status"] == "ok", row["reason"]
         sample = store.root / spec.sample_id
         incident = json.loads((sample / "incident.json").read_text())
-        assert list(platform.validate_incident(incident)) == []
+        assert incident_errors(incident) == []
         assert any((sample / "logs").iterdir())
         report = validate_history(store, platform, [oom.variant_id])
         assert not report.schema_errors and not report.leaks, report.lines()

@@ -4,13 +4,10 @@ import json
 from dataclasses import replace
 
 import pytest
-
 from verdict_eval.history.config import HEALTHY_FAMILY, LOCK_RELEASE_GAP_S
 from verdict_eval.history.runner import RunAborted, leave_clean, run_pending, run_sample
 from verdict_eval.history.simulated import SimulatedPlatform
 from verdict_eval.history.validate import validate_history
-
-from .conftest import make_plan
 
 SAMPLE_FILES = {"incident.json", "traces.json", "metrics.json", "timeline.json", "logs"}
 
@@ -38,7 +35,11 @@ def test_sample_folders_hold_no_labels(make_ctx, store) -> None:
     sim = SimulatedPlatform()
     ctx = make_ctx(sim)
     run_pending(ctx, ctx.plan.specs)
-    forbidden = {v.variant_id for v in sim.catalog} | {v.label for v in sim.catalog} | {"benign_noise", "healthy"}
+    forbidden = (
+        {v.variant_id for v in sim.catalog}
+        | {v.label for v in sim.catalog}
+        | {"benign_noise", "healthy"}
+    )
     for d in store.sample_dirs():
         text = " ".join(p.read_text() for p in d.rglob("*") if p.is_file())
         assert not [t for t in forbidden if t in text], d.name
@@ -117,9 +118,19 @@ def test_run_log_line_per_sample(make_ctx) -> None:
     ctx = make_ctx(sim)
     run_pending(ctx, ctx.plan.specs[:2])
     assert len(sim.run_log_lines) == 2
-    for line in sim.run_log_lines:
+    variant_ids = {v.variant_id for v in sim.catalog}
+    for line in sim.run_log_lines:  # already validated against contracts/runlog.schema.json
         assert line["component"] == "platform" and line["tool"] == "history_sample"
-        assert "variant_id" not in line and "family" not in line
+        assert line["tier"] == "platform" and line["tokens_in"] == 0 and line["model"] is None
+        assert not any(v in json.dumps(line) for v in variant_ids)
+
+
+def test_failed_sample_run_log_has_category_not_variant(make_ctx) -> None:
+    sim = SimulatedPlatform(reset_failures=2)
+    ctx = make_ctx(sim)
+    run_pending(ctx, ctx.plan.specs[:1])
+    (line,) = sim.run_log_lines
+    assert line["ok"] is False and line["result_summary"] == "sample failed: reset"
 
 
 def test_aborts_after_consecutive_failures(make_ctx) -> None:
@@ -167,7 +178,7 @@ def test_healthy_label_row(make_ctx, store) -> None:
     assert row["family"] == HEALTHY_FAMILY and row["variant_id"] is None and row["split"] == "train"
 
 
-def test_plan_budget_small_still_runs(make_ctx) -> None:
+def test_plan_budget_small_still_runs(make_plan) -> None:
     sim = SimulatedPlatform()
     plan = make_plan(sim, budget_h=0.1)
     assert plan.repeats == 2

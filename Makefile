@@ -1,31 +1,28 @@
-PY ?= python3
-BUDGET_H ?= 8
+# Verdict Live. `make help` lists every target (any line `target: ## description`).
+# Platform targets (cluster, sync, RAM) live in platform/platform.mk.
 
-.PHONY: history history-plan history-summary history-validate history-package history-sim test test-live
+.DEFAULT_GOAL := help
+SHELL := /bin/bash
 
-history-plan:
-	$(PY) -m verdict_eval.history plan --budget-h $(BUDGET_H)
+UV ?= uv
 
-history:
-	$(PY) -m verdict_eval.history run --budget-h $(BUDGET_H)
+.PHONY: help test test-live lint
 
-history-summary:
-	$(PY) -m verdict_eval.history summary
+help: ## List targets
+	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) \
+		| sort -u \
+		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
 
-history-validate:
-	$(PY) -m verdict_eval.history validate
+test: ## Run unit tests (live tests skipped)
+	$(UV) run pytest
 
-history-package:
-	$(PY) -m verdict_eval.history package
+test-live: ## Run tests that need the kind-verdict cluster
+	RUN_LIVE=1 $(UV) run pytest -m live
 
-# Whole pipeline against the simulated platform, into data/history-sim/.
-history-sim:
-	rm -rf data/history-sim
-	$(PY) -m verdict_eval.history run --simulate --yes --seed 7
-	$(PY) -m verdict_eval.history summary --simulate
+lint: ## Lint with ruff
+	$(UV) run ruff check .
+	$(UV) run ruff format --check .
 
-test:
-	$(PY) -m pytest
+include platform/platform.mk
 
-test-live:
-	$(PY) -m pytest -m live
+include eval/history.mk

@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
-
 from verdict_eval.history import cli
 from verdict_eval.history.guard import (
     HeldOutAccessError,
@@ -24,7 +24,9 @@ def _write_catalog(root: Path) -> None:
     (root / "faults" / "train").mkdir(parents=True)
     (root / "faults" / "heldout").mkdir(parents=True)
     (root / "faults" / "train" / "a.json").write_text(json.dumps({"id": "t1", "split": "train"}))
-    (root / "faults" / "heldout" / "b.json").write_text(json.dumps({"id": "h1", "split": "heldout"}))
+    (root / "faults" / "heldout" / "b.json").write_text(
+        json.dumps({"id": "h1", "split": "heldout"})
+    )
 
 
 def _variant(raw: dict) -> Variant:
@@ -76,7 +78,10 @@ def test_train_only_loader_passes(tmp_path: Path) -> None:
     _write_catalog(tmp_path)
 
     def train_loader() -> list[Variant]:
-        return [_variant(json.loads(f.read_text())) for f in (tmp_path / "faults" / "train").glob("*.json")]
+        return [
+            _variant(json.loads(f.read_text()))
+            for f in (tmp_path / "faults" / "train").glob("*.json")
+        ]
 
     assert [v.variant_id for v in select_train_variants(train_loader)] == ["t1"]
 
@@ -110,14 +115,16 @@ def test_runner_refuses_a_heldout_variant_even_if_planned(make_ctx) -> None:
     sim = SimulatedPlatform()
     ctx = make_ctx(sim)
     bad = Variant("h1", "oom", "heldout", "oom:x", "chaos")
-    ctx = type(ctx)(**{**ctx.__dict__, "variants": {**ctx.variants, "h1": bad}})
-    spec = SampleSpec("hist_x", "fault", "h1", "oom", 0, 10.0, 1.0)
+    ctx = replace(ctx, variants={**ctx.variants, "h1": bad})
+    spec = SampleSpec("hist-0123456789ab", "fault", "h1", "oom", 0, 10.0, 1.0)
     with pytest.raises(HeldOutAccessError):
         run_sample(ctx, spec)
     assert ("inject", "h1") not in sim.calls
 
 
-def test_cli_run_aborts_when_catalog_has_heldout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cli_run_aborts_when_catalog_has_heldout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     leaked = Variant("h1", "oom", "heldout", "oom:x", "chaos")
     sim = SimulatedPlatform(catalog=(*default_catalog(), leaked))
     monkeypatch.setattr(cli, "get_platform", lambda simulate: sim)

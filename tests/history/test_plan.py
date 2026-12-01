@@ -4,7 +4,6 @@ import math
 from collections import Counter
 
 import pytest
-
 from verdict_eval.history.config import FALLBACK_TIME_TO_ALERT_S, HEALTHY_FAMILY, JITTER_FRACTION
 from verdict_eval.history.models import TimingEstimate, Variant
 from verdict_eval.history.plan import (
@@ -16,8 +15,6 @@ from verdict_eval.history.plan import (
     imbalanced,
 )
 from verdict_eval.history.simulated import SimulatedPlatform
-
-from .conftest import make_plan
 
 
 class TestComputeRepeats:
@@ -70,7 +67,9 @@ class TestHealthyCount:
 
 
 def _variant(vid: str, tta: float | None, onset: float = 0.0, family: str = "oom") -> Variant:
-    return Variant(vid, family, "train", f"{family}:x", "chaos", onset_delay_s=onset, time_to_alert_s=tta)
+    return Variant(
+        vid, family, "train", f"{family}:x", "chaos", onset_delay_s=onset, time_to_alert_s=tta
+    )
 
 
 class TestMinutesPerSample:
@@ -91,7 +90,7 @@ class TestMinutesPerSample:
 
 
 class TestBuildPlan:
-    def test_counts_match_k_and_healthy_share(self) -> None:
+    def test_counts_match_k_and_healthy_share(self, make_plan) -> None:
         plan = make_plan(SimulatedPlatform(), budget_h=8)
         per_variant = Counter(s.variant_id for s in plan.specs if s.kind == "fault")
         assert set(per_variant.values()) == {plan.repeats}
@@ -99,25 +98,25 @@ class TestBuildPlan:
         assert sum(1 for s in plan.specs if s.kind == "healthy") == plan.n_healthy
         assert plan.n_healthy / plan.total == pytest.approx(0.15, abs=0.02)
 
-    def test_same_seed_same_order(self) -> None:
+    def test_same_seed_same_order(self, make_plan) -> None:
         a = make_plan(SimulatedPlatform(), seed=42)
         b = make_plan(SimulatedPlatform(), seed=42)
         assert [(s.variant_id, s.onset_delay_s, s.users_factor) for s in a.specs] == [
             (s.variant_id, s.onset_delay_s, s.users_factor) for s in b.specs
         ]
 
-    def test_different_seed_different_order(self) -> None:
+    def test_different_seed_different_order(self, make_plan) -> None:
         a = make_plan(SimulatedPlatform(), seed=1)
         b = make_plan(SimulatedPlatform(), seed=2)
         assert [s.variant_id for s in a.specs] != [s.variant_id for s in b.specs]
 
-    def test_order_is_not_in_blocks(self) -> None:
+    def test_order_is_not_in_blocks(self, make_plan) -> None:
         plan = make_plan(SimulatedPlatform(), budget_h=8)
         ids = [s.variant_id for s in plan.specs]
-        same_as_next = sum(1 for x, y in zip(ids, ids[1:]) if x == y)
+        same_as_next = sum(1 for x, y in zip(ids, ids[1:], strict=False) if x == y)
         assert same_as_next < len(ids) * 0.3  # blocks would make this close to len(ids)
 
-    def test_jitter_within_thirty_percent(self) -> None:
+    def test_jitter_within_thirty_percent(self, make_plan) -> None:
         sim = SimulatedPlatform()
         base = {v.variant_id: v.onset_delay_s for v in sim.catalog}
         plan = make_plan(sim, budget_h=8)
@@ -128,7 +127,7 @@ class TestBuildPlan:
                 assert 1 - JITTER_FRACTION - 0.01 <= ratio <= 1 + JITTER_FRACTION + 0.01
         assert len({s.users_factor for s in plan.specs}) > len(plan.specs) // 2  # repeats differ
 
-    def test_ids_unique_and_opaque(self) -> None:
+    def test_ids_unique_and_opaque(self, make_plan) -> None:
         plan = make_plan(SimulatedPlatform(), budget_h=8)
         ids = [s.sample_id for s in plan.specs]
         assert len(set(ids)) == len(ids)
@@ -141,11 +140,11 @@ class TestBuildPlan:
         with pytest.raises(ValueError, match="duplicate"):
             build_plan(sim.catalog, sim.timing_estimate(), 1, 1, lambda p: f"{p}_same", "hist")
 
-    def test_json_round_trip(self) -> None:
+    def test_json_round_trip(self, make_plan) -> None:
         plan = make_plan(SimulatedPlatform())
         assert Plan.from_json(plan.to_json()) == plan
 
-    def test_rejects_unknown_format(self) -> None:
+    def test_rejects_unknown_format(self, make_plan) -> None:
         raw = make_plan(SimulatedPlatform()).to_json() | {"format_version": 99}
         with pytest.raises(ValueError, match="format"):
             Plan.from_json(raw)

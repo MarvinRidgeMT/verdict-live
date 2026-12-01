@@ -1,16 +1,15 @@
 from __future__ import annotations
 
 import json
-import tarfile
+import shutil
 from datetime import date
 from pathlib import Path
 
 import pytest
-
 from verdict_eval.history import cli
 from verdict_eval.history.config import TRACE_CAP
 from verdict_eval.history.models import Evidence, LogRef
-from verdict_eval.history.package import package_history
+from verdict_eval.history.package import list_archive, package_history
 from verdict_eval.history.report import build_summary, sha256_of, write_reports
 from verdict_eval.history.store import HistoryStore, log_filename, read_jsonl
 
@@ -39,7 +38,9 @@ def _evidence(n_traces: int = 2) -> Evidence:
 
 def test_write_sample_layout_and_trace_cap(tmp_path: Path) -> None:
     store = HistoryStore(tmp_path)
-    path = store.write_sample("s1", {"incident_id": "i"}, _evidence(TRACE_CAP + 5), {"window_start_s": 0})
+    path = store.write_sample(
+        "s1", {"incident_id": "i"}, _evidence(TRACE_CAP + 5), {"window_start_s": 0}
+    )
     assert sorted(p.name for p in (path / "logs").iterdir()) == ["p__c.log", "p__c__previous.log"]
     traces = json.loads((path / "traces.json").read_text())
     assert len(traces["traces"]) == TRACE_CAP and traces["truncated"] == 5
@@ -60,7 +61,12 @@ def test_jsonl_survives_a_torn_line(tmp_path: Path) -> None:
 
 def _run_sim(tmp_path: Path) -> HistoryStore:
     out = tmp_path / "h"
-    assert cli.main(["run", "--simulate", "--yes", "--seed", "3", "--budget-h", "1", "--out", str(out)]) == 0
+    assert (
+        cli.main(
+            ["run", "--simulate", "--yes", "--seed", "3", "--budget-h", "1", "--out", str(out)]
+        )
+        == 0
+    )
     return HistoryStore(out)
 
 
@@ -91,26 +97,36 @@ def test_simulate_refuses_real_history_dir(tmp_path: Path, monkeypatch: pytest.M
     assert cli.main(["run", "--simulate", "--yes", "--out", "data/history"]) == 2
 
 
-def test_unwired_platform_gives_clear_error(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_unwired_platform_gives_clear_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     assert cli.main(["plan"]) == 2
     assert "P2" in capsys.readouterr().err
 
 
 def test_summary_reports_failures(tmp_path: Path) -> None:
     store = _run_sim(tmp_path)
-    store.append_progress({"sample_id": "hist_x", "status": "failed", "reason": "reset failed 2 times", "started_at": 0, "duration_s": 1})
+    store.append_progress(
+        {
+            "sample_id": "hist-0123456789ab",
+            "status": "failed",
+            "reason": "reset failed 2 times",
+            "started_at": 0,
+            "duration_s": 1,
+        }
+    )
     s = write_reports(store, None, date(2026, 12, 3))
-    assert {"sample_id": "hist_x", "reason": "reset failed 2 times"} in s["failures"]
+    assert {"sample_id": "hist-0123456789ab", "reason": "reset failed 2 times"} in s["failures"]
     assert s["disk_bytes"] > 0
 
 
+@pytest.mark.skipif(shutil.which("zstd") is None, reason="zstd not installed")
 def test_package_archive(tmp_path: Path) -> None:
     store = _run_sim(tmp_path)
     (store.root / "partial.tmp").mkdir()
     out = package_history(store.root, tmp_path / "dist", date(2026, 12, 3))
     assert out.name == "history-2026-12-03.tar.zst"
-    with tarfile.open(out, "r:zst") as tar:
-        names = tar.getnames()
+    names = list_archive(out)
     assert "history/labels.jsonl" in names and "history/README.md" in names
     assert not any("partial.tmp" in n for n in names)
     with pytest.raises(FileExistsError):
