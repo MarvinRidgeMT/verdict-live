@@ -48,6 +48,16 @@ def _last_line(log_path: Path) -> str:
     return lines[-1][:200] if lines else NO_OUTPUT
 
 
+def wait_or_kill(proc: subprocess.Popen, timeout_s: float) -> int | None:
+    """Wait for a process started with start_new_session=True; on timeout kill its whole
+    process group (kubectl, uv run children...) and return None."""
+    try:
+        return proc.wait(timeout=timeout_s)
+    except subprocess.TimeoutExpired:
+        _kill_group(proc)
+        return None
+
+
 def _kill_group(proc: subprocess.Popen) -> None:
     """Terminate the command and everything it spawned (uv run, kubectl, ...)."""
     for sig in (signal.SIGTERM, signal.SIGKILL):
@@ -103,10 +113,8 @@ def run_command(
                 f"{component}: cannot run {argv[0]}: {exc}",
                 str(log_path),
             )
-        try:
-            code = proc.wait(timeout=timeout_s)
-        except subprocess.TimeoutExpired:
-            _kill_group(proc)
+        code = wait_or_kill(proc, timeout_s)
+        if code is None:
             seconds = time.monotonic() - start
             detail = (
                 f"{component} timed out after {timeout_s:g}s and was killed"

@@ -63,7 +63,12 @@ def test_passed_gate_keeps_its_evidence_link() -> None:
 
 def test_dec2_gate_passes_only_with_real_agent_on_a_passing_e2e() -> None:
     passing_mock = {**E2E_FAIL, "passed": True}
-    passing_real = {**E2E_FAIL, "passed": True, "modes": {"evidence": "mock", "agent": "real"}}
+    passing_real = {
+        **E2E_FAIL,
+        "passed": True,
+        "modes": {"evidence": "mock", "agent": "real"},
+        "facts": {**E2E_FAIL["facts"], "fixed": True},
+    }
     passing_mock["modes"] = {"evidence": "mock", "agent": "mock"}
     assert update_gate_state({}, passing_mock, "docs/integration/x.md") == {}
     state = update_gate_state({}, passing_real, "docs/integration/x.md")
@@ -178,3 +183,60 @@ def test_open_gate_shows_its_note_when_no_evidence_yet() -> None:
         g for g in gate_status(CFG["gates"], _at("2026-11-30", 22), state) if g.date == "2026-12-01"
     ]
     assert (gate.state, gate.evidence) == ("upcoming", "cluster control plane up; stack pending")
+
+
+class ScriptedRunner(FakeRunner):
+    """FakeRunner whose answers can be overridden per command prefix."""
+
+    def __init__(self, answers: dict[tuple[str, ...], CommandResult]) -> None:
+        super().__init__()
+        self.answers = answers
+
+    def __call__(self, cmd, cwd=None, timeout=60):
+        for prefix, result in self.answers.items():
+            if tuple(cmd[: len(prefix)]) == prefix:
+                self.calls.append(cmd)
+                return result
+        return super().__call__(cmd, cwd, timeout)
+
+
+def test_failed_fetch_stops_before_any_worktree(tmp_path: Path) -> None:
+    runner = ScriptedRunner({("git", "fetch"): CommandResult(["git", "fetch"], 128, "no network")})
+    code = main(["--date", "2026-12-02", "--out-dir", str(tmp_path)], runner=runner)
+    assert code != 0
+    assert not any(c[:2] == ["git", "worktree"] for c in runner.calls)
+
+
+def test_ci_failure_skips_live_e2e_and_exits_nonzero(tmp_path: Path, monkeypatch) -> None:
+    import integration.integrate as integ
+
+    monkeypatch.setattr(integ, "_prepare_worktree", lambda r, root, day: (tmp_path / "wt", "b"))
+    runner = ScriptedRunner(
+        {
+            ("make", "-n", "ci"): CommandResult(["make"], 0, ""),
+            ("make", "ci"): CommandResult(["make", "ci"], 2, "1 failed"),
+        }
+    )
+    code = main(["--date", "2026-12-02", "--out-dir", str(tmp_path)], runner=runner)
+    assert code != 0
+    assert not any(c[:2] == ["make", "e2e"] for c in runner.calls)
+    report = (tmp_path / "2026-12-02.md").read_text()
+    assert "E2E*: not run" in report and "CI failed" in report
+
+
+def test_run_kills_the_whole_process_group_on_timeout(tmp_path: Path) -> None:
+    import sys
+    import time
+
+    from integration.integrate import run
+
+    marker = tmp_path / "child-survived"
+    child = f"import time; time.sleep(2); open({str(marker)!r}, 'w').write('x')"
+    parent = (
+        "import subprocess, sys, time; "
+        f"subprocess.Popen([sys.executable, '-c', {child!r}]); time.sleep(10)"
+    )
+    result = run([sys.executable, "-c", parent], timeout=1)
+    assert result.code == 124
+    time.sleep(2.5)
+    assert not marker.exists()

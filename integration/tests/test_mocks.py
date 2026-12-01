@@ -261,3 +261,15 @@ def test_mock_evidence_takes_run_id_from_env(incident_dir: Path, tmp_path: Path)
     )
     assert proc.returncode == 0, proc.stderr
     assert {ln["run_id"] for ln in read_runlog(run_dir / "runlog.jsonl")} == {"run-aaaaaaaaaaaa"}
+
+
+def test_unparseable_memory_limit_means_no_patch_not_a_crash(tmp_path: Path) -> None:
+    text = (FIXTURE / "manifests/boutique/cartservice.yaml").read_text()
+    (tmp_path / "cart.yaml").write_text(text.replace("memory: 96Mi", "memory: 96Mi # tuned"))
+    assert double_memory_limit(tmp_path, "boutique", "cartservice", "server") is None
+
+
+def test_read_runlog_skips_lines_that_are_not_objects(tmp_path: Path) -> None:
+    path = tmp_path / "runlog.jsonl"
+    path.write_text('{"evidence_id": "ev-000000000001"}\n42\n"text"\n')
+    assert read_runlog(path) == [{"evidence_id": "ev-000000000001"}]

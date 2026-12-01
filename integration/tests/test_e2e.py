@@ -311,3 +311,115 @@ def test_status_failure_shows_a_relative_log_and_no_phantom_run_folder(world: di
     result = _run(world)
     assert "log: results/e2e/" in _step(result, "status").detail
     assert "run folder: none (no incident)" in render_report(result)
+
+
+# ---------------------------------------------------------------- review fixes (final review)
+
+DUMP_ENV = "import json, os, sys; open(sys.argv[1], 'w').write(json.dumps(dict(os.environ)))"
+
+
+def test_fault_id_never_reaches_evidence_or_agent_env(world: dict, monkeypatch, tmp_path):
+    # GNU make exports command-line variables (make e2e FAULT=...) to the recipe.
+    monkeypatch.setenv("FAULT", "oom-train-1")
+    monkeypatch.setenv("MAKEFLAGS", " -- FAULT=oom-train-1")
+    dump = tmp_path / "evidence-env.json"
+    world["cfg"]["components"]["evidence"]["mock"]["cmd"] = ["{python}", "-c", DUMP_ENV, str(dump)]
+    _run(world)
+    env = json.loads(dump.read_text())
+    assert "oom-train-1" not in json.dumps(env)
+    assert env["VERDICT_RUN_ID"].startswith("run-") and "PATH" in env
+
+
+def test_lock_held_marker_is_the_lock_path(monkeypatch, tmp_path: Path) -> None:
+    from integration.e2e import held_marker
+
+    monkeypatch.setenv("VERDICT_CLUSTER_LOCK", str(tmp_path / "x.lock"))
+    assert held_marker() == str((tmp_path / "x.lock").resolve())
+
+
+def test_no_fix_means_no_pass_even_if_verify_passes(world: dict, monkeypatch, tmp_path):
+    empty = tmp_path / "no-manifests"
+    empty.mkdir()
+    monkeypatch.setenv("VERDICT_MANIFESTS_ROOT", str(empty))  # mock agent finds nothing: ask_human
+    result = _run(world)
+    assert _step(result, "apply").status == "skip"
+    assert _step(result, "verify").status == "ok"
+    assert not result.passed
+
+
+def test_clear_failure_is_headlined_even_after_an_earlier_failure(world: dict) -> None:
+    world["cfg"]["components"]["agent"]["mock"]["cmd"] = ["{python}", "-c", "raise SystemExit(3)"]
+    world["cfg"]["components"]["clear"]["real"]["cmd"] = ["{python}", "-c", "raise SystemExit(1)"]
+    result = _run(world)
+    text = render_report(result)
+    assert "CLUSTER LEFT DIRTY" in text.splitlines()[1]
+    assert result.run_id in text.splitlines()[1] and "faults clear" in text.splitlines()[1]
+
+
+def test_unparseable_verdict_fails_the_agent_step_not_the_lock(world: dict) -> None:
+    bad = "import sys; open(sys.argv[1] + '/verdict.json', 'w').write('{not json')"
+    world["cfg"]["components"]["agent"]["mock"]["cmd"] = ["{python}", "-c", bad, "{run_dir}"]
+    result = _run(world)
+    agent = _step(result, "agent")
+    assert agent.status == "fail" and "not valid JSON" in agent.detail
+    assert "agent (Sid)" in agent.detail
+    assert not any(s.name == "lock" for s in result.steps)
+    assert _step(result, "clear").status == "ok"
+    assert (result.results_dir / "report.txt").exists()
+
+
+@pytest.mark.parametrize("row_id", ["../../etc", "inc-000000000000"])
+def test_incident_row_id_must_be_valid_and_match_the_document(world: dict, row_id: str):
+    log = world["root"] / "runs" / "incidents.jsonl"
+    script = (
+        "import json, sys; open(sys.argv[1], 'a').write(json.dumps({'incident_id': sys.argv[2], "
+        "'path': sys.argv[3]}) + '\\n')"
+    )
+    world["cfg"]["components"]["inject"]["real"]["cmd"] = [
+        "{python}",
+        "-c",
+        script,
+        str(log),
+        row_id,
+        str(FIXTURE / "incident.json"),
+    ]
+    result = _run(world)
+    incident = _step(result, "incident")
+    assert incident.status == "fail"
+    assert "inc-3f9a1c0b7e2d" in incident.detail
+    assert not (world["root"] / "etc").exists()
+
+
+def test_pipeline_apply_reads_apply_json_even_when_verify_exits_nonzero(world: dict, tmp_path):
+    doc = json.loads((FIXTURE / "apply.json").read_text())
+    doc.update(
+        outcome="reverted",
+        verified=False,
+        reverted=True,
+        verify={**doc["verify"], "pass": False, "failed_checks": ["no_restarts"]},
+    )
+    src = tmp_path / "reverted.json"
+    src.write_text(json.dumps(doc))
+    script = "import shutil, sys; shutil.copy(sys.argv[1], sys.argv[2]); sys.exit(1)"
+    world["cfg"]["components"]["agent"]["mock"]["agent_applies"] = False
+    world["cfg"]["components"]["agent"]["mock"]["cmd"] += ["--no-apply"]
+    world["cfg"]["components"]["verify_apply"]["real"]["cmd"] = [
+        "{python}",
+        "-c",
+        script,
+        str(src),
+        "{out}",
+    ]
+    step = _step(_run(world), "apply")
+    assert step.status == "fail"
+    assert "reverted" in step.detail and "no_restarts" in step.detail
+
+
+def test_verify_apply_budget_fits_inside_the_agent_step() -> None:
+    cfg = load_config()
+    cmd = cfg["components"]["verify_apply"]["real"]["cmd"]
+    assert "--window" in cmd and "--timeout" in cmd
+    e2e = cfg["e2e"]
+    apply_budget = e2e["verify_window_s"] + e2e["verify_timeout_s"]
+    assert e2e["timeouts"]["agent"] >= apply_budget + 120
+    assert e2e["timeouts"]["apply"] >= apply_budget + 60

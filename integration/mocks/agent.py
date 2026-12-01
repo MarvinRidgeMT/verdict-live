@@ -35,6 +35,7 @@ from integration.config import (
     resolve_mode,
 )
 from integration.mocks.manifests import double_memory_limit, manifests_at, run_id_for
+from integration.steps import wait_or_kill
 from verdict_common.ids import new_id
 from verdict_common.runlog import append_runlog, args_digest, utc_now_iso
 
@@ -172,28 +173,29 @@ def call_apply(cfg: dict, incident: dict, run_dir: Path, patch: str) -> int:
         return 127
     patch_file = run_dir / "fix.patch"
     patch_file.write_text(patch, encoding="utf-8")
+    e2e = cfg["e2e"]
     argv = render(
         template,
         patch=patch_file,
         contract=cfg["mock"]["oom_verify_contract"],
         incident_id=incident["incident_id"],
+        window_s=e2e["verify_window_s"],
+        timeout_s=e2e["verify_timeout_s"],
         verdict=run_dir / "verdict.json",
         run_dir=run_dir,
         out=run_dir / "apply.json",
     )
-    timeout = cfg["e2e"]["timeouts"]["apply"]
+    timeout = e2e["timeouts"]["apply"]
     try:
-        proc = subprocess.run(argv, timeout=timeout, check=False)
-    except subprocess.TimeoutExpired:
-        print(
-            f"[tier0.mock] apply-and-check not run to completion: timed out after {timeout}s",
-            file=sys.stderr,
-        )
-        return 124
+        proc = subprocess.Popen(argv, start_new_session=True)
     except OSError as exc:
         print(f"[tier0.mock] apply-and-check not run: {exc}", file=sys.stderr)
         return 127
-    return proc.returncode
+    code = wait_or_kill(proc, timeout)
+    if code is None:
+        print(f"[tier0.mock] apply-and-check killed after {timeout}s", file=sys.stderr)
+        return 124
+    return code
 
 
 def manifests_root(explicit: Path | None, incident: dict, cfg: dict, scratch: Path) -> Path:

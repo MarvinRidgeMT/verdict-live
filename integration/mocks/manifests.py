@@ -106,7 +106,10 @@ def _edit(path: Path, namespace: str, deployment: str, container: str, factor: i
         if index is None:
             return None
         old = _KEY.match(lines[index]).group(4)
-        new = scale_quantity(old, factor)
+        try:
+            new = scale_quantity(old, factor)
+        except ValueError:  # e.g. a trailing comment or an unusual unit: let a human decide
+            return None
         edited = list(lines)
         edited[index] = lines[index].replace(old, new, 1)
         return lines, edited, old.strip("'\""), new

@@ -43,11 +43,36 @@ from integration.contracts import read_runlog, runlog_violations, violations
 from integration.crossref import cause_violations, evidence_id_violations, load_cause_labels
 from integration.report import render_report
 from integration.steps import FAIL, OK, StepResult, run_command, short_path, skipped
-from verdict_common.ids import new_id
+from verdict_common.cluster import ClusterContextError, ClusterLockTimeout, lock_path
+from verdict_common.ids import is_valid_id, new_id
 from verdict_common.runlog import utc_now_iso
 
 HELD_ENV = "VERDICT_CLUSTER_LOCK_HELD"
 APPLY_ENV = "VERDICT_VERIFY_APPLY_CMD"
+# What evidence and the agent may see of the harness's environment. Everything else
+# (notably FAULT and MAKEFLAGS, which `make e2e FAULT=...` exports) stays operator-side.
+COMPONENT_ENV_KEYS = frozenset(
+    {
+        "PATH",
+        "HOME",
+        "USER",
+        "LOGNAME",
+        "SHELL",
+        "TERM",
+        "LANG",
+        "TMPDIR",
+        "TZ",
+        "NO_COLOR",
+        "VIRTUAL_ENV",
+        "KUBECONFIG",
+        "SSL_CERT_FILE",
+        "REQUESTS_CA_BUNDLE",
+        "HTTPS_PROXY",
+        "HTTP_PROXY",
+        "NO_PROXY",
+    }
+)
+COMPONENT_ENV_PREFIXES = ("VERDICT_", "ANTHROPIC_", "SIE_", "SUPERLINKED_", "UV_", "LC_")
 CORE = ("inject", "incident", "evidence", "agent")
 AFTER_AGENT = ("apply", "verify", "score")
 
@@ -74,11 +99,21 @@ class E2EResult:
     modes: dict[str, str] = field(default_factory=dict)
     steps: list[StepResult] = field(default_factory=list)
     facts: dict[str, Any] = field(default_factory=dict)
+    decision: str | None = None
+
+    def status_of(self, name: str) -> str | None:
+        return next((s.status for s in self.steps if s.name == name), None)
 
     @property
     def passed(self) -> bool:
-        verify_ok = any(s.name == "verify" and s.status == OK for s in self.steps)
-        return verify_ok and all(s.status != FAIL for s in self.steps)
+        """Verified fix (or a correct no_action), independent verify green, nothing failed."""
+        fixed = self.status_of("apply") == OK or self.decision == "no_action"
+        no_failures = all(s.status != FAIL for s in self.steps)
+        return fixed and self.status_of("verify") == OK and no_failures
+
+    @property
+    def cluster_dirty(self) -> bool:
+        return self.status_of("clear") == FAIL
 
     @property
     def first_failure(self) -> StepResult | None:
@@ -92,6 +127,8 @@ class E2EResult:
             "approval_policy": self.approval_policy,
             "modes": self.modes,
             "passed": self.passed,
+            "decision": self.decision,
+            "cluster_dirty": self.cluster_dirty,
             "run_dir": str(self.run_dir),
             "results_dir": str(self.results_dir),
             "facts": self.facts,
@@ -163,6 +200,16 @@ class _Pipeline:
             env=self.env,
             cwd=self.root,
         )
+
+    def component_env(self) -> dict[str, str]:
+        """Allowlisted env for evidence and the agent: never FAULT, MAKEFLAGS or anything
+        else that could carry the fault id."""
+        fault = self.result.fault
+        return {
+            k: v
+            for k, v in self.env.items()
+            if (k in COMPONENT_ENV_KEYS or k.startswith(COMPONENT_ENV_PREFIXES)) and fault not in v
+        }
 
     # ---------------------------------------------------------------- steps
     def preflight(self) -> bool:
@@ -288,28 +335,34 @@ class _Pipeline:
             f"is the receiver getting Alertmanager webhooks?",
         )
 
-    def _take_incident(self, label: str, incident_id: str, path: Path, secs: float):
+    def _take_incident(self, label: str, row_id: str, path: Path, secs: float) -> StepResult:
+        def fail(detail: str) -> StepResult:
+            return StepResult("incident", label, FAIL, secs, f"{label}: {detail}")
+
         if not path.exists():
-            return StepResult(
-                "incident",
-                label,
-                FAIL,
-                secs,
-                f"{label}: row for {incident_id} points to missing file {path}",
-            )
-        self.incident = json.loads(path.read_text(encoding="utf-8"))
-        problems = violations("incident", self.incident, str(path))
+            return fail(f"row for {row_id!r} points to missing file {path}")
+        doc, error = _load_json(path, label)
+        if error:
+            return StepResult("incident", label, FAIL, secs, error)
+        problems = violations("incident", doc, str(path))
         if problems:
             return StepResult("incident", label, FAIL, secs, _first(problems))
-        self.incident_path = path
-        # The agent's folder is runs/<incident_id>/, the convention P3 verify and P5 eval use.
+        incident_id = doc["incident_id"]
+        if not is_valid_id(row_id) or row_id != incident_id:
+            return fail(
+                f"incidents log row id {row_id!r} does not match incident.json "
+                f"incident_id {incident_id} ({path})"
+            )
+        self.incident, self.incident_path = doc, path
+        # The agent's folder is runs/<incident_id>/ (P3 verify and P5 eval use the same), built
+        # from the schema-validated id, so it always stays inside runs/.
         self.result.run_dir = repo_path(self.cfg, "runs_dir", self.root) / incident_id
         self.result.run_dir.mkdir(parents=True, exist_ok=True)
         copy = self.result.run_dir / "incident.json"
         if not copy.exists() or not copy.samefile(path):
             shutil.copy(path, copy)
         return StepResult(
-            "incident", label, OK, secs, f"{incident_id} ({len(self.incident['alerts'])} alerts)"
+            "incident", label, OK, secs, f"{incident_id} ({len(doc['alerts'])} alerts)"
         )
 
     def _component_step(self, comp: str, out: str, contract: str, **values: Any) -> StepResult:
@@ -320,7 +373,7 @@ class _Pipeline:
             argv,
             self.timeout(comp),
             self.log(comp),
-            env=self.env,
+            env=self.component_env(),
             cwd=self.root,
         )
         if step.status != OK:
@@ -328,7 +381,10 @@ class _Pipeline:
         path = self.result.run_dir / out
         if not path.exists():
             return _failed(step, f"{step.component} exited 0 but wrote no {path}")
-        problems = violations(contract, json.loads(path.read_text()), str(path))
+        doc, error = _load_json(path, step.component)
+        if error:
+            return _failed(step, error)
+        problems = violations(contract, doc, str(path))
         problems += (
             runlog_violations(self.result.run_dir / "runlog.jsonl")
             if (self.result.run_dir / "runlog.jsonl").exists()
@@ -364,7 +420,8 @@ class _Pipeline:
         )
         if step.status != OK:
             return step
-        verdict = json.loads((rd / "verdict.json").read_text())
+        verdict = json.loads((rd / "verdict.json").read_text())  # parsed and validated above
+        self.result.decision = verdict["decision"]
         problems = evidence_id_violations(verdict, read_runlog(rd / "runlog.jsonl"))
         labels = load_cause_labels(repo_path(self.cfg, "causes", self.root))
         problems += cause_violations(verdict, labels) if labels is not None else []
@@ -416,8 +473,11 @@ class _Pipeline:
                 patch=patch,
                 contract=self.contract(),
                 incident_id=self.incident["incident_id"],
+                window_s=self.e2e["verify_window_s"],
+                timeout_s=self.e2e["verify_timeout_s"],
             )
-            if step.status != OK:
+            # verify exits non-zero when it reverts or refuses; apply.json says why.
+            if step.status != OK and not out.exists():
                 return step
         return self._check_apply(step, out)
 
@@ -433,7 +493,9 @@ class _Pipeline:
         """P3's apply.json: outcome verified is the only success."""
         if not out.exists():
             return _failed(step, f"{step.component} wrote no {out}")
-        doc = json.loads(out.read_text())
+        doc, error = _load_json(out, step.component)
+        if error:
+            return _failed(step, error)
         problems = violations("apply", doc, str(out))
         if problems:
             return _failed(step, _first(problems))
@@ -471,7 +533,9 @@ class _Pipeline:
             return step
         if not out.exists():
             return _failed(step, f"{step.component} wrote no {out}")
-        doc = json.loads(out.read_text())
+        doc, error = _load_json(out, step.component)
+        if error:
+            return _failed(step, error)
         problems = violations("verify", doc, str(out))
         if problems:
             return _failed(step, _first(problems))
@@ -520,7 +584,7 @@ class _Pipeline:
 
         with cluster_lock(f"make e2e {self.result.run_id}"):
             assert_kind_context()
-            self.env[HELD_ENV] = str(os.getpid())
+            self.env[HELD_ENV] = held_marker()
             try:
                 yield
             finally:
@@ -550,12 +614,33 @@ class _Pipeline:
             "agent": self.agent,
         }
         for i, name in enumerate(CORE):
-            if self.add(steps[name]()).status != OK:
+            if self.add(self.guarded(name, steps[name])).status != OK:
                 self.skip_from(CORE[i + 1 :] + AFTER_AGENT, f"{name} failed")
                 return
-        self.add(self.apply())
-        self.add(self.verify())
-        self.add(self.score())
+        self.add(self.guarded("apply", self.apply))
+        self.add(self.guarded("verify", self.verify))
+        self.add(self.guarded("score", self.score))
+
+    STEP_COMPONENT = {
+        "inject": "inject",
+        "incident": "receiver_check",
+        "evidence": "evidence",
+        "agent": "agent",
+        "apply": "verify_apply",
+        "verify": "verify_run",
+        "score": "score",
+        "clear": "clear",
+    }
+
+    def guarded(self, name: str, fn: Any) -> StepResult:
+        """Run a step; an unexpected exception fails that step (named), never the pipeline."""
+        try:
+            return fn()
+        except Exception as exc:  # noqa: BLE001 - reported as this step's failure
+            label = self.label(self.STEP_COMPONENT.get(name, name))
+            return StepResult(
+                name, label, FAIL, 0.0, f"{label}: {type(exc).__name__} in step {name}: {exc}"
+            )
 
     def run(self) -> E2EResult:
         self.write()
@@ -574,18 +659,36 @@ class _Pipeline:
                 try:
                     self.core_and_after()
                 finally:
-                    self.add(self.clear())
-        except Exception as exc:  # lock timeout, wrong context: report, never traceback
+                    self.add(self.guarded("clear", self.clear))
+        except (ClusterLockTimeout, ClusterContextError) as exc:
             self.add(StepResult("lock", "cluster lock (Anish, P0)", FAIL, 0.0, str(exc)))
         self.add(self.status("status_after"))
         return self.finish()
 
     def finish(self) -> E2EResult:
-        self.result.facts = facts_mod.collect(self.result, self.cfg, self.root)
+        try:
+            self.result.facts = facts_mod.collect(self.result, self.cfg, self.root)
+        except Exception as exc:  # noqa: BLE001 - the report must always be written
+            self.result.facts = {"error": f"could not summarise artifacts: {exc}"}
         self.write()
         report = render_report(self.result)
         (self.result.results_dir / "report.txt").write_text(report + "\n", encoding="utf-8")
         return self.result
+
+
+def held_marker() -> str:
+    """Value for VERDICT_CLUSTER_LOCK_HELD: the absolute lock path (P0's convention in
+    verdict_common.cluster; P3 verify accepts any value)."""
+    return str(Path(lock_path()).resolve())
+
+
+def _load_json(path: Path, component: str) -> tuple[Any, str | None]:
+    try:
+        return json.loads(path.read_text(encoding="utf-8")), None
+    except (OSError, UnicodeDecodeError) as exc:
+        return None, f"{component}: cannot read {short_path(path)}: {exc}"
+    except json.JSONDecodeError as exc:
+        return None, f"{component}: {short_path(path)} is not valid JSON: {exc}"
 
 
 def _first(problems: list[str]) -> str:

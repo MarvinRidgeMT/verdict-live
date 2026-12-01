@@ -18,13 +18,17 @@ Every component is a command template in [`integration/config.yaml`](../../integ
 |---|---|---|
 | `VERDICT_EVIDENCE_CMD` | evidence step | `{incident}` `{run_dir}` `{python}` |
 | `VERDICT_AGENT_CMD` | agent | `{incident}` `{evidence}` `{run_dir}` `{approval_policy}` `{python}` |
-| `VERDICT_VERIFY_APPLY_CMD` | verify apply-and-check | `{verdict}` `{run_dir}` `{out}` `{python}` |
+| `VERDICT_VERIFY_APPLY_CMD` | verify apply-and-check | `{patch}` `{contract}` `{incident_id}` `{window_s}` `{timeout_s}` `{verdict}` `{run_dir}` `{out}` `{python}` |
 
 Example: `VERDICT_AGENT_CMD="uv run python -m agent --incident {incident} --evidence {evidence} --run-dir {run_dir} --approval-policy {approval_policy}" make e2e EVIDENCE=mock`.
 
 ## What Sid and Abhinav must expose
 
-Both commands run with the repo root as working directory, must exit 0 on success and non-zero on failure, and must finish within the timeouts in `integration/config.yaml` (`e2e.timeouts`: evidence 180 s, agent 600 s).
+Both commands run with the repo root as working directory, must exit 0 on success and non-zero on failure, and must finish within the timeouts in `integration/config.yaml` (`e2e.timeouts`: evidence 180 s, agent 900 s including its own apply-and-check).
+
+Their environment is an **allowlist**, so ground truth can't leak in (`make e2e FAULT=...` exports `FAULT` and `MAKEFLAGS`): `PATH`, `HOME`, `KUBECONFIG`, proxy/TLS variables and anything starting with `VERDICT_`, `ANTHROPIC_`, `SIE_`, `SUPERLINKED_`, `UV_`, `LC_`. Need another variable? Add it to `COMPONENT_ENV_KEYS` in `integration/e2e.py`. The pipeline sets `VERDICT_RUN_ID` (use it as the run-log `run_id`) and, while it holds the cluster lock, `VERDICT_CLUSTER_LOCK_HELD=<absolute lock path>`.
+
+The agent's folder `<dir>` is `runs/<incident_id>/`, the same folder P3's verify writes `apply.json` and `verify.json` to.
 
 **Abhinav: evidence.** `python -m sie.evidence --incident <incident.json> --run-dir <dir>`
 - Writes `<dir>/evidence.json` matching [`integration/schemas/evidence.schema.json`](../../integration/schemas/evidence.schema.json) (draft v0.1; change it with us, then P0 moves it to `contracts/`).
@@ -35,9 +39,10 @@ Both commands run with the repo root as working directory, must exit 0 on succes
 **Sid: agent.** `python -m agent --incident <incident.json> --evidence <evidence.json> --run-dir <dir> --approval-policy <policy>`
 - Writes `<dir>/verdict.json` matching `contracts/verdict.schema.json`; every `evidence_ids` entry must exist in some line of `<dir>/runlog.jsonl`; every cause must be a label in `faults/causes.yaml`; `fix.patch` must `git apply` cleanly to `platform/manifests/` (paths `a/platform/manifests/...`).
 - Appends its own run-log lines (model calls with tokens and cost) to `<dir>/runlog.jsonl`.
-- With policy `auto-approve-if-gate-passes` and an approved fix, it calls verify apply-and-check itself: use the command in `$VERDICT_VERIFY_APPLY_CMD` (the pipeline exports it) and write `<dir>/apply.json`. If you'd rather the pipeline apply, set `components.agent.real.agent_applies: false`.
+- With policy `auto-approve-if-gate-passes` and an approved fix, it calls verify apply-and-check itself: write the patch to a file and run the command in `$VERDICT_VERIFY_APPLY_CMD` (the pipeline exports it; fill `{patch}`, `{contract}`, `{incident_id}`, `{window_s}`, `{timeout_s}`). Verify writes `runs/<incident_id>/apply.json`. Honour that variable rather than calling `python -m verify` directly, or the offline conformance test would touch the cluster. If you'd rather the pipeline apply, set `components.agent.real.agent_applies: false`.
+- `make e2e` passes only with a verified fix (`apply.json` outcome `verified`), or a correct `no_action`; an `ask_human` verdict never passes.
 - The E2E holds the cluster lock and exports `VERDICT_CLUSTER_LOCK_HELD`; anything you run must not try to take the lock again while it is set (it would wait until the step times out).
-- Never read `results/`, `faults/ground_truth/` or anything outside `<dir>`, the incident and the manifests.
+- Never read `results/`, `faults/ground_truth/`, `faults/.runs/` or anything outside `<dir>`, the incident and the manifests. `results/e2e/` holds the fault id; the harness keeps it out of your folder and env, but if the agent has a shell or file tool, its sandbox must block those paths.
 
 ## Interfaces assumed from the platform sessions (CONFIRM)
 
@@ -45,10 +50,10 @@ Copied from what P5's eval harness already codes against, so the two can't drift
 
 | Owner | Assumed |
 |---|---|
-| P2 faults | `python -m faults inject <variant> --run-id <run>`, `python -m faults clear --run-id <run>`; specs `faults/suite/train/<variant>.yaml` with `family`, `time_to_alert_s`, `verify_contract`; labels `faults/causes.yaml` |
+| P2 faults (checked against anish/faults) | `python -m faults inject <variant> --run-id <run>`, `python -m faults clear <run>`; specs `faults/suite/train/<variant>.yaml` (`family`; optional `time_to_alert_s`, `verify_contract`); labels `faults/causes.yaml` |
 | P4 incident | receiver health `http://localhost:8787/healthz`, start `python -m incident serve`; one `{"incident_id", "path"}` row per incident appended to `runs/incidents.jsonl` |
-| P3 verify | `python -m verify apply-and-check --verdict V --run-dir D --out apply.json` (writes [`apply.schema.json`](../../integration/schemas/apply.schema.json)); `python -m verify run --contract C --incident-id I --window-s W --timeout-s T --out verify.json` |
-| P5 eval | optional scorer `python -m verdict_eval.score --run-dir D --variant V --out score.json` |
+| P3 verify (checked against anish/verify) | `python -m verify apply-and-check --contract C --incident I --patch P --window W --timeout T` (writes `runs/<incident>/apply.json`, P3 schema); `python -m verify run --contract C --incident I --window W --timeout T --out verify.json`; contracts named by family (`oom`) |
+| P5 eval | optional per-run scorer `python -m verdict_eval.e2e_score --run-dir D --variant V --out score.json` (requested; P5 has `score_run()` but no per-run CLI yet) |
 | P1/P3 | `make status` exits 0 only when the cluster is green; output containing `TODO` counts as not implemented |
 
 ## Where things go

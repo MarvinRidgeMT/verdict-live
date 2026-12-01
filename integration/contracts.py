@@ -100,7 +100,9 @@ def read_runlog(path: Path) -> list[dict[str, Any]]:
         return lines
     for raw in path.read_text(encoding="utf-8").splitlines():
         try:
-            lines.append(json.loads(raw))
+            line = json.loads(raw)
         except json.JSONDecodeError:
             continue
+        if isinstance(line, dict):
+            lines.append(line)
     return lines

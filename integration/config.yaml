@@ -35,8 +35,8 @@ e2e:
     receiver_start: 60
     inject: 120
     evidence: 180
-    agent: 600
-    apply: 600
+    agent: 900                        # includes the agent's own apply-and-check (window + timeout)
+    apply: 720                        # >= verify_window_s + verify_timeout_s + margin
     verify: 600                       # must exceed verify_timeout_s
     score: 120
     clear: 180
@@ -97,9 +97,10 @@ components:
     override_env: VERDICT_VERIFY_APPLY_CMD
     # anish/verify: validates the patch, commits it on the run branch, applies it as the
     # patcher, verifies {contract}, reverts on failure; writes runs/{incident_id}/apply.json.
-    # Placeholders available: {patch} {contract} {incident_id} {verdict} {run_dir} {out}.
+    # Placeholders: {patch} {contract} {incident_id} {window_s} {timeout_s} {verdict} {run_dir} {out}.
     real: {module: verify, cmd: ["{python}", -m, verify, apply-and-check, --contract, "{contract}",
-                                 --incident, "{incident_id}", --patch, "{patch}"]}
+                                 --incident, "{incident_id}", --patch, "{patch}",
+                                 --window, "{window_s}", --timeout, "{timeout_s}"]}
   verify_run:
     owner: Anish, P3
     label: verify run

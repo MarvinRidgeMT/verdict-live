@@ -41,11 +41,21 @@ def _outcome(result: Any) -> list[str]:
     ]
 
 
+def _dirty_banner(result: Any) -> list[str]:
+    if not getattr(result, "cluster_dirty", False):
+        return []
+    return [
+        f"⚠ CLUSTER LEFT DIRTY: faults clear failed for {result.run_id}; run "
+        f"`scripts/with-cluster-lock uv run python -m faults clear {result.run_id}`"
+    ]
+
+
 def render_report(result: Any) -> str:
     verdict = "PASS" if result.passed else "FAIL"
     modes = "  ".join(f"{k}: {v}" for k, v in result.modes.items()) or "components unresolved"
     lines = [
         f"Verdict Live E2E  {result.run_id}  {result.started}  {verdict}",
+        *_dirty_banner(result),
         f"fault: {result.fault}   {modes}   approval: {result.approval_policy}",
         RULE,
         *_steps(result),

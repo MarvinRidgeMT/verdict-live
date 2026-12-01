@@ -17,6 +17,7 @@ import argparse
 import json
 import subprocess
 import sys
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -26,12 +27,13 @@ from typing import Any
 import yaml
 
 from integration.config import REPO_ROOT, load_config
+from integration.steps import wait_or_kill
 
 READY_LABEL = "ready-to-integrate"
 GATE_STATE = "gates-state.yaml"
 TIER0_GATE = "2026-12-02"
 CI_TIMEOUT_S = 1200
-E2E_TIMEOUT_S = 2400
+LOCK_WAIT_S = 1800  # verdict_common.cluster default wait for the cluster lock
 RISK_HOUR = 12
 
 
@@ -50,13 +52,25 @@ Runner = Callable[..., CommandResult]
 
 
 def run(cmd: list[str], cwd: Path | None = None, timeout: float = 120) -> CommandResult:
-    try:
-        proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        return CommandResult(cmd, 124, f"timed out after {timeout:g}s")
-    except OSError as exc:
-        return CommandResult(cmd, 127, str(exc))
-    return CommandResult(cmd, proc.returncode, (proc.stdout + proc.stderr).strip())
+    """Run cmd; on timeout kill its whole process group (make e2e's children included)."""
+    with tempfile.TemporaryFile("w+") as out:
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                cwd=cwd,
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                text=True,
+                start_new_session=True,
+            )
+        except OSError as exc:
+            return CommandResult(cmd, 127, str(exc))
+        code = wait_or_kill(proc, timeout)
+        out.seek(0)
+        output = out.read().strip()
+    if code is None:
+        return CommandResult(cmd, 124, f"timed out after {timeout:g}s\n{output[-2000:]}")
+    return CommandResult(cmd, code, output)
 
 
 @dataclass(frozen=True)
@@ -130,7 +144,10 @@ def gate_status(
 
 def update_gate_state(state: dict, e2e: dict | None, evidence: str) -> dict:
     """Dec 2 gate passes when a live e2e with the REAL agent passes. Others are set by hand."""
+    facts = (e2e or {}).get("facts") or {}
     if not e2e or not e2e.get("passed") or e2e.get("modes", {}).get("agent") != "real":
+        return dict(state)
+    if not facts.get("fixed"):
         return dict(state)
     return {**state, TIER0_GATE: {"status": "passed", "evidence": evidence}}
 
@@ -228,7 +245,18 @@ def _e2e_lines(data: DailyData) -> list[str]:
         return ["*E2E*: not run" + (f" ({data.notes[0]})" if data.notes else "")]
     first = next((s for s in data.e2e["steps"] if s["status"] == "fail"), None)
     verdict = "PASS" if data.e2e["passed"] else f"FAIL at {first['name']}" if first else "FAIL"
-    return [f"*E2E* ({data.e2e.get('fault')}): {verdict}", "```", data.e2e_report.strip(), "```"]
+    dirty = (
+        ["⚠️ *Cluster left dirty*: faults clear failed; clear it by hand before anyone else runs"]
+        if data.e2e.get("cluster_dirty")
+        else []
+    )
+    return [
+        f"*E2E* ({data.e2e.get('fault')}): {verdict}",
+        *dirty,
+        "```",
+        data.e2e_report.strip(),
+        "```",
+    ]
 
 
 def render_daily_report(data: DailyData, cfg: dict) -> str:
@@ -387,10 +415,17 @@ def run_checks(runner: Runner, worktree: Path) -> CommandResult:
     return runner(cmd, cwd=worktree, timeout=CI_TIMEOUT_S)
 
 
+def e2e_budget_s(cfg: dict) -> float:
+    """Upper bound for one make e2e: every step timeout, the incident wait, the lock wait."""
+    e2e = cfg["e2e"]
+    wait = e2e["default_time_to_alert_s"] + e2e["incident_grace_s"]
+    return sum(e2e["timeouts"].values()) + wait + LOCK_WAIT_S + 60
+
+
 def run_e2e(runner: Runner, worktree: Path) -> tuple[dict | None, str, str | None]:
     results = worktree / "results" / "e2e"
     before = set(results.glob("run-*")) if results.exists() else set()
-    res = runner(["make", "e2e"], cwd=worktree, timeout=E2E_TIMEOUT_S)
+    res = runner(["make", "e2e"], cwd=worktree, timeout=e2e_budget_s(load_config()))
     new = sorted(set(results.glob("run-*")) - before) if results.exists() else []
     if not new:
         return None, "", f"make e2e produced no run ({res.output.splitlines()[-1:] or ['?']})"
@@ -439,22 +474,40 @@ def _write_outputs(data: DailyData, state: dict, cfg: dict, out_dir: Path) -> Pa
     return out_md
 
 
-def main(argv: list[str] | None = None, runner: Runner = run) -> int:
-    args, cfg, now, root = _parse(argv), load_config(), datetime.now(), REPO_ROOT
-    runner(["git", "fetch", "--prune", "origin"], cwd=root)
+def _discover(runner: Runner, root: Path, now: datetime) -> tuple[str, list[dict], list[str]]:
+    """fetch, base sha, ready PRs, active branches; raises RuntimeError if any can't be trusted."""
+    fetch = runner(["git", "fetch", "--prune", "origin"], cwd=root)
+    if not fetch.ok:
+        raise RuntimeError(f"git fetch failed: {fetch.output[-200:]}")
+    base = runner(["git", "rev-parse", "origin/main"], cwd=root)
+    if not base.ok or not base.output.strip():
+        raise RuntimeError(f"cannot resolve origin/main: {base.output[-200:]}")
     prs, gh_error = ready_prs(runner)
-    active = active_branches(runner, now)
-    base = runner(["git", "rev-parse", "origin/main"], cwd=root).output.strip()
+    if gh_error:
+        raise RuntimeError(gh_error)
+    return base.output.strip(), prs, active_branches(runner, now)
+
+
+def main(argv: list[str] | None = None, runner: Runner = run) -> int:
+    """Exit 0 only if every ready PR merged, CI passed and the e2e passed."""
+    args, cfg, now, root = _parse(argv), load_config(), datetime.now(), REPO_ROOT
+    try:
+        base, prs, active = _discover(runner, root, now)
+    except RuntimeError as exc:
+        print(f"integrate: {exc}", file=sys.stderr)
+        return 2
     if args.dry_run:
-        _print_plan(args.date, base, prs, active, gh_error)
+        _print_plan(args.date, base, prs, active, None)
         return 0
     worktree, branch = _prepare_worktree(runner, root, args.date)
     merges = merge_prs(runner, worktree, prs)
     ci = run_checks(runner, worktree)
-    e2e, report, e2e_note = (
-        (None, "", "skipped (--skip-e2e)") if args.skip_e2e else run_e2e(runner, worktree)
-    )
-    notes = [n for n in (gh_error, e2e_note) if n]
+    if args.skip_e2e:
+        e2e, report, e2e_note = None, "", "skipped (--skip-e2e)"
+    elif not ci.ok:
+        e2e, report, e2e_note = None, "", "skipped: CI failed on the integration branch"
+    else:
+        e2e, report, e2e_note = run_e2e(runner, worktree)
     out_md = args.out_dir / f"{args.date}.md"
     state_path = args.out_dir / GATE_STATE
     state = (yaml.safe_load(state_path.read_text()) if state_path.exists() else None) or {}
@@ -473,12 +526,13 @@ def main(argv: list[str] | None = None, runner: Runner = run) -> int:
         contracts_changed(runner, worktree, base),
         gates,
         (cfg.get("cut_order") or [None])[0],
-        notes,
+        [e2e_note] if e2e_note else [],
     )
     out_md = _write_outputs(data, state, cfg, args.out_dir)
     print(out_md.read_text())
     print(f"wrote {out_md}; worktree {worktree} (branch {branch}, not pushed)")
-    return 0
+    ok = all(m.merged for m in merges) and ci.ok and bool(e2e and e2e.get("passed"))
+    return 0 if ok else 1
 
 
 def _rel(path: Path, root: Path) -> str:
