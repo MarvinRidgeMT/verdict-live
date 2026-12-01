@@ -3,15 +3,13 @@
 import json
 import os
 import subprocess
-import sys
 from pathlib import Path
 
+import prereg_check
 import pytest
 
-REPO = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO / "audit"))
+REPO = Path(__file__).resolve().parents[2]
 
-import prereg_check  # noqa: E402
 
 PREREG_V1 = "# Pre-registration\n\nN = 100 runs.\n\n## Deviations\n\nNone yet.\n"
 

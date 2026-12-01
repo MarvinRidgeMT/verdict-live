@@ -1,15 +1,12 @@
 """audit/leak_grep.py: canary-token scan for ground-truth leaks."""
 
 import json
-import sys
 from pathlib import Path
 
+import leak_grep
 import pytest
 
-REPO = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO / "audit"))
-
-import leak_grep  # noqa: E402
+REPO = Path(__file__).resolve().parents[2]
 
 
 @pytest.fixture

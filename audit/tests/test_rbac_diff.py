@@ -1,14 +1,12 @@
 """audit/rbac_diff.py: verdict-patcher vs baseline-patcher rights, with a fake kubectl runner."""
 
-import sys
 from pathlib import Path
 
 import pytest
+import rbac_diff
 
-REPO = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO / "audit"))
+REPO = Path(__file__).resolve().parents[2]
 
-import rbac_diff  # noqa: E402
 
 # Real `kubectl auth can-i --list` layout; the parser keys on header positions.
 LIST_PATCHER = """\
