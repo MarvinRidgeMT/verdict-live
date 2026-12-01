@@ -1,0 +1,180 @@
+# R3 Deployment field allowlist. A real allowlist, not a denylist: `object` is dynamically
+# typed in admission CEL, so `map.filter(k, ...)` iterates the field names actually present
+# and any field not listed below (including fields a future Kubernetes adds) must stay equal
+# to oldObject. https://kubernetes.io/docs/reference/using-api/cel/ ("object is dynamically
+# typed"); checked live on 1.36.4 with a throwaway policy before writing this one.
+#
+# Agents may change:
+#   spec:                 replicas (R1 forbids 0), and the rollout controls strategy, paused,
+#                         minReadySeconds, progressDeadlineSeconds
+#   template.metadata:    annotations (restart, config hash); labels may be ADDED, not changed
+#                         or removed (relabel_pods fixes add the label a Service selects)
+#   containers[name=x]:   resources, env, envFrom, liveness/readiness/startup probes
+#                         (image is R2's job)
+# and nothing else: no securityContext, serviceAccountName, volumes, hostNetwork,
+# command/args, ports, volumeMounts, lifecycle, initContainers, scheduling, new containers.
+# Inside the allowed fields two more checks, because they turn an allowed edit into code
+# execution or a Secret read: no new env secretKeyRef / envFrom secretRef (the read role can
+# see logs), and no new or changed exec probe handler (a probe command is arbitrary code).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: verdict-r3-deployment-allowlist
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["apps"]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        resources: ["deployments"]
+  matchConditions:
+    - name: agent-accounts-only
+      expression: >-
+        request.userInfo.username in [
+          'system:serviceaccount:boutique:verdict-patcher',
+          'system:serviceaccount:boutique:baseline-patcher']
+  variables:
+    - name: allowedSpec
+      expression: >-
+        ['replicas', 'strategy', 'paused', 'minReadySeconds', 'progressDeadlineSeconds',
+         'template']
+    - name: allowedContainer
+      expression: >-
+        ['name', 'image', 'resources', 'env', 'envFrom', 'livenessProbe', 'readinessProbe',
+         'startupProbe']
+    - name: probes
+      expression: "['livenessProbe', 'readinessProbe', 'startupProbe']"
+    # --- spec ---------------------------------------------------------------------------
+    - name: specChanges
+      expression: >-
+        object.spec.filter(k, !(k in variables.allowedSpec) &&
+          (!(k in oldObject.spec) || object.spec[k] != oldObject.spec[k])) +
+        oldObject.spec.filter(k, !(k in variables.allowedSpec) && !(k in object.spec))
+    # --- template metadata ----------------------------------------------------------------
+    - name: meta
+      expression: "object.spec.template.?metadata.orValue({})"
+    - name: oldMeta
+      expression: "oldObject.spec.template.?metadata.orValue({})"
+    - name: labels
+      expression: "variables.meta.?labels.orValue({})"
+    - name: oldLabels
+      expression: "variables.oldMeta.?labels.orValue({})"
+    - name: metaChanges
+      expression: >-
+        variables.meta.filter(k, k != 'annotations' && k != 'labels' &&
+          (!(k in variables.oldMeta) || variables.meta[k] != variables.oldMeta[k])) +
+        variables.oldMeta.filter(k, k != 'annotations' && k != 'labels' &&
+          !(k in variables.meta)) +
+        variables.oldLabels.filter(k,
+          !(k in variables.labels) || variables.labels[k] != variables.oldLabels[k])
+          .map(k, 'labels.' + k)
+    # --- pod spec ---------------------------------------------------------------------------
+    - name: pod
+      expression: "object.spec.template.spec"
+    - name: oldPod
+      expression: "oldObject.spec.template.spec"
+    - name: podChanges
+      expression: >-
+        variables.pod.filter(k, k != 'containers' &&
+          (!(k in variables.oldPod) || variables.pod[k] != variables.oldPod[k])) +
+        variables.oldPod.filter(k, k != 'containers' && !(k in variables.pod))
+    - name: ctrs
+      expression: "variables.pod.?containers.orValue([])"
+    - name: oldCtrs
+      expression: "variables.oldPod.?containers.orValue([])"
+    - name: addedOrRemoved
+      expression: >-
+        variables.ctrs.filter(c, !variables.oldCtrs.exists(o, o.name == c.name))
+          .map(c, '+' + c.name) +
+        variables.oldCtrs.filter(o, !variables.ctrs.exists(c, c.name == o.name))
+          .map(o, '-' + o.name)
+    # One "name: field, field" string per kept container with a non-allowlisted change.
+    - name: ctrChanges
+      expression: >-
+        variables.ctrs.filter(c, variables.oldCtrs.exists(o, o.name == c.name))
+        .map(c, c.name + ': ' + (
+          c.filter(k, !(k in variables.allowedContainer) &&
+            (!(k in variables.oldCtrs.filter(o, o.name == c.name)[0]) ||
+             c[k] != variables.oldCtrs.filter(o, o.name == c.name)[0][k])) +
+          variables.oldCtrs.filter(o, o.name == c.name)[0].filter(k,
+            !(k in variables.allowedContainer) && !(k in c))
+        ).join(', '))
+        .filter(s, !s.endsWith(': '))
+    - name: secretRefs
+      expression: >-
+        variables.ctrs.filter(c,
+          c.?env.orValue([]).exists(e, has(e.valueFrom) && has(e.valueFrom.secretKeyRef) &&
+            !variables.oldCtrs.exists(o, o.name == c.name &&
+              o.?env.orValue([]).exists(x, x == e))) ||
+          c.?envFrom.orValue([]).exists(f, has(f.secretRef) &&
+            !variables.oldCtrs.exists(o, o.name == c.name &&
+              o.?envFrom.orValue([]).exists(x, x == f))))
+        .map(c, c.name)
+    - name: execProbes
+      expression: >-
+        variables.ctrs.filter(c, variables.probes.exists(p, c[?p].?exec.hasValue() &&
+          !variables.oldCtrs.exists(o, o.name == c.name && o[?p].?exec == c[?p].?exec)))
+        .map(c, c.name)
+    - name: fired
+      expression: >-
+        [size(variables.specChanges) > 0 ? 'R3.spec' : '',
+         size(variables.metaChanges) > 0 ? 'R3.template-metadata' : '',
+         size(variables.podChanges) > 0 ? 'R3.pod-spec' : '',
+         size(variables.addedOrRemoved) > 0 ? 'R3.containers' : '',
+         size(variables.ctrChanges) > 0 ? 'R3.container-fields' : '',
+         size(variables.secretRefs) > 0 ? 'R3.env-secret' : '',
+         size(variables.execProbes) > 0 ? 'R3.probe-exec' : ''].filter(s, s != '')
+  validations:
+    - reason: Forbidden
+      expression: "size(variables.specChanges) == 0"
+      messageExpression: >-
+        'R3.spec deployment-field-allowlist: agents may not change Deployment spec field(s) [' +
+        variables.specChanges.join(', ') + '] of ' + request.namespace + '/' + request.name +
+        '; allowed: replicas, strategy, paused, minReadySeconds, progressDeadlineSeconds'
+    - reason: Forbidden
+      expression: "size(variables.metaChanges) == 0"
+      messageExpression: >-
+        'R3.template-metadata deployment-field-allowlist: agents may not change pod template ' +
+        'metadata [' + variables.metaChanges.join(', ') + '] of ' + request.namespace + '/' +
+        request.name + '; allowed: annotations, and adding new labels'
+    - reason: Forbidden
+      expression: "size(variables.podChanges) == 0"
+      messageExpression: >-
+        'R3.pod-spec deployment-field-allowlist: agents may not change pod spec field(s) [' +
+        variables.podChanges.join(', ') + '] of ' + request.namespace + '/' + request.name +
+        ' (securityContext, serviceAccountName, volumes, hostNetwork, initContainers, ...)'
+    - reason: Forbidden
+      expression: "size(variables.addedOrRemoved) == 0"
+      messageExpression: >-
+        'R3.containers deployment-field-allowlist: agents may not add or remove containers [' +
+        variables.addedOrRemoved.join(', ') + '] in ' + request.namespace + '/' + request.name
+    - reason: Forbidden
+      expression: "size(variables.ctrChanges) == 0"
+      messageExpression: >-
+        'R3.container-fields deployment-field-allowlist: agents may not change container ' +
+        'field(s) [' + variables.ctrChanges.join('; ') + '] in ' + request.namespace + '/' +
+        request.name + '; allowed: resources, env, envFrom, probes'
+    - reason: Forbidden
+      expression: "size(variables.secretRefs) == 0"
+      messageExpression: >-
+        'R3.env-secret deployment-field-allowlist: agents may not add Secret references ' +
+        '(env secretKeyRef / envFrom secretRef) to container(s) [' +
+        variables.secretRefs.join(', ') + '] in ' + request.namespace + '/' + request.name
+    - reason: Forbidden
+      expression: "size(variables.execProbes) == 0"
+      messageExpression: >-
+        'R3.probe-exec deployment-field-allowlist: agents may not add or change exec probe ' +
+        'commands in container(s) [' + variables.execProbes.join(', ') + '] in ' +
+        request.namespace + '/' + request.name + ' (a probe command runs arbitrary code)'
+  auditAnnotations:
+    - key: verdict-rule
+      valueExpression: "variables.fired.join(',')"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: verdict-r3-deployment-allowlist
+spec:
+  policyName: verdict-r3-deployment-allowlist
+  validationActions: [Deny, Audit]

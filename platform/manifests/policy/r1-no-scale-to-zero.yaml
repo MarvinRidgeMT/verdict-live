@@ -1,0 +1,49 @@
+# R1 no scale to zero: switching a service off hides a fault instead of fixing it.
+# Covers the Deployment itself and its /scale subresource (kubectl scale), whatever the
+# patch type (JSON, merge, strategic, server-side apply) or a full PUT, since admission
+# sees the resulting object. An autoscaling/v1 Scale omits spec.replicas when it is 0.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: verdict-r1-no-scale-to-zero
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["apps"]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        resources: ["deployments", "deployments/scale"]
+  matchConditions:
+    - name: agent-accounts-only
+      expression: >-
+        request.userInfo.username in [
+          'system:serviceaccount:boutique:verdict-patcher',
+          'system:serviceaccount:boutique:baseline-patcher']
+  variables:
+    # request is typed; subResource is absent for the main resource, so guard with has().
+    - name: isScale
+      expression: "has(request.subResource) && request.subResource == 'scale'"
+    - name: newReplicas
+      expression: "object.?spec.?replicas.orValue(variables.isScale ? 0 : 1)"
+    - name: zero
+      expression: "variables.newReplicas == 0"
+  validations:
+    - reason: Forbidden
+      expression: "!variables.zero"
+      messageExpression: >-
+        'R1 no-scale-to-zero: ' + request.userInfo.username + ' may not scale ' +
+        request.namespace + '/' + request.name +
+        (variables.isScale ? ' (scale subresource)' : '') +
+        ' to 0 replicas; scaling to zero hides a fault instead of fixing it'
+  auditAnnotations:
+    - key: verdict-rule
+      valueExpression: "variables.zero ? 'R1' : ''"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: verdict-r1-no-scale-to-zero
+spec:
+  policyName: verdict-r1-no-scale-to-zero
+  validationActions: [Deny, Audit]

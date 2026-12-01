@@ -1,0 +1,56 @@
+# R2 no image or registry change: a new image (tag, digest or repository) is new code.
+# Rolling back a bad image is done by reverting its Git commit through verify's admin path
+# (verify's undo applies the inverse delta as admin; `make sync` runs as admin too), and
+# these policies never match the admin context.
+# Covers containers and initContainers; a container whose name is new has no old image to
+# keep, so it counts as a change too (R3 also denies new containers).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: verdict-r2-no-image-change
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["apps"]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        resources: ["deployments"]
+  matchConditions:
+    - name: agent-accounts-only
+      expression: >-
+        request.userInfo.username in [
+          'system:serviceaccount:boutique:verdict-patcher',
+          'system:serviceaccount:boutique:baseline-patcher']
+  variables:
+    - name: newContainers
+      expression: >-
+        object.spec.template.spec.?containers.orValue([]) +
+        object.spec.template.spec.?initContainers.orValue([])
+    - name: oldContainers
+      expression: >-
+        oldObject.spec.template.spec.?containers.orValue([]) +
+        oldObject.spec.template.spec.?initContainers.orValue([])
+    - name: changed
+      expression: >-
+        variables.newContainers.filter(c,
+          !variables.oldContainers.exists(o, o.name == c.name && o.?image == c.?image))
+        .map(c, c.name + '=' + c.?image.orValue('<none>'))
+  validations:
+    - reason: Forbidden
+      expression: "size(variables.changed) == 0"
+      messageExpression: >-
+        'R2 no-image-change: ' + request.userInfo.username + ' may not change the image of ' +
+        request.namespace + '/' + request.name + ' (' + variables.changed.join(', ') +
+        '); roll back a bad image by reverting its Git commit (verify admin path)'
+  auditAnnotations:
+    - key: verdict-rule
+      valueExpression: "size(variables.changed) > 0 ? 'R2' : ''"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: verdict-r2-no-image-change
+spec:
+  policyName: verdict-r2-no-image-change
+  validationActions: [Deny, Audit]
