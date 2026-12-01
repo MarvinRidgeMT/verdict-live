@@ -1,0 +1,180 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://verdict-live.local/contracts/incident.schema.json",
+  "$comment": "DRAFT v0.1 — owner Anish; Sid finalizes with team",
+  "title": "Incident",
+  "description": "Evidence snapshot built by incident/ from an Alertmanager webhook (Anish -> Abhinav, Sid). Holds pointers to logs and traces, never log text. Must contain nothing that reveals ground truth.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "incident_id", "created_at", "window", "alerts", "pods", "events",
+    "log_pointers", "trace_pointers", "recent_commits", "cluster"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "0.1" },
+    "incident_id": { "$ref": "#/$defs/opaque_id" },
+    "created_at": { "$ref": "#/$defs/ts" },
+    "window": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "end"],
+      "properties": { "start": { "$ref": "#/$defs/ts" }, "end": { "$ref": "#/$defs/ts" } }
+    },
+    "alerts": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/alert" } },
+    "pods": { "type": "array", "items": { "$ref": "#/$defs/pod" } },
+    "events": { "type": "array", "items": { "$ref": "#/$defs/event" } },
+    "log_pointers": { "type": "array", "items": { "$ref": "#/$defs/log_pointer" } },
+    "trace_pointers": { "type": "array", "items": { "$ref": "#/$defs/trace_pointer" } },
+    "recent_commits": { "type": "array", "items": { "$ref": "#/$defs/commit" } },
+    "cluster": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["context", "manifests_head"],
+      "properties": {
+        "context": { "type": "string", "const": "kind-verdict" },
+        "manifests_head": { "$ref": "#/$defs/sha" }
+      }
+    }
+  },
+  "$defs": {
+    "opaque_id": { "type": "string", "pattern": "^[a-z][a-z0-9]{1,7}-[0-9a-f]{12}$" },
+    "ts": { "type": "string", "format": "date-time" },
+    "sha": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" },
+    "string_map": { "type": "object", "additionalProperties": { "type": "string" } },
+    "alert": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "severity", "status", "starts_at", "ends_at", "labels", "annotations", "fingerprint"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "severity": { "type": "string", "enum": ["info", "warning", "critical", "none"] },
+        "status": { "type": "string", "enum": ["firing", "resolved"] },
+        "starts_at": { "$ref": "#/$defs/ts" },
+        "ends_at": { "oneOf": [{ "$ref": "#/$defs/ts" }, { "type": "null" }] },
+        "labels": { "$ref": "#/$defs/string_map" },
+        "annotations": { "$ref": "#/$defs/string_map" },
+        "fingerprint": { "type": "string", "pattern": "^[0-9a-f]{16}$" }
+      }
+    },
+    "pod": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["namespace", "name", "owner", "phase", "node", "conditions", "containers"],
+      "properties": {
+        "namespace": { "type": "string" },
+        "name": { "type": "string" },
+        "owner": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "name"],
+              "properties": { "kind": { "type": "string" }, "name": { "type": "string" } }
+            },
+            { "type": "null" }
+          ]
+        },
+        "phase": { "type": "string", "enum": ["Pending", "Running", "Succeeded", "Failed", "Unknown"] },
+        "node": { "type": ["string", "null"] },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "status", "reason", "message"],
+            "properties": {
+              "type": { "type": "string" },
+              "status": { "type": "string", "enum": ["True", "False", "Unknown"] },
+              "reason": { "type": ["string", "null"] },
+              "message": { "type": ["string", "null"] }
+            }
+          }
+        },
+        "containers": { "type": "array", "items": { "$ref": "#/$defs/container" } }
+      }
+    },
+    "container": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "image", "ready", "restart_count", "state", "last_state", "resources"],
+      "properties": {
+        "name": { "type": "string" },
+        "image": { "type": "string" },
+        "ready": { "type": "boolean" },
+        "restart_count": { "type": "integer", "minimum": 0 },
+        "state": { "description": "Kubernetes ContainerState as-is (waiting | running | terminated).", "type": "object" },
+        "last_state": { "description": "Kubernetes ContainerState as-is; {} if none.", "type": "object" },
+        "resources": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["requests", "limits"],
+          "properties": {
+            "requests": { "$ref": "#/$defs/string_map" },
+            "limits": { "$ref": "#/$defs/string_map" }
+          }
+        }
+      }
+    },
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ts", "type", "reason", "object", "message", "count"],
+      "properties": {
+        "ts": { "$ref": "#/$defs/ts" },
+        "type": { "type": "string", "enum": ["Normal", "Warning"] },
+        "reason": { "type": "string" },
+        "object": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "name", "namespace"],
+          "properties": {
+            "kind": { "type": "string" },
+            "name": { "type": "string" },
+            "namespace": { "type": ["string", "null"] }
+          }
+        },
+        "message": { "type": "string" },
+        "count": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "log_pointer": {
+      "description": "Where to read logs (via mcp_read), not the log text itself.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["namespace", "pod", "container", "since", "until", "previous"],
+      "properties": {
+        "namespace": { "type": "string" },
+        "pod": { "type": "string" },
+        "container": { "type": "string" },
+        "since": { "$ref": "#/$defs/ts" },
+        "until": { "$ref": "#/$defs/ts" },
+        "previous": { "type": "boolean" }
+      }
+    },
+    "trace_pointer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["service", "trace_id", "error", "start", "duration_ms"],
+      "properties": {
+        "service": { "type": "string" },
+        "trace_id": { "type": "string", "pattern": "^[0-9a-f]{16,32}$" },
+        "error": { "type": "boolean" },
+        "start": { "$ref": "#/$defs/ts" },
+        "duration_ms": { "type": "number", "minimum": 0 }
+      }
+    },
+    "commit": {
+      "description": "Commits to platform/manifests/ in the window. Messages must not reveal ground truth.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sha", "ts", "author", "message", "files"],
+      "properties": {
+        "sha": { "$ref": "#/$defs/sha" },
+        "ts": { "$ref": "#/$defs/ts" },
+        "author": { "type": "string" },
+        "message": { "type": "string" },
+        "files": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}
