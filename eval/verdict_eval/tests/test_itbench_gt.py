@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-
 from verdict_eval.itbench.gt import load_all, load_ground_truth
 
 FLAT = """\
