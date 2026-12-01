@@ -75,7 +75,7 @@ Status key: ✅ matches · ❌ mismatch, P8 changes on Dec 6 · ❓ still needs 
 | What | Status |
 |---|---|
 | No Anthropic API key. Tier 1 and the baseline call `claude -p`, logged in with the Max plan. `make doctor` checks `claude auth status` (exit 0 + `authMethod` `claude.ai`, or `oauth_token` from `claude setup-token`) and warns if `ANTHROPIC_API_KEY` is set, because `claude -p` would bill that key instead | ✅ P8 done (`verdict_demo/doctor.py` `check_claude`) |
-| The agent and baseline subprocesses get `CLAUDE_CONFIG_DIR` / `CLAUDE_CODE_OAUTH_TOKEN` and no `ANTHROPIC_*` (P11 is changing the agent's env allowlist) | ❓ P11 |
+| The agent and baseline subprocesses get `CLAUDE_CONFIG_DIR` / `CLAUDE_CODE_OAUTH_TOKEN` and no `ANTHROPIC_*` | ✅ P11 `anish/integration` @ `302148f` (PR #13, open as of 2026-12-01): allowlist by exact name, no `ANTHROPIC_*` (`integration/e2e.py` `COMPONENT_ENV_KEYS`) |
 
 ## Abhinav: SIE
 
