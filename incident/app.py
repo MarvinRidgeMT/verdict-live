@@ -1,0 +1,254 @@
+"""Alertmanager webhook receiver that turns alerts into incident.json files.
+
+Run: ``uvicorn incident.app:app --port 9095`` (or ``make incident-receiver``).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hmac
+import logging
+import time
+from collections.abc import Callable
+from contextlib import asynccontextmanager, suppress
+from pathlib import Path
+from typing import Any
+
+import requests
+from fastapi import FastAPI, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+from incident import store
+from incident.builder import Sources, build_incident
+from incident.config import Settings
+from incident.grouping import (
+    BUILT,
+    FAILED,
+    INVALID,
+    SETTLING,
+    GroupKeyStrategy,
+    IncidentState,
+    IncidentTracker,
+    get_strategy,
+    set_strategy,
+)
+from incident.notify import notify
+from mcp_read.calllog import ADHOC_RUN_ID
+from mcp_read.gitread import GitReader
+from mcp_read.jaeger import JaegerClient
+from mcp_read.kube import reader_from_kubeconfig
+from mcp_read.timeutil import now_utc
+from verdict_common.ids import new_id
+from verdict_common.runlog import append_runlog, args_digest
+
+log = logging.getLogger("incident")
+
+
+class WebhookAlert(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    status: str
+    labels: dict[str, str]
+    annotations: dict[str, str] = {}
+    startsAt: str  # noqa: N815 - Alertmanager field name
+    endsAt: str | None = None  # noqa: N815
+    fingerprint: str | None = None
+
+
+class WebhookPayload(BaseModel):
+    """Alertmanager webhook payload, version 4."""
+
+    model_config = ConfigDict(extra="allow")
+    version: str | None = None
+    groupKey: str = ""  # noqa: N815
+    status: str | None = None
+    alerts: list[WebhookAlert]
+
+
+def default_sources_factory(settings: Settings) -> Callable[[], Sources]:
+    """Fresh clients per build so a refreshed 24h reader token is picked up."""
+
+    def factory() -> Sources:
+        kube = None
+        if settings.reader_kubeconfig.is_file():
+            try:
+                kube = reader_from_kubeconfig(settings.reader_kubeconfig)
+            except Exception as exc:  # noqa: BLE001 - degrade to empty pods/events, loudly
+                log.error("cannot load reader kubeconfig %s: %s", settings.reader_kubeconfig, exc)
+        else:
+            log.error(
+                "reader kubeconfig missing at %s: pods/events will be empty "
+                "(run `make kubeconfigs`)",
+                settings.reader_kubeconfig,
+            )
+        return Sources(
+            kube=kube,
+            jaeger=JaegerClient(settings.jaeger_url, requests.Session()),
+            git=GitReader(settings.repo_root),
+            context=settings.context,
+            default_namespace=settings.namespace,
+        )
+
+    return factory
+
+
+def process(
+    state: IncidentState,
+    tracker: IncidentTracker,
+    settings: Settings,
+    sources_factory: Callable[[], Sources],
+) -> None:
+    """Build, validate, write, log and notify one frozen incident. Runs in a worker thread."""
+    started = time.monotonic()
+    iid = state.incident_id
+    alerts = tracker.snapshot_alerts(state)
+    ok, summary, path = False, "", None
+    try:
+        incident, meta = build_incident(iid, alerts, sources_factory(), now_utc())
+        path = store.write_incident(settings.runs_dir, incident, meta, iid)
+        if path is None:
+            tracker.mark(state, INVALID, error="schema validation failed")
+            summary = "invalid incident (schema); see incident.invalid.error.txt"
+        else:
+            tracker.mark(state, BUILT, path=str(path))
+            store.append_index(settings.runs_dir, iid, path)
+            notify(iid, path, settings.subscribers, settings.notify_timeout_s)
+            ok = True
+            summary = "built " + ", ".join(f"{k}={v}" for k, v in meta["counts"].items())
+            if meta["errors"]:
+                summary += f"; missing: {', '.join(sorted(meta['errors']))}"
+    except Exception as exc:  # noqa: BLE001 - keep the receiver alive
+        log.exception("incident %s build failed", iid)
+        tracker.mark(state, FAILED, error=f"{type(exc).__name__}: {exc}"[:300])
+        summary = f"build failed: {type(exc).__name__}"
+    latency_ms = round((time.monotonic() - started) * 1000, 1)
+    log.info("incident %s: %s (%.0f ms)", iid, summary, latency_ms)
+    try:
+        append_runlog(
+            store.incident_dir(settings.runs_dir, iid) / "runlog.jsonl",
+            run_id=ADHOC_RUN_ID,
+            incident_id=iid,
+            component="platform",
+            tier="platform",
+            model=None,
+            tokens_in=0,
+            tokens_out=0,
+            cost_usd=0.0,
+            latency_ms=latency_ms,
+            tool="incident_build",
+            args_digest=args_digest(sorted(a["fingerprint"] for a in alerts)),
+            ok=ok,
+            result_summary=summary,
+            evidence_id=new_id("ev"),
+            extra={"adhoc": True},  # the receiver is not part of an eval run
+        )
+    except Exception:  # noqa: BLE001
+        log.exception("could not write run-log line for %s", iid)
+
+
+def _check_token(request: Request, token: str | None) -> None:
+    if not token:
+        return
+    supplied = request.headers.get("authorization", "")
+    if not hmac.compare_digest(supplied.encode(), f"Bearer {token}".encode()):
+        raise HTTPException(status_code=401, detail="missing or wrong bearer token")
+
+
+def create_app(
+    settings: Settings | None = None,
+    tracker: IncidentTracker | None = None,
+    sources_factory: Callable[[], Sources] | None = None,
+) -> FastAPI:
+    settings = settings or Settings.from_env()
+    tracker = tracker or IncidentTracker(settle_s=settings.settle_s)
+    if isinstance(get_strategy(), GroupKeyStrategy):
+        set_strategy(GroupKeyStrategy(update_window_s=settings.update_window_s))
+    factory = sources_factory or default_sources_factory(settings)
+
+    async def builder_loop() -> None:
+        while True:
+            try:
+                for state in tracker.due():
+                    asyncio.get_running_loop().run_in_executor(
+                        None, process, state, tracker, settings, factory
+                    )
+            except Exception:  # noqa: BLE001 - the loop must outlive any one bad tick
+                log.exception("incident builder loop tick failed; continuing")
+            await asyncio.sleep(settings.poll_s)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        task = asyncio.create_task(builder_loop())
+        log.info(
+            "incident receiver up: settle=%ss subscribers=%d runs=%s",
+            settings.settle_s,
+            len(settings.subscribers),
+            settings.runs_dir,
+        )
+        try:
+            yield
+        finally:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+
+    app = FastAPI(title="verdict incident receiver", lifespan=lifespan)
+
+    @app.post("/alerts")
+    async def alerts(request: Request) -> dict[str, Any]:
+        _check_token(request, settings.webhook_token)
+        try:
+            body = await request.json()
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="body is not JSON") from exc
+        if isinstance(body, dict) and len(body.get("alerts") or []) > settings.max_alerts:
+            raise HTTPException(status_code=413, detail=f"more than {settings.max_alerts} alerts")
+        try:
+            payload = WebhookPayload.model_validate(body)
+        except ValidationError as exc:
+            raise HTTPException(status_code=422, detail="not an Alertmanager webhook") from exc
+        raw = payload.model_dump(mode="json")
+        changes = tracker.ingest(raw)
+        touched: dict[str, None] = {}
+        for change in changes:
+            if change.action == "ignored":
+                continue
+            touched[change.incident_id] = None
+            if change.action in ("update", "resolved"):
+                store.append_update(
+                    settings.runs_dir, change.incident_id, change.action, change.alert
+                )
+        for iid in touched:
+            store.save_raw(settings.runs_dir, iid, raw)
+            state = tracker.registry.get(iid)
+            if state is not None and state.status != SETTLING:
+                store.write_alert_status(settings.runs_dir, iid, dict(state.alerts))
+        if not touched:
+            store.save_unmatched(settings.runs_dir, raw)
+        return {"ok": True, "incidents": list(touched), "actions": [c.action for c in changes]}
+
+    @app.get("/healthz")
+    async def healthz() -> dict[str, Any]:
+        return {
+            "ok": True,
+            "settle_s": settings.settle_s,
+            "reader_kubeconfig": Path(settings.reader_kubeconfig).is_file(),
+            "subscribers": len(settings.subscribers),
+            "incidents": len(tracker.registry.recent()),
+        }
+
+    @app.get("/incidents")
+    async def incidents() -> list[dict[str, Any]]:
+        return tracker.views()
+
+    return app
+
+
+def __getattr__(name: str) -> Any:
+    """``uvicorn incident.app:app`` builds the app from the environment on first access."""
+    if name == "app":
+        logging.basicConfig(
+            level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s"
+        )
+        globals()["app"] = create_app()
+        return globals()["app"]
+    raise AttributeError(name)
