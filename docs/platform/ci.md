@@ -88,6 +88,8 @@ make reveal-heldout
 - **15 GiB or more (public repo):** full run. `make cluster-up` → `make status` → inject one OOM **train** variant → wait for a new `runs/**/incident.json` (10 min max) → clear the fault → verify.
 - **Less (private repo, today):** lite run. `VERDICT_PROFILE=lite make cluster-up && make status`, then stop. P1: please honour `VERDICT_PROFILE=lite` with a trimmed profile (for example no Jaeger and a smaller Prometheus retention); until then it builds the normal stack, which may not fit.
 
+Measured on 2026-12-01: the private-repo runner reports 7 GiB in `/proc/meminfo` and picks `lite` (run https://github.com/MarvinRidgeMT/verdict-live/actions/runs/46572171355).
+
 So until the repo goes public, nightly e2e is a smoke test of cluster bring-up, not the OOM loop. The job summary says exactly which stages ran and which were skipped. Today `make cluster-up` is still a P0 stub, so the job reports "e2e did not run" instead of pretending.
 
 Interfaces e2e expects (override with env vars in the workflow if yours differ):
