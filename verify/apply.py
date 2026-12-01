@@ -3,8 +3,8 @@
 1. Validate the patch: applies cleanly, only platform/manifests/, only Deployment,
    ConfigMap, Service or NetworkPolicy in boutique, creates and deletes nothing.
 2. Snapshot the touched objects and system metrics (pre-fix state).
-3. Commit on the run branch with a `Verdict-Incident: <id>` trailer (and a pod-template
-   bump for readers of a changed ConfigMap, like a normal deploy).
+3. Commit on the run branch with a `Verdict-Incident: <id>` trailer. Readers of a changed
+   ConfigMap restart through the same config-hash annotation `make sync` computes.
 4. Apply the commit's delta with the agent's kubeconfig (RBAC enforced by the API server).
 5. Verify with the contract.
 6. If verify fails (or the apply fails): undo, and confirm the pre-fix state is back.
@@ -173,7 +173,7 @@ def validate_patch(repo: Path, patch_path: Path) -> PatchPlan:
 
     before = gitops.render(repo, "HEAD").objects
     with _patched_tree(repo, patch_path) as tmp:
-        after = gitops.parse_objects(gitops._kustomize(tmp / MANIFESTS_DIR))
+        after = gitops.build(tmp / MANIFESTS_DIR)
         for key in sorted(after.keys() - before.keys()):
             refusals.append(f"would create {key_str(key)} (fixes may not create objects)")
         for key in sorted(before.keys() - after.keys()):
@@ -223,54 +223,6 @@ def _patched_tree(repo: Path, patch: Path) -> Iterator[Path]:
             timeout=gitops.GIT_TIMEOUT_S,
         )
         yield Path(tmp)
-
-
-# --- restart bump ------------------------------------------------------------------------
-
-
-def _config_hash(rendered: dict[ObjKey, dict[str, Any]], deployment: dict[str, Any]) -> str:
-    data = {
-        key[2]: obj.get("data", {})
-        for key, obj in sorted(rendered.items())
-        if key[0] == "ConfigMap" and _reads_configmap(deployment, key[2])
-    }
-    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:12]
-
-
-def bump_readers(repo: Path, readers: tuple[str, ...]) -> tuple[list[str], list[str]]:
-    """Set the verdict/config-hash pod-template annotation on each reader Deployment in
-    its source file, so the rollout restarts pods onto the new ConfigMap values."""
-    from ruamel.yaml import YAML as RoundTripYAML
-
-    if not readers:
-        return [], []
-    rendered = gitops.render(repo, None).objects
-    files: list[str] = []
-    rt = RoundTripYAML()
-    rt.preserve_quotes = True
-    bumped = []
-    for path in sorted((repo / MANIFESTS_DIR).rglob("*.y*ml")):
-        docs = list(rt.load_all(path.read_text(encoding="utf-8")))
-        touched = False
-        for doc in docs:
-            if not isinstance(doc, dict) or doc.get("kind") != "Deployment":
-                continue
-            name = doc.get("metadata", {}).get("name")
-            if name not in readers:
-                continue
-            value = _config_hash(rendered, rendered[("Deployment", config.APP_NAMESPACE, name)])
-            meta = doc["spec"]["template"].setdefault("metadata", {})
-            meta.setdefault("annotations", {})[config.CONFIG_HASH_ANNOTATION] = value
-            touched = True
-            bumped.append(name)
-        if touched:
-            with path.open("w", encoding="utf-8") as fh:
-                rt.dump_all(docs, fh)
-            files.append(str(path.relative_to(repo)))
-    missing = sorted(set(readers) - set(bumped))
-    if missing:
-        raise RuntimeError(f"could not find source files for Deployments {missing}")
-    return sorted(bumped), files
 
 
 # --- the pipeline ------------------------------------------------------------------------
@@ -446,16 +398,19 @@ def apply_and_check(
 def _commit(
     repo: Path, patch_path: Path, plan: PatchPlan, message: str | None, incident_id: str
 ) -> tuple[str, list[str]]:
-    """git apply + restart bump + commit exactly those files. On any failure the run
-    checkout is put back as it was (validate_patch required it clean)."""
+    """git apply + commit exactly the patch's files. On any failure the run checkout is
+    put back as it was (validate_patch required it clean)."""
     try:
         gitops.git(repo, "apply", str(patch_path.resolve()))
-        bumped, bump_files = bump_readers(repo, plan.config_readers)
-        files = sorted({*plan.files, *bump_files})
         commit = gitops.commit_files(
-            repo, message or f"verdict: apply fix for {incident_id}", incident_id, files
+            repo,
+            message or f"verdict: apply fix for {incident_id}",
+            incident_id,
+            list(plan.files),
         )
-        return commit, bumped
+        # ConfigMap readers restart through the config-hash annotation `make sync`
+        # computes, which is part of the rendered delta (verify/sync_compat.py).
+        return commit, list(plan.config_readers)
     except BaseException:
         gitops.git(repo, "reset", "-q", "--", MANIFESTS_DIR, check=False)
         gitops.git(repo, "checkout", "-q", "--", MANIFESTS_DIR, check=False)

@@ -26,8 +26,6 @@ ALLOWED_FIX_KINDS = frozenset({"Deployment", "ConfigMap", "Service", "NetworkPol
 
 # Commit trailer that ties a commit to an incident. Undo refuses commits without it.
 INCIDENT_TRAILER = "Verdict-Incident"
-# Pod-template annotation apply-and-check bumps when a ConfigMap a pod reads changes.
-CONFIG_HASH_ANNOTATION = "verdict/config-hash"
 # Annotation make sync stamps on every object (P1); ignored when comparing state.
 COMMIT_ANNOTATION = "verdict/commit"
 FIELD_MANAGER = "verdict-sync"

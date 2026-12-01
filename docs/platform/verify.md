@@ -151,11 +151,13 @@ result.verified, result.reverted, result.back_to_prefix_state, result.commit, re
    change touches only Deployment, ConfigMap, Service or NetworkPolicy in `boutique`;
    creates and deletes nothing. Otherwise `outcome: rejected`, nothing committed (exit 2).
 2. **Pre-fix snapshot** of the touched objects and system metrics (`runs/<id>/prefix.json`).
-3. **Commit** on the run branch (`run/<run_id>` only; set `VERDICT_ALLOW_ANY_BRANCH=1` to
-   override) with the `Verdict-Incident` trailer. If a ConfigMap changed, each Deployment
-   that reads it gets a `verdict/config-hash` pod-template annotation in the same commit,
-   so pods restart onto the new values like a normal deploy.
-4. **Apply** the commit's delta (strategic merge patch of only the changed fields) with
+3. **Commit** exactly the patch's files on the run branch (`run/<run_id>` only; set
+   `VERDICT_ALLOW_ANY_BRANCH=1` to override) with one `Verdict-Incident` trailer. Every
+   edited source document must be a changed rendered object of an allowed kind; no
+   kustomization edits, no added or deleted files.
+4. **Apply** the commit's delta (strategic merge patch of only the changed fields, computed
+   from what `make sync` would apply, including its `verdict/config-hash` annotation, so a
+   ConfigMap fix restarts exactly its readers) with
    `.secrets/<identity>.kubeconfig`: the API server enforces RBAC and the guardrails.
    A refused write gives `outcome: apply_failed` and is rolled back.
 5. **Verify** with the contract (targets = the caller's plus the changed objects).
@@ -166,6 +168,14 @@ result.verified, result.reverted, result.back_to_prefix_state, result.commit, re
 
 The whole pipeline holds the cluster lock (re-entrant: a caller that already holds it,
 like the eval, exports `VERDICT_CLUSTER_LOCK_HELD`).
+
+## Same view as `make sync`
+
+P1's sync doesn't apply Git verbatim: after kustomize it adds a `verdict/config-hash`
+pod-template annotation to every workload that reads a ConfigMap. Verify renders Git the
+same way (`verify/sync_compat.py`, which loads P1's `scripts/sync_transform.py` when present
+and otherwise uses an identical copy, checked equal on all 49 real manifest documents), so
+`drift_free`, fix deltas and undo all compare against what sync really applies.
 
 ## Configuration
 

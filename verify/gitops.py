@@ -198,19 +198,27 @@ def _kustomize(directory: Path) -> str:
 
 
 def parse_objects(text: str) -> dict[ObjKey, dict[str, Any]]:
+    """kustomize output -> objects, after the same transforms `make sync` applies (the
+    ConfigMap hash annotation; see verify/sync_compat.py)."""
+    from verify.sync_compat import sync_transform
+
+    docs = [d for d in yaml.safe_load_all(text) if isinstance(d, dict) and "kind" in d]
     objects: dict[ObjKey, dict[str, Any]] = {}
-    for doc in yaml.safe_load_all(text):
-        if not isinstance(doc, dict) or "kind" not in doc:
-            continue
+    for doc in sync_transform(docs):
         meta = doc.get("metadata", {})
         objects[(doc["kind"], meta.get("namespace", ""), meta["name"])] = doc
     return objects
 
 
+def build(directory: Path) -> dict[ObjKey, dict[str, Any]]:
+    """Objects `make sync` would apply from a platform/manifests directory."""
+    return parse_objects(_kustomize(directory))
+
+
 def render(repo: Path, ref: str | None = "HEAD", subdir: str = MANIFESTS_DIR) -> Rendered:
     """kustomize build of platform/manifests at `ref` (None = the working tree)."""
     if ref is None:
-        return Rendered("WORKTREE", parse_objects(_kustomize(repo / subdir)))
+        return Rendered("WORKTREE", build(repo / subdir))
     sha = resolve_commit(repo, ref)
     archive = subprocess.run(
         ["git", "-C", str(repo), "archive", "--format=tar", sha, subdir],
@@ -223,4 +231,4 @@ def render(repo: Path, ref: str | None = "HEAD", subdir: str = MANIFESTS_DIR) ->
     with tempfile.TemporaryDirectory(prefix="verify-render-") as tmp:
         with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
             tar.extractall(tmp, filter="data")
-        return Rendered(sha, parse_objects(_kustomize(Path(tmp) / subdir)))
+        return Rendered(sha, build(Path(tmp) / subdir))

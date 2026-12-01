@@ -322,20 +322,25 @@ def test_good_fix_is_committed_applied_as_patcher_and_verified(repo, tmp_path, m
     assert doc["verified"] is True and doc["reverted"] is False
 
 
-def test_configmap_fix_bumps_the_readers_pod_template_in_the_same_commit(
-    repo, tmp_path, monkeypatch
-):
+def test_configmap_fix_restarts_readers_through_the_sync_config_hash(repo, tmp_path, monkeypatch):
+    """Like `make sync`: Git gets only the ConfigMap edit; the reader's pod template gets a
+    new verdict/config-hash in the applied delta, so its pods restart onto the new value."""
     stub_verify(monkeypatch, True)
     live = synced_cluster(repo)
+    old_hash = live.objects[CART]["spec"]["template"]["metadata"]["annotations"][
+        "verdict/config-hash"
+    ]
     patch = make_patch(repo, {MEM: ("redis-cart:6379", "redis-cart:6380")}, tmp_path)
     result = go(repo, patch, live, targets=("ConfigMap/boutique/cartservice-config",))
     assert result.outcome == "verified"
     assert result.restart_bumped == ("cartservice",)
-    rendered = gitops.render(repo, "HEAD").objects[CART]
-    annotations = rendered["spec"]["template"]["metadata"]["annotations"]
-    assert len(annotations["verdict/config-hash"]) == 12
     assert gitops.files_changed(repo, result.commit) == [MEM]
-    assert {c[2] for c in live.calls} == {CART, CART_CM}
+    assert "verdict/config-hash" not in gitops.git(repo, "show", f"{result.commit}:{MEM}")
+    new_hash = live.objects[CART]["spec"]["template"]["metadata"]["annotations"][
+        "verdict/config-hash"
+    ]
+    assert len(new_hash) == 16 and new_hash != old_hash
+    assert live.objects[CART_CM]["data"]["REDIS_ADDR"] == "redis-cart:6380"
 
 
 # --- bad fix: revert, fault still there --------------------------------------------------
