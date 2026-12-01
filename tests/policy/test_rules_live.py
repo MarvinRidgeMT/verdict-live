@@ -27,6 +27,7 @@ OURS = "verdict-r"
 KNOWN_OVERLAP = {"verdict-agent-deployment-guardrails", "verdict-agent-service-guardrails"}
 FRONTEND = "frontend"  # httpGet probes, 13 env vars, one container "server"
 CART = "cartservice"
+EXPOSED = "frontend-external"
 
 
 def merge(body: dict[str, Any]) -> tuple[str, str]:
@@ -83,6 +84,13 @@ R1, R2, R3 = (
     "verdict-r3-deployment-allowlist",
 )
 R4, R5, R6 = "verdict-r4-service", "verdict-r5-networkpolicy", "verdict-r6-configmap"
+R8 = "verdict-r8-object-metadata"
+OWNER = {
+    "apiVersion": "v1",
+    "kind": "ConfigMap",
+    "name": "gone",
+    "uid": "00000000-0000-0000-0000-000000000001",
+}
 BUSYBOX = "busybox:1.38.0"
 SECRET_ENV = {"name": "S", "valueFrom": {"secretKeyRef": {"name": "x", "key": "y"}}}
 
@@ -120,11 +128,6 @@ DEPLOYMENT_CASES = [
                 }
             ]
         ),
-    ),
-    Case(
-        "envfrom-configmap",
-        "deployment",
-        server(envFrom=[{"configMapRef": {"name": "frontend-config"}}]),
     ),
     Case("probe-threshold", "deployment", server(readinessProbe={"failureThreshold": 7})),
     Case("probe-path", "deployment", server(readinessProbe={"httpGet": {"path": "/x"}})),
@@ -168,6 +171,7 @@ DEPLOYMENT_CASES = [
     ),
     # --- denied ------------------------------------------------------------------------
     Case("replicas-0", "deployment", merge({"spec": {"replicas": 0}}), (R1, "R1")),
+    Case("replicas-6", "deployment", merge({"spec": {"replicas": 6}}), (R1, "R1.max")),
     Case(
         "image-tag",
         "deployment",
@@ -254,11 +258,73 @@ DEPLOYMENT_CASES = [
         (R3, "R3.container-fields"),
     ),
     Case("env-secret", "deployment", server(env=[SECRET_ENV]), (R3, "R3.env-secret")),
+    # envFrom is frozen: it imports a ConfigMap's keys as env names admission can't vet.
+    Case(
+        "envfrom-configmap",
+        "deployment",
+        server(envFrom=[{"configMapRef": {"name": "frontend-config"}}]),
+        (R3, "R3.container-fields"),
+    ),
     Case(
         "envfrom-secret",
         "deployment",
         server(envFrom=[{"secretRef": {"name": "x"}}]),
-        (R3, "R3.env-secret"),
+        (R3, "R3.container-fields"),
+    ),
+    Case(
+        "env-node-options",
+        "deployment",
+        server(env=[{"name": "NODE_OPTIONS", "value": "--require /tmp/x.js"}]),
+        (R3, "R3.env-runtime"),
+    ),
+    Case(
+        "env-java-tool-options",
+        "deployment",
+        server(env=[{"name": "JAVA_TOOL_OPTIONS", "value": "-agentlib:jdwp=transport=dt_socket"}]),
+        (R3, "R3.env-runtime"),
+    ),
+    Case(
+        "env-ld-preload",
+        "deployment",
+        server(env=[{"name": "LD_PRELOAD", "value": "/tmp/x.so"}]),
+        (R3, "R3.env-runtime"),
+    ),
+    Case(
+        "env-dotnet-hooks",
+        "deployment",
+        server(env=[{"name": "DOTNET_STARTUP_HOOKS", "value": "/tmp/x.dll"}]),
+        (R3, "R3.env-runtime"),
+    ),
+    Case(
+        "env-runtime-from-configmap",
+        "deployment",
+        server(
+            env=[
+                {
+                    "name": "PYTHONSTARTUP",
+                    "valueFrom": {
+                        "configMapKeyRef": {
+                            "name": "frontend-config",
+                            "key": "CURRENCY_SERVICE_ADDR",
+                        }
+                    },
+                }
+            ]
+        ),
+        (R3, "R3.env-runtime"),
+    ),
+    # R8: metadata-only patches that would delete or hang the object.
+    Case(
+        "owner-reference",
+        "deployment",
+        merge({"metadata": {"ownerReferences": [OWNER]}}),
+        (R8, "R8.owner-references"),
+    ),
+    Case(
+        "finalizer",
+        "deployment",
+        merge({"metadata": {"finalizers": ["example.com/hold"]}}),
+        (R8, "R8.finalizers"),
     ),
     Case(
         "exec-probe",
@@ -395,6 +461,54 @@ NETPOL_CASES = [
         merge({"spec": {"podSelector": {"matchLabels": {"nothing": "here"}}}}),
         (R5, "R5.pod-selector"),
     ),
+    Case(
+        "open-empty-pod-selector",
+        "networkpolicy",
+        _add_rule({"from": [{"podSelector": {}}], "ports": [{"port": 7070}]}),
+        (R5, "R5.open-ingress"),
+    ),
+    Case(
+        "open-exists-expression",
+        "networkpolicy",
+        _add_rule(
+            {
+                "from": [
+                    {"podSelector": {"matchExpressions": [{"key": "app", "operator": "Exists"}]}}
+                ],
+                "ports": [{"port": 7070}],
+            }
+        ),
+        (R5, "R5.open-ingress"),
+    ),
+    Case(
+        "open-namespace-only",
+        "networkpolicy",
+        _add_rule(
+            {
+                "from": [
+                    {
+                        "namespaceSelector": {
+                            "matchLabels": {"kubernetes.io/metadata.name": "boutique"}
+                        }
+                    }
+                ],
+                "ports": [{"port": 7070}],
+            }
+        ),
+        (R5, "R5.open-ingress"),
+    ),
+    Case(
+        "open-no-ports",
+        "networkpolicy",
+        _add_rule({"from": [{"podSelector": {"matchLabels": {"app": "frontend"}}}]}),
+        (R5, "R5.open-ingress"),
+    ),
+    Case(
+        "netpol-owner-reference",
+        "networkpolicy",
+        merge({"metadata": {"ownerReferences": [OWNER]}}),
+        (R8, "R8.owner-references"),
+    ),
 ]
 
 CONFIGMAP_CASES = [
@@ -402,9 +516,46 @@ CONFIGMAP_CASES = [
     Case("too-big", "configmap", merge({"data": {"BLOB": "x" * 9000}}), (R6, "R6.size")),
     Case("immutable", "configmap", merge({"immutable": True}), (R6, "R6.fields")),
     Case("binary-data", "configmap", merge({"binaryData": {"b": "aGk="}}), (R6, "R6.fields")),
+    Case(
+        "configmap-owner-reference",
+        "configmap",
+        merge({"metadata": {"ownerReferences": [OWNER]}}),
+        (R8, "R8.owner-references"),
+    ),
 ]
 
-ALL_CASES = DEPLOYMENT_CASES + SERVICE_CASES + NETPOL_CASES + CONFIGMAP_CASES
+# frontend-external: the one exposed Service (NodePort 30080 on the host).
+EXPOSED_CASES = [
+    Case("exposed-selector", "service-exposed", merge({"spec": {"selector": {"app": "frontend"}}})),
+    Case(
+        "exposed-target-port",
+        "service-exposed",
+        jsonp([{"op": "replace", "path": "/spec/ports/0/targetPort", "value": 6379}]),
+        (R4, "R4.exposed-ports"),
+    ),
+    Case(
+        "exposed-add-port",
+        "service-exposed",
+        jsonp(
+            [
+                {
+                    "op": "add",
+                    "path": "/spec/ports/-",
+                    "value": {"name": "x", "port": 81, "targetPort": 6379},
+                }
+            ]
+        ),
+        (R4, "R4.exposed-ports"),
+    ),
+    Case(
+        "service-proxy-label",
+        "service-exposed",
+        merge({"metadata": {"labels": {"service.kubernetes.io/service-proxy-name": "none"}}}),
+        (R8, "R8.system-labels"),
+    ),
+]
+
+ALL_CASES = DEPLOYMENT_CASES + SERVICE_CASES + NETPOL_CASES + CONFIGMAP_CASES + EXPOSED_CASES
 
 
 def _make_target(scratch: ph.Scratch, case: Case) -> str:
@@ -412,6 +563,8 @@ def _make_target(scratch: ph.Scratch, case: Case) -> str:
         return scratch.deployment_from(FRONTEND, case.mutate)
     if case.kind == "service":
         return scratch.service_from(CART, case.mutate)
+    if case.kind == "service-exposed":
+        return scratch.service_from(EXPOSED, case.mutate)
     if case.kind == "networkpolicy":
         return scratch.create(ph.scratch_networkpolicy(scratch.new_name(), NETPOL_INGRESS))
     return scratch.create(ph.scratch_configmap(scratch.new_name(), {"REDIS_ADDR": "redis:1"}))
@@ -419,6 +572,7 @@ def _make_target(scratch: ph.Scratch, case: Case) -> str:
 
 def send(kind: str, name: str, patch: tuple[str, str], user: str) -> Any:
     ptype, body = patch
+    kind = kind.removesuffix("-exposed")
     return ph.kubectl("patch", kind, name, "-n", ph.NS, "--type", ptype, "-p", body, user=user)
 
 

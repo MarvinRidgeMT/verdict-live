@@ -81,6 +81,8 @@ def scratch_service(source: dict[str, Any], name: str) -> dict[str, Any]:
     spec = doc["spec"]
     for key in ("clusterIP", "clusterIPs"):
         spec.pop(key, None)
+    for port in spec.get("ports", []):
+        port.pop("nodePort", None)  # let the copy get its own; 30080 is taken
     spec["selector"] = {SCRATCH_LABEL: name}
     return doc
 

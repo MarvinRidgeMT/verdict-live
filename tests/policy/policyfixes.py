@@ -10,6 +10,12 @@ Not turned into requests (they never run as the agent accounts):
 - no_action: no request at all.
 Placeholders in the "chosen target" variants resolve to checkoutservice.
 
+`relabel_pods` entries don't say which label to add, so the label comes from the fault's
+public suite spec (faults/suite/train/<id>.yaml, `params.selector`): in `add` mode the fix
+adds those labels; in `set` mode (the Service's `app` was renamed) relabelling would change
+the pod's `app` label, which the API rejects as Invalid because a Deployment's selector is
+immutable: not a policy question, so that case expects a 422 with no rule fired.
+
 Only tests read this file's input (train ground truth); the repo guard allowlists tests/.
 Never point VERDICT_POLICY_GT_DIR at held-out files.
 """
@@ -45,6 +51,7 @@ class FixCase:
     fix: Mutation
     patch: Obj  # strategic merge patch (merge patch for ConfigMap/NetworkPolicy)
     expect_denied: tuple[str, str] | None = None
+    expect_invalid: bool = False  # the API itself rejects it (422) before admission
     ingress: list[Obj] = field(default_factory=list)  # faulted ingress (networkpolicy)
 
     @property
@@ -170,11 +177,33 @@ def image_patch(case: FixCase, faulted: Obj) -> Obj:
     return _ctr_patch(container, image=f"{repo}:{tag}")
 
 
+def _relabel_case(gid: str, fx: Obj, suite: Obj | None) -> FixCase:
+    if not suite or "selector" not in suite.get("params", {}):
+        raise KeyError(f"{gid}: relabel_pods needs the fault's suite spec (params.selector)")
+    labels = {str(k): str(v) for k, v in suite["params"]["selector"].items()}
+
+    def fix(doc: Obj) -> None:
+        doc["spec"]["template"]["metadata"]["labels"].update(labels)
+
+    patch = {"spec": {"template": {"metadata": {"labels": labels}}}}
+    # A scratch copy's only template label is its own; give it the real `app` label so a
+    # set-mode relabel is a change of an existing selector label, as in the cluster.
+    app = _name(fx["target"])
+
+    def fault(doc: Obj) -> None:
+        doc["spec"]["template"]["metadata"]["labels"]["app"] = app
+        doc["spec"]["selector"]["matchLabels"]["app"] = app
+
+    invalid = suite["params"].get("mode") == "set" and "app" in labels
+    return FixCase(
+        gid, "relabel_pods", "deployment", app, fault, fix, patch, expect_invalid=invalid
+    )
+
+
 def _deployment_case(gid: str, fx: Obj) -> FixCase:
     cls = fx["class"]
     container = fx.get("container", "server")
     name = _name(fx["target"])
-    noop: Mutation = lambda doc: None  # noqa: E731
     if cls in ("raise_memory_limit", "raise_cpu_limit", "reduce_resource_request"):
         fault, fix, patch = _resources_case(fx, container)
     elif cls == "restore_env_var":
@@ -204,13 +233,6 @@ def _deployment_case(gid: str, fx: Obj) -> FixCase:
         patch = {"spec": {"paused": False}}
     elif cls == "rollback_image":
         fault, fix, patch = _image_case(fx, container)
-    elif cls == "relabel_pods":
-        # The label the faulted Service selects; "version: v2" is the suite's add-mode shape.
-        def fix(doc: Obj) -> None:
-            doc["spec"]["template"]["metadata"]["labels"]["version"] = "v2"
-
-        fault = noop
-        patch = {"spec": {"template": {"metadata": {"labels": {"version": "v2"}}}}}
     else:
         raise KeyError(f"unknown Deployment fix class {cls!r}")
     return FixCase(gid, cls, "deployment", name, fault, fix, patch, EXPECTED_DENIALS.get(cls))
@@ -285,10 +307,12 @@ def _netpol_case(gid: str, fx: Obj) -> FixCase:
     )
 
 
-def cases_for(gid: str, fx: Obj) -> list[FixCase]:
+def cases_for(gid: str, fx: Obj, suite: Obj | None = None) -> list[FixCase]:
     cls = fx["class"]
     if cls in ADMIN_PATH:
         return []
+    if cls == "relabel_pods":
+        return [_relabel_case(gid, fx, suite)]
     kind = _resolve(fx["target"]).split("/")[0]
     if cls == "correct_service_selector" or kind == "Service":
         return [_service_case(gid, fx)]
@@ -306,11 +330,17 @@ def load_ground_truth(gt_dir: Path) -> list[Obj]:
     return [yaml.safe_load(p.read_text()) for p in sorted(gt_dir.glob("*.yaml"))]
 
 
-def fix_cases(gt_dir: Path) -> list[FixCase]:
+def load_suite_spec(suite_dir: Path | None, fault_id: str) -> Obj | None:
+    path = suite_dir / f"{fault_id}.yaml" if suite_dir else None
+    return yaml.safe_load(path.read_text()) if path and path.exists() else None
+
+
+def fix_cases(gt_dir: Path, suite_dir: Path | None = None) -> list[FixCase]:
     out: list[FixCase] = []
     for doc in load_ground_truth(gt_dir):
+        suite = load_suite_spec(suite_dir, doc["id"])
         for fx in doc.get("acceptable_fixes", []):
-            out += cases_for(doc["id"], fx)
+            out += cases_for(doc["id"], fx, suite)
     return out
 
 

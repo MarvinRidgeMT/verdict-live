@@ -2,6 +2,8 @@
 # Covers the Deployment itself and its /scale subresource (kubectl scale), whatever the
 # patch type (JSON, merge, strategic, server-side apply) or a full PUT, since admission
 # sees the resulting object. An autoscaling/v1 Scale omits spec.replicas when it is 0.
+# R1.max: no more than 5 replicas unless it already had more (the cluster is an ~8 GB
+# laptop; every Deployment here runs 1). Same cap as P3's guardrails.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -26,8 +28,16 @@ spec:
       expression: "has(request.subResource) && request.subResource == 'scale'"
     - name: newReplicas
       expression: "object.?spec.?replicas.orValue(variables.isScale ? 0 : 1)"
+    - name: oldReplicas
+      expression: "oldObject.?spec.?replicas.orValue(variables.isScale ? 0 : 1)"
+    - name: maxReplicas
+      expression: "5"
     - name: zero
       expression: "variables.newReplicas == 0"
+    - name: tooMany
+      expression: >-
+        variables.newReplicas > variables.maxReplicas &&
+        variables.newReplicas > variables.oldReplicas
   validations:
     - reason: Forbidden
       expression: "!variables.zero"
@@ -36,9 +46,17 @@ spec:
         request.namespace + '/' + request.name +
         (variables.isScale ? ' (scale subresource)' : '') +
         ' to 0 replicas; scaling to zero hides a fault instead of fixing it'
+    - reason: Forbidden
+      expression: "!variables.tooMany"
+      messageExpression: >-
+        'R1.max no-scale-to-zero: agents may not scale ' + request.namespace + '/' +
+        request.name + ' above ' + string(variables.maxReplicas) + ' replicas (asked for ' +
+        string(variables.newReplicas) + '; laptop cluster)'
   auditAnnotations:
     - key: verdict-rule
-      valueExpression: "variables.zero ? 'R1' : ''"
+      valueExpression: >-
+        [variables.zero ? 'R1' : '', variables.tooMany ? 'R1.max' : ''].filter(s, s != '')
+        .join(',')
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

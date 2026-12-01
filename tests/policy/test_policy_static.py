@@ -26,6 +26,7 @@ EXPECTED_POLICIES = {
     "verdict-r4-service",
     "verdict-r5-networkpolicy",
     "verdict-r6-configmap",
+    "verdict-r8-object-metadata",
 }
 
 
@@ -64,8 +65,10 @@ def test_policy_shape(name: str) -> None:
     assert all(op == ["UPDATE"] for op in _operations(spec))
     for v in spec["validations"]:
         assert v["reason"] == "Forbidden", "403, so the audit log counts it like RBAC"
-        assert v.get("messageExpression"), "every denial explains itself"
-        assert "verdict-rule" not in v["expression"]
+        msg = v.get("messageExpression", "")
+        # The doc promises every denial message starts with the rule id ("R3.pod-spec ...").
+        rule_prefix = "'R" + name.split("-")[1][1:]
+        assert msg.startswith(rule_prefix), f"{name}: message must start with {rule_prefix}"
     keys = [a["key"] for a in spec["auditAnnotations"]]
     assert keys == ["verdict-rule"]
 

@@ -7,7 +7,8 @@ server-side apply of the whole fixed object, and a full PUT. The request must su
 not only ADD-04 but every admission policy on the cluster (P3's included) has to admit it.
 The one listed exception is `rollback_image`, denied by R2 by design (docs/platform/policy.md).
 
-Ground truth: VERDICT_POLICY_GT_DIR, default faults/ground_truth (train only).
+Ground truth: VERDICT_POLICY_GT_DIR, default faults/ground_truth (train only). Public suite
+specs (for relabel_pods labels): VERDICT_POLICY_SUITE_DIR, default faults/suite/train.
 """
 
 from __future__ import annotations
@@ -26,7 +27,8 @@ pytestmark = pytest.mark.live
 
 ROOT = Path(__file__).resolve().parents[2]
 GT_DIR = Path(os.environ.get("VERDICT_POLICY_GT_DIR", ROOT / "faults" / "ground_truth"))
-CASES = pf.fix_cases(GT_DIR) if any(GT_DIR.glob("*.yaml")) else []
+SUITE_DIR = Path(os.environ.get("VERDICT_POLICY_SUITE_DIR", ROOT / "faults" / "suite" / "train"))
+CASES = pf.fix_cases(GT_DIR, SUITE_DIR) if any(GT_DIR.glob("*.yaml")) else []
 METHODS = ["patch", "server-side-apply", "replace"]
 KEEP_META = ("name", "namespace", "labels", "annotations")
 
@@ -87,6 +89,10 @@ def test_legitimate_fix_admitted(
 ) -> None:
     name = _faulted_copy(case, scratch)
     out = _send(case, method, name, user)
+    if case.expect_invalid:
+        # Not an admission question: the API rejects it (422) before policies run.
+        assert out.returncode != 0 and "invalid" in out.stderr.lower(), out.stderr
+        return
     if case.expect_denied:
         policy, rule = case.expect_denied
         assert out.returncode != 0, "listed exception is no longer denied: update the docs"

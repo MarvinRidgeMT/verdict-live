@@ -21,3 +21,4 @@ resources:
   - r4-service.yaml
   - r5-networkpolicy.yaml
   - r6-configmap.yaml
+  - r8-object-metadata.yaml

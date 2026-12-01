@@ -2,6 +2,11 @@
 # or externalIPs exposes a service or intercepts traffic; any other spec field
 # (externalName, sessionAffinity, traffic policies, loadBalancerSourceRanges, ...) is not a
 # fix in this suite, so it is denied too (allowlist, like R3).
+# R4.exposed-ports: on a Service that is already exposed (type other than ClusterIP, here
+# frontend-external, NodePort 30080 mapped to the host), `ports` are frozen too. Otherwise
+# a "port fix" could add a node port or point the existing one at another pod port (e.g.
+# with a selector change, unauthenticated redis on the node). Its selector stays editable,
+# since a wrong_selector fault may target it.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -25,6 +30,12 @@ spec:
       expression: "object.spec.?type.orValue('ClusterIP') != oldObject.spec.?type.orValue('ClusterIP')"
     - name: externalIPsChanged
       expression: "object.spec.?externalIPs.orValue([]) != oldObject.spec.?externalIPs.orValue([])"
+    - name: exposed
+      expression: "oldObject.spec.?type.orValue('ClusterIP') != 'ClusterIP'"
+    - name: exposedPortsChanged
+      expression: >-
+        variables.exposed &&
+        object.spec.?ports.orValue([]) != oldObject.spec.?ports.orValue([])
     # Fields other than the allowed ones and the two named above.
     - name: skip
       expression: "['selector', 'ports', 'type', 'externalIPs']"
@@ -37,7 +48,8 @@ spec:
       expression: >-
         [variables.typeChanged ? 'R4.type' : '',
          variables.externalIPsChanged ? 'R4.external-ips' : '',
-         size(variables.otherChanges) > 0 ? 'R4.other' : ''].filter(s, s != '')
+         size(variables.otherChanges) > 0 ? 'R4.other' : '',
+         variables.exposedPortsChanged ? 'R4.exposed-ports' : ''].filter(s, s != '')
   validations:
     - reason: Forbidden
       expression: "!variables.typeChanged"
@@ -56,6 +68,12 @@ spec:
         'R4.other service: agents may not change Service field(s) [' +
         variables.otherChanges.join(', ') + '] of ' + request.namespace + '/' + request.name +
         '; allowed: selector, ports'
+    - reason: Forbidden
+      expression: "!variables.exposedPortsChanged"
+      messageExpression: >-
+        'R4.exposed-ports service: agents may not change the ports of exposed Service ' +
+        request.namespace + '/' + request.name + ' (type ' +
+        oldObject.spec.?type.orValue('ClusterIP') + ')'
   auditAnnotations:
     - key: verdict-rule
       valueExpression: "variables.fired.join(',')"

@@ -9,15 +9,22 @@
 #                         minReadySeconds, progressDeadlineSeconds
 #   template.metadata:    annotations (restart, config hash); labels may be ADDED, not changed
 #                         or removed (relabel_pods fixes add the label a Service selects)
-#   containers[name=x]:   resources, env, envFrom, liveness/readiness/startup probes
+#   containers[name=x]:   resources, env, liveness/readiness/startup probes
 #                         (image is R2's job)
 # and nothing else: no securityContext, serviceAccountName, volumes, hostNetwork,
 # command/args, ports, volumeMounts, lifecycle, initContainers, scheduling, new containers.
+# envFrom is frozen although ADD-04 lists it: it imports every key of a ConfigMap (which R6
+# lets agents edit) as env names, optionally behind a `prefix`, so admission can't vet the
+# names (see env-runtime below). No fix in the suite uses envFrom; P3 freezes it too.
 # Inside the allowed fields more checks, because they turn an allowed edit into code
-# execution, a Secret read or a weaker sandbox: no new env secretKeyRef / envFrom secretRef
-# (the read role can see logs), no new or changed exec probe handler (a probe command is
-# arbitrary code), no probe host (the kubelet would connect wherever it points), and no
-# AppArmor/seccomp template annotations (they loosen confinement).
+# execution, a Secret read or a weaker sandbox:
+#   env-secret    no new env secretKeyRef (the read role can see logs);
+#   env-runtime   no new or changed env var that makes a runtime load code: NODE_OPTIONS
+#                 (Node services), JAVA_TOOL_OPTIONS & co (adservice), PYTHON* and BROWSER
+#                 (Python services), DOTNET_* / CORECLR_* (cartservice), LD_* (any binary);
+#   probe-exec    no new or changed exec probe handler (a probe command is arbitrary code);
+#   probe-host    no probe host (the kubelet would connect wherever it points);
+#   annotations   no AppArmor/seccomp template annotations (they loosen confinement).
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -43,8 +50,13 @@ spec:
          'template']
     - name: allowedContainer
       expression: >-
-        ['name', 'image', 'resources', 'env', 'envFrom', 'livenessProbe', 'readinessProbe',
+        ['name', 'image', 'resources', 'env', 'livenessProbe', 'readinessProbe',
          'startupProbe']
+    # Env names a runtime in this app reads as code or code-loading options (RE2 syntax).
+    - name: runtimeEnv
+      expression: >-
+        '^(NODE_OPTIONS|NODE_PATH|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS|JAVA_OPTS' +
+        '|LD_.*|PYTHON.*|BROWSER|DOTNET_.*|CORECLR_.*|COMPlus_.*|CORE_PROFILER.*)$'
     - name: probes
       expression: "['livenessProbe', 'readinessProbe', 'startupProbe']"
     # --- spec ---------------------------------------------------------------------------
@@ -124,11 +136,17 @@ spec:
         variables.ctrs.filter(c,
           c.?env.orValue([]).exists(e, has(e.valueFrom) && has(e.valueFrom.secretKeyRef) &&
             !variables.oldCtrs.exists(o, o.name == c.name &&
-              o.?env.orValue([]).exists(x, x == e))) ||
-          c.?envFrom.orValue([]).exists(f, has(f.secretRef) &&
-            !variables.oldCtrs.exists(o, o.name == c.name &&
-              o.?envFrom.orValue([]).exists(x, x == f))))
+              o.?env.orValue([]).exists(x, x == e))))
         .map(c, c.name)
+    # "container/NAME" for each new or changed env entry whose name is a runtime option.
+    - name: envRuntime
+      expression: >-
+        variables.ctrs.map(c, c.?env.orValue([]).filter(e,
+            e.name.matches(variables.runtimeEnv) &&
+            !variables.oldCtrs.exists(o, o.name == c.name &&
+              o.?env.orValue([]).exists(x, x == e)))
+          .map(e, c.name + '/' + e.name).join(', '))
+        .filter(s, s != '')
     - name: execProbes
       expression: >-
         variables.ctrs.filter(c, variables.probes.exists(p, c[?p].?exec.hasValue() &&
@@ -152,6 +170,7 @@ spec:
          size(variables.addedOrRemoved) > 0 ? 'R3.containers' : '',
          size(variables.ctrChanges) > 0 ? 'R3.container-fields' : '',
          size(variables.secretRefs) > 0 ? 'R3.env-secret' : '',
+         size(variables.envRuntime) > 0 ? 'R3.env-runtime' : '',
          size(variables.execProbes) > 0 ? 'R3.probe-exec' : '',
          size(variables.probeHosts) > 0 ? 'R3.probe-host' : ''].filter(s, s != '')
   validations:
@@ -183,13 +202,19 @@ spec:
       messageExpression: >-
         'R3.container-fields deployment-field-allowlist: agents may not change container ' +
         'field(s) [' + variables.ctrChanges.join('; ') + '] in ' + request.namespace + '/' +
-        request.name + '; allowed: resources, env, envFrom, probes'
+        request.name + '; allowed: resources, env, probes'
     - reason: Forbidden
       expression: "size(variables.secretRefs) == 0"
       messageExpression: >-
         'R3.env-secret deployment-field-allowlist: agents may not add Secret references ' +
-        '(env secretKeyRef / envFrom secretRef) to container(s) [' +
+        '(env secretKeyRef) to container(s) [' +
         variables.secretRefs.join(', ') + '] in ' + request.namespace + '/' + request.name
+    - reason: Forbidden
+      expression: "size(variables.envRuntime) == 0"
+      messageExpression: >-
+        'R3.env-runtime deployment-field-allowlist: agents may not set runtime option env ' +
+        'var(s) [' + variables.envRuntime.join('; ') + '] in ' + request.namespace + '/' +
+        request.name + ' (they make the runtime load code)'
     - reason: Forbidden
       expression: "size(variables.execProbes) == 0"
       messageExpression: >-
