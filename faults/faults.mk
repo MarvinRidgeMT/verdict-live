@@ -17,8 +17,8 @@ faults-validate: ## Schema-check every variant, ground truth, label and k8s.af r
 faults-test: ## Unit tests for the fault suite (no cluster needed)
 	$(FAULTS_PY) -m pytest faults -q
 
-faults-inject: ## Inject a variant (ID=...); prints only the opaque run id
-	$(FAULTS_PY) -m faults inject $(ID)
+faults-inject: ## Inject FAULT_ID=<id> (pass it in the environment); prints only the run id
+	@printf '%s\n' "$$FAULT_ID" | $(FAULTS_PY) -m faults inject -
 
 faults-clear: ## Clear an injection (RUN=run-...) and wait for health
 	$(FAULTS_PY) -m faults clear $(RUN)

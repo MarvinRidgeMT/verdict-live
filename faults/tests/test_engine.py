@@ -196,3 +196,24 @@ def test_resolved_ground_truth_fills_placeholders(platform, runs_dir, monkeypatc
     name = rec.chosen_targets[0]["name"]
     assert gt.root_causes[0].resource == f"Deployment/boutique/{name}"
     assert gt.acceptable_fixes[0]["target"] == f"Deployment/boutique/{name}"
+
+
+def test_cli_inject_reads_variant_from_stdin(monkeypatch, capsys):
+    import io
+
+    import faults.__main__ as cli
+
+    seen = {}
+
+    class Rec:
+        run_id = "run-0123456789ab"
+
+    def fake_inject(vid, rid):
+        seen["vid"] = vid
+        return Rec()
+
+    monkeypatch.setattr(cli, "inject", fake_inject)
+    monkeypatch.setattr("sys.stdin", io.StringIO("oom-cart-fast\n"))
+    assert cli.main(["inject", "-"]) == 0
+    assert seen["vid"] == "oom-cart-fast"
+    assert capsys.readouterr().out.strip() == "run-0123456789ab"

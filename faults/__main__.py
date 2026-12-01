@@ -38,7 +38,10 @@ def _cmd_validate(args: argparse.Namespace) -> int:
 
 
 def _cmd_inject(args: argparse.Namespace) -> int:
-    rec = inject(args.variant_id, args.run_id)
+    # "-" reads the id from stdin so it never appears in `ps` output (other processes on the
+    # host can read command lines). The eval and history collector use the Python API instead.
+    variant_id = sys.stdin.readline().strip() if args.variant_id == "-" else args.variant_id
+    rec = inject(variant_id, args.run_id)
     print(rec.run_id)  # only the opaque run id; never the variant
     return 0
 
@@ -83,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--manifests", help="also plan every variant against this manifests dir")
     p.set_defaults(fn=_cmd_validate)
     p = sub.add_parser("inject")
-    p.add_argument("variant_id")
+    p.add_argument("variant_id", help="variant id, or - to read it from stdin")
     p.add_argument("--run-id")
     p.set_defaults(fn=_cmd_inject)
     p = sub.add_parser("clear")

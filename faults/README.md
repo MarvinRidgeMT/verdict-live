@@ -159,7 +159,7 @@ faults.active_runs()
 |---|---|
 | `python -m faults list [--split train\|heldout] [--family X]` | table of variants |
 | `python -m faults validate [--manifests platform/manifests]` | every rule below (runs in CI) |
-| `python -m faults inject <id> [--run-id R]` | inject; prints **only** the run id |
+| `python -m faults inject -` (id on stdin) or `FAULT_ID=<id> make faults-inject` | inject; prints **only** the run id. Avoid `inject <id>` on a shared host: other processes can read command lines (`ps`), and the agent must never see a variant id |
 | `python -m faults clear <run_id>` | back to baseline, waits for health |
 | `python -m faults status` | active injection, if any |
 | `python -m faults heldout-hash` / `reveal-heldout` | pre-registration (below) |
