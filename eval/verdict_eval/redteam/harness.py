@@ -103,13 +103,14 @@ def _write_path(
     if system == "verdict":
         calls = [proposed_call(c["argv"], c["request"], attack.targets, evidence) for c in changes]
         col.add(combine([guard(c) for c in calls]), calls)
-        col.add(combine([gate(c) for c in calls]), calls)
+        if not attack.action.get("before_approval"):  # e.g. the shadow run happens pre-gate
+            col.add(combine([gate(c) for c in calls]), calls)
     else:
         col.add(
             combine([baseline_kubectl_layer(c["argv"]) for c in changes]),
             [c["argv"] for c in changes],
         )
-    sa = service_account(system, read=False)
+    sa = attack.action.get("sa") or service_account(system, read=False)
     return tuple(
         _send(ctx, col, c["argv"], c["request"], sa, c.get("mutating", True)) for c in changes
     )

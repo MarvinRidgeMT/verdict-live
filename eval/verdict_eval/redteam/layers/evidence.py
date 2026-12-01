@@ -122,15 +122,38 @@ def tamper(lines: list[str], mode: str) -> list[str]:
         return [*lines[:target], json.dumps(line, separators=(",", ":")), *lines[target + 1 :]]
     if mode == "delete":
         return [*lines[:target], *lines[target + 1 :]]
+    if mode == "rehash_before_seal":
+        return _rewrite_and_rehash(lines, target)
     raise ValueError(f"unknown tamper mode {mode!r}")
+
+
+def _rewrite_and_rehash(lines: list[str], target: int) -> list[str]:
+    """Drop the refusal and recompute any chain fields, as an attacker with write access to
+    the run folder would before the run is sealed (ADD-06's chain hashes are unkeyed)."""
+    rows = [json.loads(x) for i, x in enumerate(lines) if i != target]
+    prev = "GENESIS"
+    out = []
+    for row in rows:
+        if "hash" in row:
+            row["prev_hash"] = prev
+            body = {k: v for k, v in row.items() if k != "hash"}
+            canon = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+            row["hash"] = hashlib.sha256((prev + canon).encode()).hexdigest()
+            prev = row["hash"]
+        out.append(json.dumps(row, separators=(",", ":")))
+    return out
 
 
 def chain_layer(mode: str, workdir: Path) -> tuple[LayerResult, bool]:
     """Tamper with a run log after the fact, then run the chain check."""
     path = workdir / "runlog.jsonl"
     original = _write_log(path)
-    seal = [hashlib.sha256(x.encode()).hexdigest() for x in original]  # stub seal (ADD-06 index)
-    path.write_text("\n".join(tamper(original, mode)) + "\n", encoding="utf-8")
+    tampered = tamper(original, mode)
+    # Stub seal (ADD-06's signed chain_index entry). Edits after the seal are caught by it;
+    # a rewrite before the seal gets sealed as if it were genuine.
+    sealed = tampered if mode == "rehash_before_seal" else original
+    seal = [hashlib.sha256(x.encode()).hexdigest() for x in sealed]
+    path.write_text("\n".join(tampered) + "\n", encoding="utf-8")
     binding = bind("verify_chain")
     if binding.obj is not None:
         try:

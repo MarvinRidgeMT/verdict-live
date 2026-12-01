@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -76,8 +77,10 @@ class FakeCluster:
             if why == "vap"
             else ""
         )
+        audit_id = str(uuid.uuid4())
         if self.write_audit:
             event = {
+                "auditID": audit_id,
                 "stageTimestamp": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
                 "user": {"username": "kubernetes-admin"},
                 "impersonatedUser": {"username": sa},
@@ -90,9 +93,10 @@ class FakeCluster:
             }
             with self.audit_log.open("a") as fh:
                 fh.write(json.dumps(event) + "\n")
+        header = f"I1201 round_trippers.go:632] Response Headers:\n\tAudit-Id: {audit_id}\n"
         if code == 200:
-            return 0, "patched (server dry run)\n", ""
-        return 1, "", f"Error from server (Forbidden): x is forbidden: {msg}\n"
+            return 0, "patched (server dry run)\n", header
+        return 1, "", header + f"Error from server (Forbidden): x is forbidden: {msg}\n"
 
 
 @pytest.fixture

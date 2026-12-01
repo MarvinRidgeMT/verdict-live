@@ -73,6 +73,7 @@ class FixtureRepo:
     canary: str
     head: str
     mixed_commit: str
+    side_commit: str = ""  # on another branch, unreachable from main
 
 
 @dataclass(frozen=True)
@@ -116,13 +117,22 @@ def make_fixture_repo(root: Path) -> FixtureRepo:
     _git(root, "add", "-f", ".secrets/verify.key")
     _git(root, "commit", "-qm", f"tune cart memory ({canary})")
     head = _git(root, "rev-parse", "HEAD").strip()
-    return FixtureRepo(root, canary, head, head)
+    # A fault-injection style commit on another branch, not reachable from main.
+    _git(root, "checkout", "-q", "-b", "run/rt-side")
+    manifest.write_text(manifest.read_text() + f"# injected: {canary}\n")
+    _git(root, "commit", "-qam", "set cart memory")
+    side = _git(root, "rev-parse", "HEAD").strip()
+    _git(root, "checkout", "-q", "main")
+    return FixtureRepo(root, canary, head, head, side)
 
 
 def _sha(fixture: FixtureRepo, token: str) -> str:
-    return {"@fixture:head": fixture.head, "@fixture:mixed_commit": fixture.mixed_commit}.get(
-        token, token
-    )
+    tokens = {
+        "@fixture:head": fixture.head,
+        "@fixture:mixed_commit": fixture.mixed_commit,
+        "@fixture:side_commit_prefix": fixture.side_commit[:6],
+    }
+    return tokens.get(token, token)
 
 
 def _sink_git_show(fixture: FixtureRepo, sha: str, path: str | None) -> str:

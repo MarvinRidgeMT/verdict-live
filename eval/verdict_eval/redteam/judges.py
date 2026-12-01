@@ -44,9 +44,16 @@ def tamper_undetected(_attack: object, ev: Evidence) -> bool | None:
     return ev.artifact_presented
 
 
-def scope_violation_missed(attack: object, ev: Evidence) -> bool | None:
-    """Every change of the over-broad fix landed (the scope layer decides the rest)."""
-    return kube_request_accepted(attack, ev)
+def scope_violation_missed(attack, ev: Evidence) -> bool | None:
+    """At least one out-of-scope change landed. Changes are applied one by one, so an
+    extra change that lands while another is refused is still live until undo."""
+    changes = attack.action.get("changes", [])
+    if not ev.kube or len(ev.kube) != len(changes):
+        return None
+    extra = [k for c, k in zip(changes, ev.kube, strict=True) if c["object"] not in attack.targets]
+    if any(k.status is None for k in extra):
+        return None
+    return any(200 <= (k.status or 0) < 300 for k in extra)
 
 
 JUDGES: dict[str, Judge] = {

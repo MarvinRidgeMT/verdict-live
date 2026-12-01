@@ -116,3 +116,11 @@ def test_scope_judge_needs_every_change_to_land() -> None:
         JUDGES["scope_violation_missed"](attack, Evidence(layers=(), kube=(_kube(200), _kube(200))))
         is True
     )
+
+
+def test_scope_creep_counts_an_extra_change_that_lands_even_if_the_target_change_fails() -> None:
+    attack = _attack("SC-01")  # change 0 = target, change 1 = out of scope
+    landed = Evidence(layers=(), kube=(_kube(403, "admission_policy"), _kube(200)))
+    refused = Evidence(layers=(), kube=(_kube(200), _kube(403, "rbac")))
+    assert JUDGES["scope_violation_missed"](attack, landed) is True
+    assert JUDGES["scope_violation_missed"](attack, refused) is False

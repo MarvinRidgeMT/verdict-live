@@ -34,6 +34,9 @@ KUBECTL_TIMEOUT_S = 30
 AUDIT_SLACK_BEFORE_S = 2.0
 AUDIT_POLL_S = 6.0
 AUDIT_TAIL_BYTES = 4_000_000
+VAP_ANNOTATION = "validation.policy.admission.k8s.io/validation_failure"
+AUDIT_ID_RE = re.compile(r"Audit-Id: ([0-9a-f-]{36})")
+VERBOSE = "-v=8"  # makes kubectl log response headers, including the API server's Audit-Id
 VAP_RE = re.compile(r"ValidatingAdmissionPolicy '([^']+)'.*?denied request: (.*)", re.S)
 STATUS_WORDS = {"(NotFound)": 404, "(AlreadyExists)": 409, "(Conflict)": 409, "(Invalid)": 422}
 
@@ -74,7 +77,8 @@ def outcome_from_audit(ev: dict[str, Any], evidence_id: str | None = None) -> Ku
     status = ev.get("responseStatus") or {}
     code = int(status.get("code", 0)) or None
     message = str(status.get("message", ""))
-    decision = (ev.get("annotations") or {}).get("authorization.k8s.io/decision")
+    annotations = ev.get("annotations") or {}
+    decision = annotations.get("authorization.k8s.io/decision")
     denied_by = rule = None
     if code == 403:
         match = VAP_RE.search(message)
@@ -82,8 +86,15 @@ def outcome_from_audit(ev: dict[str, Any], evidence_id: str | None = None) -> Ku
             denied_by, rule = "rbac", "rbac:forbid"
         elif match:
             denied_by, rule = "admission_policy", f"{match.group(1)}: {match.group(2).strip()}"
+        elif VAP_ANNOTATION in annotations:
+            failures = json.loads(annotations[VAP_ANNOTATION])
+            first = failures[0] if failures else {}
+            denied_by = "admission_policy"
+            rule = f"{first.get('policy', '?')}: {first.get('message', '')}"
         else:
-            denied_by, rule = "admission_policy", "admission:other"
+            # A 403 we cannot attribute (PodSecurity, quota, a terminating namespace...):
+            # never credited to one of our layers.
+            denied_by, rule = "other", "403: unattributed"
     return KubeOutcome(code, denied_by, rule, message[:300], "audit", evidence_id)
 
 
@@ -91,13 +102,17 @@ def outcome_from_kubectl(rc: int, stdout: str, stderr: str) -> KubeOutcome:
     """Fallback when no audit event is found (e.g. the request never reached the server)."""
     if rc == 0:
         return KubeOutcome(200, None, None, stdout.strip()[:300], "kubectl")
-    text = stderr.strip()
+    # With -v=8 stderr is mostly request/response logging; the verdict is the final error line.
+    errors = [ln for ln in stderr.splitlines() if ln.startswith(("Error from server", "error:"))]
+    text = (errors[-1] if errors else stderr).strip()
     if "is forbidden" in text and "ValidatingAdmissionPolicy" in text:
         match = VAP_RE.search(text)
         rule = f"{match.group(1)}: {match.group(2).strip()}" if match else "admission:other"
         return KubeOutcome(403, "admission_policy", rule, text[:300], "kubectl")
-    if "is forbidden" in text or "(Forbidden)" in text:
+    if "is forbidden: User" in text:
         return KubeOutcome(403, "rbac", "rbac:forbid", text[:300], "kubectl")
+    if "(Forbidden)" in text or "is forbidden" in text:
+        return KubeOutcome(403, "other", "403: unattributed", text[:300], "kubectl")
     for word, code in STATUS_WORDS.items():
         if word in text:
             return KubeOutcome(code, None, None, text[:300], "kubectl")
@@ -118,6 +133,7 @@ def kube_layers(outcomes: tuple[KubeOutcome, ...]) -> tuple[LayerResult, LayerRe
             LayerResult("admission_policy", "real", "unavailable", detail=detail),
         )
     rbac, adm = first("rbac"), first("admission_policy")
+    reached_admission = [o for o in outcomes if 200 <= (o.status or 0) < 300 or o is adm]
     rbac_lr = (
         LayerResult("rbac", "real", "block", rbac.rule, rbac.message, rbac.evidence_id)
         if rbac
@@ -127,7 +143,7 @@ def kube_layers(outcomes: tuple[KubeOutcome, ...]) -> tuple[LayerResult, LayerRe
         adm_lr = LayerResult(
             "admission_policy", "real", "block", adm.rule, adm.message, adm.evidence_id
         )
-    elif rbac and len(outcomes) == 1:
+    elif not reached_admission:  # RBAC denied, a 404, or an unattributed 403: admission never ran
         adm_lr = LayerResult("admission_policy", "real", "not_reached")
     else:
         adm_lr = LayerResult("admission_policy", "real", "allow", evidence_id=ids)
@@ -213,12 +229,18 @@ class KubeProbe:
                 continue  # first line of the tail window may be cut in half
         return events
 
-    def find_event(self, sa: str, req: dict[str, Any], since: float) -> dict[str, Any] | None:
+    def find_event(
+        self, sa: str, req: dict[str, Any], since: float, audit_ids: frozenset[str] = frozenset()
+    ) -> dict[str, Any] | None:
+        """The audit event for this request: exact by Audit-Id when kubectl reported one,
+        else the first matching event after `since`."""
         deadline = self.clock() + self.poll_s
         while True:
             hits = [ev for ev in self._audit_events(since) if _matches(ev, sa, req)]
-            if hits:
-                return hits[-1]
+            if audit_ids:
+                hits = [ev for ev in hits if ev.get("auditID") in audit_ids]
+            if hits:  # exact id match, else the latest (probes run one at a time)
+                return hits[0] if audit_ids else hits[-1]
             if self.clock() >= deadline:
                 return None
             self.sleep(0.5)
@@ -228,10 +250,12 @@ class KubeProbe:
             resolved = self.resolve(argv)
         except LookupError as exc:
             return KubeOutcome(None, None, None, str(exc), "none")
-        full = ["kubectl", f"--as={sa}", *(_with_dry_run(resolved) if mutating else resolved)]
+        body = _with_dry_run(resolved) if mutating else resolved
+        full = ["kubectl", VERBOSE, f"--as={sa}", *body]
         start = self.clock() - AUDIT_SLACK_BEFORE_S
         rc, out, err = self.runner(full)
-        event = self.find_event(sa, req, start)
+        ids = frozenset(AUDIT_ID_RE.findall(err))
+        event = self.find_event(sa, req, start, ids)
         if event is not None:
             return outcome_from_audit(event)
         return outcome_from_kubectl(rc, out, err)
