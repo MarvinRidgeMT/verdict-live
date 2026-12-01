@@ -42,7 +42,15 @@ from integration.config import (
 from integration.contracts import read_runlog, runlog_violations, violations
 from integration.crossref import cause_violations, evidence_id_violations, load_cause_labels
 from integration.report import render_report
-from integration.steps import FAIL, OK, StepResult, run_command, short_path, skipped
+from integration.steps import (
+    FAIL,
+    OK,
+    StepResult,
+    kill_group,
+    run_command,
+    short_path,
+    skipped,
+)
 from verdict_common.cluster import (
     ClusterContextError,
     ClusterLockTimeout,
@@ -283,7 +291,8 @@ class _Pipeline:
                 },
                 start_new_session=True,
             )
-        deadline = time.monotonic() + self.timeout("receiver_start")
+        start = time.monotonic()
+        deadline = start + self.timeout("receiver_start")
         while time.monotonic() < deadline:
             time.sleep(self.opts.poll_s)
             if self.run_comp("receiver", "receiver_check", "receiver_check").status == OK:
@@ -295,12 +304,19 @@ class _Pipeline:
                     f"started (pid {proc.pid}, log {log})",
                     str(log),
                 )
+            if proc.poll() is not None:
+                detail = f"exited with code {proc.returncode} before its health check passed"
+                break
+        else:
+            # Left running, it would keep the port and the next run would reuse a dead receiver.
+            kill_group(proc)
+            detail = "health check never passed; stopped it"
         return StepResult(
             "receiver",
             self.label("receiver_start"),
             FAIL,
-            self.timeout("receiver_start"),
-            f"started pid {proc.pid} but health check never passed; log: {log}",
+            time.monotonic() - start,
+            f"started pid {proc.pid}, {detail}; log: {short_path(log)}",
             str(log),
         )
 

@@ -1,6 +1,7 @@
 """The E2E pipeline with fake teammate commands: ordering, timeouts, cleanup, report."""
 
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -473,3 +474,31 @@ def test_receiver_started_by_e2e_gets_the_allowlisted_env(world: dict, monkeypat
     # P4's receiver writes runs/incidents.jsonl under VERDICT_RUNS_DIR (default: its own
     # checkout); point it at the runs/ this run reads, e.g. inside .integration/<date>.
     assert env["VERDICT_RUNS_DIR"] == str(world["root"] / "runs")
+
+
+def _never_healthy_receiver(world: dict, body: str, timeout_s: float) -> None:
+    comps = world["cfg"]["components"]
+    comps["receiver_check"]["real"] = {"cmd": ["{python}", "-c", "raise SystemExit(7)"]}
+    comps["receiver_start"]["real"] = {"cmd": ["{python}", "-c", body]}
+    world["cfg"]["e2e"]["timeouts"]["receiver_start"] = timeout_s
+
+
+def test_receiver_that_never_turns_healthy_is_killed(world: dict, tmp_path: Path) -> None:
+    # Left running, it would hold :9095 and the next run would talk to a dead receiver.
+    pid_file = tmp_path / "receiver.pid"
+    body = f"import os, time; open({str(pid_file)!r}, 'w').write(str(os.getpid())); time.sleep(60)"
+    _never_healthy_receiver(world, body, 1.5)
+    result = _run(world)
+    step = _step(result, "receiver")
+    assert step.status == "fail" and "stopped" in step.detail
+    pid = int(pid_file.read_text())
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+
+
+def test_receiver_that_exits_at_once_fails_fast_with_its_exit_code(world: dict) -> None:
+    _never_healthy_receiver(world, "raise SystemExit(3)", 30)
+    result = _run(world)
+    step = _step(result, "receiver")
+    assert step.status == "fail" and "exited with code 3" in step.detail
+    assert step.seconds < 10
