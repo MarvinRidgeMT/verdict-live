@@ -32,7 +32,11 @@ Bump `schema_version` on any breaking change and tell the team.
 - `verdict_common.ids`: `new_id(prefix)` → `inc-3f9a1c0b7e2d`. IDs are opaque.
 
 **Rules for every session:**
-- Run every command that changes the cluster through `scripts/with-cluster-lock` (or the `cluster_lock()` context manager). It refuses with exit 2 unless the context is `kind-verdict`, waits up to 30 minutes for the lock, and exits 75 if it times out.
+- Run every command that changes the cluster through `scripts/with-cluster-lock` (or the `cluster_lock()` context manager). It refuses with exit 2 unless the context is `kind-verdict`, waits up to 30 minutes for the lock, and exits 75 if it times out. Details:
+  - Nesting is safe: make recipes and scripts may call `$(LOCK)` / `cluster_lock()` again inside a locked command; they re-enter instead of deadlocking.
+  - The wrapped command gets `KUBECONFIG` pointing at a private copy holding only `kind-verdict`, so a context switch elsewhere can't redirect it.
+  - The wrapped command (and anything it spawns) holds the lock until it exits, and SIGTERM/SIGHUP to the wrapper are forwarded to it. So never wrap long-lived background processes (`port-forward &`, watchers): they would hold the lock indefinitely.
+  - Waiters see only `pid=<n> <program name>`. To say more, set `VERDICT_LOCK_LABEL` (or `cluster_lock(holder=...)`) using opaque IDs only. Never put fault names, variants or causes on a command line or in a label: other processes can see them.
 - Every action has a `make` target. Scripts are idempotent.
 - Never run destructive commands outside `kind-verdict`. Never touch other kube contexts.
 - Tests that need the cluster are marked `@pytest.mark.live` (run with `make test-live`). Use the `kind_cluster` fixture for read-only live tests and `locked_cluster` (holds the cluster lock) for tests that change the cluster.

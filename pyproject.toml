@@ -15,6 +15,7 @@ dependencies = [
     "pydantic>=2",
     "pyyaml",      # runtime: faults/causes.yaml and manifests
     "requests",
+    "rfc3339-validator",  # makes jsonschema's FormatChecker enforce "format": "date-time"
     "uvicorn",
 ]
 
@@ -41,7 +42,8 @@ packages = [
     "eval/verdict_eval",
     "integration",
 ]
-exclude = ["**/tests"]
+# Tests and fault answers never ship in the package the agent could import.
+exclude = ["**/tests", "faults/ground_truth", "faults/heldout", "faults/.runs"]
 
 [tool.ruff]
 line-length = 100
@@ -56,3 +58,7 @@ addopts = "-ra --strict-markers --import-mode=importlib"
 markers = [
     "live: needs the kind-verdict cluster; skipped unless RUN_LIVE=1",
 ]
+
+[tool.ruff.per-file-target-version]
+# scripts/with-cluster-lock may run this under macOS /usr/bin/python3 (3.9).
+"verdict_common/cluster.py" = "py39"
