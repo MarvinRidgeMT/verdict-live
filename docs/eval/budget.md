@@ -53,6 +53,10 @@ P2's offline wave produced 22 held-out variants, not 20. The family split below 
 
 `budget` reads the real catalog automatically once `faults/` is on main, so this table goes stale when that lands.
 
+## Decision (2026-12-01)
+
+Anish chose the proposal below: **headline N=3, ablation N=2, option C windows** (verify 60 s / 300 s, settle 15 s, incident grace 60 s). These are now the values in `config.yaml` and `PREREGISTRATION.md`. With 22 held-out variants that is about 25 h for the head-to-head plus about 7.8 h for the ablation: about 32.7 h on one laptop, or about 16.4 h on two. If time runs short, cutting the ablation to N=1 saves about 3.9 h. Any change after the pre-registration commit goes in its Deviations section.
+
 ## Proposal (for pre-registration)
 
 1. Option C timings: verify window 60 s / timeout 300 s, settle 15 s, incident grace 60 s.

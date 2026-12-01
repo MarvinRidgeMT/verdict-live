@@ -41,13 +41,13 @@ Every headline number comes from our own evidence: a fresh verify run, the backg
 | item | value |
 |---|---|
 | Splits | train (development only) and held-out (headline). Held-out files are fixed by `faults/heldout.sha256`. |
-| Held-out variants | `[TBC]` (P2 minimum: 2 per family × 10 families = 20) |
-| Repeats N (headline) | `[TBC]`, proposed **3** (see `docs/eval/budget.md`) |
-| Repeats N (SIE ablation) | `[TBC]`, proposed **1–2** |
+| Held-out variants | all held-out variants in `faults/heldout.sha256` (P2's offline wave: 22; P2 minimum is 2 per family × 10 families = 20) |
+| Repeats N (headline) | **3** per (variant, system) (decided 2026-12-01; N=5 would take about 42 h, see `docs/eval/budget.md`) |
+| Repeats N (SIE ablation) | **2**, held-out variants, Verdict with SIE off only |
 | Run order | seeded shuffle of (variant, repeat) blocks; inside a block every system runs back to back in shuffled order. Seed `run_order_seed` = `[TBC]`, recorded in `results/raw/manifest.jsonl`. |
-| Verify window / timeout | `[TBC]`, proposed 60 s / 300 s |
+| Verify window / timeout | 60 s / 300 s |
 | Poller interval | 15 s |
-| Incident wait | variant time-to-alert + `incident_grace_s` (`[TBC]`, proposed 60 s) |
+| Incident wait | variant time-to-alert + `incident_grace_s` = 60 s |
 
 ## 4. Systems
 

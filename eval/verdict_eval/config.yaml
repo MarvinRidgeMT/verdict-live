@@ -18,8 +18,8 @@ paths:
   mcp_config: .mcp.json
 
 eval:
-  n_repeats: 5                 # PREREG (headline). Proposed: see docs/eval/budget.md
-  n_repeats_ablation: 3        # PREREG
+  n_repeats: 3                 # PREREG (headline). Decided 2026-12-01, see docs/eval/budget.md
+  n_repeats_ablation: 2        # PREREG (SIE ablation, held-out Verdict only)
   run_order_seed: null         # PREREG: set once, recorded in the manifest
   approval_policy: auto-approve-if-gate-passes   # PREREG; recorded on every run
   sut_wall_s: 600              # PREREG: per-run wall clock for the system under test
@@ -27,10 +27,10 @@ eval:
   sut_max_usd: 3.0             # PREREG: per-run frontier cost budget passed to the SUT
   max_usd: 200.0               # default for the MAX_USD env var (whole eval)
   poll_interval_s: 15          # background verify poller
-  incident_grace_s: 120        # wait = variant time-to-alert + this
-  verify_window_s: 120         # PREREG: final independent verify window
-  verify_timeout_s: 420        # PREREG
-  reset_window_s: 30           # baseline_health window during reset
+  incident_grace_s: 60         # PREREG: wait = variant time-to-alert + this
+  verify_window_s: 60          # PREREG: final independent verify window
+  verify_timeout_s: 300        # PREREG
+  reset_window_s: 20           # baseline_health window during reset
   reset_attempts: 2
   # Checks left out of fixed_and_verified for BOTH systems. drift_free needs a Git commit,
   # and the baseline has kubectl only, so it is reported as a secondary metric instead.
@@ -78,11 +78,11 @@ conformal:
 
 # Budget model (seconds). Refine time_to_alert from faults/README.md once measured.
 timing:
-  reset_s: 75                  # faults.clear leftovers + make sync + baseline_health window
+  reset_s: 45                  # estimate (option C); faults.clear leftovers + make sync + baseline_health window
   snapshot_s: 10
   inject_s: 15
   onset_delay_mean_s: 25
-  settle_s: 30                 # incident builder settle window
+  settle_s: 15                 # incident builder settle window (option C; P1/incident to match)
   time_to_alert_s:
     default: 150
     oom: 180
@@ -98,7 +98,7 @@ timing:
   sut_expected_s: {verdict: 240, verdict_sie_off: 240, baseline: 330,
                    stub_random: 5, stub_oracle: 30}
   verify_overhead_s: 20
-  clear_s: 90
+  clear_s: 60                  # estimate (option C)
 
 # Expected frontier tokens per run, for budget only (replaced by measured means once
 # runs exist). Verdict mixes Tier 0 (zero tokens) and Tier 1.
