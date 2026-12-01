@@ -307,8 +307,12 @@ def test_mock_agent_decides_fixed_only_from_a_passing_apply_json(
     run_dir = tmp_path / "run"
     _evidence(incident_dir, run_dir)
     apply_doc = {
-        "outcome": "verified", "applied": True, "commit": "a41c9e07", "contract": "oom",
-        "verify": {"contract": "oom", "pass": True}, "ended": "2026-12-03T14:17:05.884Z",
+        "outcome": "verified",
+        "applied": True,
+        "commit": "a41c9e07",
+        "contract": "oom",
+        "verify": {"contract": "oom", "pass": True},
+        "ended": "2026-12-03T14:17:05.884Z",
     }
     writer = (
         f"{sys.executable} -c \"import json,sys; open(sys.argv[1],'w').write(sys.argv[2])\""

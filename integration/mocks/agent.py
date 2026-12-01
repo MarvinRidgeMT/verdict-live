@@ -6,13 +6,13 @@
 The manifests root: --manifests-root, $VERDICT_MANIFESTS_ROOT, the tree at the incident's
 cluster.manifests_head (the faulted state on P2's run branch), else platform/manifests.
 
-OOMKilled fact -> raise the container's memory limit by mock.memory_multiplier (2x),
-proposes the fix, Tier 0, zero frontier tokens; the verdict's decision (v1.0) comes from P3's
-apply.json after apply-and-check: fixed / fix_applied_unverified / ask_human. Anything else, or no limit/manifest to
-patch -> ask_human with no fix. Writes <run-dir>/verdict.json and one run-log line
-(component tier0.mock), then, if the fix is approved and --no-apply is not given, calls
+OOMKilled fact -> propose raising the container's memory limit by mock.memory_multiplier
+(2x), Tier 0, zero frontier tokens. Anything else, or no limit/manifest to patch ->
+ask_human with no fix. If the fix is approved and --no-apply is not given, it first calls
 verify apply-and-check (template `verify_apply` in integration/config.yaml, or
-VERDICT_VERIFY_APPLY_CMD), which writes <run-dir>/apply.json.
+VERDICT_VERIFY_APPLY_CMD), which writes runs/<incident_id>/apply.json, then writes
+<run-dir>/verdict.json (v1.0) with the decision taken from that apply.json: fixed /
+fix_applied_unverified / ask_human, plus run-log lines (component tier0.mock).
 """
 
 from __future__ import annotations

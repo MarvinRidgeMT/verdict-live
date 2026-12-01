@@ -150,8 +150,15 @@ def test_verdict_example_is_fixed_and_backed_by_verify() -> None:
         {"verify_evidence_id": None},  # fixed without the passing verify's id
         {"verify": None},
         {"fix": None},
-        {"approval": {"policy": "deny-all", "required": True, "approved": False,
-                      "by": "policy:deny-all", "at": "2026-12-03T14:10:00.000Z"}},
+        {
+            "approval": {
+                "policy": "deny-all",
+                "required": True,
+                "approved": False,
+                "by": "policy:deny-all",
+                "at": "2026-12-03T14:10:00.000Z",
+            }
+        },
     ],
 )
 def test_fixed_needs_fix_approval_and_passing_verify(change: dict) -> None:
@@ -164,7 +171,9 @@ def test_fixed_needs_verify_pass_true() -> None:
     assert not _validator("verdict").is_valid(v)
 
 
-@pytest.mark.parametrize("decision", ["fix_applied_unverified", "ask_human", "no_action", "blocked"])
+@pytest.mark.parametrize(
+    "decision", ["fix_applied_unverified", "ask_human", "no_action", "blocked"]
+)
 def test_only_fixed_may_name_a_verify_evidence_id(decision: str) -> None:
     v = _verdict(decision=decision)
     assert not _validator("verdict").is_valid(v)
@@ -180,9 +189,19 @@ def test_fix_applied_unverified_needs_a_fix() -> None:
 def test_ask_human_minimal_verdict_is_valid() -> None:
     """What the agent writes when it fails before any stage ran."""
     v = _verdict(
-        decision="ask_human", tier="1", cause_set=[], fix=None, gate=None, approval=None,
-        verify=None, verify_evidence_id=None, claims=[], frontier_tokens=0,
-        cost_usd_list_equiv=0.0, time_to_healthy_s=None, evidence_ids=[],
+        decision="ask_human",
+        tier="1",
+        cause_set=[],
+        fix=None,
+        gate=None,
+        approval=None,
+        verify=None,
+        verify_evidence_id=None,
+        claims=[],
+        frontier_tokens=0,
+        cost_usd_list_equiv=0.0,
+        time_to_healthy_s=None,
+        evidence_ids=[],
         error="incident.json failed validation",
     )
     v.pop("outcome", None)
