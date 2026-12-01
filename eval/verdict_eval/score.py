@@ -68,7 +68,7 @@ def normalize_answer(system: str, data: Any) -> Answer | None:
         return None
     if not isinstance(data, dict):
         return Answer((), None, None, "?", valid=False, problems=("answer is not a JSON object",))
-    if system.startswith("baseline"):
+    if system.startswith("baseline") or system == "holmes":  # holmes writes the same answer.json
         return _baseline_answer(data)
     problems = list(_compat.contract_errors(data, "verdict.schema.json"))
     causes, cause_problems = _causes(data.get("cause_set"))

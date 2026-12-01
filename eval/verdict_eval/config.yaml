@@ -16,6 +16,7 @@ paths:
   patcher_kubeconfig: .secrets/patcher.kubeconfig
   baseline_kubeconfig: .secrets/baseline.kubeconfig
   mcp_config: .mcp.json
+  holmes_runbooks: docs/runbooks       # CONFIRM with Abhinav: the corpus his search uses
 
 eval:
   n_repeats: 3                 # PREREG (headline). Decided 2026-12-01, see docs/eval/budget.md
@@ -49,6 +50,28 @@ systems:
   baseline:
     kubeconfig_key: baseline_kubeconfig
     service_accounts: [system:serviceaccount:boutique:baseline-patcher]
+  # HolmesGPT as a second, secondary baseline (ADD-11; eval/verdict_eval/baselines/holmes/).
+  # Same account as the plain baseline: identical RBAC and admission policy. The two never run
+  # at the same time, so the audit log's time window tells them apart.
+  holmes:
+    kubeconfig_key: baseline_kubeconfig
+    service_accounts: [system:serviceaccount:boutique:baseline-patcher]
+    image: verdict-holmes:0.49.0           # built by `make holmes-image` (Dockerfile pins it)
+    docker_network: kind                   # kind's own Docker network (kind docs, "kind" network)
+    api_server: https://verdict-control-plane:6443   # API server as seen on the kind network
+    prometheus_url: http://verdict-control-plane:30090   # Prometheus NodePort (P1)
+    jaeger_url: http://verdict-control-plane:30686       # Jaeger query NodePort (P1)
+    memory: 2g
+    cpus: 2
+    skills_key: holmes_runbooks            # paths key of the runbook corpus; skipped if absent
+    # How models.tier1.effort reaches the API through LiteLLM 1.103.10. From a captured request
+    # (CONFIG.md): `output_config` is sent as is, the same field the baseline sends. LiteLLM's
+    # `reasoning_effort` would also turn on adaptive thinking, which the baseline doesn't send.
+    # An effort with no entry here is not sent.
+    effort_args:
+      low: {output_config: {effort: low}}
+      medium: {output_config: {effort: medium}}
+      high: {output_config: {effort: high}}
 
 # Frontier model settings. The baseline reads the SAME block as Verdict's Tier 1, so the
 # two cannot drift apart. CONFIRM every value with Sid before pre-registration.
@@ -95,7 +118,7 @@ timing:
     wrong_selector: 120
     benign_noise: 150
     two_faults: 180
-  sut_expected_s: {verdict: 240, verdict_sie_off: 240, baseline: 330,
+  sut_expected_s: {verdict: 240, verdict_sie_off: 240, baseline: 330, holmes: 360,
                    stub_random: 5, stub_oracle: 30}
   verify_overhead_s: 20
   clear_s: 60                  # estimate (option C)
@@ -106,6 +129,7 @@ expected_tokens:
   verdict: {input: 40000, output: 5000, cache_read: 120000, cache_write: 15000}
   verdict_sie_off: {input: 45000, output: 6000, cache_read: 150000, cache_write: 15000}
   baseline: {input: 30000, output: 9000, cache_read: 350000, cache_write: 40000}
+  holmes: {input: 30000, output: 9000, cache_read: 350000, cache_write: 40000}   # until measured
   stub_random: {input: 0, output: 0, cache_read: 0, cache_write: 0}
   stub_oracle: {input: 0, output: 0, cache_read: 0, cache_write: 0}
 

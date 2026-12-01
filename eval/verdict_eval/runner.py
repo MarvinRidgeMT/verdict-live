@@ -31,7 +31,7 @@ from verdict_eval.platform import Platform
 from verdict_eval.score import ScoreInput, normalize_answer, runlog_cost, score_run
 from verdict_eval.sut import Sut, SutContext, make_sut
 
-FRONTIER = {"verdict", "verdict_sie_off", "baseline"}
+FRONTIER = {"verdict", "verdict_sie_off", "baseline", "holmes"}
 INCIDENT_SLACK_S = 60  # an incident must start after injection, give or take clock skew
 STUBS = {"stub_random", "stub_oracle"}
 

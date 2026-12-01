@@ -7,7 +7,7 @@ from typing import Any
 
 from verdict_eval.config import ConfigError, TokenUsage, cost_usd, tier1_settings, with_overrides
 
-FRONTIER_SYSTEMS = ("verdict", "verdict_sie_off", "baseline")
+FRONTIER_SYSTEMS = ("verdict", "verdict_sie_off", "baseline", "holmes")
 
 
 @dataclass(frozen=True)
