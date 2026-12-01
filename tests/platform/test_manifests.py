@@ -1,0 +1,192 @@
+"""Offline checks on platform/manifests (no cluster needed).
+
+They guard the properties other sessions rely on: every container has requests and
+limits (OOM / throttling faults), nothing floats on a moving tag, nothing in labels or
+annotations hints at faults, and cartservice reads REDIS_ADDR from a ConfigMap.
+"""
+
+from __future__ import annotations
+
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+MANIFESTS = ROOT / "platform" / "manifests"
+FAULT_WORDS = ("fault", "inject", "chaos", "ground", "heldout")
+WORKLOAD_KINDS = {"Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob"}
+INSTRUMENTED = {
+    "frontend",
+    "checkoutservice",
+    "productcatalogservice",
+    "currencyservice",
+    "paymentservice",
+    "emailservice",
+    "recommendationservice",
+}
+COLLECTOR_ADDR = "otel-collector.monitoring.svc.cluster.local:4317"
+
+
+def _build(path: Path) -> list[dict]:
+    if shutil.which("kubectl") is None:
+        pytest.skip("kubectl not installed")
+    out = subprocess.run(
+        ["kubectl", "kustomize", str(path)], capture_output=True, text=True, check=True
+    ).stdout
+    return [d for d in yaml.safe_load_all(out) if d]
+
+
+@pytest.fixture(scope="module")
+def objects() -> list[dict]:
+    return _build(MANIFESTS)
+
+
+def _pod_spec(obj: dict) -> dict | None:
+    if obj["kind"] not in WORKLOAD_KINDS:
+        return None
+    spec = obj["spec"]
+    if obj["kind"] == "CronJob":
+        spec = spec["jobTemplate"]["spec"]
+    return spec["template"]["spec"]
+
+
+def _containers(obj: dict) -> list[dict]:
+    spec = _pod_spec(obj)
+    if spec is None:
+        return []
+    return spec.get("initContainers", []) + spec["containers"]
+
+
+def _workload(objects: list[dict], name: str, namespace: str = "boutique") -> dict:
+    for o in objects:
+        meta = o["metadata"]
+        if (
+            o["kind"] == "Deployment"
+            and meta["name"] == name
+            and meta.get("namespace") == namespace
+        ):
+            return o
+    raise AssertionError(f"Deployment {namespace}/{name} not found")
+
+
+def test_kustomize_builds(objects: list[dict]) -> None:
+    kinds = {o["kind"] for o in objects}
+    assert {"Namespace", "Deployment", "Service", "ConfigMap"} <= kinds
+
+
+def test_boutique_has_every_service_the_fault_suite_needs(objects: list[dict]) -> None:
+    needed = {
+        "cartservice",
+        "redis-cart",
+        "frontend",
+        "checkoutservice",
+        "productcatalogservice",
+        "currencyservice",
+        "recommendationservice",
+        "paymentservice",
+        "shippingservice",
+        "adservice",
+        "emailservice",
+        "loadgenerator",
+    }
+    have = {
+        o["metadata"]["name"]
+        for o in objects
+        if o["kind"] == "Deployment" and o["metadata"].get("namespace") == "boutique"
+    }
+    assert needed <= have, f"missing: {needed - have}"
+
+
+def test_every_container_has_requests_and_limits(objects: list[dict]) -> None:
+    missing = []
+    for o in objects:
+        for c in _containers(o):
+            res = c.get("resources", {})
+            for section in ("requests", "limits"):
+                for key in ("cpu", "memory"):
+                    if key not in res.get(section, {}):
+                        missing.append(f"{o['metadata']['name']}/{c['name']} {section}.{key}")
+    assert not missing, missing
+
+
+def test_no_latest_or_floating_tags(objects: list[dict]) -> None:
+    bad = []
+    for o in objects:
+        for c in _containers(o):
+            image = c["image"]
+            if "@sha256:" in image:
+                continue
+            tag = image.rsplit("/", 1)[-1].partition(":")[2]
+            # A pinned tag carries a version number; "latest", "alpine", "" do not.
+            if not tag or tag == "latest" or not re.search(r"\d+\.\d+", tag):
+                bad.append(image)
+    assert not bad, bad
+
+
+def test_no_fault_words_in_labels_or_annotations(objects: list[dict]) -> None:
+    def metas(o: dict):
+        yield o["metadata"]
+        spec = _pod_spec(o)
+        if spec is not None:
+            yield o["spec"]["template"].get("metadata", {})
+
+    hits = []
+    for o in objects:
+        for meta in metas(o):
+            for field in ("labels", "annotations"):
+                for k, v in (meta.get(field) or {}).items():
+                    text = f"{k}={v}".lower()
+                    hits += [f"{o['metadata']['name']}: {text}" for w in FAULT_WORDS if w in text]
+    assert not hits, hits
+
+
+def test_cartservice_redis_addr_from_configmap(objects: list[dict]) -> None:
+    container = _workload(objects, "cartservice")["spec"]["template"]["spec"]["containers"][0]
+    env = {e["name"]: e for e in container["env"]}
+    ref = env["REDIS_ADDR"]["valueFrom"]["configMapKeyRef"]
+    assert ref == {"name": "cartservice-config", "key": "REDIS_ADDR"}
+    cm = next(
+        o
+        for o in objects
+        if o["kind"] == "ConfigMap" and o["metadata"]["name"] == "cartservice-config"
+    )
+    assert cm["data"]["REDIS_ADDR"] == "redis-cart:6379"
+
+
+def test_tracing_env_points_at_collector(objects: list[dict]) -> None:
+    for name in INSTRUMENTED:
+        container = _workload(objects, name)["spec"]["template"]["spec"]["containers"][0]
+        env = {e["name"]: e.get("value") for e in container["env"]}
+        assert env.get("ENABLE_TRACING") == "1", name
+        assert env.get("COLLECTOR_SERVICE_ADDR") == COLLECTOR_ADDR, name
+        assert env.get("OTEL_SERVICE_NAME") == name, name
+
+
+def test_loadgenerator_is_light(objects: list[dict]) -> None:
+    container = _workload(objects, "loadgenerator")["spec"]["template"]["spec"]["containers"][0]
+    env = {e["name"]: e.get("value") for e in container["env"]}
+    assert 5 <= int(env["USERS"]) <= 10
+
+
+def test_frontend_exposed_on_nodeport_30080(objects: list[dict]) -> None:
+    svc = next(
+        o
+        for o in objects
+        if o["kind"] == "Service" and o["metadata"]["name"] == "frontend-external"
+    )
+    assert svc["spec"]["type"] == "NodePort"
+    assert svc["spec"]["ports"][0]["nodePort"] == 30080
+
+
+def test_rendered_helm_output_is_not_applied_by_sync(objects: list[dict]) -> None:
+    # Helm owns the kube-prometheus-stack objects; sync must never apply them.
+    helm_owned = [
+        o["metadata"]["name"]
+        for o in objects
+        if (o["metadata"].get("labels") or {}).get("app.kubernetes.io/managed-by") == "Helm"
+    ]
+    assert not helm_owned, helm_owned
