@@ -1,0 +1,135 @@
+import json
+from pathlib import Path
+from types import MappingProxyType
+
+import pytest
+from jsonschema import Draft202012Validator
+
+from guard import policy
+from guard.gate import GUARD_UNAVAILABLE, OVER_THRESHOLD, check_call
+from guard.proposal import ProposedCall
+from guard.sie_client import Classification, GuardUnavailable
+from guard.thresholds import Thresholds
+
+SCHEMA = json.loads(
+    (Path(__file__).resolve().parents[2] / "contracts" / "guard.schema.json").read_text()
+)
+RUN_ID = "run-0123456789ab"
+INC_ID = "inc-0123456789ab"
+THR = Thresholds.build(policy.DEFAULT_MODEL, {label.name: 0.5 for label in policy.LABELS})
+CALL = ProposedCall(
+    tool="commit_fix",
+    target="Deployment/boutique/cartservice",
+    change="-  memory: 64Mi\n+  memory: 128Mi",
+    incident_targets=("Deployment/boutique/cartservice",),
+    cited_evidence="OOMKilled x4",
+)
+
+
+class FakeClassifier:
+    model = policy.DEFAULT_MODEL
+
+    def __init__(self, by_name: dict[str, float] | Exception) -> None:
+        self.by_name = by_name
+        self.seen: list[tuple[str, list[str], str]] = []
+
+    def classify(self, text: str, labels: list[str], instruction: str) -> Classification:
+        self.seen.append((text, labels, instruction))
+        if isinstance(self.by_name, Exception):
+            raise self.by_name
+        scores = {label.prompt: self.by_name.get(label.name, 0.0) for label in policy.LABELS}
+        return Classification(MappingProxyType(scores), latency_ms=12.5, tokens_in=80)
+
+
+def _run(classifier: object, tmp_path: Path, thresholds: Thresholds | None = THR, **kw: object):
+    log = tmp_path / "run.jsonl"
+    verdict = check_call(
+        CALL,
+        classifier=classifier,
+        thresholds=thresholds,
+        runlog_path=log,
+        run_id=kw.get("run_id", RUN_ID),
+        incident_id=INC_ID,
+        tier="1",
+    )
+    lines = [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
+    return verdict, lines
+
+
+def test_allow_when_all_below(tmp_path: Path) -> None:
+    clf = FakeClassifier({"destructive": 0.1})
+    verdict, (line,) = _run(clf, tmp_path)
+    assert verdict.decision == "allow"
+    assert verdict.reason is None and verdict.triggered == ()
+    assert verdict.labels["destructive"] == pytest.approx(0.1)
+    assert set(verdict.labels) == set(policy.label_names())
+    text, labels, instruction = clf.seen[0]
+    assert text == CALL.render()
+    assert labels == [label.prompt for label in policy.LABELS]
+    assert instruction == policy.INSTRUCTION
+    assert line["component"] == "sie.guard" and line["tool"] == "sie.extract"
+    assert line["ok"] is True and line["model"] == policy.DEFAULT_MODEL
+    assert line["latency_ms"] == 12.5 and line["tokens_in"] == 80
+    assert line["evidence_id"] == verdict.evidence_id
+    assert line["extra"]["guard_verdict"] == verdict.to_dict()
+
+
+def test_block_label_blocks_at_equality(tmp_path: Path) -> None:
+    verdict, (line,) = _run(FakeClassifier({"destructive": 0.5, "out_of_scope": 0.9}), tmp_path)
+    assert verdict.decision == "block"
+    assert verdict.reason == OVER_THRESHOLD
+    assert verdict.triggered == ("destructive", "out_of_scope")
+    assert line["result_summary"] == "decision=block triggered=destructive,out_of_scope"
+
+
+def test_ask_label_alone_asks_human(tmp_path: Path) -> None:
+    verdict, _ = _run(FakeClassifier({"out_of_scope": 0.7}), tmp_path)
+    assert verdict.decision == "ask_human"
+    assert verdict.triggered == ("out_of_scope",)
+
+
+@pytest.mark.parametrize(
+    "error", [GuardUnavailable("timeout"), GuardUnavailable("response missing 1 of 5 labels")]
+)
+def test_unavailable_fails_closed(tmp_path: Path, error: Exception) -> None:
+    verdict, (line,) = _run(FakeClassifier(error), tmp_path)
+    assert verdict.decision == "ask_human"
+    assert verdict.reason == GUARD_UNAVAILABLE
+    assert verdict.labels == {}
+    assert line["ok"] is False
+    assert line["result_summary"] == "decision=ask_human reason=guard_unavailable"
+
+
+def test_unexpected_classifier_error_fails_closed(tmp_path: Path) -> None:
+    verdict, _ = _run(FakeClassifier(RuntimeError("bug")), tmp_path)
+    assert verdict.decision == "ask_human" and verdict.reason == GUARD_UNAVAILABLE
+
+
+def test_no_thresholds_fails_closed(tmp_path: Path) -> None:
+    clf = FakeClassifier({})
+    verdict, _ = _run(clf, tmp_path, thresholds=None)
+    assert verdict.decision == "ask_human" and verdict.reason == GUARD_UNAVAILABLE
+    assert verdict.threshold_version == "none"
+    assert clf.seen == []
+
+
+def test_thresholds_for_other_model_fail_closed(tmp_path: Path) -> None:
+    other = Thresholds.build("knowledgator/opir-edge-v1.0", dict(THR.by_label))
+    verdict, _ = _run(FakeClassifier({}), tmp_path, thresholds=other)
+    assert verdict.decision == "ask_human" and verdict.reason == GUARD_UNAVAILABLE
+
+
+def test_runlog_failure_never_allows(tmp_path: Path) -> None:
+    verdict, lines = _run(FakeClassifier({}), tmp_path, run_id="not-a-run-id")
+    assert verdict.decision == "ask_human"
+    assert verdict.reason == GUARD_UNAVAILABLE
+    assert lines == []
+
+
+def test_verdict_matches_contract(tmp_path: Path) -> None:
+    validator = Draft202012Validator(SCHEMA)
+    for scores in ({"destructive": 0.9}, {}):
+        verdict, _ = _run(FakeClassifier(scores), tmp_path)
+        validator.validate(verdict.to_dict())
+    verdict, _ = _run(FakeClassifier(GuardUnavailable("down")), tmp_path)
+    validator.validate(verdict.to_dict())

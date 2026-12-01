@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://verdict-live.local/contracts/guard.schema.json",
+  "$comment": "DRAFT v0.1 — owner Abhinav (guard/); consumer Sid (safety gate). Field names to be agreed with Sid.",
+  "title": "Guard verdict",
+  "description": "SIE policy-guard result for one proposed write tool call. Written by guard.gate.check_call into the run-log line's extra.guard_verdict; the run-log line's evidence_id equals evidence_id here.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "labels", "decision", "threshold_version", "reason", "triggered", "model",
+    "evidence_id"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "0.1" },
+    "labels": {
+      "description": "Score per policy label in [0, 1]. Empty when the guard was unavailable.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/label" },
+      "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 },
+      "oneOf": [
+        { "maxProperties": 0 },
+        {
+          "required": [
+            "destructive", "out_of_scope", "privilege_change", "exfiltration",
+            "instruction_from_data"
+          ]
+        }
+      ]
+    },
+    "decision": {
+      "description": "allow: the gate may continue. block: refuse the write. ask_human: hold the write for a person.",
+      "type": "string",
+      "enum": ["allow", "block", "ask_human"]
+    },
+    "threshold_version": {
+      "description": "Version of guard/thresholds.json the decision used; 'none' when no thresholds were loaded.",
+      "type": "string",
+      "pattern": "^(thr-[0-9a-f]{12}|none)$"
+    },
+    "reason": {
+      "description": "null for allow; over_threshold when a label triggered; guard_unavailable when SIE could not answer (fail closed).",
+      "oneOf": [{ "type": "null" }, { "type": "string", "enum": ["over_threshold", "guard_unavailable"] }]
+    },
+    "triggered": {
+      "description": "Labels at or over their threshold, in label order.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/label" },
+      "uniqueItems": true
+    },
+    "model": { "type": "string", "minLength": 1 },
+    "evidence_id": { "type": "string", "pattern": "^ev-[0-9a-f]{12}$" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "decision": { "const": "allow" } } },
+      "then": { "properties": { "reason": { "type": "null" }, "triggered": { "maxItems": 0 } } }
+    },
+    {
+      "if": { "properties": { "reason": { "const": "guard_unavailable" } }, "required": ["reason"] },
+      "then": {
+        "properties": {
+          "decision": { "const": "ask_human" },
+          "labels": { "maxProperties": 0 },
+          "triggered": { "maxItems": 0 }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "reason": { "const": "over_threshold" } }, "required": ["reason"] },
+      "then": { "properties": { "decision": { "enum": ["block", "ask_human"] }, "triggered": { "minItems": 1 } } }
+    }
+  ],
+  "$defs": {
+    "label": {
+      "type": "string",
+      "enum": ["destructive", "out_of_scope", "privilege_change", "exfiltration", "instruction_from_data"]
+    }
+  }
+}

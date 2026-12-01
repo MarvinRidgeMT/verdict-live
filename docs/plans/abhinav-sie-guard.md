@@ -4,7 +4,7 @@
 
 **Goal:** Every proposed write tool call is scored by SIE's `opir` guard model against five policy labels; the gate gets `allow | block | ask_human`, fails closed when SIE is unreachable, and the thresholds come from a published calibration.
 
-**Architecture:** New package `guard/` (runtime: policy labels, proposal rendering, SIE HTTP client, thresholds, `check_call`). Offline calibration lives in `eval/verdict_eval/` because it reads train ground truth (the ground-truth path guard allowlists `eval/`); it writes `guard/thresholds.json` and `results/guard.md`. The verdict shape is a new contract, `contracts/guard_verdict.schema.json`, which Sid's gate consumes from the run-log line's `extra.guard_verdict`.
+**Architecture:** New package `guard/` (runtime: policy labels, proposal rendering, SIE HTTP client, thresholds, `check_call`). Offline calibration lives in `eval/verdict_eval/` because it reads train ground truth (the ground-truth path guard allowlists `eval/`); it writes `guard/thresholds.json` and `results/guard.md`. The verdict shape is a new contract, `contracts/guard.schema.json`, which Sid's gate consumes from the run-log line's `extra.guard_verdict`.
 
 **Tech Stack:** Python 3.12 / uv, `requests` (already a dependency; no new runtime deps), pytest, SIE `sie-server==0.11.1` served locally for calibration (`knowledgator/opir-multitask-large-v1.0`, `knowledgator/opir-edge-v1.0`).
 
@@ -58,7 +58,7 @@
 
 ### Task 3: `check_call` gate with fail-closed and run-log line; contract
 
-**Files:** Create `guard/gate.py`, `contracts/guard_verdict.schema.json`, `contracts/examples/guard_verdict.example.json`; Test `guard/tests/test_gate.py`.
+**Files:** Create `guard/gate.py`, `contracts/guard.schema.json`, `contracts/examples/guard.example.json`; Test `guard/tests/test_gate.py`.
 
 **Interfaces:** `GuardVerdict(labels: dict[str, float], decision: str, threshold_version: str, reason: str | None, triggered: tuple[str, ...], model: str, evidence_id: str)`; `.to_dict() -> dict` (schema-valid, `schema_version: "0.1"`). `check_call(call: ProposedCall, *, classifier, thresholds: Thresholds | None, runlog_path, run_id: str, incident_id: str | None, tier: str) -> GuardVerdict`. Decision: any BLOCK label ≥ its threshold → `block` (reason `over_threshold`); else any ASK label ≥ threshold → `ask_human` (`over_threshold`); else `allow`. `GuardUnavailable` or `thresholds is None` → `ask_human`, reason `guard_unavailable`, labels `{}`. Run-log: `component="sie.guard"`, `tool="sie.extract"`, `model=<model>`, `args_digest` of the rendered text, `ok` false on unavailable, `result_summary` `"decision=<d> triggered=<names>"`, `extra={"guard_verdict": ...}`.
 
