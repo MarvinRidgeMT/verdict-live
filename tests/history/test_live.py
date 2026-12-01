@@ -52,17 +52,18 @@ def test_one_oom_sample_end_to_end(tmp_path: Path) -> None:
         print,
     )
 
-    row = run_sample(ctx, spec)
     try:
-        assert row["status"] == "ok", row["reason"]
-        sample = store.root / spec.sample_id
-        incident = json.loads((sample / "incident.json").read_text())
-        assert incident_errors(incident) == []
-        assert any((sample / "logs").iterdir())
-        report = validate_history(store, platform, [oom.variant_id])
-        assert not report.schema_errors and not report.leaks, report.lines()
-        (label,) = store.labels()
-        assert label["variant_id"] == oom.variant_id and label["split"] == "train"
+        row = run_sample(ctx, spec)
     finally:
-        ok, msg = leave_clean(ctx)
-        assert ok, msg
+        clean_ok, clean_msg = leave_clean(ctx)  # always leave the cluster clean
+
+    assert row["status"] == "ok", row["reason"]
+    sample = store.root / spec.sample_id
+    incident = json.loads((sample / "incident.json").read_text())
+    assert incident_errors(incident) == []
+    assert any((sample / "logs").iterdir())
+    report = validate_history(store, platform, [oom.variant_id])
+    assert not report.schema_errors and not report.leaks, report.lines()
+    (label,) = store.labels()
+    assert label["variant_id"] == oom.variant_id and label["split"] == "train"
+    assert clean_ok, clean_msg

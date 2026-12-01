@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 
@@ -123,11 +124,59 @@ def test_runner_refuses_a_heldout_variant_even_if_planned(make_ctx) -> None:
 
 
 def test_cli_run_aborts_when_catalog_has_heldout(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     leaked = Variant("h1", "oom", "heldout", "oom:x", "chaos")
     sim = SimulatedPlatform(catalog=(*default_catalog(), leaked))
     monkeypatch.setattr(cli, "get_platform", lambda simulate: sim)
-    with pytest.raises(HeldOutAccessError):
-        cli.main(["run", "--yes", "--out", str(tmp_path / "h")])
+    assert cli.main(["run", "--yes", "--out", str(tmp_path / "h")]) == cli.EXIT_HELDOUT
+    assert "HELD-OUT GUARD" in capsys.readouterr().err
     assert not any(c[0] == "inject" for c in sim.calls)
+    assert not (tmp_path / "h").exists()
+
+
+def test_reads_in_worker_threads_are_caught(tmp_path: Path) -> None:
+    _write_catalog(tmp_path)
+    files = sorted((tmp_path / "faults").rglob("*.json"))
+
+    def threaded_loader() -> list[Variant]:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            raws = list(pool.map(lambda f: json.loads(f.read_text()), files))
+        return [_variant(r) for r in raws if r["split"] == "train"]
+
+    with pytest.raises(HeldOutAccessError):
+        select_train_variants(threaded_loader)
+
+
+def test_symlink_into_heldout_is_caught(tmp_path: Path) -> None:
+    _write_catalog(tmp_path)
+    link = tmp_path / "faults" / "train" / "innocent.json"
+    link.symlink_to(tmp_path / "faults" / "heldout" / "b.json")
+    assert is_heldout_path(str(link))
+
+    def loader() -> list[Variant]:
+        raws = [json.loads(f.read_text()) for f in (tmp_path / "faults" / "train").glob("*.json")]
+        return [_variant(r) for r in raws if r["split"] == "train"]
+
+    with pytest.raises(HeldOutAccessError):
+        select_train_variants(loader)
+
+
+def test_loader_that_swallows_the_error_still_fails(tmp_path: Path) -> None:
+    _write_catalog(tmp_path)
+
+    def sloppy_loader() -> list[Variant]:
+        out = []
+        for f in sorted((tmp_path / "faults").rglob("*.json")):
+            try:
+                out.append(_variant(json.loads(f.read_text())))
+            except Exception:  # noqa: BLE001 - deliberately sloppy
+                continue
+        return out
+
+    with pytest.raises(HeldOutAccessError, match="carried on"):
+        select_train_variants(sloppy_loader)
+
+
+def test_guard_error_is_not_an_oserror() -> None:
+    assert not issubclass(HeldOutAccessError, OSError)

@@ -124,6 +124,7 @@ def summary_markdown(s: Mapping[str, Any]) -> str:
         checks = (
             "schema_errors",
             "leaks",
+            "unplanned_samples",
             "duplicate_label_ids",
             "invalid_labels",
             "incomplete_samples",
@@ -140,7 +141,7 @@ def summary_markdown(s: Mapping[str, Any]) -> str:
 LOAD_SNIPPET = """import json
 from pathlib import Path
 
-root = Path("data/history")
+root = Path("history")  # after: zstd -dc history-<date>.tar.zst | tar -xf -
 labels = [json.loads(line) for line in (root / "labels.jsonl").open()]
 for row in labels:  # sample_id, variant_id, family, label, root_cause, ...
     d = root / row["sample_id"]

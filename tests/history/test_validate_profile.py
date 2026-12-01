@@ -184,3 +184,22 @@ def test_profile_with_unreadable_timeline(finished) -> None:
     labels = {r["sample_id"]: r for r in store.labels()}
     family_profile(store, labels)  # does not raise
     assert Path(d / "timeline.json").exists()
+
+
+def test_variant_id_glued_to_other_text_is_a_leak(tmp_path: Path) -> None:
+    from verdict_eval.history.leaks import variant_id_findings
+
+    d = tmp_path / "hist-0123456789ab"
+    (d / "logs").mkdir(parents=True)
+    (d / "logs" / "a__b.log").write_text("prefixsim-oom-cart-01suffix")
+    assert variant_id_findings(d, ["sim-oom-cart-01"])
+
+
+def test_sample_outside_the_plan_fails(finished) -> None:
+    _, _, store = finished
+    src = store.sample_dirs()[0]
+    shutil.copytree(src, store.root / "hist-0000000000ff")
+    row = next(r for r in store.labels() if r["sample_id"] == src.name)
+    store.append_label(row | {"sample_id": "hist-0000000000ff"})
+    report = _report(finished)
+    assert report.unplanned_samples == ["hist-0000000000ff"] and not report.passed

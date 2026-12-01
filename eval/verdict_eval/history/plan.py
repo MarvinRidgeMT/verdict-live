@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import random
 import statistics
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -144,12 +144,41 @@ class Plan:
 
 
 def imbalanced(counts: Mapping[str, int], tolerance: float = BALANCE_TOLERANCE) -> dict[str, int]:
-    """Fault families more than `tolerance` away from the mean count. Healthy is excluded."""
+    """Fault-family counts when they are not within +/-20% of each other
+    (largest > 1.2 x smallest); empty when balanced. Healthy is excluded."""
     fault = {f: n for f, n in counts.items() if f != HEALTHY_FAMILY}
-    if not fault:
+    if len(fault) < 2:
         return {}
-    mean = statistics.fmean(fault.values())
-    return {f: n for f, n in fault.items() if abs(n - mean) > tolerance * mean}
+    if max(fault.values()) <= (1 + tolerance) * min(fault.values()):
+        return {}
+    return dict(sorted(fault.items()))
+
+
+def allocate_repeats(variants: Sequence[Variant], k: int) -> dict[str, int]:
+    """Repeats per variant so every family gets about the same number of samples.
+
+    The spec's K applies per variant, which makes family counts proportional to
+    variants per family and breaks its own +/-20% balance rule. So the K budget
+    (K x n_variants samples) is split evenly across families, then across each
+    family's variants, with every variant still getting at least MIN_REPEATS.
+    """
+    by_family: dict[str, list[Variant]] = defaultdict(list)
+    for v in sorted(variants, key=lambda v: v.variant_id):
+        by_family[v.family].append(v)
+    per_family = k * len(variants) / len(by_family)
+    repeats: dict[str, int] = {}
+    for members in by_family.values():
+        target = max(MIN_REPEATS * len(members), round(per_family))
+        base, extra = divmod(target, len(members))
+        for i, v in enumerate(members):
+            repeats[v.variant_id] = base + (1 if i < extra else 0)
+    return repeats
+
+
+def _quiet_window_s(rng: random.Random, windows: Sequence[float]) -> float:
+    """A window length for a sample that is not expected to alert: a random variant's
+    observation window, jittered. Healthy and quiet benign-noise samples share it."""
+    return round(rng.choice(windows) * _jitter(rng), 1)
 
 
 def build_plan(
@@ -162,7 +191,9 @@ def build_plan(
 ) -> Plan:
     minutes = estimate_minutes_per_sample(variants, timing)
     k = compute_repeats(budget_h, len(variants), minutes)
+    repeats = allocate_repeats(variants, k)
     rng = random.Random(seed)
+    windows = sorted(observation_window_s(v) for v in variants)
 
     drafts: list[dict[str, Any]] = [
         {
@@ -171,14 +202,22 @@ def build_plan(
             "family": v.family,
             "repeat": r,
             "base": v.onset_delay_s,
+            "quiet": not v.expects_alert,
         }
         for v in sorted(variants, key=lambda v: v.variant_id)
-        for r in range(k)
+        for r in range(repeats[v.variant_id])
     ]
     n_fault = len(drafts)
     n_healthy = healthy_count(n_fault)
     drafts += [
-        {"kind": "healthy", "variant_id": None, "family": HEALTHY_FAMILY, "repeat": r, "base": 0.0}
+        {
+            "kind": "healthy",
+            "variant_id": None,
+            "family": HEALTHY_FAMILY,
+            "repeat": r,
+            "base": 0.0,
+            "quiet": True,
+        }
         for r in range(n_healthy)
     ]
     rng.shuffle(drafts)
@@ -192,6 +231,7 @@ def build_plan(
             repeat=d["repeat"],
             onset_delay_s=round(d["base"] * _jitter(rng), 1),
             users_factor=_jitter(rng),
+            window_s=_quiet_window_s(rng, windows) if d["quiet"] else None,
         )
         for d in drafts
     )
@@ -214,8 +254,8 @@ def build_plan(
 def describe(plan: Plan) -> str:
     lines = [
         f"Plan (seed {plan.seed}, budget {plan.budget_h:g} h)",
-        f"  {plan.n_variants} train variants x K={plan.repeats} "
-        f"= {plan.n_fault_samples} fault samples",
+        f"  {plan.n_variants} train variants, K={plan.repeats} "
+        f"-> {plan.n_fault_samples} fault samples (spread evenly across families)",
         f"  + {plan.n_healthy} healthy samples ({plan.n_healthy / max(plan.total, 1):.0%})",
         f"  = {plan.total} samples, ~{plan.minutes_per_sample:.1f} min each",
         f"  ETA {plan.eta_minutes / 60:.1f} h",
@@ -228,7 +268,7 @@ def describe(plan: Plan) -> str:
         )
     if plan.imbalanced_families():
         lines.append(
-            "  WARNING: family counts differ by more than 20% because families have different "
-            f"numbers of variants: {plan.imbalanced_families()}"
+            "  WARNING: family counts differ by more than 20% (a family has too many variants "
+            f"for the 2-repeat minimum): {plan.imbalanced_families()}"
         )
     return "\n".join(lines)

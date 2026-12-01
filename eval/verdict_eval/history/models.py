@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Literal
 
+from verdict_common.ids import is_valid_id
+
 from .config import HEALTHY_FAMILY
 
 SampleKind = Literal["fault", "healthy"]
@@ -46,6 +48,10 @@ class SampleSpec:
     repeat: int
     onset_delay_s: float
     users_factor: float
+    # Fixed observation window for samples that are not expected to alert (healthy,
+    # quiet benign noise). Drawn from one shared distribution so its length gives
+    # nothing away. None for samples that wait for an alert.
+    window_s: float | None = None
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -56,6 +62,7 @@ class SampleSpec:
             "repeat": self.repeat,
             "onset_delay_s": self.onset_delay_s,
             "users_factor": self.users_factor,
+            "window_s": self.window_s,
         }
 
     @classmethod
@@ -63,14 +70,19 @@ class SampleSpec:
         kind = raw["kind"]
         if kind not in ("fault", "healthy"):
             raise ValueError(f"unknown sample kind {kind!r}")
+        sample_id = str(raw["sample_id"])
+        if not is_valid_id(sample_id):  # plan.json drives folder names and deletes
+            raise ValueError(f"not an opaque sample id: {sample_id!r}")
+        window = raw.get("window_s")
         return cls(
-            sample_id=str(raw["sample_id"]),
+            sample_id=sample_id,
             kind=kind,
             variant_id=raw.get("variant_id"),
             family=str(raw["family"]),
             repeat=int(raw["repeat"]),
             onset_delay_s=float(raw["onset_delay_s"]),
             users_factor=float(raw["users_factor"]),
+            window_s=None if window is None else float(window),
         )
 
 

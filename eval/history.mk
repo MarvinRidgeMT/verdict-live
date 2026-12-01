@@ -4,7 +4,7 @@
 BUDGET_H ?= 8
 HISTORY = $(UV) run python -m verdict_eval.history
 
-.PHONY: history-plan history history-resume history-summary history-validate history-package history-sim
+.PHONY: history-plan history history-resume history-summary history-validate history-package history-sim history-artifacts
 
 history-plan: ## P6: print the plan (variants x K + healthy = total, ETA)
 	$(HISTORY) plan --budget-h $(BUDGET_H)
@@ -28,3 +28,9 @@ history-sim: ## P6: whole pipeline on the simulated platform (no cluster), into 
 	rm -rf data/history-sim
 	$(HISTORY) run --simulate --yes --seed 7
 	$(HISTORY) summary --simulate
+
+HISTORY_ARTIFACTS ?= docs/platform/history
+
+history-artifacts: ## P6: copy README, plan and summary from data/history to a tracked folder to commit
+	mkdir -p $(HISTORY_ARTIFACTS)
+	cp data/history/README.md data/history/plan.json data/history/summary.md $(HISTORY_ARTIFACTS)/

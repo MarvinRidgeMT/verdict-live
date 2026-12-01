@@ -7,6 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from verdict_common.cluster import ClusterContextError
 from verdict_common.runlog import args_digest
 
 from .config import (
@@ -31,7 +32,11 @@ log = logging.getLogger(__name__)
 MAX_CONSECUTIVE_FAILURES = 5
 
 # Errors that must stop the whole run rather than fail one sample.
-FATAL_ERRORS: tuple[type[BaseException], ...] = (NotWiredError, HeldOutAccessError)
+FATAL_ERRORS: tuple[type[BaseException], ...] = (
+    NotWiredError,
+    HeldOutAccessError,
+    ClusterContextError,  # wrong kube context: stop at once, don't fail 5 samples first
+)
 
 
 class SampleFailed(Exception):
@@ -87,13 +92,18 @@ def _reset_with_retry(platform: Platform) -> None:
     raise SampleFailed("reset", f"reset failed {1 + RESET_RETRIES} times: {last}")
 
 
-def _wait(ctx: RunContext, variant: Variant | None, since: float) -> Alert | None:
-    if variant is None:
-        # Healthy: watch a window as long as a typical fault window.
-        # An alert here is a false alarm and is kept as data.
-        return ctx.platform.wait_for_alert(since, ctx.plan.healthy_window_s)
-    if not variant.expects_alert:
-        return ctx.platform.wait_for_alert(since, observation_window_s(variant))
+def _quiet_window_s(ctx: RunContext, spec: SampleSpec, variant: Variant | None) -> float:
+    if spec.window_s is not None:
+        return spec.window_s
+    return observation_window_s(variant) if variant is not None else ctx.plan.healthy_window_s
+
+
+def _wait(ctx: RunContext, spec: SampleSpec, variant: Variant | None, since: float) -> Alert | None:
+    if variant is None or not variant.expects_alert:
+        # Healthy or quiet benign noise: watch a planned window drawn from the same
+        # distribution for both, so its length gives nothing away. An alert inside a
+        # healthy window is a false alarm and is kept as data.
+        return ctx.platform.wait_for_alert(since, _quiet_window_s(ctx, spec, variant))
     timeout = max(MIN_ALERT_TIMEOUT_S, ALERT_TIMEOUT_FACTOR * observation_window_s(variant))
     alert = ctx.platform.wait_for_alert(since, timeout)
     if alert is None:
@@ -113,8 +123,10 @@ def _capture(ctx: RunContext, spec: SampleSpec, variant: Variant | None) -> _Cap
             t_inject = ctx.clock()
             if variant is not None:
                 p.inject(variant, spec.onset_delay_s)
-            alert = _wait(ctx, variant, t_inject)
-            window = Window(start=started, end=ctx.clock(), alert=alert)
+            alert = _wait(ctx, spec, variant, t_inject)
+            # The incident window opens at injection, after the reset, so restarts
+            # caused by the reset do not show up as evidence.
+            window = Window(start=t_inject, end=ctx.clock(), alert=alert)
             incident = dict(p.build_incident(window))
             t_built = ctx.clock()
             schema_errors = incident_errors(incident)
@@ -171,13 +183,14 @@ def run_sample(ctx: RunContext, spec: SampleSpec) -> dict[str, Any]:
     try:
         variant = _variant_for(ctx, spec)
         captured = _capture(ctx, spec, variant)
-        path = ctx.store.write_sample(
+        staged = ctx.store.stage_sample(
             spec.sample_id, captured.incident, captured.evidence, _timeline(captured)
         )
-        leaks = all_findings(path, ctx.variants.keys(), ctx.platform.leak_findings(path))
+        # Leak-check the staged folder; only a clean sample is renamed into place.
+        leaks = all_findings(staged, ctx.variants.keys(), ctx.platform.leak_findings(staged))
         if leaks:
-            ctx.store.discard([spec.sample_id])
             raise SampleFailed("leak", f"leak check: {'; '.join(leaks[:5])}")
+        ctx.store.commit_sample(spec.sample_id)
         ctx.store.append_label(label_row(spec, variant))
         row |= {
             "status": "ok",
@@ -199,7 +212,8 @@ def run_sample(ctx: RunContext, spec: SampleSpec) -> dict[str, Any]:
     return row
 
 
-def _run_log(ctx: RunContext, row: Mapping[str, Any]) -> None:
+def _run_log(ctx: RunContext, row: Mapping[str, Any]) -> bool:
+    """Write the run-log line; False (and a warning) if that failed."""
     try:
         # contracts/runlog.schema.json. Only a fixed category word goes in: a failure
         # reason can name a variant, and the run log must never carry ground truth.
@@ -225,6 +239,8 @@ def _run_log(ctx: RunContext, row: Mapping[str, Any]) -> None:
         raise
     except Exception as exc:  # noqa: BLE001 - logging must not fail the sample
         log.warning("run log write failed for %s: %s", row["sample_id"], exc)
+        return False
+    return True
 
 
 def run_pending(ctx: RunContext, pending: Sequence[SampleSpec]) -> list[dict[str, Any]]:
@@ -232,8 +248,10 @@ def run_pending(ctx: RunContext, pending: Sequence[SampleSpec]) -> list[dict[str
     consecutive_failures = 0
     for i, spec in enumerate(pending, 1):
         row = run_sample(ctx, spec)
+        # Run log first: if we crash before the progress row, resume redoes the sample
+        # (an extra run-log line) rather than skipping a sample that has none.
+        row["run_logged"] = _run_log(ctx, row)
         ctx.store.append_progress(row)
-        _run_log(ctx, row)
         rows.append(row)
         status = row["status"] if row["status"] == "ok" else f"FAILED ({row['reason']})"
         ctx.echo(

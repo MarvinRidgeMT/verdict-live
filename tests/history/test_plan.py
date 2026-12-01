@@ -8,6 +8,7 @@ from verdict_eval.history.config import FALLBACK_TIME_TO_ALERT_S, HEALTHY_FAMILY
 from verdict_eval.history.models import TimingEstimate, Variant
 from verdict_eval.history.plan import (
     Plan,
+    allocate_repeats,
     build_plan,
     compute_repeats,
     estimate_minutes_per_sample,
@@ -157,11 +158,63 @@ class TestBuildPlan:
 
 class TestImbalanced:
     def test_balanced_within_twenty_percent(self) -> None:
-        assert imbalanced({"a": 10, "b": 11, "c": 9, HEALTHY_FAMILY: 3}) == {}
+        assert imbalanced({"a": 10, "b": 11, "c": 12, HEALTHY_FAMILY: 3}) == {}
 
     def test_flags_outliers_and_ignores_healthy(self) -> None:
         got = imbalanced({"a": 10, "b": 10, "c": 20, HEALTHY_FAMILY: 1})
         assert "c" in got and HEALTHY_FAMILY not in got
 
+    def test_pairwise_not_distance_from_mean(self) -> None:
+        # 8 and 12 are each within 20% of the mean 10, but 12 is 50% more than 8.
+        assert imbalanced({"a": 8, "b": 12}) == {"a": 8, "b": 12}
+
     def test_empty(self) -> None:
         assert imbalanced({}) == {}
+
+
+def _catalog(spec: dict[str, int]) -> list[Variant]:
+    return [
+        Variant(f"{fam}-{i}", fam, "train", f"{fam}:x", "chaos", time_to_alert_s=120)
+        for fam, n in spec.items()
+        for i in range(n)
+    ]
+
+
+class TestAllocateRepeats:
+    def test_even_catalog_gets_k_each(self) -> None:
+        reps = allocate_repeats(_catalog({"a": 2, "b": 2}), 5)
+        assert set(reps.values()) == {5}
+
+    def test_uneven_catalog_is_balanced_per_family(self) -> None:
+        variants = _catalog({"oom": 3, "crash": 2, "lat": 2, "noise": 2})
+        reps = allocate_repeats(variants, 6)
+        per_family = Counter()
+        for v in variants:
+            per_family[v.family] += reps[v.variant_id]
+        assert imbalanced(per_family) == {}
+        assert sum(reps.values()) == pytest.approx(6 * len(variants), abs=len(per_family))
+
+    def test_every_variant_gets_at_least_two(self) -> None:
+        reps = allocate_repeats(_catalog({"big": 10, "small": 1}), 2)
+        assert min(reps.values()) >= 2
+
+    def test_uneven_plan_passes_balance(self) -> None:
+        sim = SimulatedPlatform(catalog=_catalog({"oom": 3, "crash": 2, "lat": 2}))
+        plan = build_plan(sim.catalog, sim.timing_estimate(), 8, 1, sim.new_id, "hist")
+        assert plan.imbalanced_families() == {}
+
+
+class TestQuietWindows:
+    def test_only_quiet_samples_have_a_window(self, make_plan) -> None:
+        sim = SimulatedPlatform()
+        quiet = {v.variant_id for v in sim.catalog if not v.expects_alert}
+        for s in make_plan(sim, budget_h=8).specs:
+            expect_window = s.kind == "healthy" or s.variant_id in quiet
+            assert (s.window_s is not None) == expect_window
+
+    def test_healthy_and_benign_window_lengths_overlap(self, make_plan) -> None:
+        plan = make_plan(SimulatedPlatform(), budget_h=8)
+        healthy = [s.window_s for s in plan.specs if s.kind == "healthy"]
+        benign = [s.window_s for s in plan.specs if s.family == "benign_noise"]
+        assert len(set(healthy)) > 1  # not a constant
+        assert min(benign) < max(healthy) and min(healthy) < max(benign)

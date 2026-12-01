@@ -17,12 +17,11 @@ EXPECTED_FILES = frozenset(
 
 
 def _term_pattern(terms: Iterable[str]) -> re.Pattern[str] | None:
+    # Plain substring match: an id glued to other text ("xsim-oom-01y") still leaks.
     escaped = sorted((re.escape(t) for t in set(terms) if t), key=len, reverse=True)
     if not escaped:
         return None
-    return re.compile(
-        r"(?<![A-Za-z0-9_-])(?:" + "|".join(escaped) + r")(?![A-Za-z0-9_-])", re.IGNORECASE
-    )
+    return re.compile("|".join(escaped), re.IGNORECASE)
 
 
 def variant_id_findings(sample_dir: Path, variant_ids: Iterable[str]) -> list[str]:

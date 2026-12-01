@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import math
 import secrets
 import sys
 import time
@@ -12,7 +13,7 @@ from datetime import date
 from pathlib import Path
 
 from .config import DEFAULT_BUDGET_H, HISTORY_DIR, SAMPLE_ID_PREFIX
-from .guard import select_train_variants
+from .guard import HeldOutAccessError, select_train_variants
 from .package import package_history
 from .plan import Plan, build_plan, describe
 from .platform import NotWiredError, Platform, get_platform
@@ -23,7 +24,7 @@ from .validate import validate_history
 
 SIMULATED_DIR = Path("data/history-sim")
 
-EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_INTERRUPTED = 0, 1, 2, 130
+EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_HELDOUT, EXIT_INTERRUPTED = 0, 1, 2, 3, 130
 
 
 class UsageError(Exception):
@@ -39,12 +40,31 @@ def _out_dir(args: argparse.Namespace) -> Path:
         out = Path(args.out)
     else:
         out = SIMULATED_DIR if getattr(args, "simulate", False) else HISTORY_DIR
-    if getattr(args, "simulate", False) and out.resolve() == HISTORY_DIR.resolve():
+    if getattr(args, "simulate", False) and _overlaps(out, HISTORY_DIR):
         raise UsageError(
             f"--simulate must not write into {HISTORY_DIR}; "
             "it would mix fake samples with real ones"
         )
     return out
+
+
+def _overlaps(a: Path, b: Path) -> bool:
+    ra, rb = a.resolve(), b.resolve()
+    return ra == rb or ra.is_relative_to(rb) or rb.is_relative_to(ra)
+
+
+def _positive_hours(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"not a number: {text!r}") from exc
+    if not math.isfinite(value) or value <= 0:
+        raise argparse.ArgumentTypeError(f"budget must be a positive number of hours, got {text}")
+    return value
+
+
+def _budget(args: argparse.Namespace) -> float:
+    return DEFAULT_BUDGET_H if args.budget_h is None else args.budget_h
 
 
 def _clock_and_sleep(platform: Platform) -> tuple[Callable[[], float], Callable[[float], None]]:
@@ -69,7 +89,7 @@ def _new_plan(platform: Platform, variants, budget_h: float, seed: int | None) -
 def cmd_plan(args: argparse.Namespace) -> int:
     platform = get_platform(args.simulate)
     variants = select_train_variants(platform.load_train_variants)
-    plan = _new_plan(platform, variants, args.budget_h or DEFAULT_BUDGET_H, args.seed)
+    plan = _new_plan(platform, variants, _budget(args), args.seed)
     _echo(describe(plan))
     return EXIT_OK
 
@@ -95,7 +115,7 @@ def _load_or_create_plan(
             f"{store.plan_path} exists. Use --resume to continue it, "
             f"or move {store.root} away to start over."
         )
-    plan = _new_plan(platform, variants, args.budget_h or DEFAULT_BUDGET_H, args.seed)
+    plan = _new_plan(platform, variants, _budget(args), args.seed)
     _echo(describe(plan))
     if not args.yes and not _confirm(
         "Start this run? It holds the cluster lock for long stretches."
@@ -133,10 +153,17 @@ def cmd_run(args: argparse.Namespace) -> int:
         code = EXIT_FAILED
     except KeyboardInterrupt:
         _echo("Interrupted. Finished samples are kept; rerun with --resume.")
-        return EXIT_INTERRUPTED
-
-    clean_ok, clean_msg = leave_clean(ctx)
-    _echo(f"baseline_health after run: {clean_msg}")
+        code = EXIT_INTERRUPTED
+    finally:
+        # Always try to leave the cluster clean, even after Ctrl-C or a fatal error.
+        # A second Ctrl-C here skips it.
+        try:
+            clean_ok, clean_msg = leave_clean(ctx)
+        except KeyboardInterrupt:
+            clean_ok, clean_msg = False, "skipped (interrupted again)"
+        _echo(f"baseline_health after run: {clean_msg}")
+    if code == EXIT_INTERRUPTED:
+        return code
     report = validate_history(store, platform, ctx.variants.keys())
     for line in report.lines():
         _echo(line)
@@ -172,6 +199,11 @@ def cmd_summary(args: argparse.Namespace) -> int:
 
 def cmd_package(args: argparse.Namespace) -> int:
     root = _out_dir(args)
+    validation = load_validation(HistoryStore(root))
+    if not args.force and not (validation and validation.get("passed")):
+        raise UsageError(
+            f"validation has not passed for {root} (run `validate` first, or use --force)"
+        )
     out = package_history(root, Path(args.dest), date.today())
     _echo(f"{out} ({human_bytes(out.stat().st_size)})")
     return EXIT_OK
@@ -194,7 +226,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("plan", help="print the plan: variants x K + healthy = total, ETA")
     p.add_argument(
         "--budget-h",
-        type=float,
+        type=_positive_hours,
         default=None,
         help=f"time budget in hours (default {DEFAULT_BUDGET_H})",
     )
@@ -205,7 +237,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("run", help="generate the history (asks before starting unless --yes)")
     p.add_argument(
         "--budget-h",
-        type=float,
+        type=_positive_hours,
         default=None,
         help=f"time budget in hours (default {DEFAULT_BUDGET_H})",
     )
@@ -229,6 +261,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("package", help="write history-<date>.tar.zst")
     p.add_argument("--dest", default=".", help="directory for the archive (default: current)")
+    p.add_argument("--force", action="store_true", help="package even if validation did not pass")
     common(p)
     p.set_defaults(func=cmd_package)
     return parser
@@ -239,6 +272,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
-    except (UsageError, NotWiredError, FileExistsError, FileNotFoundError) as exc:
+    except HeldOutAccessError as exc:
+        print(f"error: HELD-OUT GUARD: {exc}", file=sys.stderr)
+        return EXIT_HELDOUT
+    except (UsageError, NotWiredError, FileExistsError, FileNotFoundError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_USAGE

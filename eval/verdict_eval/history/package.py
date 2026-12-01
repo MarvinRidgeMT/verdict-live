@@ -32,24 +32,29 @@ def package_history(root: Path, dest_dir: Path, day: date) -> Path:
     zstd = shutil.which("zstd")
     if zstd is None:
         raise FileNotFoundError("zstd is not installed (brew install zstd)")
+    if dest_dir.resolve().is_relative_to(root.resolve()):
+        raise ValueError(f"--dest {dest_dir} is inside {root}; the archive would include itself")
     dest_dir.mkdir(parents=True, exist_ok=True)
     out = dest_dir / archive_name(day)
     if out.exists():
         raise FileExistsError(f"{out} already exists; move it away first")
 
     partial = out.with_name(out.name + ".partial")
-    with subprocess.Popen(
-        [zstd, "-q", "-f", "-T0", ZSTD_LEVEL, "-o", str(partial)], stdin=subprocess.PIPE
-    ) as proc:
-        assert proc.stdin is not None
-        try:
-            with tarfile.open(fileobj=proc.stdin, mode="w|") as tar:
-                tar.add(root, arcname="history", filter=_skip_partials)
-        finally:
-            proc.stdin.close()
-    if proc.returncode != 0:
+    try:
+        with subprocess.Popen(
+            [zstd, "-q", "-f", "-T0", ZSTD_LEVEL, "-o", str(partial)], stdin=subprocess.PIPE
+        ) as proc:
+            assert proc.stdin is not None
+            try:
+                with tarfile.open(fileobj=proc.stdin, mode="w|") as tar:
+                    tar.add(root, arcname="history", filter=_skip_partials)
+            finally:
+                proc.stdin.close()
+        if proc.returncode != 0:
+            raise RuntimeError(f"zstd exited with {proc.returncode}")
+    except BaseException:
         partial.unlink(missing_ok=True)
-        raise RuntimeError(f"zstd exited with {proc.returncode}")
+        raise
     partial.replace(out)
     return out
 

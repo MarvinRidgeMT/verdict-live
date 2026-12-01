@@ -9,6 +9,7 @@ sample_id); each sample folder holds the features. Checks:
   healthy <=> no variant_id
 - every labelled sample has a complete folder and every folder has a label
 - timeline values are non-negative and ordered
+- every sample is in the saved plan
 - fault families within +/-20% of each other (healthy excluded)
 
 The healthy share (target ~15%) is reported as a warning, not a failure.
@@ -57,6 +58,7 @@ class ValidationReport:
     timeline_errors: dict[str, list[str]] = field(default_factory=dict)
     folders_without_labels: list[str] = field(default_factory=list)
     labels_without_folders: list[str] = field(default_factory=list)
+    unplanned_samples: list[str] = field(default_factory=list)
     imbalanced_families: dict[str, int] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
 
@@ -71,6 +73,7 @@ class ValidationReport:
             or self.timeline_errors
             or self.folders_without_labels
             or self.labels_without_folders
+            or self.unplanned_samples
             or self.imbalanced_families
         )
 
@@ -93,7 +96,8 @@ class ValidationReport:
             f"  folders: {n(self.incomplete_samples)} incomplete, "
             f"{n(self.timeline_errors)} bad timeline(s)",
             f"  join: {n(self.folders_without_labels)} folder(s) without labels, "
-            f"{n(self.labels_without_folders)} label(s) without folders",
+            f"{n(self.labels_without_folders)} label(s) without folders, "
+            f"{n(self.unplanned_samples)} sample(s) not in the plan",
             f"  family balance: {balance}",
             f"  healthy share: {self.healthy_fraction:.0%}",
         ]
@@ -184,6 +188,11 @@ def validate_history(
     family_counts = Counter(r["family"] for r in joined.values())
     total = sum(family_counts.values())
     healthy_fraction = family_counts.get(HEALTHY_FAMILY, 0) / total if total else 0.0
+    planned = {s.sample_id for s in store.read_plan().specs} if store.has_plan() else None
+    unplanned = sorted((set(folders) | set(labels)) - planned) if planned is not None else []
+    warnings = _healthy_warning(healthy_fraction, total)
+    if planned is not None and len(joined) < len(planned):
+        warnings.append(f"{len(planned) - len(joined)} of {len(planned)} planned samples missing")
     return ValidationReport(
         n_samples=len(folders),
         family_counts=dict(sorted(family_counts.items())),
@@ -196,6 +205,7 @@ def validate_history(
         timeline_errors=timeline_errors,
         folders_without_labels=sorted(set(folders) - set(labels)),
         labels_without_folders=sorted(set(labels) - set(folders)),
+        unplanned_samples=unplanned,
         imbalanced_families=imbalanced(family_counts),
-        warnings=_healthy_warning(healthy_fraction, total),
+        warnings=warnings,
     )

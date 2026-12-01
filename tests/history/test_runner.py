@@ -5,6 +5,7 @@ from dataclasses import replace
 
 import pytest
 from verdict_eval.history.config import HEALTHY_FAMILY, LOCK_RELEASE_GAP_S
+from verdict_eval.history.platform import NotWiredError
 from verdict_eval.history.runner import RunAborted, leave_clean, run_pending, run_sample
 from verdict_eval.history.simulated import SimulatedPlatform
 from verdict_eval.history.validate import validate_history
@@ -64,7 +65,8 @@ def test_every_cluster_change_is_under_the_lock_and_lock_is_released_between(mak
     ctx = make_ctx(sim)
     slept: list[float] = []
     ctx = replace(ctx, sleep=lambda s: (slept.append(s), sim.sleep(s)))
-    run_pending(ctx, ctx.plan.specs[:3])
+    rows = run_pending(ctx, ctx.plan.specs[:3])
+    assert [r["status"] for r in rows] == ["ok"] * 3  # a lock violation would fail a sample
     assert [c[0] for c in sim.calls].count("lock") == 3
     assert slept.count(LOCK_RELEASE_GAP_S) == 2  # between samples, not after the last
 
@@ -85,7 +87,7 @@ def test_reset_failing_twice_marks_sample_failed_and_moves_on(make_ctx, store) -
     assert rows[1]["status"] == "ok"
     assert not (store.root / rows[0]["sample_id"]).exists()
     assert rows[0]["sample_id"] not in {r["sample_id"] for r in store.labels()}
-    assert ("clear", None) in sim.calls or any(c[0] == "clear" for c in sim.calls)
+    assert [c[0] for c in sim.calls].count("clear") == 2  # the failed sample was cleared too
 
 
 def test_missing_alert_fails_the_sample(make_ctx) -> None:
@@ -182,3 +184,49 @@ def test_plan_budget_small_still_runs(make_plan) -> None:
     sim = SimulatedPlatform()
     plan = make_plan(sim, budget_h=0.1)
     assert plan.repeats == 2
+
+
+def test_fatal_error_mid_sample_still_clears(make_ctx) -> None:
+    class Broken(SimulatedPlatform):
+        def build_incident(self, window):  # type: ignore[no-untyped-def]
+            raise NotWiredError("P4 missing")
+
+    sim = Broken()
+    ctx = make_ctx(sim)
+    spec = _first(ctx.plan, family="oom")
+    with pytest.raises(NotWiredError):
+        run_sample(ctx, spec)
+    assert ("clear", spec.variant_id) in sim.calls and not sim.lock_held
+
+
+def test_incident_window_opens_at_injection(make_ctx) -> None:
+    windows: list = []
+
+    class Spy(SimulatedPlatform):
+        def build_incident(self, window):  # type: ignore[no-untyped-def]
+            windows.append((window, self.calls[:]))
+            return super().build_incident(window)
+
+    sim = Spy()
+    ctx = make_ctx(sim)
+    t0 = sim.now
+    run_sample(ctx, _first(ctx.plan, family="oom"))
+    ((window, calls_before),) = windows
+    assert ("reset", None) in calls_before
+    assert window.start - t0 >= 60.0  # the simulated reset takes 60 s and is outside the window
+
+
+def test_quiet_samples_use_their_planned_window(make_ctx) -> None:
+    sim = SimulatedPlatform()
+    ctx = make_ctx(sim)
+    spec = _first(ctx.plan, kind="healthy")
+    run_sample(ctx, spec)
+    timeline = json.loads((ctx.store.root / spec.sample_id / "timeline.json").read_text())
+    assert timeline["incident_built_s"] - timeline["t_inject_s"] == pytest.approx(spec.window_s)
+
+
+def test_leaky_sample_never_appears_as_a_finished_folder(make_ctx, store) -> None:
+    sim = SimulatedPlatform(leak_variant_ids=True)
+    ctx = make_ctx(sim)
+    run_sample(ctx, _first(ctx.plan))
+    assert store.sample_dirs() == [] and not list(store.root.glob("*.tmp"))

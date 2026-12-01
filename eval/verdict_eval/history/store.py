@@ -15,6 +15,8 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
+from verdict_common.ids import is_valid_id
+
 from .config import LABELS_FILE, PLAN_FILE, PROGRESS_FILE, TMP_SUFFIX, TRACE_CAP
 from .models import Evidence, LogRef
 from .plan import Plan
@@ -33,10 +35,23 @@ def log_filename(ref: LogRef) -> str:
     return f"{parts[0]}__{parts[1]}{suffix}.log"
 
 
+def _write_text(path: Path, text: str) -> None:
+    with path.open("w", encoding="utf-8") as fh:
+        fh.write(text)
+        fh.flush()
+        os.fsync(fh.fileno())
+
+
 def _write_json(path: Path, data: Any) -> None:
-    path.write_text(
-        json.dumps(data, indent=2, sort_keys=True, default=str) + "\n", encoding="utf-8"
-    )
+    _write_text(path, json.dumps(data, indent=2, sort_keys=True, default=str) + "\n")
+
+
+def _fsync_dir(path: Path) -> None:
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def _ends_with_newline(path: Path) -> bool:
@@ -133,25 +148,34 @@ class HistoryStore:
             p for p in self.root.iterdir() if p.is_dir() and not p.name.endswith(TMP_SUFFIX)
         )
 
+    def _sample_path(self, sample_id: str, suffix: str = "") -> Path:
+        """Path of a sample folder. Refuses anything but an opaque id directly under root."""
+        if not is_valid_id(sample_id):
+            raise ValueError(f"not an opaque sample id: {sample_id!r}")
+        path = self.root / f"{sample_id}{suffix}"
+        if path.resolve().parent != self.root.resolve():
+            raise ValueError(f"sample path escapes {self.root}: {path}")
+        return path
+
     def discard(self, sample_ids: Iterable[str]) -> None:
         """Remove partial folders left by an interrupted run."""
         for sid in sample_ids:
-            for path in (self.root / sid, self.root / f"{sid}{TMP_SUFFIX}"):
+            for path in (self._sample_path(sid), self._sample_path(sid, TMP_SUFFIX)):
                 if path.exists():
                     shutil.rmtree(path)
 
-    def write_sample(
+    def stage_sample(
         self,
         sample_id: str,
         incident: Mapping[str, Any],
         evidence: Evidence,
         timeline: Mapping[str, Any],
     ) -> Path:
-        """Write all sample files into a temp folder, then rename it into place."""
-        final = self.root / sample_id
-        tmp = self.root / f"{sample_id}{TMP_SUFFIX}"
-        if final.exists():
-            raise FileExistsError(f"sample folder already exists: {final}")
+        """Write all sample files into <id>.tmp/ (fsynced). Nothing outside .tmp is touched,
+        so a staged sample is never mistaken for a finished one."""
+        if self._sample_path(sample_id).exists():
+            raise FileExistsError(f"sample folder already exists: {self._sample_path(sample_id)}")
+        tmp = self._sample_path(sample_id, TMP_SUFFIX)
         if tmp.exists():
             shutil.rmtree(tmp)
         (tmp / "logs").mkdir(parents=True)
@@ -163,7 +187,7 @@ class HistoryStore:
             if name in names:
                 raise ValueError(f"two log pointers map to the same file name {name}")
             names.add(name)
-            (tmp / "logs" / name).write_text(text, encoding="utf-8")
+            _write_text(tmp / "logs" / name, text)
         traces = list(evidence.traces)
         _write_json(
             tmp / "traces.json",
@@ -171,5 +195,24 @@ class HistoryStore:
         )
         _write_json(tmp / "metrics.json", dict(evidence.metrics))
         _write_json(tmp / "timeline.json", dict(timeline))
-        tmp.rename(final)
+        _fsync_dir(tmp / "logs")
+        _fsync_dir(tmp)
+        return tmp
+
+    def commit_sample(self, sample_id: str) -> Path:
+        """Rename a staged sample into place (call only after it passed the leak checks)."""
+        final = self._sample_path(sample_id)
+        self._sample_path(sample_id, TMP_SUFFIX).rename(final)
+        _fsync_dir(self.root)
         return final
+
+    def write_sample(
+        self,
+        sample_id: str,
+        incident: Mapping[str, Any],
+        evidence: Evidence,
+        timeline: Mapping[str, Any],
+    ) -> Path:
+        """Stage and commit in one step (no leak check in between)."""
+        self.stage_sample(sample_id, incident, evidence, timeline)
+        return self.commit_sample(sample_id)
