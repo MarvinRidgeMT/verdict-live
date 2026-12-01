@@ -10,6 +10,7 @@ import contextlib
 import glob
 import inspect
 import json
+import re
 import subprocess
 import threading
 import time
@@ -182,7 +183,35 @@ class ThreadPoller:
 # --------------------------------------------------------------------------- live platform
 
 
+def to_strategic_patch(changes: dict[str, Any]) -> dict[str, Any]:
+    """Turn flattened-path changes (k8sstate.flatten keys) into a strategic merge patch.
+    Lists of named dicts (containers, env) merge by `name`; None deletes a key."""
+    patch: dict[str, Any] = {}
+    for path, value in changes.items():
+        tokens = re.findall(r"[^.\[\]]+|\[[^\]]+\]", path)
+        node: Any = patch
+        for i, tok in enumerate(tokens):
+            last = i == len(tokens) - 1
+            nxt_is_list = not last and tokens[i + 1].startswith("[")
+            if tok.startswith("["):
+                name = tok[1:-1]
+                item = next((x for x in node if x.get("name") == name), None)
+                if item is None:
+                    item = {"name": name}
+                    node.append(item)
+                if last:
+                    item.update(value if isinstance(value, dict) else {"$patch": "delete"})
+                node = item
+            elif last:
+                node[tok] = value
+            else:
+                node = node.setdefault(tok, [] if nxt_is_list else {})
+    return patch
+
+
 class LiveWriter:
+    """Applies changes with a service-account kubeconfig, so RBAC is enforced for real."""
+
     def __init__(self, kubeconfig: Path) -> None:
         self._kubeconfig = kubeconfig
 
@@ -193,12 +222,21 @@ class LiveWriter:
             text=True,
             timeout=30,
         )
-        return 200 if proc.returncode == 0 else (403 if "forbidden" in proc.stderr.lower() else 500)
+        if proc.returncode == 0:
+            return 200
+        return 403 if "forbidden" in proc.stderr.lower() else 500
 
     def patch(self, resource: str, changes: dict[str, Any]) -> int:
         kind, ns, name = resource.split("/")
         return self._kubectl(
-            "-n", ns, "patch", kind.lower(), name, "--type=merge", "-p", json.dumps(changes)
+            "-n",
+            ns,
+            "patch",
+            kind.lower(),
+            name,
+            "--type=strategic",
+            "-p",
+            json.dumps(to_strategic_patch(changes)),
         )
 
     def delete(self, resource: str) -> int:
