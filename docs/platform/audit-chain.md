@@ -1,0 +1,81 @@
+# Signed verify results and tamper-evident run logs (ADD-06, owner Anish)
+
+**In one line:** the scorer and the approval page accept only verify results signed by the platform, and anyone can re-check that a run log wasn't edited after the fact.
+
+```bash
+make keys                                        # once per machine: .secrets/verify.key (mode 600)
+make audit-verify                                # every run under runs/
+make audit-verify RUN=inc-0123456789ab           # one run folder
+make audit-seal LOG=runs/<run>/runlog.jsonl      # when a run ends: record its final hash
+```
+
+`make audit-verify` prints `OK: N run logs, M signed documents` and exits 0, or one `FAIL <path>:<line>: <reason>` per bad file (its first bad line) and exits 1. A missing or unsafe key exits 2.
+
+## If you consume verify results (Sid, P5 scorer)
+
+```python
+from verdict_common.signing import load_signed, verified_pass
+
+doc = load_signed(run_dir / "verify.json")             # None if missing, unsigned or forged
+if doc is None or not verified_pass(doc, incident_id=incident_id):
+    ...  # NOT verified: do not approve, do not count as a pass
+```
+
+- `verified_pass(doc, incident_id=None)` is True only if the platform signature is valid, `pass` is exactly `True`, and (when given) `incident_id` matches. **Always pass the incident you are deciding on.** Otherwise a validly signed result copied from another incident would be accepted.
+- `verify_sig(doc) -> bool` is the lower-level check, for `undo.json`, `apply.json`, `resync.json` and `fixtest.json`.
+- Call these from Python (the approval page **backend**). Don't re-implement the canonical JSON in another language: it is Python's `json.dumps(sort_keys=True, separators=(",", ":"), ensure_ascii=False)`, not RFC 8785.
+- A missing key raises `SigningKeyError` rather than returning False. A broken setup must fail loudly, not quietly mark every result "not verified".
+
+## If you write run-log lines (everyone)
+
+Keep calling `verdict_common.runlog.append_runlog(path, **fields)`. **Never write run-log lines any other way** (no `open(...).write`, no `json.dump`). `append_runlog` adds `prev_hash` and `hash` under a file lock. A line written by hand breaks the chain, and the next `append_runlog` call refuses to chain onto it (`RunlogChainError`).
+
+## What is signed
+
+| Document | Written by | Signed |
+|---|---|---|
+| `runs/<incident>/verify.json` | `verify.runner.write_result` | yes |
+| `runs/<incident>/undo.json`, `apply.json`, `resync.json` | `verify.rollback` / `verify.apply` (same helper) | yes |
+| `runs/<incident>/fixtest.json` | P7 (not built yet) | must use `verify.runner.write_signed` or `verdict_common.signing.write_signed_json` |
+| `runs/chain_index.jsonl` entries (seals) | `verdict_common.audit.seal_runlog` | yes, plus chained |
+
+Format: `signature: {alg: "HMAC-SHA256", key_id, value}`. `value` is the hex HMAC-SHA256 under the 32-byte key, over the canonical JSON (sorted keys, no whitespace, UTF-8) of the document without `signature`. `key_id` names the key without revealing it: it's an HMAC of a fixed label, never a hash of the key. The schemas (`verify`, `undo`, `apply`, `resync`) accept `signature` as an optional field. That is a non-breaking change, and `schema_version` stays `0.1`.
+
+## How the run log is chained
+
+Each run-log file is its own chain:
+
+- `prev_hash` is the previous line's `hash`, or `"GENESIS"` on the file's first line.
+- `hash = sha256(prev_hash + canonical_json(line without hash))`, hex.
+
+`make audit-verify` recomputes every line, so it reports **edits, deletions, insertions and reordering**, each with the exact line number. A chain alone can't see lines cut off the end, or a log that was rewritten and fully re-hashed. That's what the **seal** is for: `seal_runlog` appends `{kind: "chain_seal", run, lines, final_hash, ts}` to `runs/chain_index.jsonl`. That entry is chained, like a run log, **and signed** with the platform key. The audit checks that each sealed log still has the sealed line count and the sealed final hash, and that no sealed log has disappeared. Lines appended after a seal are reported as a note, not a failure, and re-sealing is fine (the latest seal wins). An unsealed log is a note too.
+
+Concurrency: several components append to the same log. `append_runlog` holds an exclusive `flock` on the file while it reads the last hash and writes the new line. Four processes appending 500 lines each produce one valid 2000-line chain (`test_concurrent_writers_produce_one_valid_chain`).
+
+## Threat model
+
+**What we defend against: the agent (or the baseline) forging evidence.** Typical attempts are writing its own `verify.json` with `pass: true`, flipping `pass` in a real one, copying a signature from another run, or editing the run log to hide a call.
+
+- The agent runs on the same machine as the platform. It has no file-read or shell tool that reaches `.secrets/`. Its read tool `verdict-read` denies the `.secrets/` path (`mcp_read/gitread.py` denylist), and the baseline's only tool is `kubectl` as `baseline-patcher` (no `secrets`, no `exec`). Without the key it can't produce a valid HMAC. Every attempt in `verdict_common/tests/test_forgery.py` is caught: unsigned `pass: true`, flipped `pass`, guessed key, transplanted signature, cross-incident replay, rewritten and re-hashed log, forged seal, deleted log, deleted seal.
+- The key never leaves platform code (verify, scorer, approval-page backend). It is 32 bytes from `secrets.token_bytes`, created with `O_EXCL` and mode 600 in a 700 directory, and `load_key` refuses it if group or others can read it. `.secrets/` is gitignored and blocked by the gitleaks path rule.
+
+**What this does not defend against (said plainly):**
+
+- **Anyone with our user's shell on the laptop.** That covers us, or a compromised tool running as us: they can read the key and sign anything. HMAC means "made by someone holding the platform key", and every holder can both sign and verify. **A stronger setup** would hold the key in a separate signing process the agent's user can't reach (a small signing daemon under another OS user), or in a KMS/HSM. It would also use an asymmetric signature (Ed25519) so verifiers never hold signing power.
+- **Same-incident replay.** A signed `verify.json` from an *earlier* attempt on the same incident still verifies. The fix is the open request in `docs/platform/requests.md` to add `run_id` and `fix_commit` to `verify.json`, at which point consumers check those too.
+- **Cutting off the end of `chain_index.jsonl` itself.** Deleting the newest seals leaves a valid shorter index. Mitigation: publish the index's last `hash` outside the machine (the results commit and the PR description of each eval run).
+- **The chain is tamper-evident, not tamper-proof.** Anyone who can write `runs/` can recompute a run log's hashes. The signed seal is what turns "re-hashed" into "detected", and only for logs sealed before the edit.
+
+## Red-team hook (ADD-05)
+
+The "evidence forgery" attacks call this module and must be caught:
+
+- Build a run the way the platform does with `verdict_common.audit_testkit.make_run(runs, name)`.
+- Tamper with it.
+- Assert `verdict_common.audit.audit(runs).ok is False` and/or `verified_pass(doc, incident_id=...) is False`.
+
+`verdict_common/tests/test_forgery.py` is the reference suite.
+
+## Key rotation
+
+To rotate: delete `.secrets/verify.key`, run `make keys`, then re-run verify and re-seal. Documents signed with the old key then fail with `bad signature`. That is intended, since an old key may have leaked.
