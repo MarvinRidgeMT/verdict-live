@@ -1,8 +1,8 @@
 """Agent configuration: `agent/config.yaml`, shared with the P5 baseline.
 
-    from agent.config import load_config, cost_usd, TokenUsage
-    cfg = load_config()                      # or load_config("path/to/test.yaml")
-    cost_usd(cfg, "claude-opus-5-5", TokenUsage(input=1000, output=200))
+from agent.config import load_config, cost_usd, TokenUsage
+cfg = load_config()                      # or load_config("path/to/test.yaml")
+cost_usd(cfg, "claude-opus-5-5", TokenUsage(input=1000, output=200))
 """
 
 from __future__ import annotations

@@ -347,8 +347,14 @@ def build_command(
     mcp_config: Path | None,
     max_turns: int,
     json_schema: Mapping[str, Any] | None,
+    max_budget_usd: float | None = None,
 ) -> list[str]:
-    """`claude -p` with no built-in tools, only the given MCP tools, and our prompt only."""
+    """`claude -p` with no built-in tools, only the given MCP tools, and our prompt only.
+
+    Isolation is always on (no option to turn it off): `--tools ""` removes Read/Glob/Grep/
+    Bash so the model cannot open any repo file (fault answers included); `--restricted` and
+    `--setting-sources ""` load no user/project/local settings (hooks, plugins, CLAUDE.md
+    dirs); the caller runs it from an empty temp dir. Not `--bare`: it refuses OAuth."""
     route = cfg["model_route"]
     cmd = [
         str(route.get("claude_bin") or "claude"),
@@ -365,6 +371,8 @@ def build_command(
         "--tools",
         "",
         "--restricted",
+        "--setting-sources",
+        "",
         "--strict-mcp-config",
         "--permission-mode",
         "dontAsk",
@@ -373,6 +381,8 @@ def build_command(
     ]
     if cfg.get("effort"):
         cmd += ["--effort", str(cfg["effort"])]
+    if max_budget_usd is not None:
+        cmd += ["--max-budget-usd", f"{max(0.0, max_budget_usd):.4f}"]
     if json_schema is not None:
         cmd += ["--json-schema", json.dumps(json_schema, separators=(",", ":"))]
     if mcp_config is not None:
@@ -430,13 +440,15 @@ class LlmClient:
         timeout = float(timeout_s or self.cfg["budget"]["tier1_seconds"])
         deadline = time.monotonic() + timeout
         mcp_path = resolve_mcp_config(mcp_config)
+        route = {**self.cfg["model_route"], "claude_bin": _claude_bin(self.cfg)}
         cmd = build_command(
-            {**self.cfg, "model_route": {**self.cfg["model_route"], "claude_bin": _claude_bin(self.cfg)}},
+            {**self.cfg, "model_route": route},
             system=system,
             allowed_tools=allowed_tools,
             mcp_config=mcp_path,
             max_turns=max_turns,
             json_schema=json_schema,
+            max_budget_usd=budget_usd,
         )
         spent = 0.0
         ids: list[str] = []
