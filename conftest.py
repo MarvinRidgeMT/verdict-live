@@ -1,8 +1,20 @@
-"""Repo-wide pytest config: tests marked `live` run only when RUN_LIVE=1."""
+"""Repo-wide pytest config.
+
+- Tests marked `live` run only when RUN_LIVE=1 (`make test-live`).
+- `kind_cluster`: for live tests that only read the cluster; fails unless the context is
+  kind-verdict.
+- `locked_cluster`: for live tests that change the cluster; also holds the cluster lock
+  for the duration of the test, so parallel sessions can't collide.
+"""
 
 import os
+import sys
+from collections.abc import Iterator
+from contextlib import nullcontext
 
 import pytest
+
+from verdict_common.cluster import assert_kind_context, cluster_lock
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
@@ -12,3 +24,29 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     for item in items:
         if "live" in item.keywords:
             item.add_marker(skip_live)
+
+
+@pytest.fixture
+def kind_cluster() -> None:
+    assert_kind_context()
+
+
+@pytest.fixture
+def locked_cluster(pytestconfig: pytest.Config) -> Iterator[None]:
+    # pytest captures output at the fd level, which would hide a wait of up to 30 minutes,
+    # so wait messages are printed with capture briefly suspended.
+    capture = pytestconfig.pluginmanager.getplugin("capturemanager")
+
+    def report_wait(holder: str, waited_s: float) -> None:
+        suspended = capture.global_and_fixture_disabled() if capture else nullcontext()
+        with suspended:
+            print(
+                f"\n[cluster-lock] test waiting ({waited_s:.0f}s) for lock held by: {holder}",
+                file=sys.stderr,
+                flush=True,
+            )
+
+    # Label is just "pytest": test ids can name faults, and other processes see the label.
+    # cluster_lock() checks the context and pins KUBECONFIG to kind-verdict for the test.
+    with cluster_lock("pytest", on_wait=report_wait):
+        yield

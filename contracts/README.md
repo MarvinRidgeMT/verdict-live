@@ -10,7 +10,8 @@ JSON Schemas (draft 2020-12) for the data passed between components, plus one re
 | `verify.schema.json` | Anish (`verify/`) → gate, undo, eval | Result of the independent health checks after a fix. `pass: false` means revert. |
 
 ## Conventions
-- IDs (`incident_id`, `run_id`, `evidence_id`, ...) are opaque: `<prefix>-<12 hex>` from `verdict_common.ids.new_id`. Never derive them from fault names.
+- IDs are opaque: `<prefix>-<12 hex>` from `verdict_common.ids.new_id`. Never derive them from fault names. The contracts fix the prefix per field so IDs can't be swapped by mistake: `incident_id` → `new_id("inc")`, `run_id` → `new_id("run")`, `evidence_id` / `evidence_ids` → `new_id("ev")`. Other IDs may use any 2–8 character prefix.
+- `verify.pass` is true if and only if every check passed; the schema enforces it.
 - Timestamps are UTC ISO-8601. Run-log `ts` always has milliseconds and a `Z` suffix.
 - `tier` is a string everywhere: `"0"`, `"1"` (plus `"baseline"`, `"platform"` in the run log).
 - Nothing in any contract may reveal ground truth: no fault names in IDs, labels, annotations, commit messages or summaries.
