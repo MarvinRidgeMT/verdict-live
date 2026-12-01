@@ -70,12 +70,43 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "jaeger_search",
-        "description": "Recent traces for a service, including errors and slow requests.",
+        "description": (
+            "Recent traces for a service: id, root operation, duration, error spans, services."
+            " errors_only=false also returns slow traces without errors."
+        ),
         "input_schema": {
             "type": "object",
             "additionalProperties": False,
             "required": ["service"],
-            "properties": {"service": {"type": "string"}},
+            "properties": {
+                "service": {"type": "string"},
+                "errors_only": {"type": "boolean"},
+                "lookback_minutes": {"type": "integer", "minimum": 1, "maximum": 360},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 50},
+            },
+        },
+    },
+    {
+        "name": "jaeger_trace",
+        "description": "Span tree of one trace: service, operation, duration, status, errors.",
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["trace_id"],
+            "properties": {"trace_id": {"type": "string"}},
+        },
+    },
+    {
+        "name": "git_show",
+        "description": (
+            "The diff of a commit listed in the incident (manifests only), optionally limited"
+            " to one path."
+        ),
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["sha"],
+            "properties": {"sha": {"type": "string"}, "path": {"type": "string"}},
         },
     },
     {
@@ -411,11 +442,9 @@ def run_baseline_sut(ctx: Any) -> Any:
     from verdict_eval.models import SutResult
 
     start = ctx.platform.now()
-    promql, jaeger = observability_from_mcp_read()
+    read_tools = observability_from_mcp_read()
     kubeconfig = repo_path(ctx.cfg, ctx.cfg["systems"]["baseline"]["kubeconfig_key"], ctx.root)
-    tools = BaselineTools(
-        kubectl=KubectlRunner(str(kubeconfig)).run, promql=promql, jaeger_search=jaeger
-    )
+    tools = BaselineTools(kubectl=KubectlRunner(str(kubeconfig)).run, **read_tools)
     prompt, sha = render_prompt(ctx.cfg, ctx.root)
     run = BaselineRun(
         cfg=ctx.cfg,

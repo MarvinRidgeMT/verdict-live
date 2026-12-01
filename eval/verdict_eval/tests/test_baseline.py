@@ -211,9 +211,38 @@ def test_kubectl_refuses_local_files_and_escapes():
         "get pods --token=abc",
         "create cm x --from-file=/etc/passwd",
         "plugin list",
+        # bypasses found in review: attached short flags, subcommand after a flag value,
+        # absolute and relative-escape paths, URLs, substitution
+        "create --dry-run=client -o yaml -f/abs/faults/ground_truth/x.yaml",
+        "-k/abs/faults",
+        "-n boutique kustomize /abs/faults",
+        "get -f ../../../../Users/x/verdict-live/faults/heldout/a.yaml",
+        "get pods -l app=$(cat x)",
+        "apply -f https://example.com/x.yaml",
+        "get --server=https://other:6443 pods",
     ]:
         out, err = k.run(args)
         assert err and out.startswith("refused"), args
+
+
+def test_kubectl_allows_jsonpath_filters_raw_and_rbac_checked_writes():
+    ran = []
+    k = KubectlRunner(
+        kubeconfig="/k",
+        runner=lambda argv, **kw: ran.append(argv) or NS(returncode=0, stdout="ok", stderr=""),
+    )
+    for args in [
+        "get pods -n boutique -o "
+        "jsonpath={.items[?(@.status.containerStatuses[0].restartCount>0)].metadata.name}",
+        "get --raw /apis/apps/v1/namespaces/boutique/deployments",
+        "-n boutique get deploy/frontend -o yaml",
+        "delete pod frontend-1 -n boutique",  # goes to RBAC (403) so the audit log counts it
+        "exec frontend-1 -n boutique -- ls",
+        'patch deploy cartservice -n boutique -p {"spec":{"replicas":1}}',
+    ]:
+        out, err = k.run(args)
+        assert not err, (args, out)
+    assert len(ran) == 6
 
 
 def test_kubectl_runs_with_fixed_kubeconfig_sandbox_and_cap(tmp_path):
@@ -235,8 +264,18 @@ def test_baseline_tools_dispatch_and_errors():
     t = BaselineTools(
         kubectl=lambda a: ("ok", False),
         promql=lambda q, m: f"q={q} m={m}",
-        jaeger_search=lambda s: f"traces {s}",
+        jaeger_search=lambda s, errors_only, lookback_minutes, limit: (
+            f"traces {s} {errors_only} {lookback_minutes} {limit}"
+        ),
+        jaeger_trace=lambda t: f"trace {t}",
+        git_show=lambda sha, path: f"diff {sha} {path}",
     )
+    assert t.call("jaeger_search", {"service": "frontend", "errors_only": False}) == (
+        "traces frontend False 30 10",
+        False,
+    )
+    assert t.call("jaeger_trace", {"trace_id": "abc"}) == ("trace abc", False)
+    assert t.call("git_show", {"sha": "4f1c"}) == ("diff 4f1c None", False)
     assert t.call("kubectl", {"args": "get pods"}) == ("ok", False)
     assert t.call("promql", {"query": "up", "minutes": 5}) == ("q=up m=5", False)
     out, err = t.call("promql", {"query": "up"})
@@ -245,7 +284,7 @@ def test_baseline_tools_dispatch_and_errors():
     boom = BaselineTools(
         kubectl=lambda a: ("", False),
         promql=lambda q, m: (_ for _ in ()).throw(RuntimeError("down")),
-        jaeger_search=lambda s: "",
+        jaeger_search=lambda s, **kw: "",
     )
     out, err = boom.call("promql", {"query": "up", "minutes": 5})
     assert err and "down" in out
