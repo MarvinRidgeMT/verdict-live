@@ -39,6 +39,15 @@
       "exclusiveMaximum": 1
     },
     "decision": { "type": "string", "enum": ["proceed", "ask_human", "no_action"] },
+    "status": {
+      "description": "Outcome of the fix, computed by the loop from verify results, never taken from the model (ADD-07 rule 1). fixed requires the latest verify for this incident to pass; otherwise fix_applied_unverified (a write was applied) or no_fix_applied.",
+      "type": "string",
+      "enum": ["fixed", "fix_applied_unverified", "no_fix_applied"]
+    },
+    "verify_evidence_id": {
+      "description": "Run-log evidence_id of the passing verify that backs status=fixed; null otherwise.",
+      "oneOf": [{ "$ref": "#/$defs/evidence_id" }, { "type": "null" }]
+    },
     "fix": {
       "oneOf": [
         {

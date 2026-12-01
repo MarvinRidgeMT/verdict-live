@@ -6,7 +6,7 @@ JSON Schemas (draft 2020-12) for the data passed between components, plus one re
 |---|---|---|
 | `incident.schema.json` | Anish (`incident/`) → Abhinav, Sid | Evidence snapshot built from an Alertmanager webhook: alerts, pods, events, log and trace **pointers** (not log text), recent manifest commits, cluster HEAD. |
 | `runlog.schema.json` | everyone → eval harness (`eval/`) | One JSON line per tool or model call that matters for evaluation: tokens, cost, latency, args digest, result summary, and an `evidence_id` that verdicts cite. Write it with `verdict_common.runlog.append_runlog`. |
-| `verdict.schema.json` | Sid (agent) → Anish (gate, verify, eval) | The agent's answer: a conformal cause set (labels from `faults/causes.yaml`) at a coverage level, a decision, an optional fix as a unified diff against `platform/manifests/`, approval state, and claims that each cite evidence IDs. |
+| `verdict.schema.json` | Sid (agent) → Anish (gate, verify, eval) | The agent's answer: a conformal cause set (labels from `faults/causes.yaml`) at a coverage level, a decision, an optional fix as a unified diff against `platform/manifests/`, approval state, claims that each cite evidence IDs, and an optional `status` (`fixed` / `fix_applied_unverified` / `no_fix_applied`) that the loop computes from verify results, never from the model (ADD-07). |
 | `verify.schema.json` | Anish (`verify/`) → gate, undo, eval | Result of the independent health checks after a fix. `pass: false` means revert. |
 
 ## Conventions

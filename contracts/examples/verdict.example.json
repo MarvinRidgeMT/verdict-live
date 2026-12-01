@@ -8,6 +8,8 @@
   ],
   "coverage_level": 0.9,
   "decision": "ask_human",
+  "status": "no_fix_applied",
+  "verify_evidence_id": null,
   "fix": {
     "patch": "--- a/platform/manifests/boutique/cartservice.yaml\n+++ b/platform/manifests/boutique/cartservice.yaml\n@@ -41,7 +41,7 @@ spec:\n             cpu: 200m\n             memory: 64Mi\n           limits:\n             cpu: 300m\n-            memory: 96Mi\n+            memory: 128Mi\n",
     "target": { "kind": "Deployment", "name": "cartservice", "namespace": "boutique" }
