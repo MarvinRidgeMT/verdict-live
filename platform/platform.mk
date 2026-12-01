@@ -27,3 +27,4 @@ kubeconfigs: ## Apply RBAC; write .secrets/{reader,patcher,baseline,shadow}.kube
 	$(LOCK) scripts/make-kubeconfigs.sh
 
 include platform/verify.mk
+include platform/audit-chain.mk
