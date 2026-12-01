@@ -55,11 +55,15 @@ components:
   receiver_check:
     owner: Anish, P4
     label: incident receiver
-    real: {cmd: [curl, -fsS, --max-time, "3", "http://localhost:8787/healthz"]}   # CONFIRM (P4)
+    # Port 9095: P1's scripts/webhook-url.sh points Alertmanager at :9095/alerts (anish/cluster).
+    real: {cmd: [curl, -fsS, --max-time, "3", "http://127.0.0.1:9095/healthz"]}  # anish/incident
   receiver_start:
     owner: Anish, P4
     label: incident receiver
-    real: {module: incident, cmd: ["{python}", -m, incident, serve]}               # CONFIRM (P4)
+    # Same as P4's `make incident-receiver` (anish/incident/incident.mk).
+    real:
+      module: incident.app
+      cmd: ["{python}", -m, uvicorn, incident.app:app, --host, 127.0.0.1, --port, "9095"]
   inject:
     owner: Anish, P2
     label: faults inject

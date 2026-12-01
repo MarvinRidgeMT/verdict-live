@@ -78,6 +78,8 @@ COMPONENT_ENV_KEYS = frozenset(
     }
 )
 COMPONENT_ENV_PREFIXES = ("VERDICT_", "ANTHROPIC_", "SIE_", "SUPERLINKED_", "UV_", "LC_")
+# The incident receiver also reads its own settings (INCIDENT_SETTLE_S, INCIDENT_WEBHOOK_TOKEN...).
+RECEIVER_ENV_PREFIXES = (*COMPONENT_ENV_PREFIXES, "INCIDENT_")
 CORE = ("inject", "incident", "evidence", "agent")
 AFTER_AGENT = ("apply", "verify", "score")
 
@@ -206,14 +208,14 @@ class _Pipeline:
             cwd=self.root,
         )
 
-    def component_env(self) -> dict[str, str]:
-        """Allowlisted env for evidence and the agent: never FAULT, MAKEFLAGS or anything
-        else that could carry the fault id."""
+    def component_env(self, prefixes: tuple[str, ...] = COMPONENT_ENV_PREFIXES) -> dict[str, str]:
+        """Allowlisted env for evidence, the agent and the receiver: never FAULT, MAKEFLAGS or
+        anything else that could carry the fault id."""
         fault = self.result.fault
         return {
             k: v
             for k, v in self.env.items()
-            if (k in COMPONENT_ENV_KEYS or k.startswith(COMPONENT_ENV_PREFIXES)) and fault not in v
+            if (k in COMPONENT_ENV_KEYS or k.startswith(prefixes)) and fault not in v
         }
 
     # ---------------------------------------------------------------- steps
@@ -272,7 +274,8 @@ class _Pipeline:
                 stdout=fh,
                 stderr=subprocess.STDOUT,
                 cwd=self.root,
-                env=self.env,
+                # The receiver outlives this run, and same-user processes can read its env.
+                env=self.component_env(RECEIVER_ENV_PREFIXES),
                 start_new_session=True,
             )
         deadline = time.monotonic() + self.timeout("receiver_start")

@@ -454,3 +454,19 @@ def test_verify_apply_budget_fits_inside_the_agent_step() -> None:
     apply_budget = e2e["verify_window_s"] + e2e["verify_timeout_s"]
     assert e2e["timeouts"]["agent"] >= apply_budget + 120
     assert e2e["timeouts"]["apply"] >= apply_budget + 60
+
+
+def test_receiver_started_by_e2e_gets_the_allowlisted_env(world: dict, monkeypatch, tmp_path):
+    # The receiver outlives the run; its environment is readable by same-user processes.
+    monkeypatch.setenv("FAULT", "oom-train-1")
+    up = tmp_path / "receiver-up"
+    dump = tmp_path / "receiver-env.json"
+    comps = world["cfg"]["components"]
+    check = f"import os, sys; sys.exit(0 if os.path.exists({str(up)!r}) else 1)"
+    comps["receiver_check"]["real"] = {"cmd": ["{python}", "-c", check]}
+    start = DUMP_ENV + f"; open({str(up)!r}, 'w').write('x')"
+    comps["receiver_start"]["real"] = {"cmd": ["{python}", "-c", start, str(dump)]}
+    result = _run(world)
+    assert _step(result, "receiver").status == "ok"
+    env = json.loads(dump.read_text())
+    assert "oom-train-1" not in json.dumps(env)

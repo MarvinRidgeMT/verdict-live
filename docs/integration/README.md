@@ -51,10 +51,10 @@ Copied from what P5's eval harness already codes against, so the two can't drift
 | Owner | Assumed |
 |---|---|
 | P2 faults (checked against anish/faults) | `python -m faults inject <variant> --run-id <run>`, `python -m faults clear <run>`; specs `faults/suite/train/<variant>.yaml` (`family`; optional `time_to_alert_s`, `verify_contract`); labels `faults/causes.yaml` |
-| P4 incident | receiver health `http://localhost:8787/healthz`, start `python -m incident serve`; one `{"incident_id", "path"}` row per incident appended to `runs/incidents.jsonl` |
+| P4 incident (checked against anish/incident) | receiver health `http://127.0.0.1:9095/healthz` (the port P1's `scripts/webhook-url.sh` gives Alertmanager), start `python -m uvicorn incident.app:app --host 127.0.0.1 --port 9095` (same as `make incident-receiver`); one `{"incident_id", "path", "created_at"}` row per incident appended to `runs/incidents.jsonl` (`path` absolute). A receiver e2e starts gets the allowlisted env plus `INCIDENT_*`. |
 | P3 verify (checked against anish/verify) | `python -m verify apply-and-check --contract C --incident I --patch P --window W --timeout T` (writes `runs/<incident>/apply.json`, P3 schema); `python -m verify run --contract C --incident I --window W --timeout T --out verify.json`; contracts named by family (`oom`) |
 | P5 eval | optional per-run scorer `python -m verdict_eval.e2e_score --run-dir D --variant V --out score.json` (requested; P5 has `score_run()` but no per-run CLI yet) |
-| P1/P3 | `make status` exits 0 only when the cluster is green; output containing `TODO` counts as not implemented |
+| P1 (checked against anish/cluster) | `make status` (`scripts/status.sh`) exits 0 only when every row is green; output containing `TODO` counts as not implemented (main's stub) |
 
 ## Where things go
 

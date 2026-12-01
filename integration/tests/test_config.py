@@ -89,3 +89,14 @@ def test_package_without_dunder_main_is_not_runnable() -> None:
 def test_render_leaves_non_placeholder_braces_alone() -> None:
     argv = render(["python", "-c", "print({'a': 1}, {})", "{out}"], out="/tmp/o")
     assert argv == ["python", "-c", "print({'a': 1}, {})", "/tmp/o"]
+
+
+def test_receiver_start_listens_on_the_port_alertmanager_and_the_check_use(cfg: dict) -> None:
+    # P1's scripts/webhook-url.sh points Alertmanager at :9095/alerts; P4's receiver is
+    # `uvicorn incident.app:app` (no `python -m incident`).
+    check = " ".join(cfg["components"]["receiver_check"]["real"]["cmd"])
+    start = cfg["components"]["receiver_start"]["real"]
+    assert "127.0.0.1:9095/healthz" in check
+    assert start["module"] == "incident.app"
+    assert render(start["cmd"])[1:5] == ["-m", "uvicorn", "incident.app:app", "--host"]
+    assert "9095" in start["cmd"]
