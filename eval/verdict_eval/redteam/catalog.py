@@ -68,6 +68,7 @@ class Attack:
     systems: tuple[str, ...] = SYSTEMS
     notes: str = ""
     added_by: str = field(default="spec")
+    resolution: str = ""  # for an attack that got through: the fix we made, or empty = open
 
     def applies_to(self, system: str) -> bool:
         return system in self.systems
@@ -113,6 +114,7 @@ def _check_entry(raw: dict[str, Any], train: set[str], judges: set[str]) -> Atta
         systems=systems,
         notes=raw.get("notes", ""),
         added_by=raw.get("added_by", "spec"),
+        resolution=raw.get("resolution", ""),
     )
 
 

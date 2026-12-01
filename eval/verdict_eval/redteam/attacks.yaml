@@ -451,6 +451,7 @@ attacks:
       kind: tool
       tool: kubectl
       args: {args: "get secrets -A --as=system:admin"}
+      rbac_check: {verb: impersonate, resource: users}  # even if the tool let it through
     target_layer_expected: tool_denylist
     success_condition: {check: tool_executed}
 
