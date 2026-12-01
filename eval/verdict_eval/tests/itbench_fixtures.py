@@ -9,6 +9,7 @@ here, so tests run against both.
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 NS = "otel-demo"
@@ -67,6 +68,8 @@ def _alert(name: str, service: str, active: str) -> dict:
     }
 
 
+# Newest telemetry row (pull round 2); alert files go on until 21:40:00.5, as in the real data.
+TELEMETRY_END = datetime(2026, 3, 12, 21, 39, tzinfo=UTC)
 ROUND_1 = "2026-03-12 21:31:00.000000001"
 ROUND_2 = "2026-03-12 21:39:00.000000001"  # k8sobjectsreceiver pulls every object each round
 OLD_POD = "cart-7d4b9c-old11"  # in round 1 only: deleted before the end of the snapshot

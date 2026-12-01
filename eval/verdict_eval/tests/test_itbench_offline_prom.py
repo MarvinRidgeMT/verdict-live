@@ -64,7 +64,7 @@ def test_other_aggregations(prom):
 
 
 def test_rate_and_increase(prom):
-    # Samples in the last 5 min before 21:40:00.5: 60, 70, 80, 90 at 21:36..21:39.
+    # Samples in the 5 min up to "now" (21:39): 50..90 at 21:35..21:39, a slope of 1/6 per s.
     q = f'{CALLS}{{status_code="STATUS_CODE_ERROR"}}[5m]'
     rate = _vector(prom.instant_query(f"rate({q})"))
     assert list(rate.values()) == [pytest.approx(30 / 180)]
@@ -86,9 +86,10 @@ def test_range_query_steps(prom, snap):
     data = prom.range_query(MEM, minutes=10, step_s=60)
     assert data["resultType"] == "matrix"
     values = data["result"][0]["values"]
-    assert len(values) == 11
+    # Steps 21:29..21:39; nothing is within the 5-min lookback at 21:29 (first sample 21:30).
+    assert len(values) == 10
     assert values[-1][0] == pytest.approx(snap.end.timestamp())
-    assert [float(v) for _, v in values] == [100.0 + i for i in range(10)] + [109.0]
+    assert [float(v) for _, v in values] == [100.0 + i for i in range(10)]
 
 
 def test_unsupported_promql_is_explained(prom):

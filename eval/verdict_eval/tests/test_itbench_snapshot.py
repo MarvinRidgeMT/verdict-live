@@ -2,7 +2,7 @@ import json
 from datetime import UTC, datetime
 
 import pytest
-from itbench_fixtures import CANARY, CART_POD, FE_POD, write_scenario
+from itbench_fixtures import CANARY, CART_POD, FE_POD, TELEMETRY_END, write_scenario
 from verdict_eval.itbench.snapshot import Snapshot
 
 
@@ -17,16 +17,20 @@ def test_indexes_every_table(snap):
     assert snap.query("SELECT count(*) AS n FROM metrics")[0]["n"] == 30
 
 
-def test_window_from_alert_filenames(snap):
+def test_window_starts_at_first_alert_and_ends_with_the_telemetry(snap):
+    # Alert files go on after the telemetry stops (as in every real snapshot), so "now" is the
+    # newest telemetry timestamp; the last alert file is kept separately.
     assert snap.start == datetime(2026, 3, 12, 21, 30, tzinfo=UTC)
-    assert snap.end == datetime(2026, 3, 12, 21, 40, 0, 500000, tzinfo=UTC)
+    assert abs((snap.end - TELEMETRY_END).total_seconds()) < 0.001
+    assert snap.alerts_end == datetime(2026, 3, 12, 21, 40, 0, 500000, tzinfo=UTC)
     assert snap.namespace == "otel-demo"
 
 
 def test_single_alert_file_layout(tmp_path):
     d = write_scenario(tmp_path / "s", fmt="otel", single_alert_file=True)
     snap = Snapshot.open(d, tmp_path / "cache")
-    assert snap.end == datetime(2026, 3, 12, 21, 40, 0, 500000, tzinfo=UTC)
+    assert snap.alerts_end == datetime(2026, 3, 12, 21, 40, 0, 500000, tzinfo=UTC)
+    assert abs((snap.end - TELEMETRY_END).total_seconds()) < 0.001
     # One file: the window starts at the earliest activeAt among non-Watchdog alerts.
     assert snap.start == datetime(2026, 3, 12, 21, 35, tzinfo=UTC)
     assert snap.query("SELECT count(*) AS n FROM alerts")[0]["n"] == 2

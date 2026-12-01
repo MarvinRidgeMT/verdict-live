@@ -39,7 +39,7 @@ def test_search_errors_only(snap):
     assert [tr["traceID"] for tr in errors] == [TRACE_1]
     every = j.search("frontend", end - 600, end, 10, errors_only=False)
     assert {tr["traceID"] for tr in every} == {TRACE_1, TRACE_2}
-    assert j.search("cart", end - 60, end, 10) == []  # the cart span is at 21:38
+    assert j.search("cart", end - 30, end, 10) == []  # the cart span is at 21:38:00, now 21:39
 
 
 def test_trace_tree_through_tool(snap):

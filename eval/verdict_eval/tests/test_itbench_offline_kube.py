@@ -67,7 +67,7 @@ def test_events_shape_feeds_normalize_events(kube):
 
 
 def test_pod_logs_tail_and_since(kube):
-    # Snapshot end is 21:40:00.5; the last 5 minutes hold lines 6, 7 and 8 (21:36..21:38).
+    # "Now" is 21:39 (telemetry end); the last 5 minutes hold lines 5..8 (21:35..21:38).
     text = kube.pod_logs(NS, CART_POD, "main", 300, 2, False, 2_000_000)
     lines = text.splitlines()
     assert len(lines) == 2
@@ -98,7 +98,7 @@ def test_list_pods_tool_through_verdict_read(kube, snap):
         out = t.list_pods(b, NS)
     assert "CrashLoopBackOff" in out
     assert OLD_POD not in out
-    assert snap.end == datetime(2026, 3, 12, 21, 40, 0, 500000, tzinfo=UTC)
+    assert abs((snap.end - datetime(2026, 3, 12, 21, 39, tzinfo=UTC)).total_seconds()) < 0.001
 
 
 def test_get_events_tool_window_uses_snapshot_clock(kube, snap):

@@ -8,8 +8,11 @@ Reads only the snapshot's evidence files (an allowlist), never ``ground_truth*``
   two formats handled by ``normalize``
 - ``metrics/*_raw.tsv``: ``metric_name, timestamp, value`` then label columns
 
-Every table has ``ts`` (epoch seconds, UTC). The window is first..last alert file (a single
-file: earliest non-Watchdog ``activeAt``..file time); offline tools treat its end as "now".
+Every table has ``ts`` (epoch seconds, UTC). ``start`` is the first alert file (a single file:
+the earliest non-Watchdog ``activeAt``). ``end``, which offline tools treat as "now", is the
+newest telemetry row: in every public scenario the alert files go on 9-25 minutes after the
+metrics, logs, traces, events and objects stop, and a clock at the last alert file would leave
+the tools' default "last 15 minutes" windows empty. ``alerts_end`` keeps the last alert file.
 Layout: https://huggingface.co/datasets/ArtificialAnalysis/ITBench-AA (revision in
 docs/eval/itbench.md).
 """
@@ -31,7 +34,7 @@ from typing import Any
 
 from verdict_eval.itbench import normalize as nz
 
-INDEX_VERSION = "2"
+INDEX_VERSION = "3"
 BATCH = 5000
 TSV_FILES = {
     "objects": "k8s_objects_raw.tsv",
@@ -144,9 +147,15 @@ def _load_alerts(db: sqlite3.Connection, files: list[tuple[datetime, Path]]) -> 
         db.executemany("INSERT INTO alerts VALUES (?, ?, ?, ?)", rows)
 
 
-def _window(db: sqlite3.Connection, files: list[tuple[datetime, Path]]) -> tuple[str, str]:
-    start, end = files[0][0], files[-1][0]
-    if start == end:
+def _telemetry_end(db: sqlite3.Connection) -> datetime | None:
+    newest = [db.execute(f"SELECT max(ts) FROM {t}").fetchone()[0] for t in (*TSV_FILES, "metrics")]
+    newest = [t for t in newest if t is not None]
+    return datetime.fromtimestamp(max(newest), UTC) if newest else None
+
+
+def _window(db: sqlite3.Connection, files: list[tuple[datetime, Path]]) -> dict[str, str]:
+    start, alerts_end = files[0][0], files[-1][0]
+    if start == alerts_end:
         active = [
             nz.parse_ts(json.loads(body).get("activeAt", "").replace("Z", ""))
             for name, body in db.execute("SELECT alertname, body FROM alerts")
@@ -155,7 +164,12 @@ def _window(db: sqlite3.Connection, files: list[tuple[datetime, Path]]) -> tuple
         active = [a for a in active if a is not None]
         if active:
             start = datetime.fromtimestamp(min(active), UTC)
-    return start.isoformat(), end.isoformat()
+    end = _telemetry_end(db) or alerts_end
+    return {
+        "start": min(start, end).isoformat(),
+        "end": end.isoformat(),
+        "alerts_end": alerts_end.isoformat(),
+    }
 
 
 def _build(scenario_dir: Path, db_path: Path) -> None:
@@ -175,9 +189,8 @@ def _build(scenario_dir: Path, db_path: Path) -> None:
         _load_alerts(db, alert_files)
         for stmt in INDEXES:
             db.execute(stmt)
-        start, end = _window(db, alert_files)
         db.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
-        db.executemany("INSERT INTO meta VALUES (?, ?)", [("start", start), ("end", end)])
+        db.executemany("INSERT INTO meta VALUES (?, ?)", list(_window(db, alert_files).items()))
         db.commit()
     finally:
         db.close()
@@ -191,6 +204,7 @@ class Snapshot:
     db_path: Path
     start: datetime
     end: datetime
+    alerts_end: datetime
     namespace: str
     _db: sqlite3.Connection
 
@@ -223,6 +237,7 @@ class Snapshot:
             db_path=db_path,
             start=datetime.fromisoformat(meta["start"]),
             end=datetime.fromisoformat(meta["end"]),
+            alerts_end=datetime.fromisoformat(meta["alerts_end"]),
             namespace=ns["namespace"] if ns else "default",
             _db=db,
         )
