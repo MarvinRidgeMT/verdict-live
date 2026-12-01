@@ -15,15 +15,21 @@
 
 The run log is the source of truth: `record()` writes the line through
 `verdict_common.runlog.append_runlog` first and only then finishes the span, built from
-that same line (start = now - latency_ms). An invalid line raises and emits no span.
+that same line (start = now - latency_ms). An invalid line raises (as `append_runlog`
+does) and emits no span. Tracing problems never cost a run-log line.
 
 Spans carry ids, digests, numbers and short low-cardinality labels only. `args`,
 `result_summary` and exception messages stay out of them: no prompts, log text or
-secrets ever reach Jaeger.
+secrets ever reach Jaeger. A label that isn't a short machine word (model, tool,
+operation, outcome ...) is written to the run log as given but replaced by `_redacted`
+in the span, which lists it in `verdict.redacted_fields`.
 
 Export: OTLP/HTTP to `$VERDICT_OTLP_ENDPOINT` (base URL, e.g. http://127.0.0.1:4318).
 Unset means spans are dropped and only the run log is written. Export failures are
-logged by the SDK and never raised into the agent.
+logged by the SDK and never raised into the agent; a dead collector costs at most
+about DEFAULT_EXPORT_TIMEOUT_S when the block exits.
+
+Not thread-safe: one AgentTrace per incident, recorded from one thread.
 
 Span names and attributes follow the OpenTelemetry GenAI semantic conventions
 v0.1.0 (status Development), pinned below.
@@ -31,6 +37,7 @@ v0.1.0 (status Development), pinned below.
 
 from __future__ import annotations
 
+import logging
 import math
 import os
 import re
@@ -62,12 +69,16 @@ SERVICE_NAME = "verdict-agent"
 AGENT_NAME = "verdict"
 ENDPOINT_ENV = "VERDICT_OTLP_ENDPOINT"
 JAEGER_ENV = "VERDICT_JAEGER_URL"  # e.g. http://127.0.0.1:16686; resolves link span ids
-JAEGER_TIMEOUT_S = 2.0
+JAEGER_TIMEOUT_S = 1.0  # per request
+LINK_BUDGET_S = 3.0  # all link lookups together, so a hung Jaeger can't stall the agent
 MAX_LINKS = 10
 TRACES_PATH = "/v1/traces"  # OTLP/HTTP signal path, as in the exporter's DEFAULT_TRACES_EXPORT_PATH
-DEFAULT_EXPORT_TIMEOUT_S = 5.0
-FLUSH_TIMEOUT_MS = 10_000
+DEFAULT_EXPORT_TIMEOUT_S = 2.0
+FLUSH_TIMEOUT_MS = 5_000
 OTHER_ERROR = "_OTHER"  # error.type fallback value defined by semconv
+REDACTED = "_redacted"
+
+log = logging.getLogger(__name__)
 
 StepKind = Literal["chat", "sie", "tool", "gate", "approval", "apply", "verify"]
 STEP_KINDS: frozenset[str] = frozenset(StepKind.__args__)  # type: ignore[attr-defined]
@@ -94,13 +105,22 @@ _SPAN_NAMES = {
 
 
 class TracingValueError(ValueError):
-    """A value would put free text into a span, or a step is missing what its span needs."""
+    """A programming error: unknown step kind, a step missing what its span needs, or a
+    malformed run/incident id or tier. Raised before anything is written."""
 
 
 def _check(pattern: re.Pattern[str], value: Any, field: str) -> str:
     if not isinstance(value, str) or not pattern.fullmatch(value):
         raise TracingValueError(f"{field} must match {pattern.pattern}, got {value!r}")
     return value
+
+
+def _label(pattern: re.Pattern[str], value: Any, field: str, redacted: list[str]) -> str:
+    """`value` if it is a short machine word, else REDACTED (and `field` is noted)."""
+    if isinstance(value, str) and pattern.fullmatch(value):
+        return value
+    redacted.append(field)
+    return REDACTED
 
 
 def jaeger_root_span_resolver(
@@ -159,7 +179,10 @@ def _linkable_trace_ids(pointers: Iterable[Any]) -> set[int]:
 
 
 def links_from_trace_pointers(
-    pointers: Iterable[Any] | None, *, span_resolver: SpanResolver | None = None
+    pointers: Iterable[Any] | None,
+    *,
+    span_resolver: SpanResolver | None = None,
+    budget_s: float = LINK_BUDGET_S,
 ) -> list[Link]:
     """One span link per distinct app trace in incident.json `trace_pointers`.
 
@@ -167,10 +190,12 @@ def links_from_trace_pointers(
     has none. Pointers don't carry it today, so it comes from `span_resolver` (the app
     trace's root span, see `jaeger_root_span_resolver`); a pointer's own `span_id` wins.
     Pointers that are malformed or can't be resolved are skipped; at most MAX_LINKS.
-    64-bit trace ids are left-padded to 128 bits.
+    The resolver is not called once `budget_s` has passed. 64-bit trace ids are
+    left-padded to 128 bits.
     """
     links: list[Link] = []
     seen: set[int] = set()
+    deadline = time.monotonic() + budget_s
     for p in pointers or ():
         if len(links) >= MAX_LINKS:
             break
@@ -184,7 +209,8 @@ def links_from_trace_pointers(
         value = int(tid, 16)
         if value == 0 or value in seen:
             continue
-        span_id = _span_id_for(p, tid, span_resolver)
+        resolver = span_resolver if time.monotonic() < deadline else None
+        span_id = _span_id_for(p, tid, resolver)
         if span_id is None:
             continue
         seen.add(value)
@@ -202,17 +228,26 @@ def links_from_trace_pointers(
 def _provider(
     exporter: SpanExporter | None, endpoint: str | None, export_timeout_s: float
 ) -> tuple[TracerProvider, bool]:
-    resource = Resource.create({"service.name": SERVICE_NAME})
-    provider = TracerProvider(resource=resource)
+    # Resource(...) rather than Resource.create(): no OTEL_RESOURCE_ATTRIBUTES or
+    # OTEL_SERVICE_NAME from the environment, so nothing but these labels reaches it.
+    # shutdown_on_exit=False: one provider per incident must not pile up atexit hooks.
+    resource = Resource({"service.name": SERVICE_NAME})
+    provider = TracerProvider(resource=resource, shutdown_on_exit=False)
     if exporter is not None:
         provider.add_span_processor(SimpleSpanProcessor(exporter))
         return provider, True
     if not endpoint:
         return provider, False
-    # Imported here so the module loads (and the run log works) even without the exporter.
-    from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+    try:
+        # Imported here so the run log works even if the exporter can't load.
+        from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 
-    otlp = OTLPSpanExporter(endpoint=endpoint.rstrip("/") + TRACES_PATH, timeout=export_timeout_s)
+        otlp = OTLPSpanExporter(
+            endpoint=endpoint.rstrip("/") + TRACES_PATH, timeout=export_timeout_s
+        )
+    except Exception as exc:  # tracing must never stop the agent
+        log.warning("agent tracing off: OTLP exporter setup failed (%s)", type(exc).__name__)
+        return provider, False
     provider.add_span_processor(BatchSpanProcessor(otlp))
     return provider, True
 
@@ -266,9 +301,13 @@ class AgentTrace:
         error_type: str | None = None,
         extra: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Append one run-log line and the matching child span. Returns the line written."""
-        if self._closed:
-            raise RuntimeError("incident trace already closed")
+        """Append one run-log line and the matching child span. Returns the line written.
+
+        Raises TracingValueError (nothing written) for programming errors, and whatever
+        `append_runlog` raises for an invalid line (no span). After the incident block
+        has closed, the line is still written but no span is emitted.
+        """
+        redacted: list[str] = []
         name, span_kind, attrs = _step_shape(
             kind,
             model=model,
@@ -279,14 +318,28 @@ class AgentTrace:
             reason_code=reason_code,
             tokens_in=tokens_in,
             tokens_out=tokens_out,
+            redacted=redacted,
         )
-        if error_type is not None:
-            _check(_ERROR_TYPE, error_type, "error_type")
-        if not (isinstance(latency_ms, int | float) and math.isfinite(latency_ms)):
-            raise TracingValueError(f"latency_ms must be a finite number, got {latency_ms!r}")
+        fields = {
+            **self._ids,
+            "component": component,
+            "model": model,
+            "tokens_in": tokens_in,
+            "tokens_out": tokens_out,
+            "cost_usd": cost_usd,
+            "latency_ms": latency_ms,
+            "tool": tool,
+            "args_digest": args_digest(args),
+            "ok": ok,
+            "result_summary": result_summary,
+            "evidence_id": evidence_id or new_id("ev"),
+        }
+        if self._closed:
+            return append_runlog(self._runlog_path, **fields, extra={**(extra or {})})
 
         end_ns = time.time_ns()
-        start_ns = end_ns - max(0, round(latency_ms * 1_000_000))
+        finite = isinstance(latency_ms, int | float) and math.isfinite(latency_ms)
+        start_ns = end_ns - (max(0, round(latency_ms * 1_000_000)) if finite else 0)
         span = self._tracer.start_span(
             name,
             context=self._parent,
@@ -300,18 +353,7 @@ class AgentTrace:
         # ended, so it is never exported.
         line = append_runlog(
             self._runlog_path,
-            **self._ids,
-            component=component,
-            model=model,
-            tokens_in=tokens_in,
-            tokens_out=tokens_out,
-            cost_usd=cost_usd,
-            latency_ms=latency_ms,
-            tool=tool,
-            args_digest=args_digest(args),
-            ok=ok,
-            result_summary=result_summary,
-            evidence_id=evidence_id or new_id("ev"),
+            **fields,
             extra={
                 **(extra or {}),
                 "trace_id": format(ctx.trace_id, "032x"),
@@ -320,8 +362,12 @@ class AgentTrace:
         )
         span.set_attributes({**attrs, **_common_attrs(line)})
         if not ok:
-            span.set_attribute("error.type", error_type or OTHER_ERROR)
+            span.set_attribute(
+                "error.type", _label(_ERROR_TYPE, error_type or OTHER_ERROR, "error_type", redacted)
+            )
             span.set_status(trace.StatusCode.ERROR)
+        if redacted:
+            span.set_attribute("verdict.redacted_fields", tuple(redacted))
         span.end(end_time=end_ns)
         self._totals["tokens_in"] += tokens_in
         self._totals["tokens_out"] += tokens_out
@@ -355,26 +401,32 @@ def _step_shape(
     reason_code: str | None,
     tokens_in: int,
     tokens_out: int,
+    redacted: list[str],
 ) -> tuple[str, SpanKind, dict[str, Any]]:
-    """Span name, kind and kind-specific attributes; raises before anything is written."""
+    """Span name, kind and kind-specific attributes.
+
+    Raises TracingValueError only for programming errors (unknown kind, a missing
+    required field); data that isn't a short machine word is redacted instead.
+    """
     if kind not in STEP_KINDS:
         raise TracingValueError(f"kind must be one of {sorted(STEP_KINDS)}, got {kind!r}")
-    if model is not None:
-        _check(_NAME, model, "model")
-    if tool is not None:
-        _check(_NAME, tool, "tool")
     if kind in ("chat", "sie"):
-        if model is None:
-            raise TracingValueError(f"a {kind} step needs model")
-        op = "chat" if kind == "chat" else _check(_LABEL, operation, "operation")
-        prov = _check(_LABEL, provider or ("anthropic" if kind == "chat" else "sie"), "provider")
+        if model is None or (kind == "sie" and operation is None):
+            raise TracingValueError(
+                f"a {kind} step needs model" + (" and operation" * (kind == "sie"))
+            )
+        span_model = _label(_NAME, model, "model", redacted)
+        op = "chat" if kind == "chat" else _label(_LABEL, operation, "operation", redacted)
+        prov = _label(
+            _LABEL, provider or ("anthropic" if kind == "chat" else "sie"), "provider", redacted
+        )
         return (
-            f"{op} {model}",
+            f"{op} {span_model}",
             SpanKind.CLIENT,
             {
                 "gen_ai.operation.name": op,
                 "gen_ai.provider.name": prov,
-                "gen_ai.request.model": model,
+                "gen_ai.request.model": span_model,
                 "gen_ai.usage.input_tokens": tokens_in,
                 "gen_ai.usage.output_tokens": tokens_out,
             },
@@ -382,24 +434,24 @@ def _step_shape(
     if kind == "tool":
         if tool is None:
             raise TracingValueError("a tool step needs tool")
+        span_tool = _label(_NAME, tool, "tool", redacted)
         return (
-            f"execute_tool {tool}",
+            f"execute_tool {span_tool}",
             SpanKind.INTERNAL,
-            {
-                "gen_ai.operation.name": "execute_tool",
-                "gen_ai.tool.name": tool,
-            },
+            {"gen_ai.operation.name": "execute_tool", "gen_ai.tool.name": span_tool},
         )
-    label = _check(_LABEL, outcome, "outcome")
+    if outcome is None:
+        raise TracingValueError(f"a {kind} step needs outcome")
     attrs: dict[str, Any] = {}
     if kind == "gate":
-        if label not in GATE_DECISIONS:
-            raise TracingValueError(f"gate outcome must be one of {sorted(GATE_DECISIONS)}")
-        attrs["verdict.gate.decision"] = label
+        decision = outcome if outcome in GATE_DECISIONS else REDACTED
+        if decision == REDACTED:
+            redacted.append("outcome")
+        attrs["verdict.gate.decision"] = decision
         if reason_code is not None:
-            attrs["verdict.gate.reason_code"] = _check(_LABEL, reason_code, "reason_code")
+            attrs["verdict.gate.reason_code"] = _label(_LABEL, reason_code, "reason_code", redacted)
     else:
-        attrs[f"verdict.{kind}.outcome"] = label
+        attrs[f"verdict.{kind}.outcome"] = _label(_LABEL, outcome, "outcome", redacted)
     return _SPAN_NAMES[kind], SpanKind.INTERNAL, attrs
 
 
@@ -446,45 +498,48 @@ def incident_trace(
     provider, enabled = _provider(
         exporter, endpoint or os.environ.get(ENDPOINT_ENV), export_timeout_s
     )
-    tracer = provider.get_tracer("verdict_common.tracing", schema_url=None)
-    pointers = list(trace_pointers or ())
-    jaeger_url = os.environ.get(JAEGER_ENV)
-    if span_resolver is None and jaeger_url and enabled:
-        span_resolver = jaeger_root_span_resolver(jaeger_url)
-    links = links_from_trace_pointers(pointers, span_resolver=span_resolver)
-    root = tracer.start_span(
-        f"invoke_agent {AGENT_NAME}",
-        kind=SpanKind.INTERNAL,
-        context=trace.set_span_in_context(trace.INVALID_SPAN),  # always a new trace
-        links=links,
-        attributes={
-            "gen_ai.operation.name": "invoke_agent",
-            "gen_ai.agent.name": AGENT_NAME,
-            "verdict.incident_id": incident_id,
-            "verdict.run_id": run_id,
-            "verdict.tier": tier,
-            "verdict.semconv_genai_version": SEMCONV_GENAI_VERSION,
-            "verdict.links_unresolved": len(_linkable_trace_ids(pointers)) - len(links),
-        },
-        record_exception=False,
-        set_status_on_exception=False,
-    )
-    agent_trace = AgentTrace(
-        tracer,
-        root,
-        runlog_path=Path(runlog_path),
-        run_id=run_id,
-        incident_id=incident_id,
-        tier=tier,
-        enabled=enabled,
-    )
+    agent_trace: AgentTrace | None = None
     try:
+        tracer = provider.get_tracer("verdict_common.tracing", schema_url=None)
+        pointers = list(trace_pointers or ())
+        jaeger_url = os.environ.get(JAEGER_ENV)
+        if span_resolver is None and jaeger_url and enabled:
+            span_resolver = jaeger_root_span_resolver(jaeger_url)
+        links = links_from_trace_pointers(pointers, span_resolver=span_resolver)
+        root = tracer.start_span(
+            f"invoke_agent {AGENT_NAME}",
+            kind=SpanKind.INTERNAL,
+            context=trace.set_span_in_context(trace.INVALID_SPAN),  # always a new trace
+            links=links,
+            attributes={
+                "gen_ai.operation.name": "invoke_agent",
+                "gen_ai.agent.name": AGENT_NAME,
+                "verdict.incident_id": incident_id,
+                "verdict.run_id": run_id,
+                "verdict.tier": tier,
+                "verdict.semconv_genai_version": SEMCONV_GENAI_VERSION,
+                "verdict.links_unresolved": len(_linkable_trace_ids(pointers)) - len(links),
+            },
+            record_exception=False,
+            set_status_on_exception=False,
+        )
+        agent_trace = AgentTrace(
+            tracer,
+            root,
+            runlog_path=Path(runlog_path),
+            run_id=run_id,
+            incident_id=incident_id,
+            tier=tier,
+            enabled=enabled,
+        )
         yield agent_trace
     except BaseException as exc:
-        agent_trace._close(exc)
+        if agent_trace is not None:
+            agent_trace._close(exc)
         raise
     else:
         agent_trace._close(None)
     finally:
+        # Also runs if setup above failed, so the export thread never leaks.
         provider.force_flush(FLUSH_TIMEOUT_MS)
         provider.shutdown()

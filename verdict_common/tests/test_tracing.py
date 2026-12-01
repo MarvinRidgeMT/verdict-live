@@ -1,4 +1,6 @@
 import json
+import socket
+import time
 from pathlib import Path
 
 import pytest
@@ -10,6 +12,7 @@ from opentelemetry.trace import SpanKind, StatusCode
 from verdict_common.ids import new_id
 from verdict_common.runlog import RunlogValidationError
 from verdict_common.tracing import (
+    DEFAULT_EXPORT_TIMEOUT_S,
     MAX_LINKS,
     SEMCONV_GENAI_VERSION,
     SERVICE_NAME,
@@ -296,48 +299,6 @@ def test_spans_never_contain_prompt_log_or_secret(tmp_path, ids, exporter):
         assert "result_summary" not in text and "3 causes" not in text
 
 
-def test_free_text_outcome_rejected(tmp_path, ids, exporter):
-    with _trace(tmp_path, ids, exporter) as t:
-        for field, value in [
-            ("outcome", "refused because the patch deletes the namespace"),
-            ("reason_code", LOG_LINE),
-        ]:
-            with pytest.raises(TracingValueError):
-                t.record(
-                    "gate",
-                    component="gate",
-                    latency_ms=1.0,
-                    args={},
-                    ok=True,
-                    result_summary="x",
-                    **{field: value},
-                )
-        with pytest.raises(TracingValueError):
-            t.record(
-                "sie",
-                component="sie.x",
-                operation="summarize this log",
-                model="m",
-                latency_ms=1.0,
-                args={},
-                ok=True,
-                result_summary="x",
-            )
-        with pytest.raises(TracingValueError):
-            t.record(
-                "chat", component="tier1", latency_ms=1.0, args={}, ok=True, result_summary="x"
-            )  # chat needs a model
-        with pytest.raises(TracingValueError):
-            t.record(
-                "tool", component="mcp_read", latency_ms=1.0, args={}, ok=True, result_summary="x"
-            )  # tool needs a tool name
-        with pytest.raises(TracingValueError):
-            t.record(
-                "nonsense", component="x", latency_ms=1.0, args={}, ok=True, result_summary="x"
-            )
-    assert not (tmp_path / "runlog.jsonl").exists()
-
-
 def test_invalid_line_emits_no_span(tmp_path, ids, exporter):
     with _trace(tmp_path, ids, exporter) as t:
         with pytest.raises(RunlogValidationError):
@@ -570,21 +531,6 @@ def test_root_marked_error_when_block_raises(tmp_path, ids, exporter):
     assert "agent crashed" not in _all_text(root)
 
 
-def test_record_after_close_is_refused(tmp_path, ids, exporter):
-    with _trace(tmp_path, ids, exporter) as t:
-        pass
-    with pytest.raises(RuntimeError):
-        t.record(
-            "tool",
-            component="mcp_read",
-            tool="get_pods",
-            latency_ms=1.0,
-            args={},
-            ok=True,
-            result_summary="x",
-        )
-
-
 def test_invalid_incident_or_tier_rejected(tmp_path, ids, exporter):
     with pytest.raises(TracingValueError):
         with incident_trace(
@@ -604,3 +550,171 @@ def test_invalid_incident_or_tier_rejected(tmp_path, ids, exporter):
             exporter=exporter,
         ):
             pass
+
+
+def _tool(t, **kw):
+    fields = {
+        "component": "mcp_read",
+        "tool": "get_pods",
+        "latency_ms": 1.0,
+        "args": {},
+        "ok": True,
+        "result_summary": "x",
+    }
+    return t.record("tool", **{**fields, **kw})
+
+
+def test_free_text_labels_are_redacted_in_spans_but_logged(tmp_path, ids, exporter):
+    with _trace(tmp_path, ids, exporter) as t:
+        t.record(
+            "gate",
+            component="gate",
+            outcome="refused because it deletes things",
+            reason_code=LOG_LINE,
+            latency_ms=1.0,
+            args={},
+            ok=True,
+            result_summary="x",
+        )
+        _tool(t, tool="get pods")
+        t.record(
+            "sie",
+            component="sie.x",
+            operation="summarize this log",
+            model="m",
+            latency_ms=1.0,
+            args={},
+            ok=False,
+            error_type="bad error!",
+            result_summary="x",
+        )
+    spans = exporter.get_finished_spans()
+    gate = _by_name(spans, "gate")
+    assert gate.attributes["verdict.gate.decision"] == "_redacted"
+    assert gate.attributes["verdict.gate.reason_code"] == "_redacted"
+    assert gate.attributes["verdict.redacted_fields"] == ("outcome", "reason_code")
+    tool = _by_name(spans, "execute_tool _redacted")
+    assert tool.attributes["gen_ai.tool.name"] == "_redacted"
+    sie = _by_name(spans, "_redacted m")
+    assert sie.attributes["error.type"] == "_redacted"
+    for span in spans:
+        assert LOG_LINE not in _all_text(span) and "summarize this" not in _all_text(span)
+    # The run log, the source of truth, keeps every line as given.
+    lines = _lines(tmp_path / "runlog.jsonl")
+    assert [x["component"] for x in lines] == ["gate", "mcp_read", "sie.x"]
+    assert lines[1]["tool"] == "get pods"
+
+
+@pytest.mark.parametrize(
+    "kind, fields",
+    [
+        ("nonsense", {}),
+        ("chat", {}),  # chat needs a model
+        ("sie", {"model": "m"}),  # sie needs an operation
+        ("tool", {}),  # tool needs a tool name
+        ("verify", {}),  # verify needs an outcome
+    ],
+)
+def test_programming_errors_raise_and_write_nothing(tmp_path, ids, exporter, kind, fields):
+    with _trace(tmp_path, ids, exporter) as t:
+        with pytest.raises(TracingValueError):
+            t.record(
+                kind, component="x", latency_ms=1.0, args={}, ok=True, result_summary="x", **fields
+            )
+    assert not (tmp_path / "runlog.jsonl").exists()
+
+
+def test_record_after_close_still_writes_the_runlog(tmp_path, ids, exporter):
+    with _trace(tmp_path, ids, exporter) as t:
+        pass
+    line = _tool(t)
+    assert _lines(tmp_path / "runlog.jsonl") == [line]
+    assert "span_id" not in line["extra"]
+    assert [s.name for s in exporter.get_finished_spans()] == ["invoke_agent verdict"]
+
+
+def test_resource_ignores_otel_env(tmp_path, ids, exporter, monkeypatch):
+    monkeypatch.setenv("OTEL_RESOURCE_ATTRIBUTES", f"leak={SECRET}")
+    monkeypatch.setenv("OTEL_SERVICE_NAME", "something-else")
+    with _trace(tmp_path, ids, exporter):
+        pass
+    (root,) = exporter.get_finished_spans()
+    assert dict(root.resource.attributes) == {"service.name": "verdict-agent"}
+
+
+def test_exporter_setup_failure_turns_tracing_off(tmp_path, ids, monkeypatch):
+    def broken(**kwargs):
+        raise OSError("bad certificate path")
+
+    monkeypatch.setattr(
+        "opentelemetry.exporter.otlp.proto.http.trace_exporter.OTLPSpanExporter", broken
+    )
+    with incident_trace(
+        runlog_path=tmp_path / "runlog.jsonl",
+        run_id=ids["run_id"],
+        incident_id=ids["incident_id"],
+        tier="0",
+        endpoint="http://127.0.0.1:4318",
+    ) as t:
+        _tool(t)
+    assert t.enabled is False
+    assert len(_lines(tmp_path / "runlog.jsonl")) == 1
+
+
+class _ShutdownSpy(InMemorySpanExporter):
+    def __init__(self) -> None:
+        super().__init__()
+        self.was_shut_down = False
+
+    def shutdown(self) -> None:
+        self.was_shut_down = True
+        super().shutdown()
+
+
+def test_setup_failure_still_shuts_the_provider_down(tmp_path, ids, monkeypatch):
+    def boom(*a, **kw):
+        raise RuntimeError("setup failed")
+
+    monkeypatch.setattr("verdict_common.tracing.links_from_trace_pointers", boom)
+    spy = _ShutdownSpy()
+    with pytest.raises(RuntimeError, match="setup failed"):
+        with _trace(tmp_path, ids, spy):
+            pytest.fail("block must not run")
+    assert spy.was_shut_down
+
+
+def test_dead_collector_costs_at_most_the_export_timeout(tmp_path, ids):
+    # A listening socket that never answers: the worst case (refused connections fail
+    # faster). The default export timeout bounds how long the block's exit can take.
+    with socket.socket() as server:
+        server.bind(("127.0.0.1", 0))
+        server.listen(16)
+        port = server.getsockname()[1]
+        began = time.monotonic()
+        with incident_trace(
+            runlog_path=tmp_path / "runlog.jsonl",
+            run_id=ids["run_id"],
+            incident_id=ids["incident_id"],
+            tier="0",
+            endpoint=f"http://127.0.0.1:{port}",
+        ) as t:
+            for _ in range(3):
+                _tool(t)
+        elapsed = time.monotonic() - began
+    assert elapsed < DEFAULT_EXPORT_TIMEOUT_S + 1.5, elapsed
+    assert len(_lines(tmp_path / "runlog.jsonl")) == 3
+
+
+def test_link_lookups_stop_at_the_time_budget():
+    calls = []
+
+    def slow(trace_id: str) -> str:
+        calls.append(trace_id)
+        time.sleep(0.2)
+        return APP_ROOT_SPAN
+
+    pointers = [_pointer(f"{i + 1:032x}") for i in range(8)]
+    began = time.monotonic()
+    links = links_from_trace_pointers(pointers, span_resolver=slow, budget_s=0.5)
+    assert time.monotonic() - began < 1.0
+    assert len(calls) == 3 and len(links) == 3  # calls start at 0, 0.2, 0.4 s

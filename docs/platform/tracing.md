@@ -56,10 +56,18 @@ Every child also has `verdict.run_id`, `verdict.evidence_id`, `verdict.args_dige
 The run-log line gets `extra.trace_id` / `extra.span_id`.
 
 **What never goes into a span:** arguments (only their digest), `result_summary`,
-prompts, log text, exception messages. Labels (`outcome`, `reason_code`, `operation`,
-tool and model names) must be short machine words; anything else is refused with
-`TracingValueError`. `verdict_common/tests/test_tracing.py` plants a prompt, a log line
-and a fake key and greps every exported span for them.
+prompts, log text, exception messages, `OTEL_RESOURCE_ATTRIBUTES`. Labels (`outcome`,
+`reason_code`, `operation`, tool and model names) must be short machine words; anything
+else is written to the run log as given but shows as `_redacted` in the span (listed in
+`verdict.redacted_fields`). `verdict_common/tests/test_tracing.py` plants a prompt, a log
+line and a fake key and greps every exported span for them.
+
+**Failure behaviour:** tracing never costs a run-log line. Only programming errors raise
+`TracingValueError` (unknown kind, a chat/sie step without a model, sie without an
+operation, tool without a tool name, gate/approval/apply/verify without an outcome),
+before anything is written; an invalid line raises from `append_runlog` as before, with
+no span. A dead collector costs at most ~2 s when the block exits; link lookups stop
+after 3 s in total. Not thread-safe: one trace per incident, recorded from one thread.
 
 **Links:** the root links to each `incident.json` `trace_pointers[].trace_id`. Jaeger's UI
 won't render a trace whose link has no span id, and pointers don't carry one, so the

@@ -115,7 +115,7 @@ kind: Service
 metadata:
   name: otel-collector-host
   labels:
-    app: otel-collector
+    app: otel-collector-host  # not app: otel-collector, so the ServiceMonitor never selects it
 spec:
   type: NodePort
   selector:
