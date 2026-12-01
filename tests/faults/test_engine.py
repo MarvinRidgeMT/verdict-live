@@ -1,0 +1,157 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from faults import records
+from faults.engine import InjectionError, clear, inject
+from faults.model import Target
+from tests.faults.conftest import git_log
+from tests.faults.helpers import catalog_with, variant
+
+CART = Target("Deployment", "boutique", "cartservice", "server")
+
+
+def _limit(platform, target=CART) -> str:
+    c = platform.kube.get(target)["spec"]["template"]["spec"]["containers"][0]
+    return c["resources"]["limits"]["memory"]
+
+
+def test_commit_inject_then_clear_round_trip(platform, runs_dir):
+    v = variant()
+    baseline = platform.kube.get(CART)
+    rec = inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
+
+    assert rec.state == "active"
+    assert _limit(platform) == "48Mi"
+    log = git_log(platform.repo, rec.branch)
+    assert len(log) == 2 and log[0]["sha"] == rec.fault_commits()[0]
+    assert platform.runlogs[-1]["tool"] == "inject"
+
+    clear(rec.run_id, platform=platform, runs_dir=runs_dir)
+    restored = platform.kube.get(CART)
+    assert _limit(platform) == "128Mi"
+    assert restored["spec"] == baseline["spec"]
+    assert records.load(rec.run_id, runs_dir).state == "cleared"
+    assert not Path(rec.worktree).exists()
+    assert platform.git.run("rev-parse", f"refs/verdict-runs/{rec.run_id}") == rec.fault_commits()[0]
+
+
+def test_drift_inject_patches_live_object_without_commit(platform, runs_dir):
+    v = variant(method="drift")
+    rec = inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
+    assert _limit(platform) == "48Mi"
+    assert rec.commits == ()
+    assert platform.syncs == []                            # Git HEAD now differs from live
+    assert [c[0] for c in platform.kube.calls] == ["patch"]
+    clear(rec.run_id, platform=platform, runs_dir=runs_dir)
+    assert _limit(platform) == "128Mi"
+
+
+def test_oom_lowers_request_with_limit(platform, runs_dir):
+    v = variant(params={"memory_limit": "40Mi"}, method="drift")
+    inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
+    res = platform.kube.get(CART)["spec"]["template"]["spec"]["containers"][0]["resources"]
+    assert res["limits"]["memory"] == "40Mi" and res["requests"]["memory"] == "40Mi"
+
+
+@pytest.mark.parametrize("mode,first_role", [("before", "decoy"), ("after", "fault")])
+def test_decoy_commit_order(platform, runs_dir, mode, first_role):
+    v = variant(decoy_commit=mode)
+    rec = inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
+    roles = [c["role"] for c in rec.commits]
+    assert roles[0] == first_role and sorted(roles) == ["decoy", "fault"]
+    decoy = next(c for c in rec.commits if c["role"] == "decoy")
+    assert "cartservice" not in decoy["message"]
+
+
+def test_onset_delay_is_randomized_within_range(repo, runs_dir):
+    from tests.faults.conftest import FakePlatform
+
+    delays = set()
+    for seed in range(6):
+        fp = FakePlatform(repo, seed=seed)
+        fp.lock_depth = 1
+        fp.sync(repo)
+        fp.lock_depth = 0
+        v = variant(method="drift", onset_delay_s=[0, 60])
+        rec = inject(v.id, platform=fp, catalog=catalog_with(v), runs_dir=runs_dir / str(seed))
+        assert 0 <= rec.onset_delay_s <= 60 and rec.onset_delay_s in fp.sleeps
+        delays.add(rec.onset_delay_s)
+    assert len(delays) > 1
+
+
+def test_inject_refuses_when_unhealthy_or_busy(platform, runs_dir):
+    v = variant(method="drift")
+    cat = catalog_with(v)
+    platform.healthy = False
+    with pytest.raises(InjectionError, match="not healthy"):
+        inject(v.id, platform=platform, catalog=cat, runs_dir=runs_dir)
+    platform.healthy = True
+    inject(v.id, platform=platform, catalog=cat, runs_dir=runs_dir)
+    with pytest.raises(InjectionError, match="still active"):
+        inject(v.id, platform=platform, catalog=cat, runs_dir=runs_dir)
+
+
+def test_inject_refuses_dirty_tree(platform, runs_dir):
+    v = variant(method="drift")
+    f = next((platform.repo / "platform" / "manifests" / "boutique").glob("*.yaml"))
+    f.write_text(f.read_text() + "# local edit\n")
+    with pytest.raises(InjectionError, match="uncommitted"):
+        inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
+
+
+def test_clear_after_partial_inject_restores_snapshot(platform, runs_dir, monkeypatch):
+    v = variant(method="drift", decoy_commit="after")
+    import faults.engine as engine
+
+    def boom(*a, **k):
+        raise RuntimeError("network blip")
+
+    monkeypatch.setattr(engine, "_decoy", boom)
+    with pytest.raises(RuntimeError):
+        inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
+    rec = records.active(runs_dir)[0]
+    assert rec.state == "dirty" and _limit(platform) == "48Mi"
+    clear(rec.run_id, platform=platform, runs_dir=runs_dir)
+    assert _limit(platform) == "128Mi"
+
+
+def test_clear_reports_unhealthy_cluster(platform, runs_dir):
+    v = variant(method="drift")
+    rec = inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
+    platform.healthy = False
+    with pytest.raises(InjectionError, match="not healthy"):
+        clear(rec.run_id, platform=platform, runs_dir=runs_dir, health_timeout_s=0)
+    assert records.load(rec.run_id, runs_dir).state == "dirty"
+
+
+def test_cli_inject_prints_only_run_id(platform, runs_dir, monkeypatch, capsys):
+    import faults.__main__ as cli
+    import faults.engine as engine
+
+    v = variant(method="drift")
+    real = engine.inject
+    monkeypatch.setattr(cli, "inject", lambda vid, rid: real(
+        v.id, rid, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir))
+    assert cli.main(["inject", v.id]) == 0
+    out = capsys.readouterr().out.strip()
+    assert out.startswith("run-") and len(out.split()) == 1 and v.id not in out
+
+
+def test_sync_called_with_lock_held_env(monkeypatch, tmp_path):
+    import subprocess
+
+    from faults.platform import LOCK_HELD_ENV, DefaultPlatform
+
+    seen = {}
+
+    def fake_run(cmd, env, **kw):
+        seen["cmd"], seen["env"] = cmd, env
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    assert DefaultPlatform(repo=tmp_path, kube=None).sync(tmp_path / "wt")
+    assert seen["cmd"][-1] == "sync" and seen["env"][LOCK_HELD_ENV] == "1"
+    assert seen["env"]["VERDICT_SYNC_WAIT"] == "0"

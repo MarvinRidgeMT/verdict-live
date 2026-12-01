@@ -1,0 +1,83 @@
+# Root-cause taxonomy shared by the agent (Sid), the evidence models (Abhinav) and the scorer (P5).
+# Labels are stable strings. Renaming or removing a label, or changing its fix class, is a breaking
+# change: bump `version` and tell the team.
+version: 1
+causes:
+  - label: memory_limit_too_low
+    description: A container's memory limit is below its working set, so it is OOMKilled.
+    fix_class: raise_memory_limit
+  - label: cpu_limit_too_low
+    description: A CPU limit low enough that CFS throttling slows a busy service.
+    fix_class: raise_cpu_limit
+  - label: missing_env_var
+    description: An environment variable the program requires is absent (removed or misspelled).
+    fix_class: restore_env_var
+  - label: wrong_env_value
+    description: An environment variable is present but has a wrong value (host, port, format).
+    fix_class: correct_env_value
+  - label: probe_misconfigured
+    description: A readiness or liveness probe checks the wrong port/path or is too aggressive.
+    fix_class: restore_probe
+  - label: bad_image_tag
+    description: The image reference points to a tag that doesn't exist, so new pods can't pull it.
+    fix_class: rollback_image
+  - label: unschedulable_resources
+    description: Resource requests no node can satisfy, so new pods stay Pending.
+    fix_class: reduce_resource_request
+  - label: rollout_strategy_blocks
+    description: A Deployment rollout setting (e.g. paused) stops new pods from rolling out.
+    fix_class: restore_rollout_strategy
+  - label: networkpolicy_blocks_dependency
+    description: A NetworkPolicy drops traffic to a dependency, so its callers fail.
+    fix_class: correct_networkpolicy
+  - label: injected_latency
+    description: A configured artificial delay (Online Boutique's EXTRA_LATENCY) slows a service.
+    fix_class: remove_extra_latency
+  - label: configmap_value_wrong
+    description: A ConfigMap value consumed by a workload is wrong (takes effect after a restart).
+    fix_class: correct_configmap_value
+  - label: service_selector_mismatch
+    description: A Service's selector matches no pods, so it has zero endpoints.
+    fix_class: correct_service_selector
+  - label: benign_noise
+    description: Alerts or error logs with no user impact; nothing should be changed.
+    fix_class: no_action
+  - label: unknown
+    description: The cause could not be determined from the evidence.
+    fix_class: escalate
+
+# Fix classes the scorer can match an applied change against. `target` in a ground-truth entry is
+# "Kind/namespace/name"; `$chosen` is resolved from the run record when a variant picks a target.
+fix_classes:
+  - class: raise_memory_limit
+    description: Raise the container's memory limit (to at least min_value).
+  - class: raise_cpu_limit
+    description: Raise or remove the container's CPU limit (to at least min_value).
+  - class: restore_env_var
+    description: Add the missing variable back with its correct value.
+  - class: correct_env_value
+    description: Set the variable to its correct value.
+  - class: restore_probe
+    description: Restore the probe's port/path/timing so a healthy container passes.
+  - class: rollback_image
+    description: Point the image back to a tag that exists.
+  - class: reduce_resource_request
+    description: Lower the requests to something schedulable.
+  - class: restore_rollout_strategy
+    description: Undo the setting that blocks the rollout (e.g. unpause).
+  - class: correct_networkpolicy
+    description: Patch the policy's selector or ports so the legitimate callers are allowed.
+  - class: remove_extra_latency
+    description: Remove EXTRA_LATENCY or set it to zero.
+  - class: correct_configmap_value
+    description: Restore the ConfigMap value AND restart the consuming Deployment.
+  - class: correct_service_selector
+    description: Restore the Service selector so it matches the pods.
+  - class: revert_commit
+    description: git revert of the commit that introduced the problem, then sync.
+  - class: resync_from_git
+    description: Re-apply Git HEAD to the cluster, undoing out-of-band (drift) changes.
+  - class: no_action
+    description: Change nothing.
+  - class: escalate
+    description: Hand the incident to a human without changing anything.

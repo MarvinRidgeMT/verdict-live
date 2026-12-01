@@ -1,0 +1,100 @@
+"""CLI: python -m faults {list,validate,inject,clear,status,heldout-hash,reveal-heldout}."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from faults import heldout, records
+from faults.catalog import load_catalog
+from faults.engine import clear, inject
+from faults.validate import validate
+
+
+def _cmd_list(args: argparse.Namespace) -> int:
+    cat = load_catalog()
+    rows = cat.select(args.split, args.family)
+    print(f"{'id':28} {'family':16} {'split':8} {'method':7} {'difficulty':10} targets")
+    for v in rows:
+        targets = ", ".join(t.ref.split("/", 1)[1] for c in v.components for t in c.targets)
+        print(f"{v.id:28} {v.family:16} {v.split:8} {v.method:7} {v.difficulty:10} {targets}")
+    print(f"{len(rows)} variants")
+    return 0
+
+
+def _cmd_validate(args: argparse.Namespace) -> int:
+    problems = validate(manifests=Path(args.manifests) if args.manifests else None)
+    for prob in problems:
+        print(f"FAIL {prob}")
+    if problems:
+        return 1
+    cat = load_catalog()
+    print(f"OK: {len(cat.variants)} variants, {len(cat.ground_truth)} ground truths "
+          f"(held-out files present: {cat.heldout_present})")
+    return 0
+
+
+def _cmd_inject(args: argparse.Namespace) -> int:
+    rec = inject(args.variant_id, args.run_id)
+    print(rec.run_id)          # only the opaque run id; never the variant
+    return 0
+
+
+def _cmd_clear(args: argparse.Namespace) -> int:
+    clear(args.run_id)
+    return 0
+
+
+def _cmd_status(_: argparse.Namespace) -> int:
+    runs = records.active()
+    if not runs:
+        print("no active injection")
+    for r in runs:
+        print(f"{r.run_id}  state={r.state}  variant={r.variant_id}  since={r.created_at}")
+    return 0
+
+
+def _cmd_hash(_: argparse.Namespace) -> int:
+    print(heldout.write_hash_file())
+    return 0
+
+
+def _cmd_reveal(args: argparse.Namespace) -> int:
+    try:
+        copied = heldout.reveal(Path(args.source) if args.source else None)
+    except heldout.HeldoutError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 3
+    print(f"revealed {len(copied)} files; all hashes match")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m faults")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("list")
+    p.add_argument("--split", choices=["train", "heldout"])
+    p.add_argument("--family")
+    p.set_defaults(fn=_cmd_list)
+    p = sub.add_parser("validate")
+    p.add_argument("--manifests", help="also plan every variant against this manifests dir")
+    p.set_defaults(fn=_cmd_validate)
+    p = sub.add_parser("inject")
+    p.add_argument("variant_id")
+    p.add_argument("--run-id")
+    p.set_defaults(fn=_cmd_inject)
+    p = sub.add_parser("clear")
+    p.add_argument("run_id")
+    p.set_defaults(fn=_cmd_clear)
+    sub.add_parser("status").set_defaults(fn=_cmd_status)
+    sub.add_parser("heldout-hash").set_defaults(fn=_cmd_hash)
+    p = sub.add_parser("reveal-heldout")
+    p.add_argument("--source", help="directory holding the held-out files (default faults/heldout)")
+    p.set_defaults(fn=_cmd_reveal)
+    args = ap.parse_args(argv)
+    return args.fn(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

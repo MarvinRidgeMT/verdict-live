@@ -1,0 +1,105 @@
+"""Held-out pre-registration: hash the private files now, reveal and verify them on Dec 6.
+
+heldout.sha256 holds one line per file ("<sha256>  <path relative to faults/heldout>") and a last
+line "<sha256>  ALL", which is the hash of every file's bytes concatenated in sorted path order.
+File names are opaque (hx-xxxxxx.yaml), so the committed hash file reveals nothing.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+import shutil
+from pathlib import Path
+
+from faults import paths
+
+ALL = "ALL"
+OPAQUE_ID = re.compile(r"^hx-[0-9a-f]{6}$")
+
+
+class HeldoutError(RuntimeError):
+    pass
+
+
+def _files(root: Path) -> list[Path]:
+    return sorted(p for p in root.rglob("*.yaml") if p.is_file())
+
+
+def compute(root: Path) -> dict[str, str]:
+    files = _files(root)
+    if not files:
+        raise HeldoutError(f"no held-out files under {root}")
+    hashes: dict[str, str] = {}
+    total = hashlib.sha256()
+    for path in files:
+        data = path.read_bytes()
+        hashes[path.relative_to(root).as_posix()] = hashlib.sha256(data).hexdigest()
+        total.update(data)
+    hashes[ALL] = total.hexdigest()
+    return hashes
+
+
+def write_hash_file(root: Path | None = None, out: Path | None = None) -> str:
+    root = root or paths.HELDOUT_DIR
+    out = out or paths.HELDOUT_HASH_FILE
+    hashes = compute(root)
+    for rel in hashes:
+        if rel != ALL and not OPAQUE_ID.match(Path(rel).stem):
+            raise HeldoutError(f"held-out file name {rel!r} is not opaque (want hx-xxxxxx)")
+    lines = [f"{h}  {rel}" for rel, h in hashes.items() if rel != ALL]
+    lines.append(f"{hashes[ALL]}  {ALL}")
+    out.write_text("\n".join(lines) + "\n")
+    return hashes[ALL]
+
+
+def read_hash_file(path: Path | None = None) -> dict[str, str]:
+    path = path or paths.HELDOUT_HASH_FILE
+    out = {}
+    for line in path.read_text().splitlines():
+        if line.strip():
+            digest, rel = line.split(None, 1)
+            out[rel.strip()] = digest
+    return out
+
+
+def verify(root: Path, hash_file: Path | None = None) -> None:
+    expected = read_hash_file(hash_file)
+    actual = compute(root)
+    problems = []
+    for rel in sorted(set(expected) | set(actual)):
+        if expected.get(rel) != actual.get(rel):
+            problems.append(f"{rel}: expected {expected.get(rel, 'missing')}, "
+                            f"got {actual.get(rel, 'missing')}")
+    if problems:
+        raise HeldoutError("HELD-OUT HASH MISMATCH - the suite changed after pre-registration:\n  "
+                           + "\n  ".join(problems))
+
+
+def reveal(source: Path | None = None, hash_file: Path | None = None,
+           spec_dest: Path | None = None, gt_dest: Path | None = None) -> list[str]:
+    """Verify, copy specs to suite/heldout/ and ground truth to ground_truth/, verify again."""
+    source = source or paths.HELDOUT_DIR
+    spec_dest = spec_dest or paths.REVEALED_HELDOUT_DIR
+    gt_dest = gt_dest or paths.GROUND_TRUTH_DIR
+    verify(source, hash_file)
+    spec_dest.mkdir(parents=True, exist_ok=True)
+    copied = []
+    for path in _files(source):
+        rel = path.relative_to(source)
+        dest = (gt_dest if rel.parts[0] == "ground_truth" else spec_dest) / rel.name
+        if dest.exists() and dest.read_bytes() != path.read_bytes():
+            raise HeldoutError(f"{dest} already exists with different content")
+        shutil.copyfile(path, dest)
+        if hashlib.sha256(dest.read_bytes()).digest() != hashlib.sha256(path.read_bytes()).digest():
+            raise HeldoutError(f"copy of {rel} does not match its source")
+        copied.append(str(dest))
+    return copied
+
+
+def listed_spec_count(hash_file: Path | None = None) -> int:
+    """Number of held-out specs (not ground truth) listed in the committed hash file."""
+    path = hash_file or paths.HELDOUT_HASH_FILE
+    if not path.exists():
+        return 0
+    return sum(1 for rel in read_hash_file(path) if rel != ALL and "/" not in rel)
