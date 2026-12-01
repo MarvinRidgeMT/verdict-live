@@ -12,6 +12,8 @@ dependencies = [
     "kubernetes",
     "mcp",
     "numpy",
+    "opentelemetry-exporter-otlp-proto-http==1.45.2",
+    "opentelemetry-sdk==1.45.2",
     "pydantic>=2",
     "pyyaml",      # runtime: faults/causes.yaml and manifests
     "requests",
