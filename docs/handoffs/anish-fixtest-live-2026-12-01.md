@@ -20,11 +20,15 @@ Scope set by Anish on 2026-12-01: P1 is merged but P3 (#11) isn't, so build only
   2. A writer owns a field in `metadata.managedFields` that Git doesn't set. Owners with `subresource: status` are ignored, but `scale` is not, so `kubectl scale` counts as drift.
 
   The API server's defaults have no owner, so they never trip check 2. ConfigMap `data`/`binaryData` are also compared exactly.
+
+  A writer that owns an atomic map or list (recorded as one leaf, e.g. `nodeSelector`, `tolerations`, `spec.selector`) owns it whole, so its live value must equal Git's exactly. That was added after review: without it, an extra key inside a `nodeSelector` that Git also sets passed both checks.
 - **Ignored bookkeeping fields:**
   - `verdict/commit`, `deployment.kubernetes.io/revision` and `last-applied-configuration` on the object.
   - `verdict/config-hash` and `kubectl.kubernetes.io/restartedAt` on the pod template.
 
   Why: sync and rollouts write them, and they don't change what the pods run.
+
+  A bare `kubectl rollout restart` is deliberately not drift. The reviewer flagged it, but a restart doesn't change what the pods run, so a copy built from Git still tests the right thing. When P2 pairs a restart with ConfigMap drift, the ConfigMap is caught. If `kubectl-rollout` owned anything else, check 2 would flag it.
 - **Same-value patches are not drift.** Why: after a patch-and-undo, `kubectl-patch` keeps owning fields whose values equal Git again. That's the real state of `cartservice` and `frontend` today.
 - **Fails closed.** Each of these is a refusal:
   - missing or empty `managedFields`, an unknown `fieldsType`, or an unknown fieldsV1 key
@@ -55,14 +59,23 @@ Branch `anish/fixtest-live` from `origin/main` (47bec95). Files:
 
 ## Verification
 
-- `uv run pytest verify/shadow -q`: see the PR for the final count. `make lint` clean.
-- Live read-only on 2026-12-01: all 12 boutique Deployments and 3 Git-managed ConfigMaps report no drift against the Git version named by their `verdict/commit` stamp. That includes `cartservice` and `frontend`, which have same-value `kubectl-patch` ownership.
+- `uv run pytest verify/shadow -q`: 203 passed, 1 skipped (live). Full suite `uv run pytest -q`: 528 passed, 7 skipped (live). `make lint`, `make guards` and `make secrets` are clean.
+- Review round 1, Claude subagent (read-only, reproduced findings against the fixtures):
+  - Fixed: extra keys inside atomic maps or list elements went undetected.
+  - Fixed: `sizeLimit` is now compared by value.
+  - Recorded: the check is a snapshot (point 0 below).
+  - Kept, with reasons above: a rollout restart is not drift.
+  - Noted only: an old-style `status` owner on the main resource would be a false positive. That fails closed, and it isn't seen today.
+- Codex review: started, but the account hit its usage limit partway through (resets 2026-12-01 17:49), so there was no verdict. Re-run `/codex-review:code` on this branch.
+- Live read-only on 2026-12-01, re-run after the review fixes: all 12 boutique Deployments and 3 Git-managed ConfigMaps report no drift against the Git version named by their `verdict/commit` stamp. That includes `cartservice` and `frontend`, which have same-value `kubectl-patch` ownership.
 - Against main's HEAD, live `cartservice` was reported as drifted on `readinessProbe.grpc.port`. That was correct: it had been synced from the unpublished commit.
 - UNVERIFIED:
   - detecting an actual `kubectl patch` injected live. Unit tests build the ownership records by hand to look like what the API server writes; no fault was injected, because the cluster is shared and production must not be changed by tests.
   - P3's reader account. `kubectl_fetch(kubeconfig=...)` should work with get-only rights, but it hasn't been tried.
 
 ## Open questions / known gaps
+
+0. The check is a snapshot taken during `prepare_fixtest`. `run.py` must call `check_drift` again right before it applies the copy, to narrow the window between check and test.
 
 1. Objects created outside Git, such as a NetworkPolicy created as drift, are not checked. The decision covered the target and its ConfigMaps only. Scope already refuses NetworkPolicy fixes, but a created NetworkPolicy plus a Deployment fix would still be tested on a copy.
 2. When P3 lands, swap `kubectl_fetch()` for P3's reader. Its `get_object` doesn't pass `--show-managed-fields`, so call `Kube(...).get_json([..., "--show-managed-fields"])` and map not-found to `None`.

@@ -11,7 +11,14 @@ An object has drifted if either check finds something:
    fields.
 2. Ownership: every field any writer owns in `metadata.managedFields` is a field Git sets.
    Catches added fields, which check 1 can't see because the API server adds defaults
-   nobody owns. Status writers and a few bookkeeping annotations are ignored.
+   nobody owns. A writer that owns an atomic map or list (`nodeSelector`, `tolerations`)
+   owns it whole, so that value must equal Git's exactly, extra keys included. Status
+   writers and a few bookkeeping annotations are ignored, including a rollout restart's
+   `restartedAt`: a restart alone doesn't change what the pods run, so the copy still tests
+   the right thing (a restart paired with ConfigMap drift is caught on the ConfigMap).
+
+The check is a snapshot: the live runner should run it again right before it applies
+the copy.
 
 `kubectl diff` isn't used: it misses fields added outside Git, and it needs patch rights.
 Anything unreadable counts as drift, so the check fails closed.
@@ -109,6 +116,8 @@ def _allowed(path: Path_) -> bool:
 
 
 def _is_quantity(path: Path_) -> bool:
+    if path and path[-1] == "sizeLimit":
+        return True
     return len(path) >= 3 and path[-3] == "resources" and path[-2] in ("limits", "requests")
 
 
@@ -131,21 +140,22 @@ def _index(items: list[Any], keys: tuple[str, ...]) -> dict[str, Any] | None:
     return out
 
 
-def _value_diffs(head: Any, live: Any, path: Path_) -> list[Path_]:
+def _value_diffs(head: Any, live: Any, path: Path_, strict: bool = False) -> list[Path_]:
+    """Fields Git sets that differ live. `strict` also reports extra live keys in maps."""
     if _allowed(path):
         return []
     if isinstance(head, dict):
         if not isinstance(live, dict):
             return [path]
         diffs: list[Path_] = []
-        if path in EXACT_MAPS:
+        if strict or path in EXACT_MAPS:
             diffs += [(*path, key) for key in live if key not in head]
         for key, value in head.items():
             if key not in live:
                 if value not in _EMPTY and not _allowed((*path, key)):
                     diffs.append((*path, key))
                 continue
-            diffs += _value_diffs(value, live[key], (*path, key))
+            diffs += _value_diffs(value, live[key], (*path, key), strict)
         return diffs
     if isinstance(head, list):
         if not isinstance(live, list):
@@ -155,7 +165,7 @@ def _value_diffs(head: Any, live: Any, path: Path_) -> list[Path_]:
             if len(head) != len(live):
                 return [path]
             pairs = enumerate(zip(head, live, strict=True))
-            return [d for i, (h, v) in pairs for d in _value_diffs(h, v, (*path, f"[{i}]"))]
+            return [d for i, (h, v) in pairs for d in _value_diffs(h, v, (*path, f"[{i}]"), strict)]
         head_ix, live_ix = _index(head, keys), _index(live, keys)
         if head_ix is None or live_ix is None:
             return [path]
@@ -164,7 +174,7 @@ def _value_diffs(head: Any, live: Any, path: Path_) -> list[Path_]:
             if label not in live_ix:
                 diffs.append((*path, label))
             else:
-                diffs += _value_diffs(item, live_ix[label], (*path, label))
+                diffs += _value_diffs(item, live_ix[label], (*path, label), strict)
         return diffs
     return [] if _same_scalar(head, live, path) else [path]
 
@@ -183,7 +193,13 @@ def _match_item(head: Any, keyobj: dict[str, Any]) -> Any:
     return None
 
 
-def _owned_extras(fields: Any, head: Any, path: Path_) -> list[Path_]:
+def _is_leaf(sub: Any) -> bool:
+    return isinstance(sub, dict) and not any(k != "." for k in sub)
+
+
+def _owned_extras(fields: Any, head: Any, live: Any, path: Path_) -> list[Path_]:
+    """Owned fields Git doesn't set. An owned leaf that holds a map or list is atomic (one
+    owner for the whole value), so it must equal Git's value exactly, extra keys included."""
     if not isinstance(fields, dict):
         return [path]
     extras: list[Path_] = []
@@ -200,11 +216,14 @@ def _owned_extras(fields: Any, head: Any, path: Path_) -> list[Path_]:
                 # annotations): look inside and report the leaves that aren't allowed.
                 inner = {k: v for k, v in sub.items() if k != "."} if isinstance(sub, dict) else {}
                 if inner and all(k.startswith("f:") for k in inner):
-                    extras += _owned_extras(inner, {}, child)
+                    extras += _owned_extras(inner, {}, _get(live, name), child)
                 else:
                     extras.append(child)
-            elif sub:
-                extras += _owned_extras(sub, head[name], child)
+            elif _is_leaf(sub):
+                if isinstance(head[name], dict | list):
+                    extras += _value_diffs(head[name], _get(live, name), child, strict=True)
+            else:
+                extras += _owned_extras(sub, head[name], _get(live, name), child)
         elif key.startswith("k:"):
             try:
                 keyobj = json.loads(key[2:])
@@ -216,8 +235,8 @@ def _owned_extras(fields: Any, head: Any, path: Path_) -> list[Path_]:
             child = (*path, _item_label(keyobj, keys))
             if item is None:
                 extras.append(child)
-            elif sub:
-                extras += _owned_extras(sub, item, child)
+            elif not _is_leaf(sub):  # a leaf item only claims the item exists
+                extras += _owned_extras(sub, item, _match_item(live, keyobj), child)
         elif key.startswith("v:"):
             try:
                 value = json.loads(key[2:])
@@ -231,6 +250,10 @@ def _owned_extras(fields: Any, head: Any, path: Path_) -> list[Path_]:
     return extras
 
 
+def _get(obj: Any, name: str) -> Any:
+    return obj.get(name) if isinstance(obj, dict) else None
+
+
 def _ownership_extras(head: dict[str, Any], live: dict[str, Any]) -> list[Path_]:
     managed = (live.get("metadata") or {}).get("managedFields")
     if not isinstance(managed, list) or not managed:
@@ -242,7 +265,7 @@ def _ownership_extras(head: dict[str, Any], live: dict[str, Any]) -> list[Path_]
             continue
         if entry.get("subresource") in IGNORED_SUBRESOURCES:
             continue
-        extras += _owned_extras(entry.get("fieldsV1") or {}, head, ())
+        extras += _owned_extras(entry.get("fieldsV1") or {}, head, live, ())
     return extras
 
 

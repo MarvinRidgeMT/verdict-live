@@ -117,6 +117,35 @@ def test_allowed_annotations_are_not_drift() -> None:
     assert drift_paths(_head()[CART], live) == []
 
 
+def test_rollout_restart_alone_is_not_drift() -> None:
+    # A restart doesn't change what the pods run, so the copy still tests the right thing.
+    live = _live()[CART]
+    live["spec"]["template"]["metadata"]["annotations"]["kubectl.kubernetes.io/restartedAt"] = "x"
+    _own(
+        live,
+        "kubectl-rollout",
+        {
+            "f:spec": {
+                "f:template": {
+                    "f:metadata": {"f:annotations": {"f:kubectl.kubernetes.io/restartedAt": {}}}
+                }
+            }
+        },
+    )
+    assert drift_paths(_head()[CART], live) == []
+
+
+def test_size_limit_compares_by_value() -> None:
+    head, live = _head()[CART], _live()[CART]
+    head["spec"]["template"]["spec"]["volumes"] = [
+        {"name": "tmp", "emptyDir": {"sizeLimit": "1024Mi"}}
+    ]
+    live["spec"]["template"]["spec"]["volumes"] = [
+        {"name": "tmp", "emptyDir": {"sizeLimit": "1Gi"}}
+    ]
+    assert drift_paths(head, live) == []
+
+
 # --- Deployment drift ----------------------------------------------------------------
 
 
@@ -210,6 +239,26 @@ def test_added_container_is_drift() -> None:
         },
     )
     assert drift_paths(_head()[CART], live) == ["spec.template.spec.containers[sidecar]"]
+
+
+def test_extra_key_in_an_atomic_map_is_drift() -> None:
+    # nodeSelector is atomic: one owner, recorded as a leaf. Git sets it, so ownership
+    # alone can't see an added key inside it.
+    head, live = _head()[CART], _live()[CART]
+    head["spec"]["template"]["spec"]["nodeSelector"] = {"disk": "ssd"}
+    live["spec"]["template"]["spec"]["nodeSelector"] = {"disk": "ssd", "extra": "1"}
+    _own(live, "kubectl-patch", {"f:spec": {"f:template": {"f:spec": {"f:nodeSelector": {}}}}})
+    assert drift_paths(head, live) == ["spec.template.spec.nodeSelector.extra"]
+
+
+def test_extra_key_in_an_atomic_list_element_is_drift() -> None:
+    head, live = _head()[CART], _live()[CART]
+    head["spec"]["template"]["spec"]["tolerations"] = [{"key": "a", "operator": "Exists"}]
+    live["spec"]["template"]["spec"]["tolerations"] = [
+        {"key": "a", "operator": "Exists", "effect": "NoSchedule"}
+    ]
+    _own(live, "kubectl-patch", {"f:spec": {"f:template": {"f:spec": {"f:tolerations": {}}}}})
+    assert drift_paths(head, live) == ["spec.template.spec.tolerations[0].effect"]
 
 
 def test_status_managers_are_ignored() -> None:
