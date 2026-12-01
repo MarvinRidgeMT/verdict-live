@@ -83,11 +83,23 @@ class SnapshotKube:
         return json.loads(last["body"])
 
     def _events(self, namespace: str | None) -> list[dict[str, Any]]:
+        """Each Event once, as its newest version at or before "now". The events files are watch
+        streams (ADDED, MODIFIED with a bumped count, DELETED on expiry); summing the records
+        would inflate every count, and a deleted Event is gone from the live API too."""
         sql = "SELECT * FROM events WHERE ts <= ?"
         params: tuple[Any, ...] = (self.snap.end.timestamp(),)
         if namespace is not None:
             sql += " AND namespace = ?"
             params = (*params, namespace)
+        latest: dict[Any, Any] = {}
+        for r in self.snap.query(sql + " ORDER BY ts", params):
+            key = r["uid"] or (
+                r["namespace"], r["object_kind"], r["object_name"], r["reason"], r["type"],
+                r["source"], r["message"],
+            )  # fmt: skip
+            latest.pop(key, None)  # re-insert so the order follows the newest version
+            latest[key] = r
+        current = [r for r in latest.values() if r["watch_type"] != "DELETED"]
         return [
             {
                 "type": r["type"],
@@ -103,7 +115,7 @@ class SnapshotKube:
                 "lastTimestamp": r["last_ts"] or _iso(r["ts"]),
                 "source": {"component": r["source"]},
             }
-            for r in self.snap.query(sql + " ORDER BY ts", params)
+            for r in current
         ]
 
     def pod_logs(

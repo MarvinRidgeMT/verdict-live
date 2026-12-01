@@ -34,7 +34,7 @@ from typing import Any
 
 from verdict_eval.itbench import normalize as nz
 
-INDEX_VERSION = "3"
+INDEX_VERSION = "4"  # bump on any change to what is indexed
 BATCH = 5000
 TSV_FILES = {
     "objects": "k8s_objects_raw.tsv",

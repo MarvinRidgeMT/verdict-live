@@ -95,12 +95,20 @@ OBJECTS = (
     + [(ROUND_2, _pod(CART_POD, "cart-7d4b9c", "CrashLoopBackOff", 4))]
     + [(ROUND_2, o) for o in _STABLE]
 )
-# (ts, type, reason, message, count, kind, name, first, last, source)
+# The events files are watch streams: one Event can appear as ADDED, MODIFIED (count bumped)
+# and DELETED (TTL expiry). Only its newest non-deleted version is real.
+# (ts, type, reason, message, count, kind, name, first, last, source, watch, uid)
 EVENTS = [
     ("2026-03-12 21:36:00.0", "Warning", "BackOff", "Back-off restarting", 3, "Pod", CART_POD,
-     "2026-03-12T21:33:00Z", "2026-03-12T21:36:00Z", "kubelet"),
+     "2026-03-12T21:33:00Z", "2026-03-12T21:36:00Z", "kubelet", "ADDED", "uid-backoff"),
+    ("2026-03-12 21:37:30.0", "Warning", "BackOff", "Back-off restarting", 5, "Pod", CART_POD,
+     "2026-03-12T21:33:00Z", "2026-03-12T21:37:30Z", "kubelet", "MODIFIED", "uid-backoff"),
     ("2026-03-12 21:10:00.0", "Normal", "Scheduled", "old event", 1, "Pod", FE_POD,
-     "2026-03-12T21:10:00Z", "2026-03-12T21:10:00Z", "scheduler"),
+     "2026-03-12T21:10:00Z", "2026-03-12T21:10:00Z", "scheduler", "ADDED", "uid-sched"),
+    ("2026-03-12 21:20:00.0", "Normal", "Killing", "stopping container", 1, "Pod", OLD_POD,
+     "2026-03-12T21:20:00Z", "2026-03-12T21:20:00Z", "kubelet", "ADDED", "uid-kill"),
+    ("2026-03-12 21:30:00.0", "Normal", "Killing", "stopping container", 1, "Pod", OLD_POD,
+     "2026-03-12T21:20:00Z", "2026-03-12T21:20:00Z", "kubelet", "DELETED", "uid-kill"),
 ]  # fmt: skip
 # (ts, severity, service, body, pod)
 LOGS = [
@@ -137,8 +145,8 @@ def _write_flat(d: Path) -> None:
         ["timestamp", "namespace", "event_type", "reason", "message", "event_time",
          "event_count", "event_kind", "object_kind", "object_name", "object_namespace",
          "source_component"],
-        [[ts, NS, "ADDED", reason, msg, last, str(n), typ, kind, name, NS, src]
-         for ts, typ, reason, msg, n, kind, name, _first, last, src in EVENTS],
+        [[ts, NS, watch, reason, msg, last, str(n), typ, kind, name, NS, src]
+         for ts, typ, reason, msg, n, kind, name, _first, last, src, watch, _uid in EVENTS],
     )  # fmt: skip
     _tsv(
         d / "otel_logs_raw.tsv",
@@ -184,20 +192,21 @@ def _otel_log(ts: str, body: str, resource: str = "{}", svc: str = "", sev: str 
             "{}", "{}", ""]  # fmt: skip
 
 
-def _event_body(i: int, e: tuple) -> dict:
-    ts, typ, reason, msg, n, kind, name, first, last, src = e
-    if i % 2 == 0:  # events.k8s.io/v1
+def _event_body(e: tuple) -> dict:
+    ts, typ, reason, msg, n, kind, name, first, last, src, watch, uid = e
+    meta = {"name": f"{name}.{uid}", "namespace": NS, "uid": uid}
+    if uid != "uid-sched":  # events.k8s.io/v1
         obj = {"apiVersion": "events.k8s.io/v1", "kind": "Event", "type": typ, "reason": reason,
                "note": msg, "regarding": {"kind": kind, "name": name, "namespace": NS},
                "deprecatedCount": n, "deprecatedFirstTimestamp": first,
                "deprecatedLastTimestamp": last, "deprecatedSource": {"component": src},
-               "metadata": {"name": f"{name}.{i}", "namespace": NS}}  # fmt: skip
+               "metadata": meta}  # fmt: skip
     else:  # core v1
         obj = {"apiVersion": "v1", "kind": "Event", "type": typ, "reason": reason, "message": msg,
                "involvedObject": {"kind": kind, "name": name, "namespace": NS}, "count": n,
                "firstTimestamp": first, "lastTimestamp": last, "source": {"component": src},
-               "metadata": {"name": f"{name}.{i}", "namespace": NS}}  # fmt: skip
-    return {"object": obj, "type": "ADDED"}
+               "metadata": meta}  # fmt: skip
+    return {"object": obj, "type": watch}
 
 
 def _write_otel(d: Path) -> None:
@@ -212,7 +221,7 @@ def _write_otel(d: Path) -> None:
     _tsv(
         d / "k8s_events_raw.tsv",
         OTEL_LOG_HEADER,
-        [_otel_log(e[0], json.dumps(_event_body(i, e))) for i, e in enumerate(EVENTS)],
+        [_otel_log(e[0], json.dumps(_event_body(e))) for e in EVENTS],
     )
     _tsv(
         d / "otel_logs_raw.tsv",

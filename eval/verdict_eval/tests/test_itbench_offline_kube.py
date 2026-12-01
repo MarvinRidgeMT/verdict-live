@@ -61,9 +61,15 @@ def test_events_shape_feeds_normalize_events(kube):
     backoff = [e for e in events if e["reason"] == "BackOff"]
     assert len(backoff) == 1
     assert backoff[0]["object"] == {"kind": "Pod", "name": CART_POD, "namespace": NS}
-    assert backoff[0]["count"] == 3
+    # The newest version (MODIFIED, count 5), not ADDED + MODIFIED summed to 8.
+    assert backoff[0]["count"] == 5
     assert backoff[0]["type"] == "Warning"
-    assert backoff[0]["ts"] == "2026-03-12T21:36:00.000Z"
+    assert backoff[0]["ts"] == "2026-03-12T21:37:30.000Z"
+
+
+def test_deleted_events_are_gone(kube):
+    events = k.normalize_events(kube.list_objects("Event", NS))
+    assert [e["reason"] for e in events] == ["Scheduled", "BackOff"]
 
 
 def test_pod_logs_tail_and_since(kube):

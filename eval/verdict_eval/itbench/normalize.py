@@ -24,7 +24,7 @@ Normalizer = Callable[[list[str]], Row | None]
 COLUMNS = {
     "objects": ("ts", "kind", "namespace", "name", "body"),
     "events": ("ts", "namespace", "type", "reason", "message", "count", "object_kind",
-               "object_name", "first_ts", "last_ts", "source"),
+               "object_name", "first_ts", "last_ts", "source", "watch_type", "uid"),
     "logs": ("ts", "service_name", "severity", "body", "namespace", "pod", "trace_id", "span_id"),
     "spans": ("ts", "trace_id", "span_id", "parent_span_id", "span_name", "span_kind",
               "service_name", "duration_ns", "status_code", "status_message", "pod"),
@@ -111,14 +111,17 @@ def events(header: list[str]) -> Normalizer:
             parse_ts(get(r, "timestamp")), get(r, "object_namespace") or get(r, "namespace"),
             get(r, "event_kind"), get(r, "reason"), get(r, "message"),
             _int(get(r, "event_count")), get(r, "object_kind"), get(r, "object_name"),
-            "", get(r, "event_time"), get(r, "source_component"),
+            "", get(r, "event_time"), get(r, "source_component"), get(r, "event_type"), "",
         )  # fmt: skip
 
     def otel(r: list[str]) -> Row | None:
         try:
-            ev = _unwrap(json.loads(get(r, "Body")))
+            body = json.loads(get(r, "Body"))
         except ValueError:
             return None
+        ev = _unwrap(body)
+        meta = ev.get("metadata") or {}
+        watch = body.get("type", "") if ev is not body else ""
         about = ev.get("regarding") or ev.get("involvedObject") or {}
         source = ev.get("deprecatedSource") or ev.get("source") or {}
         series = ev.get("series") or {}
@@ -135,6 +138,8 @@ def events(header: list[str]) -> Normalizer:
             series.get("lastObservedTime") or ev.get("deprecatedLastTimestamp")
             or ev.get("lastTimestamp") or ev.get("eventTime") or "",
             source.get("component") or ev.get("reportingController") or "",
+            watch,
+            meta.get("uid") or meta.get("name") or "",
         )  # fmt: skip
 
     return otel

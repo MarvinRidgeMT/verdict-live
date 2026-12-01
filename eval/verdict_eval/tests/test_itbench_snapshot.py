@@ -12,7 +12,7 @@ def snap(itbench_scenario, tmp_path):
 
 
 def test_indexes_every_table(snap):
-    for table, n in {"objects": 21, "events": 2, "logs": 9, "spans": 4, "alerts": 3}.items():
+    for table, n in {"objects": 21, "events": 5, "logs": 9, "spans": 4, "alerts": 3}.items():
         assert snap.query(f"SELECT count(*) AS n FROM {table}")[0]["n"] == n
     assert snap.query("SELECT count(*) AS n FROM metrics")[0]["n"] == 30
 
@@ -50,7 +50,11 @@ def test_objects_are_normalized(snap):
 
 
 def test_events_are_normalized(snap):
-    row = snap.query("SELECT * FROM events WHERE reason = 'BackOff'")[0]
+    row = snap.query("SELECT * FROM events WHERE reason = 'BackOff' ORDER BY ts")[0]
+    assert (row["watch_type"], row["uid"] or "flat") in (
+        ("ADDED", "uid-backoff"),
+        ("ADDED", "flat"),
+    )
     assert row["ts"] == datetime(2026, 3, 12, 21, 36, tzinfo=UTC).timestamp()
     assert (row["type"], row["message"], row["count"]) == ("Warning", "Back-off restarting", 3)
     assert (row["object_kind"], row["object_name"]) == ("Pod", CART_POD)
