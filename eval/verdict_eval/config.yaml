@@ -122,4 +122,4 @@ stats:
   bootstrap_resamples: 10000   # PREREG
   ci: 0.95                     # PREREG
   bootstrap_seed: 20261203     # PREREG
-  h1_noninferiority_margin: 0.10   # PREREG (CONFIRM): H1 holds if CI lower bound > -margin
+  h1_noninferiority_margin: 0.10   # PREREG (confirmed 2026-12-01): H1 holds if CI lower bound > -margin
