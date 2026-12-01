@@ -10,7 +10,7 @@ P1's echo receiver on the same port: the Alertmanager webhook URL doesn't change
 
 | Endpoint | What |
 |---|---|
-| `POST /alerts` | Alertmanager webhook v4. 422 if not a webhook, 413 over 200 alerts, 401 without the bearer token when `INCIDENT_WEBHOOK_TOKEN` is set |
+| `POST /alerts` | Alertmanager webhook v4. 422 if not a webhook (status must be `firing`/`resolved`, `startsAt`/`endsAt` RFC3339), 413 over 1 MiB or 200 alerts, 401 without the bearer token when `INCIDENT_WEBHOOK_TOKEN` is set |
 | `GET /healthz` | `{ok, settle_s, reader_kubeconfig, subscribers, incidents}` |
 | `GET /incidents` | recent incidents with status (`settling`, `building`, `built`, `invalid`, `failed`) and alerts |
 
@@ -18,9 +18,10 @@ P1's echo receiver on the same port: the Alertmanager webhook URL doesn't change
 incident, which is then frozen and built. Later alerts for that group within 10 min go to
 `runs/<id>/updates.jsonl`. Resolved notifications update `runs/<id>/alerts_status.json`; they
 never rebuild. Re-sent notifications of an alert instance already held (same fingerprint and
-`startsAt`) are ignored, even hours later; a re-fire with a new `startsAt` is an update. The swap point for
+`startsAt`) are ignored and not written to `raw/`, even hours later; a re-fire with a new `startsAt` is an update. The swap point for
 SIE grouping is `incident.grouping.set_strategy(obj)`, where `obj.assign(alert, registry, now)`
-returns an incident id (`incident.grouping.assign(alert)` calls it).
+returns an incident id (`incident.grouping.assign(alert)` calls it and refuses anything that
+isn't an opaque `inc-<12 hex>` id, since it becomes a folder name).
 
 **Files per incident** (`runs/<incident_id>/`): `incident.json` (validated), `raw/*.json`
 (webhook payloads), `build.json` (per-section errors, counts, latency), `runlog.jsonl`
@@ -36,13 +37,20 @@ pointers: up to 20 error traces and the 5 slowest per affected service and each 
 (callers are found even for services that emit no traces, such as cartservice), with OTLP
 exporter self-traces dropped. Commits to `platform/manifests/` from window start − 1 h at the
 deployed commit (the `verdict/commit` stamp). If any backend is down, that section is empty,
-the error goes to `build.json`, and the incident is still written.
+the error goes to `build.json`, and the incident is still written. Bounds per build: 5
+namespaces, 10 trace services, 2 builds at a time, and a 60 s deadline after which the remaining
+sections are skipped (recorded in `build.json`).
+
+**Scrubbing.** Label and annotation keys naming a fault, variant, family, chaos, injector, ground
+truth, held-out set or scenario are dropped from alerts, the `groupKey` and the `raw/` copies
+(`mcp_read.sanitize`). The injector must never stamp them anyway; this is defence in depth.
 
 ### Subscribers
 Set `INCIDENT_SUBSCRIBERS=http://host:port/path,http://...` (http/https only). After each valid
 incident the receiver POSTs `{"incident_id": "inc-…", "path": "/abs/runs/inc-…/incident.json"}`
 to each URL in a background thread with a 2 s timeout; failures are logged, never retried, and
-never block the receiver. File watchers can tail `runs/incidents.jsonl` instead (one line per
+never block the receiver. A non-2xx answer is logged as a warning; logged URLs keep only
+scheme, host, port and path (no credentials or query string). File watchers can tail `runs/incidents.jsonl` instead (one line per
 incident: `incident_id`, `path`, `created_at`).
 
 ### Environment
@@ -61,18 +69,19 @@ incident: `incident_id`, `path`, `created_at`).
 
 Registered in `.mcp.json` as `verdict-read` (`uv run python -m mcp_read`, stdio; `--http
 --port 9097` for streamable HTTP). It refuses to start (exit 2) if the reader kubeconfig is
-missing or `kubectl auth can-i` allows any delete, create, patch, exec or secret read.
+missing or not strictly read-only (see the self-check under **Guards**).
 
 Every result starts with `evidence_id: ev-<12 hex>` (cite it in reports) and is capped at
 8,000 characters (`VERDICT_READ_MAX_CHARS`) with a notice saying how to narrow the query. Every
 call appends a run-log line to `runs/<INCIDENT_ID>/runlog.jsonl` (or `runs/adhoc/`), with
-`run_id` from `RUN_ID` or a per-process `adhoc-<12 hex>`, and `tier` from `VERDICT_TIER`
-(default `platform`). `VERDICT_RUNLOG` overrides the path.
+`run_id` from `RUN_ID` or a per-process `run-<12 hex>` tagged `extra.adhoc = true`, and `tier`
+from `VERDICT_TIER` (default `platform`). `VERDICT_RUNLOG` overrides the path. If the line can't
+be written, the call returns an error and withholds the result (no uncitable evidence id).
 
 | Tool | Signature | Returns |
 |---|---|---|
 | `list_pods` | `(namespace="boutique")` | name, owner, phase, status reason, ready x/y, restarts, age, node |
-| `get_resource` | `(kind, name, namespace="boutique")` | YAML without managedFields, resourceVersion, uid, last-applied. Pod, Deployment, ReplicaSet, Service, Endpoints, EndpointSlice, ConfigMap, NetworkPolicy, Node. Secrets refused |
+| `get_resource` | `(kind, name, namespace="boutique")` | YAML without managedFields, resourceVersion, uid, last-applied, fault-ish label/annotation keys, and with secret-looking env values redacted. Pod, Deployment, ReplicaSet, Service, Endpoints, EndpointSlice, ConfigMap, NetworkPolicy, Node. Secrets refused |
 | `get_events` | `(namespace="boutique", since_minutes=30, involved_object=None)` | deduplicated events, oldest first; filter `Kind/name` or a name substring |
 | `get_logs` | `(pod, container=None, since_minutes=15, tail=200, previous=False, grep=None, namespace="boutique")` | log lines, newest last; `grep` is literal and case-insensitive, `a\|b` = either |
 | `prom_query` | `(promql, minutes=30, step_s=30)` | per series: labels, min, max, last, downsampled values |
@@ -94,9 +103,18 @@ call appends a run-log line to `runs/<INCIDENT_ID>/runlog.jsonl` (or `runs/adhoc
   files, with the message withheld.
 - `git_log` and `git_diff_live` use the commit the cluster runs (the `verdict/commit` stamp),
   not the checkout's HEAD.
-- Startup `can-i` self-check asks cluster-wide **and** in `VERDICT_NAMESPACE` (`--all-namespaces`
-  alone misses RoleBinding grants). The reader kubeconfig is reloaded when it changes, so
-  `make kubeconfigs` refreshing the 24 h token doesn't need a server restart.
+- Self-check (`mcp_read/selfcheck.py`), fail-closed: (1) `can-i` probes for 29 dangerous
+  verb/resource pairs, cluster-wide **and** in `VERDICT_NAMESPACE` (`--all-namespaces` alone
+  misses RoleBinding grants); (2) `can-i --list` in every namespace the account can list: only
+  get/list/watch on non-secret, non-wildcard resources (no exec/attach/portforward/proxy/token)
+  passes, plus the self-review `create`s and non-resource `get`s. The reader kubeconfig is
+  reloaded when it changes (so a refreshed 24 h token needs no restart), and the self-check runs
+  again before the new file is used.
+- Reads are byte-budgeted before the 8k cap: backend HTTP answers stop at 8 MiB
+  (`VERDICT_READ_MAX_RESPONSE_BYTES`), Git output at 4 MiB with a 15 s kill timer.
+- Paths are case-sensitive against the allowlist (`Platform/` is refused), `%` is refused, and
+  Git file lists are NUL-delimited so odd names can't slip past `check-ignore`. P9's L1.2
+  adversarial payloads are pinned in `mcp_read/tests/test_audit_l12.py`.
 
 ## Notes for the team
 - **Jaeger:** P1's Jaeger serves search only on `/api/v3` (`/api/services` and `/api/traces`
