@@ -9,3 +9,4 @@ resources:
   - read.yaml
   - patch.yaml
   - shadow.yaml
+  - agent-guardrails.yaml

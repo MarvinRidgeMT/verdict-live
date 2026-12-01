@@ -10,16 +10,22 @@ spanmetrics:
   error_status: STATUS_CODE_ERROR
   span_kind_label: span_kind
   server_span_kind: SPAN_KIND_SERVER
-  rate_window: 1m
+  rate_window: 1m              # alerts use 2m; 1m lets verify see recovery sooner
 
 thresholds:
   error_ratio: 0.05              # same as the HighErrorRate alert (5%)
-  latency_p95_ms: 1000           # absolute cap; P1 sets HighLatencyP95 at ~3x healthy p95
+  latency_p95_ms: 1000           # absolute cap; align with HighLatencyP95 once P1 measures it
   error_margin_vs_snapshot: 0.02 # "no worse than baseline + margin"
   latency_factor_vs_snapshot: 1.5
   latency_slack_ms: 25
 
-# Services that emit no spans in the pinned release (see docs/platform/tracing.md).
-untraced_services: [redis-cart, loadgenerator]
+# Services that emit no server spans in the pinned release (docs/platform/tracing.md,
+# docs/platform/metrics.md). Their health is judged through their callers' spans.
+untraced_services: [cartservice, shippingservice, adservice, redis-cart, loadgenerator]
 # Missing data for these counts as a failure (no traffic at the entry point = broken).
 require_data: [frontend]
+
+# cAdvisor (job kubelet) series used by memory_headroom.
+cadvisor:
+  working_set: container_memory_working_set_bytes
+  memory_limit: container_spec_memory_limit_bytes

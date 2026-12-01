@@ -86,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     import verify
     from verify.contracts import ContractError
-    from verify.undo import UndoRefused
+    from verify.rollback import UndoRefused
 
     try:
         return _dispatch(args, verify)

@@ -32,6 +32,7 @@ if [[ -z "$server" || -z "$ca_data" ]]; then
   exit 1
 fi
 
+umask 077  # every file below (tokens) is owner-only
 mkdir -p "$secrets_dir"
 chmod 700 "$secrets_dir"
 
@@ -48,7 +49,6 @@ for row in "${accounts[@]}"; do
   token="$("${kc[@]}" -n "$namespace" create token "$sa" --duration "$duration")"
   out="$secrets_dir/$stem.kubeconfig"
   tmp="$(mktemp "$secrets_dir/.$stem.XXXXXX")"
-  umask 077
   cat >"$tmp" <<KUBECONFIG
 apiVersion: v1
 kind: Config

@@ -242,8 +242,8 @@ def test_error_rate_fails_when_frontend_has_no_traffic():
 
 
 def test_error_rate_system_scope_tolerates_noise_present_in_snapshot():
-    prom = _prom(error_ratio={"adservice": 0.2})
-    snapshot = {"error_ratio": {"adservice": 0.19}}
+    prom = _prom(error_ratio={"currencyservice": 0.2})
+    snapshot = {"error_ratio": {"currencyservice": 0.19}}
     with_snapshot = context(prom=prom, snapshot=snapshot)
     assert run("error_rate_below", with_snapshot, {"scope": "system"}).passed
     assert not run("error_rate_below", context(prom=prom), {"scope": "system"}).passed

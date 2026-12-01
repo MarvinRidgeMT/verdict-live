@@ -11,9 +11,9 @@ Public API (signatures agreed with Sid and P5; details in docs/platform/verify.m
 """
 
 from verify.apply import ApplyResult, apply_and_check, validate_patch
+from verify.rollback import ResyncResult, UndoRefused, UndoResult, resync, undo
 from verify.runner import VerifyResult, run
 from verify.snapshot import take_snapshot, write_snapshot
-from verify.undo import ResyncResult, UndoRefused, UndoResult, resync, undo
 
 __all__ = [
     "ApplyResult",

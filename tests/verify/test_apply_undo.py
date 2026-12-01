@@ -15,7 +15,7 @@ import pytest
 
 from verify import apply as apply_mod
 from verify import gitops, runner
-from verify import undo as undo_mod
+from verify import rollback as undo_mod
 from verify.fakes import (
     INCIDENT,
     FakeAlerts,

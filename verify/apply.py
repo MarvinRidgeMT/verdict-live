@@ -33,10 +33,10 @@ from verify.applier import Applier, KubectlApplier
 from verify.gitops import MANIFESTS_DIR, ObjKey
 from verify.kube import KubeError
 from verify.locking import held_cluster_lock
+from verify.rollback import UndoResult, _write, summarize, undo
 from verify.runner import ClusterEnv, iso_ms, utc_now
 from verify.state import capture, key_str, object_deltas, stamped
 from verify.targets import _reads_configmap
-from verify.undo import UndoResult, _write, summarize, undo
 
 APPLY_SCHEMA = config.REPO_ROOT / "contracts" / "apply.schema.json"
 SCHEMA_VERSION = "0.1"
