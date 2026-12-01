@@ -41,8 +41,13 @@ def test_list_pods(backends):
 def test_get_resource_strips_noise_and_injector_manager(backends):
     out = t.get_resource(backends, "deploy", "cartservice", "boutique")
     assert out.startswith("Deployment/cartservice in boutique")
-    for gone in ("managedFields", "resourceVersion", "uid:", "last-applied-configuration",
-                 "fault-injector"):
+    for gone in (
+        "managedFields",
+        "resourceVersion",
+        "uid:",
+        "last-applied-configuration",
+        "fault-injector",
+    ):
         assert gone not in out
     assert "verdict/commit" in out and "64Mi" in out
 
@@ -138,8 +143,14 @@ def test_git_diff_live_reports_drift(backends):
     out = t.git_diff_live(backends, "Deployment", "cartservice", "boutique")
     assert "DRIFT" in out
     assert "-            memory: 128Mi" in out and "+            memory: 64Mi" in out
-    for noise in ("imagePullPolicy", "terminationMessagePath", "dnsPolicy", "verdict/commit",
-                  "revisionHistoryLimit", "fault-injector"):
+    for noise in (
+        "imagePullPolicy",
+        "terminationMessagePath",
+        "dnsPolicy",
+        "verdict/commit",
+        "revisionHistoryLimit",
+        "fault-injector",
+    ):
         assert noise not in out
 
 
@@ -156,8 +167,9 @@ def test_git_diff_live_out_of_band_object(backends):
 # -- safety --------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("path", ["platform/../faults/x", "faults/ground_truth", ".secrets",
-                                  ":/faults", "runs"])
+@pytest.mark.parametrize(
+    "path", ["platform/../faults/x", "faults/ground_truth", ".secrets", ":/faults", "runs"]
+)
 def test_git_denylist_tricks_through_tools(backends, path):
     out = call(backends, "git_log", path=path)
     assert "error: path" in out and "oom-cart-a" not in out
@@ -196,8 +208,10 @@ def test_every_call_logged_with_evidence_id(backends, monkeypatch, isolated_runs
     out = call(backends, "list_pods")
     bad = call(backends, "get_resource", kind="Secret", name="x")
     assert EV_RE.match(out) and EV_RE.match(bad)
-    lines = [json.loads(x) for x in (isolated_runs / "inc-0123456789ab" /
-                                     "runlog.jsonl").read_text().splitlines()]
+    lines = [
+        json.loads(x)
+        for x in (isolated_runs / "inc-0123456789ab" / "runlog.jsonl").read_text().splitlines()
+    ]
     assert [line["tool"] for line in lines] == ["list_pods", "get_resource"]
     assert lines[0]["evidence_id"] == out.split()[1] and lines[0]["ok"] is True
     assert lines[1]["ok"] is False and lines[1]["component"] == "mcp_read"
@@ -241,8 +255,9 @@ def test_self_check_refuses_missing_kubeconfig(tmp_path):
         self_check(tmp_path / "nope.kubeconfig", FakeRunner())
 
 
-@pytest.mark.parametrize("granted", ["delete pods", "delete *.*", "get secrets",
-                                     "patch deployments.apps"])
+@pytest.mark.parametrize(
+    "granted", ["delete pods", "delete *.*", "get secrets", "patch deployments.apps"]
+)
 def test_self_check_refuses_when_account_can_write(tmp_path, granted):
     cfg = tmp_path / "reader.kubeconfig"
     cfg.write_text("x")
@@ -281,6 +296,8 @@ def test_no_write_calls_in_source():
         if path.name == "notify.py":
             continue
         for n, line in enumerate(path.read_text().splitlines(), 1):
+            if line.strip().startswith("@app."):  # inbound FastAPI routes, not outbound writes
+                continue
             if WRITE_PATTERNS.search(line):
                 offenders.append(f"{path.name}:{n}: {line.strip()}")
     assert offenders == []

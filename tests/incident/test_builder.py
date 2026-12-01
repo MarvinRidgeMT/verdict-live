@@ -172,3 +172,63 @@ def test_invalid_alert_namespace_is_ignored_not_injected(sources):
 
 def test_validate_incident_reports_errors():
     assert validate_incident({"incident_id": "nope"})
+
+
+def test_callers_queried_even_when_service_has_no_traces(backends):
+    """cartservice may not emit traces (it doesn't on P1's cluster); its callers still do."""
+    from fakes import ok
+
+    backends.jaeger.http.routes["/api/v3/services"] = ok({"services": ["frontend"]})
+    srcs = Sources(kube=backends.kube, jaeger=backends.jaeger, git=backends.git)
+    incident, _ = build(srcs)
+    queried = {p.get("query.service_name") for _, p in backends.jaeger.http.calls}
+    assert queried - {None} == {"frontend"}
+    assert incident["trace_pointers"]
+    assert {t["service"] for t in incident["trace_pointers"]} == {"frontend"}
+
+
+EXPORT_OP = "opentelemetry.proto.collector.trace.v1.TraceService/Export"
+
+
+def test_otel_export_spans_are_not_trace_pointers(backends):
+    from fakes import ok
+
+    noise = {
+        "resourceSpans": [
+            {
+                "resource": {
+                    "attributes": [{"key": "service.name", "value": {"stringValue": "frontend"}}]
+                },
+                "scopeSpans": [
+                    {
+                        "spans": [
+                            {
+                                "traceId": "f" * 32,
+                                "spanId": "e" * 16,
+                                "kind": 3,
+                                "name": EXPORT_OP,
+                                "startTimeUnixNano": str(int(datetime.now(UTC).timestamp() * 1e9)),
+                                "endTimeUnixNano": str(
+                                    int(datetime.now(UTC).timestamp() * 1e9) + 900_000_000_000
+                                ),
+                                "status": {"code": 2},
+                            }
+                        ]
+                    }
+                ],
+            }
+        ]
+    }
+    real = backends.jaeger.http.routes["/api/v3/traces"]
+
+    def with_noise(params):
+        resp = real(params)
+        if resp.status_code != 200:
+            return resp
+        body = resp.json()["result"]
+        return ok({"result": {"resourceSpans": noise["resourceSpans"] + body["resourceSpans"]}})
+
+    backends.jaeger.http.routes["/api/v3/traces"] = with_noise
+    srcs = Sources(kube=backends.kube, jaeger=backends.jaeger, git=backends.git)
+    incident, _ = build(srcs)
+    assert "f" * 32 not in {t["trace_id"] for t in incident["trace_pointers"]}

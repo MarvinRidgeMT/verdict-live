@@ -171,3 +171,11 @@ def test_registry_prunes_old_incidents():
     tr.ingest(payload(raw_alert()), now=T0)
     tr.ingest(payload(raw_alert(fp="b"), key="other"), now=T0 + timedelta(hours=7))
     assert len(tr.registry.recent()) == 1
+
+
+def test_stale_firing_after_resolve_is_duplicate_and_stays_resolved():
+    tr, iid = frozen_tracker()
+    tr.ingest(payload(raw_alert(fp="a", status="resolved")), now=T0 + timedelta(minutes=2))
+    (c,) = tr.ingest(payload(raw_alert(fp="a")), now=T0 + timedelta(minutes=3))
+    assert c.action == "duplicate"
+    assert tr.registry.get(iid).alerts["a"]["status"] == "resolved"

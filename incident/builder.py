@@ -22,7 +22,7 @@ import jsonschema
 
 from mcp_read import kube as k
 from mcp_read.gitread import MANIFESTS_DIR, GitReader
-from mcp_read.jaeger import JaegerClient, trace_summary
+from mcp_read.jaeger import JaegerClient, is_telemetry_noise, trace_summary
 from mcp_read.kube import KubeReader
 from mcp_read.timeutil import iso, parse_ts
 from verdict_common.paths import CONTRACTS_DIR
@@ -34,7 +34,7 @@ WINDOW_LEAD = timedelta(minutes=5)
 COMMITS_LEAD = timedelta(hours=1)
 MAX_ERROR_TRACES = 20
 SLOWEST_TRACES = 5
-SLOW_SEARCH_DEPTH = 50
+SLOW_SEARCH_DEPTH = 100
 MAX_PODS = 60
 MAX_EVENTS = 300
 MAX_COMMITS = 50
@@ -172,11 +172,14 @@ def _collect_events(
 def _collect_traces(
     jaeger: JaegerClient, services: set[str], start: datetime, end: datetime
 ) -> list[dict[str, Any]]:
+    """Error and slowest traces for the affected services and their direct callers.
+
+    Callers are resolved for every affected service, including ones that emit no traces of
+    their own (cartservice on P1's cluster): their callers' traces still show the failure."""
     known = set(jaeger.services())
-    affected = sorted(services & known)
     lookback = (end - start).total_seconds()
-    targets = set(affected)
-    for svc in affected:
+    targets = services & known
+    for svc in sorted(services):
         targets.update(c for c in jaeger.callers(svc, end.timestamp(), lookback) if c in known)
     pointers: dict[str, dict[str, Any]] = {}
 
@@ -190,15 +193,14 @@ def _collect_traces(
                 "duration_ms": summary["duration_ms"],
             }
 
+    def summaries(svc: str, limit: int, errors_only: bool = False) -> list[dict[str, Any]]:
+        found = jaeger.search(svc, start.timestamp(), end.timestamp(), limit, errors_only)
+        return [s for s in map(trace_summary, found) if not is_telemetry_noise(s)]
+
     for svc in sorted(targets):
-        for t in jaeger.search(
-            svc, start.timestamp(), end.timestamp(), MAX_ERROR_TRACES, errors_only=True
-        ):
-            add(svc, trace_summary(t), True)
-        recent = [
-            trace_summary(t)
-            for t in jaeger.search(svc, start.timestamp(), end.timestamp(), SLOW_SEARCH_DEPTH)
-        ]
+        for s in summaries(svc, MAX_ERROR_TRACES * 2, errors_only=True)[:MAX_ERROR_TRACES]:
+            add(svc, s, True)
+        recent = summaries(svc, SLOW_SEARCH_DEPTH)
         for s in sorted(recent, key=lambda s: s.get("duration_ms", 0), reverse=True)[
             :SLOWEST_TRACES
         ]:

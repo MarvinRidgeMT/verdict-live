@@ -18,7 +18,7 @@ import yaml
 
 from mcp_read import kube as k
 from mcp_read.gitread import GitReader
-from mcp_read.jaeger import JaegerClient, now_s, span_tree, trace_summary
+from mcp_read.jaeger import JaegerClient, is_telemetry_noise, now_s, span_tree, trace_summary
 from mcp_read.prom import PromClient, summarize_instant, summarize_range
 from mcp_read.timeutil import now_utc
 
@@ -212,8 +212,10 @@ def jaeger_search(
     if service not in known:
         raise ValueError(f"unknown service {service!r}; Jaeger knows: {', '.join(known)}")
     end = now_s()
-    traces = b.jaeger.search(service, end - minutes * 60, end, limit_n, errors_only)
-    summaries = sorted((trace_summary(t) for t in traces), key=lambda s: s.get("start") or "")
+    # Over-fetch: OTLP exporter self-traces (telemetry noise) are dropped before the limit.
+    traces = b.jaeger.search(service, end - minutes * 60, end, limit_n * 3, errors_only)
+    real = [s for s in map(trace_summary, traces) if not is_telemetry_noise(s)][:limit_n]
+    summaries = sorted(real, key=lambda s: s.get("start") or "")
     kind = "error traces" if errors_only else "traces"
     if not summaries:
         return f"no {kind} for {service} in the last {minutes} min"

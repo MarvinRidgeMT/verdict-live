@@ -7,8 +7,17 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 SPEC_TOOLS = {
-    "list_pods", "get_resource", "get_events", "get_logs", "prom_query", "prom_instant",
-    "jaeger_search", "jaeger_trace", "git_log", "git_show", "git_diff_live",
+    "list_pods",
+    "get_resource",
+    "get_events",
+    "get_logs",
+    "prom_query",
+    "prom_instant",
+    "jaeger_search",
+    "jaeger_trace",
+    "git_log",
+    "git_show",
+    "git_diff_live",
 }
 FAKE_SERVER = Path(__file__).with_name("fake_server.py")
 
@@ -31,9 +40,11 @@ def calls(shas):
 
 def test_stdio_lists_and_calls_every_tool(git_repo, isolated_runs):
     (git_repo.path.parent / "shas.txt").write_text(
-        "\n".join(f"{k}={v}" for k, v in git_repo.shas.items()))
+        "\n".join(f"{k}={v}" for k, v in git_repo.shas.items())
+    )
     params = StdioServerParameters(
-        command=sys.executable, args=[str(FAKE_SERVER), str(git_repo.path)],
+        command=sys.executable,
+        args=[str(FAKE_SERVER), str(git_repo.path)],
         env={**os.environ, "VERDICT_RUNS_DIR": str(isolated_runs), "INCIDENT_ID": "inc-proto"},
     )
 
@@ -62,7 +73,10 @@ def test_real_entrypoint_refuses_without_reader_kubeconfig(tmp_path):
     import subprocess
 
     proc = subprocess.run(
-        [sys.executable, "-m", "mcp_read"], capture_output=True, text=True, timeout=30,
+        [sys.executable, "-m", "mcp_read"],
+        capture_output=True,
+        text=True,
+        timeout=30,
         env={**os.environ, "VERDICT_READER_KUBECONFIG": str(tmp_path / "missing")},
         stdin=subprocess.DEVNULL,
     )

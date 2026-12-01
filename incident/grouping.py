@@ -184,10 +184,14 @@ class IncidentTracker:
             self.registry.add(state)
             return Change(iid, "created", alert)
         known = state.alerts.get(fp)
+        # Same fingerprint and startsAt is the same alert instance: a re-send, or a stale firing
+        # notification delivered after its resolve. Never flip a resolved alert back to firing.
+        same_instance = bool(known) and known["starts_at"] == alert["starts_at"]
         if state.status == SETTLING:
-            state.alerts[fp] = alert
+            if not (same_instance and known["status"] == "resolved"):
+                state.alerts[fp] = alert
             return Change(iid, "merged", alert)
-        if known and known["status"] == "firing" and known["starts_at"] == alert["starts_at"]:
+        if same_instance:
             return Change(iid, "duplicate", alert)
         state.alerts[fp] = {**alert, "update": True}
         return Change(iid, "update", alert)

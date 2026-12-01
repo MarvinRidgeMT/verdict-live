@@ -21,8 +21,15 @@ def isolated_runs(tmp_path, monkeypatch):
     """Every test writes run folders and run-log lines under its own tmp dir."""
     runs = tmp_path / "runs"
     monkeypatch.setenv("VERDICT_RUNS_DIR", str(runs))
-    for var in ("RUN_ID", "INCIDENT_ID", "VERDICT_RUNLOG", "VERDICT_MANIFESTS_REF",
-                "VERDICT_READ_MAX_CHARS", "INCIDENT_SUBSCRIBERS", "INCIDENT_WEBHOOK_TOKEN"):
+    for var in (
+        "RUN_ID",
+        "INCIDENT_ID",
+        "VERDICT_RUNLOG",
+        "VERDICT_MANIFESTS_REF",
+        "VERDICT_READ_MAX_CHARS",
+        "INCIDENT_SUBSCRIBERS",
+        "INCIDENT_WEBHOOK_TOKEN",
+    ):
         monkeypatch.delenv(var, raising=False)
     return runs
 

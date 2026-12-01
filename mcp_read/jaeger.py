@@ -218,6 +218,16 @@ def trace_summary(trace: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+TELEMETRY_OPERATIONS = ("opentelemetry.proto.collector.",)
+
+
+def is_telemetry_noise(summary: dict[str, Any]) -> bool:
+    """A trace that is only the app exporting its own telemetry (OTLP Export calls)."""
+    root = summary.get("root", "")
+    op = root.split(":", 1)[1] if ":" in root else root
+    return op.startswith(TELEMETRY_OPERATIONS)
+
+
 def span_tree(trace: dict[str, Any], max_spans: int = MAX_TREE_SPANS) -> list[str]:
     """Indented span tree, children ordered by start time."""
     spans = sorted(trace.get("spans") or [], key=lambda s: s.get("startTime", 0))

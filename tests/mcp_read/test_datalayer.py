@@ -138,8 +138,9 @@ def test_range_step_raised_to_point_cap():
 
 
 def test_prometheus_error_surfaces():
-    http = FakeHttp({"/api/v1/query": ok({"status": "error", "errorType": "bad_data",
-                                          "error": "parse error"})})
+    http = FakeHttp(
+        {"/api/v1/query": ok({"status": "error", "errorType": "bad_data", "error": "parse error"})}
+    )
     with pytest.raises(RuntimeError, match="parse error"):
         PromClient("http://p", http).instant_query("up(")
 
@@ -151,8 +152,9 @@ def test_v3_search_converts_otlp_and_filters_errors():
     now = datetime.now(UTC)
     client = JaegerClient("http://j", FakeHttp(jaeger_v3_routes(now)))
     assert client.services() == ["cartservice", "checkoutservice", "frontend"]
-    traces = client.search("frontend", now.timestamp() - 1800, now.timestamp(), 10,
-                           errors_only=True)
+    traces = client.search(
+        "frontend", now.timestamp() - 1800, now.timestamp(), 10, errors_only=True
+    )
     assert len(traces) == 10
     summary = trace_summary(traces[0])
     assert summary["error_spans"] == 1 and summary["root"] == "frontend:GET /cart"
@@ -167,8 +169,7 @@ def test_v3_no_traces_404_is_empty_list():
 
 
 def test_legacy_fallback_when_v3_missing():
-    http = FakeHttp({"/api/services": ok({"data": ["frontend"]}),
-                     "/api/traces": ok({"data": []})})
+    http = FakeHttp({"/api/services": ok({"data": ["frontend"]}), "/api/traces": ok({"data": []})})
     client = JaegerClient("http://j", http)
     assert client.services() == ["frontend"]
     client.search("frontend", 0, 1, 5, errors_only=True)
@@ -193,7 +194,10 @@ def test_callers_from_dependencies_and_static_fallback():
     assert client.callers("cartservice", now.timestamp(), 600) == ["checkoutservice", "frontend"]
     empty = JaegerClient("http://j", FakeHttp({}))
     assert empty.callers("productcatalogservice", now.timestamp(), 600) == [
-        "checkoutservice", "frontend", "recommendationservice"]
+        "checkoutservice",
+        "frontend",
+        "recommendationservice",
+    ]
 
 
 # -- git -----------------------------------------------------------------------------------------
@@ -201,18 +205,39 @@ def test_callers_from_dependencies_and_static_fallback():
 
 @pytest.mark.parametrize(
     "path",
-    ["faults", "faults/x", "platform/../faults/x", "./faults/../faults/x", "FAULTS/x",
-     ".secrets/reader.kubeconfig", "runs/inc-1/incident.json", "verdict_eval/x", "data/history",
-     "results/summary.md", ".worktrees/run/platform", ".git/config",
-     "platform/audit/api.log"],
+    [
+        "faults",
+        "faults/x",
+        "platform/../faults/x",
+        "./faults/../faults/x",
+        "FAULTS/x",
+        ".secrets/reader.kubeconfig",
+        "runs/inc-1/incident.json",
+        "verdict_eval/x",
+        "data/history",
+        "results/summary.md",
+        ".worktrees/run/platform",
+        ".git/config",
+        "platform/audit/api.log",
+    ],
 )
 def test_git_denylist(backends, path):
     with pytest.raises(PathDenied):
         backends.git.check_path(path)
 
 
-@pytest.mark.parametrize("path", ["/etc/passwd", "../outside", ":/faults", ":(top)faults",
-                                  "platform/*", "~/x", "platform/../../x"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/etc/passwd",
+        "../outside",
+        ":/faults",
+        ":(top)faults",
+        "platform/*",
+        "~/x",
+        "platform/../../x",
+    ],
+)
 def test_normalize_rejects_magic_and_traversal(path):
     with pytest.raises(PathDenied):
         normalize_path(path)
@@ -228,7 +253,8 @@ def test_git_log_lists_manifest_commits_and_withholds_mixed(backends, git_repo):
     assert git_repo.shas["faults_only"] not in by_sha
     mixed = by_sha[git_repo.shas["mixed"]]
     assert mixed["message"] == WITHHELD and mixed["files"] == [
-        "platform/manifests/boutique/frontend.yaml"]
+        "platform/manifests/boutique/frontend.yaml"
+    ]
     decoy = by_sha[git_repo.shas["decoy"]]
     assert decoy["message"] == "bump frontend replicas for the weekend"
     assert decoy["author"] == "Priya Natarajan"
@@ -251,8 +277,9 @@ def test_git_show_mixed_commit_shows_only_allowed(backends, git_repo):
     assert "faults/" not in out and "oom-cart-a" not in out and WITHHELD in out
 
 
-@pytest.mark.parametrize("rev", ["HEAD:faults/suite/train/oom-cart-a.yaml", "HEAD",
-                                 "main", "--output=/tmp/x", "abc"])
+@pytest.mark.parametrize(
+    "rev", ["HEAD:faults/suite/train/oom-cart-a.yaml", "HEAD", "main", "--output=/tmp/x", "abc"]
+)
 def test_git_show_rejects_non_sha_revisions(backends, rev):
     with pytest.raises(ValueError):
         backends.git.show(rev)
