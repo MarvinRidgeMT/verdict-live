@@ -51,9 +51,10 @@ def module_available(name: str) -> bool:
 def _unavailable(component: str, comp: Mapping[str, Any]) -> ComponentUnavailable:
     real = comp["real"]
     expected = shlex.join(real["cmd"])
-    hint = f" Use {component.upper()}=mock" if "mock" in comp else ""
+    options = [f"use {component.upper()}=mock"] if "mock" in comp else []
     if comp.get("override_env"):
-        hint += f" or set {comp['override_env']} to the real command"
+        options.append(f"set {comp['override_env']} to the real command")
+    hint = f" Or {' or '.join(options)}." if options else ""
     return ComponentUnavailable(
         f"{component}: real component not available on this branch (owner {comp['owner']}): "
         f"module '{real.get('module')}' is not importable. Expected command: {expected}.{hint}"

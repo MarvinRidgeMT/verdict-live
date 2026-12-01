@@ -24,3 +24,5 @@ lint: ## Lint with ruff
 	$(UV) run ruff format --check .
 
 include platform/platform.mk
+
+include integration/integration.mk

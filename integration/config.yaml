@@ -48,28 +48,35 @@ mock:
 
 components:
   status:
-    owner: Anish (P1/P3)
+    owner: Anish, P1/P3
+    label: make status
     real: {cmd: [make, status]}
   receiver_check:
-    owner: Anish (P4)
+    owner: Anish, P4
+    label: incident receiver
     real: {cmd: [curl, -fsS, --max-time, "3", "http://localhost:8787/healthz"]}   # CONFIRM (P4)
   receiver_start:
-    owner: Anish (P4)
+    owner: Anish, P4
+    label: incident receiver
     real: {module: incident, cmd: ["{python}", -m, incident, serve]}               # CONFIRM (P4)
   inject:
-    owner: Anish (P2)
+    owner: Anish, P2
+    label: faults inject
     real: {module: faults, cmd: ["{python}", -m, faults, inject, "{fault}", --run-id, "{run_id}"]}  # CONFIRM (P2)
   clear:
-    owner: Anish (P2)
+    owner: Anish, P2
+    label: faults clear
     real: {module: faults, cmd: ["{python}", -m, faults, clear, --run-id, "{run_id}"]}  # CONFIRM (P2)
   evidence:
     owner: Abhinav
+    label: evidence
     override_env: VERDICT_EVIDENCE_CMD
     # CONFIRM (Abhinav): writes {run_dir}/evidence.json and run-log lines to {run_dir}/runlog.jsonl
     real: {module: sie, cmd: ["{python}", -m, sie.evidence, --incident, "{incident}", --run-dir, "{run_dir}"]}
     mock: {cmd: ["{python}", -m, integration.mocks.evidence, --incident, "{incident}", --run-dir, "{run_dir}"]}
   agent:
     owner: Sid
+    label: agent
     override_env: VERDICT_AGENT_CMD
     # CONFIRM (Sid): writes {run_dir}/verdict.json; if it applies the fix it also writes
     # {run_dir}/apply.json (agent_applies: true), holding no lock of its own while
@@ -84,18 +91,21 @@ components:
       cmd: ["{python}", -m, integration.mocks.agent, --incident, "{incident}", --evidence, "{evidence}",
             --run-dir, "{run_dir}", --approval-policy, "{approval_policy}"]
   verify_apply:
-    owner: Anish (P3)
+    owner: Anish, P3
+    label: verify apply-and-check
     override_env: VERDICT_VERIFY_APPLY_CMD
     # CONFIRM (P3): commit the patch, sync, run the family's checks, revert on fail; writes {out}
     real: {module: verify, cmd: ["{python}", -m, verify, apply-and-check, --verdict, "{verdict}",
                                  --run-dir, "{run_dir}", --out, "{out}"]}
   verify_run:
-    owner: Anish (P3)
+    owner: Anish, P3
+    label: verify run
     real: {module: verify, cmd: ["{python}", -m, verify, run, --contract, "{contract}",
                                  --incident-id, "{incident_id}", --window-s, "{window_s}",
                                  --timeout-s, "{timeout_s}", --out, "{out}"]}       # CONFIRM (P3)
   score:
-    owner: Anish (P5)
+    owner: Anish, P5
+    label: scorer
     optional: true                    # "if available": missing scorer is a skip, not a failure
     real: {module: verdict_eval.score, cmd: ["{python}", -m, verdict_eval.score, --run-dir, "{run_dir}",
                                              --variant, "{fault}", --out, "{out}"]}  # CONFIRM (P5)

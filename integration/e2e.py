@@ -1,0 +1,599 @@
+"""End-to-end smoke test (Part C): inject a train variant and follow it to a verified fix.
+
+    make e2e [FAULT=<train variant id>] [EVIDENCE=real|mock|auto] [AGENT=real|mock|auto]
+
+Steps: status, receiver, [cluster lock] inject, incident, evidence, agent, apply, verify,
+score, clear [unlock], status_after. Each has a timeout; a failure skips what depends on
+it, and clear always runs once something was injected. Every artifact is checked against
+its contract as soon as it is produced, so a failure names the component and the field.
+
+The agent's folder runs/<run_id>/ never sees the fault id; the operator record
+(fault id, step logs, score, report) goes to results/e2e/<run_id>/.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import json
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+from collections.abc import Iterator
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from integration import facts as facts_mod
+from integration.config import (
+    REPO_ROOT,
+    ComponentUnavailable,
+    load_config,
+    module_available,
+    render,
+    repo_path,
+    resolve_mode,
+)
+from integration.contracts import read_runlog, runlog_violations, violations
+from integration.crossref import cause_violations, evidence_id_violations, load_cause_labels
+from integration.report import render_report
+from integration.steps import FAIL, OK, StepResult, run_command, short_path, skipped
+from verdict_common.ids import new_id
+from verdict_common.runlog import utc_now_iso
+
+HELD_ENV = "VERDICT_CLUSTER_LOCK_HELD"
+APPLY_ENV = "VERDICT_VERIFY_APPLY_CMD"
+CORE = ("inject", "incident", "evidence", "agent")
+AFTER_AGENT = ("apply", "verify", "score")
+
+
+@dataclass(frozen=True)
+class E2EOptions:
+    fault: str | None = None
+    evidence: str = "auto"
+    agent: str = "auto"
+    root: Path = REPO_ROOT
+    hold_lock: bool = True
+    poll_s: float = 2.0
+    run_id: str | None = None
+
+
+@dataclass
+class E2EResult:
+    run_id: str
+    fault: str
+    run_dir: Path
+    results_dir: Path
+    approval_policy: str
+    started: str
+    modes: dict[str, str] = field(default_factory=dict)
+    steps: list[StepResult] = field(default_factory=list)
+    facts: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def passed(self) -> bool:
+        verify_ok = any(s.name == "verify" and s.status == OK for s in self.steps)
+        return verify_ok and all(s.status != FAIL for s in self.steps)
+
+    @property
+    def first_failure(self) -> StepResult | None:
+        return next((s for s in self.steps if s.status == FAIL), None)
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "run_id": self.run_id,
+            "fault": self.fault,
+            "started": self.started,
+            "approval_policy": self.approval_policy,
+            "modes": self.modes,
+            "passed": self.passed,
+            "run_dir": str(self.run_dir),
+            "results_dir": str(self.results_dir),
+            "facts": self.facts,
+            "steps": [asdict(s) for s in self.steps],
+        }
+
+
+class _Pipeline:
+    def __init__(self, opts: E2EOptions, cfg: dict[str, Any]) -> None:
+        self.opts, self.cfg, self.root = opts, cfg, opts.root
+        self.e2e = cfg["e2e"]
+        run_id = opts.run_id or new_id("run")
+        self.result = E2EResult(
+            run_id=run_id,
+            fault=opts.fault or self.e2e["default_fault"],
+            run_dir=repo_path(cfg, "runs_dir", self.root) / run_id,
+            results_dir=repo_path(cfg, "results_dir", self.root) / run_id,
+            approval_policy=self.e2e["approval_policy"],
+            started=utc_now_iso(),
+        )
+        self.env = dict(os.environ)
+        self.templates: dict[str, list[str]] = {}
+        self.incident_path: Path | None = None
+        self.incident: dict[str, Any] = {}
+        self.cursor = 0
+        self.injected = False
+        self.spec = self._variant_spec()
+
+    # ---------------------------------------------------------------- bookkeeping
+    def label(self, comp: str) -> str:
+        c = self.cfg["components"][comp]
+        mode = self.result.modes.get(comp, "real")
+        tag = "" if mode == "real" else f" [{mode}]"
+        return f"{c.get('label', comp)} ({c['owner']}){tag}"
+
+    def add(self, step: StepResult) -> StepResult:
+        self.result.steps.append(step)
+        self.write()
+        return step
+
+    def write(self) -> None:
+        self.result.results_dir.mkdir(parents=True, exist_ok=True)
+        path = self.result.results_dir / "e2e.json"
+        path.write_text(json.dumps(self.result.to_json(), indent=2) + "\n", encoding="utf-8")
+
+    def log(self, name: str) -> Path:
+        return self.result.results_dir / "logs" / f"{name}.log"
+
+    def timeout(self, name: str) -> float:
+        return float(self.e2e["timeouts"][name])
+
+    def _variant_spec(self) -> dict[str, Any]:
+        path = repo_path(self.cfg, "train_specs", self.root) / f"{self.result.fault}.yaml"
+        return (yaml.safe_load(path.read_text()) or {}) if path.exists() else {}
+
+    def run_comp(self, name: str, comp: str, timeout_name: str, **values: Any) -> StepResult:
+        """Resolve and run a cluster-side component (no mock), as step `name`."""
+        try:
+            template = self.templates.get(comp) or resolve_mode(self.cfg, comp, "real")[1]
+        except ComponentUnavailable as exc:
+            return StepResult(name, self.label(comp), FAIL, 0.0, str(exc))
+        argv = render(template, run_id=self.result.run_id, **values)
+        return run_command(
+            name,
+            self.label(comp),
+            argv,
+            self.timeout(timeout_name),
+            self.log(name),
+            env=self.env,
+            cwd=self.root,
+        )
+
+    # ---------------------------------------------------------------- steps
+    def preflight(self) -> bool:
+        try:
+            for comp, mode in (("evidence", self.opts.evidence), ("agent", self.opts.agent)):
+                self.result.modes[comp], self.templates[comp] = resolve_mode(self.cfg, comp, mode)
+        except (ComponentUnavailable, ValueError) as exc:
+            self.add(StepResult("preflight", "integration (Anish, P11)", FAIL, 0.0, str(exc)))
+            return False
+        self._export_apply_cmd()
+        return True
+
+    def _export_apply_cmd(self) -> None:
+        """Hand the agent the same apply-and-check command this pipeline would use."""
+        try:
+            _, template = resolve_mode(self.cfg, "verify_apply", "real", env=self.env)
+        except ComponentUnavailable:
+            return
+        command = shlex.join(template).replace("{python}", sys.executable)
+        self.env.setdefault(APPLY_ENV, command)
+
+    def status(self, name: str) -> StepResult:
+        step = self.run_comp(name, "status", "status")
+        if step.status == OK and "TODO" in self.log(name).read_text(errors="replace"):
+            return StepResult(
+                name,
+                step.component,
+                FAIL,
+                step.seconds,
+                f"{step.component}: make status is not implemented yet (prints "
+                f"TODO); log: {step.log}",
+                step.log,
+            )
+        return step
+
+    def receiver(self) -> StepResult:
+        check = self.run_comp("receiver", "receiver_check", "receiver_check")
+        if check.status == OK:
+            return StepResult("receiver", check.component, OK, check.seconds, "already running")
+        try:
+            _, template = resolve_mode(self.cfg, "receiver_start", "real")
+        except ComponentUnavailable as exc:
+            return StepResult(
+                "receiver",
+                self.label("receiver_start"),
+                FAIL,
+                check.seconds,
+                f"receiver not running ({check.detail}); cannot start it: {exc}",
+            )
+        log = self.result.results_dir.parent / "receiver.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with log.open("a") as fh:
+            proc = subprocess.Popen(
+                render(template),
+                stdout=fh,
+                stderr=subprocess.STDOUT,
+                cwd=self.root,
+                env=self.env,
+                start_new_session=True,
+            )
+        deadline = time.monotonic() + self.timeout("receiver_start")
+        while time.monotonic() < deadline:
+            time.sleep(self.opts.poll_s)
+            if self.run_comp("receiver", "receiver_check", "receiver_check").status == OK:
+                return StepResult(
+                    "receiver",
+                    self.label("receiver_start"),
+                    OK,
+                    0.0,
+                    f"started (pid {proc.pid}, log {log})",
+                    str(log),
+                )
+        return StepResult(
+            "receiver",
+            self.label("receiver_start"),
+            FAIL,
+            self.timeout("receiver_start"),
+            f"started pid {proc.pid} but health check never passed; log: {log}",
+            str(log),
+        )
+
+    def inject(self) -> StepResult:
+        log = repo_path(self.cfg, "incidents_log", self.root)
+        self.cursor = log.stat().st_size if log.exists() else 0
+        try:
+            resolve_mode(self.cfg, "inject", "real")
+            self.injected = True  # the command is about to run: clear must run too
+        except ComponentUnavailable:
+            pass
+        return self.run_comp("inject", "inject", "inject", fault=self.result.fault)
+
+    def _next_incident(self, log: Path) -> tuple[str, Path] | None:
+        if not log.exists() or log.stat().st_size <= self.cursor:
+            return None
+        with log.open(encoding="utf-8") as fh:
+            fh.seek(self.cursor)
+            for raw in fh:
+                with contextlib.suppress(json.JSONDecodeError, KeyError, TypeError):
+                    row = json.loads(raw)
+                    path = Path(row["path"])
+                    return row["incident_id"], path if path.is_absolute() else self.root / path
+        return None
+
+    def wait_incident(self) -> StepResult:
+        label = "incident builder (Anish, P4)"
+        log = repo_path(self.cfg, "incidents_log", self.root)
+        tta = float(self.spec.get("time_to_alert_s") or self.e2e["default_time_to_alert_s"])
+        limit = tta + float(self.e2e["incident_grace_s"])
+        start = time.monotonic()
+        while time.monotonic() - start < limit:
+            found = self._next_incident(log)
+            if found:
+                return self._take_incident(label, *found, time.monotonic() - start)
+            time.sleep(self.opts.poll_s)
+        rel = log.relative_to(self.root) if log.is_relative_to(self.root) else log
+        return StepResult(
+            "incident",
+            label,
+            FAIL,
+            limit,
+            f"{label}: no incident row in {rel} after {limit:g}s "
+            f"(time-to-alert {tta:g}s + {self.e2e['incident_grace_s']}s grace); "
+            f"is the receiver getting Alertmanager webhooks?",
+        )
+
+    def _take_incident(self, label: str, incident_id: str, path: Path, secs: float):
+        if not path.exists():
+            return StepResult(
+                "incident",
+                label,
+                FAIL,
+                secs,
+                f"{label}: row for {incident_id} points to missing file {path}",
+            )
+        self.incident = json.loads(path.read_text(encoding="utf-8"))
+        problems = violations("incident", self.incident, str(path))
+        if problems:
+            return StepResult("incident", label, FAIL, secs, _first(problems))
+        self.incident_path = path
+        self.result.run_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy(path, self.result.run_dir / "incident.json")
+        return StepResult(
+            "incident", label, OK, secs, f"{incident_id} ({len(self.incident['alerts'])} alerts)"
+        )
+
+    def _component_step(self, comp: str, out: str, contract: str, **values: Any) -> StepResult:
+        argv = render(self.templates[comp], approval_policy=self.result.approval_policy, **values)
+        step = run_command(
+            comp,
+            self.label(comp),
+            argv,
+            self.timeout(comp),
+            self.log(comp),
+            env=self.env,
+            cwd=self.root,
+        )
+        if step.status != OK:
+            return step
+        path = self.result.run_dir / out
+        if not path.exists():
+            return _failed(step, f"{step.component} exited 0 but wrote no {path}")
+        problems = violations(contract, json.loads(path.read_text()), str(path))
+        problems += (
+            runlog_violations(self.result.run_dir / "runlog.jsonl")
+            if (self.result.run_dir / "runlog.jsonl").exists()
+            else []
+        )
+        return _failed(step, _first(problems)) if problems else step
+
+    def evidence(self) -> StepResult:
+        self.result.run_dir.mkdir(parents=True, exist_ok=True)
+        step = self._component_step(
+            "evidence",
+            "evidence.json",
+            "evidence",
+            incident=self.incident_path,
+            run_dir=self.result.run_dir,
+        )
+        if step.status == OK:
+            count = len(json.loads((self.result.run_dir / "evidence.json").read_text())["facts"])
+            step = StepResult(
+                step.name, step.component, OK, step.seconds, f"{count} facts", step.log
+            )
+        return step
+
+    def agent(self) -> StepResult:
+        rd = self.result.run_dir
+        step = self._component_step(
+            "agent",
+            "verdict.json",
+            "verdict",
+            incident=self.incident_path,
+            evidence=rd / "evidence.json",
+            run_dir=rd,
+        )
+        if step.status != OK:
+            return step
+        verdict = json.loads((rd / "verdict.json").read_text())
+        problems = evidence_id_violations(verdict, read_runlog(rd / "runlog.jsonl"))
+        labels = load_cause_labels(repo_path(self.cfg, "causes", self.root))
+        problems += cause_violations(verdict, labels) if labels is not None else []
+        if problems:
+            return _failed(step, _first(problems))
+        top = verdict["cause_set"][0]["cause"] if verdict["cause_set"] else "none"
+        return StepResult(
+            step.name,
+            step.component,
+            OK,
+            step.seconds,
+            f"tier {verdict['tier']}, {verdict['decision']}, cause {top}",
+            step.log,
+        )
+
+    def apply(self) -> StepResult:
+        rd = self.result.run_dir
+        verdict = json.loads((rd / "verdict.json").read_text())
+        if not verdict["fix"]:
+            return skipped(
+                "apply",
+                self.label("verify_apply"),
+                f"no fix in verdict (decision {verdict['decision']})",
+            )
+        comp = self.cfg["components"]["agent"]
+        mode = "real" if self.result.modes["agent"] == "override" else self.result.modes["agent"]
+        out = rd / "apply.json"
+        if comp[mode].get("agent_applies"):
+            if not out.exists():
+                return StepResult(
+                    "apply",
+                    self.label("agent"),
+                    FAIL,
+                    0.0,
+                    f"{self.label('agent')} has a fix but wrote no {out}: did "
+                    f"verify apply-and-check run? see {self.log('agent')}",
+                )
+            step = StepResult("apply", self.label("verify_apply"), OK, 0.0, "", None)
+        else:
+            step = self.run_comp(
+                "apply", "verify_apply", "apply", verdict=rd / "verdict.json", run_dir=rd, out=out
+            )
+            if step.status != OK:
+                return step
+        return self._check_apply(step, out)
+
+    def _check_apply(self, step: StepResult, out: Path) -> StepResult:
+        if not out.exists():
+            return _failed(step, f"{step.component} wrote no {out}")
+        doc = json.loads(out.read_text())
+        problems = violations("apply", doc, str(out))
+        if problems:
+            return _failed(step, _first(problems))
+        if not doc["applied"]:
+            return _failed(step, f"fix not applied: {doc['detail']}")
+        if not (doc["verify"] or {}).get("pass"):
+            return _failed(
+                step,
+                f"fix applied but its verify did not pass "
+                f"(reverted={doc['reverted']}): {doc['detail']}",
+            )
+        commit = (doc["commit"] or "")[:7]
+        return StepResult(
+            "apply",
+            step.component,
+            OK,
+            step.seconds,
+            f"commit {commit}, {doc['verify']['contract']} passed",
+            step.log,
+        )
+
+    def verify(self) -> StepResult:
+        contract = self.spec.get("verify_contract") or self.e2e["default_verify_contract"]
+        out = self.result.run_dir / "verify.json"
+        step = self.run_comp(
+            "verify",
+            "verify_run",
+            "verify",
+            contract=contract,
+            incident_id=self.incident["incident_id"],
+            window_s=self.e2e["verify_window_s"],
+            timeout_s=self.e2e["verify_timeout_s"],
+            out=out,
+        )
+        if step.status != OK:
+            return step
+        if not out.exists():
+            return _failed(step, f"{step.component} wrote no {out}")
+        doc = json.loads(out.read_text())
+        problems = violations("verify", doc, str(out))
+        if problems:
+            return _failed(step, _first(problems))
+        failed = [c["name"] for c in doc["checks"] if not c["pass"]]
+        if not doc["pass"]:
+            return _failed(step, f"{contract} failed: {', '.join(failed) or 'pass=false'}")
+        return StepResult(
+            "verify",
+            step.component,
+            OK,
+            step.seconds,
+            f"{contract}: {len(doc['checks'])} checks passed",
+            step.log,
+        )
+
+    def score(self) -> StepResult:
+        comp = self.cfg["components"]["score"]
+        module = comp["real"].get("module")
+        if module and not module_available(module):
+            return skipped(
+                "score",
+                self.label("score"),
+                f"scorer not available yet ({comp['owner']}: {module})",
+            )
+        return self.run_comp(
+            "score",
+            "score",
+            "score",
+            run_dir=self.result.run_dir,
+            fault=self.result.fault,
+            out=self.result.results_dir / "score.json",
+        )
+
+    def clear(self) -> StepResult:
+        if not self.injected:
+            return skipped("clear", self.label("clear"), "nothing was injected")
+        return self.run_comp("clear", "clear", "clear", fault=self.result.fault)
+
+    # ---------------------------------------------------------------- orchestration
+    @contextlib.contextmanager
+    def lock(self) -> Iterator[None]:
+        if not self.opts.hold_lock:
+            yield
+            return
+        from verdict_common.cluster import assert_kind_context, cluster_lock
+
+        with cluster_lock(f"make e2e {self.result.run_id}"):
+            assert_kind_context()
+            self.env[HELD_ENV] = str(os.getpid())
+            try:
+                yield
+            finally:
+                self.env.pop(HELD_ENV, None)
+
+    def skip_from(self, names: tuple[str, ...], reason: str) -> None:
+        comp = {
+            "inject": "inject",
+            "incident": "receiver_check",
+            "evidence": "evidence",
+            "agent": "agent",
+            "apply": "verify_apply",
+            "verify": "verify_run",
+            "score": "score",
+            "clear": "clear",
+            "status_after": "status",
+            "receiver": "receiver_check",
+        }
+        for name in names:
+            self.add(skipped(name, self.label(comp[name]), reason))
+
+    def core_and_after(self) -> None:
+        steps = {
+            "inject": self.inject,
+            "incident": self.wait_incident,
+            "evidence": self.evidence,
+            "agent": self.agent,
+        }
+        for i, name in enumerate(CORE):
+            if self.add(steps[name]()).status != OK:
+                self.skip_from(CORE[i + 1 :] + AFTER_AGENT, f"{name} failed")
+                return
+        self.add(self.apply())
+        self.add(self.verify())
+        self.add(self.score())
+
+    def run(self) -> E2EResult:
+        self.write()
+        if not self.preflight():
+            return self.finish()
+        if self.add(self.status("status")).status != OK:
+            self.skip_from(
+                ("receiver", *CORE, *AFTER_AGENT, "clear", "status_after"), "cluster not green"
+            )
+            return self.finish()
+        if self.add(self.receiver()).status != OK:
+            self.skip_from((*CORE, *AFTER_AGENT, "clear", "status_after"), "no incident receiver")
+            return self.finish()
+        try:
+            with self.lock():
+                try:
+                    self.core_and_after()
+                finally:
+                    self.add(self.clear())
+        except Exception as exc:  # lock timeout, wrong context: report, never traceback
+            self.add(StepResult("lock", "cluster lock (Anish, P0)", FAIL, 0.0, str(exc)))
+        self.add(self.status("status_after"))
+        return self.finish()
+
+    def finish(self) -> E2EResult:
+        self.result.facts = facts_mod.collect(self.result, self.cfg, self.root)
+        self.write()
+        report = render_report(self.result)
+        (self.result.results_dir / "report.txt").write_text(report + "\n", encoding="utf-8")
+        return self.result
+
+
+def _first(problems: list[str]) -> str:
+    more = f" (+{len(problems) - 1} more)" if len(problems) > 1 else ""
+    return problems[0] + more
+
+
+def _failed(step: StepResult, detail: str) -> StepResult:
+    log = f"; log: {short_path(step.log)}" if step.log else ""
+    return StepResult(step.name, step.component, FAIL, step.seconds, detail + log, step.log)
+
+
+def run_e2e(opts: E2EOptions, cfg: dict[str, Any] | None = None) -> E2EResult:
+    return _Pipeline(opts, cfg or load_config()).run()
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="python -m integration.e2e",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("--fault", help="train variant id (default: config e2e.default_fault)")
+    parser.add_argument("--evidence", default="auto", choices=["real", "mock", "auto"])
+    parser.add_argument("--agent", default="auto", choices=["real", "mock", "auto"])
+    args = parser.parse_args(argv)
+    result = run_e2e(E2EOptions(fault=args.fault or None, evidence=args.evidence, agent=args.agent))
+    print(render_report(result))
+    return 0 if result.passed else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
