@@ -35,7 +35,8 @@ Bump `schema_version` on any breaking change and tell the team.
 - Run every command that changes the cluster through `scripts/with-cluster-lock` (or the `cluster_lock()` context manager). It refuses with exit 2 unless the context is `kind-verdict`, waits up to 30 minutes for the lock, and exits 75 if it times out.
 - Every action has a `make` target. Scripts are idempotent.
 - Never run destructive commands outside `kind-verdict`. Never touch other kube contexts.
-- Tests that need the cluster are marked `@pytest.mark.live` (run with `make test-live`).
+- Tests that need the cluster are marked `@pytest.mark.live` (run with `make test-live`). Use the `kind_cluster` fixture for read-only live tests and `locked_cluster` (holds the cluster lock) for tests that change the cluster.
+- Test layout: unit tests sit next to the code in `<package>/tests/test_*.py` (e.g. `faults/tests/`, `eval/verdict_eval/tests/`), so each session only touches its own directory. Top-level `tests/` holds only cross-package tests (contracts, end-to-end). No `__init__.py` in test dirs (pytest uses `--import-mode=importlib`); shared fixtures go in that package's `tests/conftest.py`, repo-wide ones in the root `conftest.py`.
 - Every tool or model call that matters for evaluation writes a run-log line.
 - Don't edit Sid's or Abhinav's directories; open a note in `docs/platform/requests.md` instead.
 - Commit small and often on your `anish/<topic>` branch.
