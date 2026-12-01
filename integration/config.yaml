@@ -23,6 +23,9 @@ paths:
 e2e:
   default_fault: oom-cart-fast        # P2 train variant (faults/suite/train/oom-cart-fast.yaml)
   approval_policy: auto-approve-if-gate-passes
+  # P4's receiver API (anish/incident app.py GET /incidents): new incidents are found here
+  # first, wherever the receiver writes; runs/incidents.jsonl is the fallback. null = log only.
+  incidents_url: http://127.0.0.1:9095/incidents
   incident_grace_s: 120               # wait = variant time_to_alert_s + this
   default_time_to_alert_s: 180        # used when the variant spec has none (P5 config: oom 180)
   default_verify_contract: oom        # used when the variant spec has no family (P3 contracts are per family)

@@ -61,6 +61,7 @@ with open({str(incidents_log)!r}, "a") as fh:
         "cmd": ["{python}", "-c", copy, str(FIXTURE / "verify.json"), "{out}"]
     }
     comps["score"]["real"]["module"] = "no_such_scorer_p11"
+    cfg["e2e"]["incidents_url"] = None  # never the real receiver that may run on this machine
     cfg["e2e"]["default_time_to_alert_s"] = 5
     cfg["e2e"]["incident_grace_s"] = 0
     return {"root": root, "cfg": cfg, "cleared": marker}
@@ -652,3 +653,62 @@ def test_real_agent_without_its_scoped_kubeconfig_fails_naming_the_fix(world, mo
     step = _step(result, "agent")
     assert step.status == "fail"
     assert "patcher.kubeconfig" in step.detail and "make kubeconfigs" in step.detail
+
+
+def test_incident_is_found_through_the_receivers_api_wherever_it_writes(world, tmp_path):
+    # Alertmanager posts to one receiver per machine (:9095), often started from another
+    # checkout, so its runs/incidents.jsonl is not ours. Its GET /incidents lists id + path.
+    import http.server
+    import threading
+
+    elsewhere = tmp_path / "other-checkout" / "runs" / "inc-3f9a1c0b7e2d"
+    old = tmp_path / "other-checkout" / "runs" / "inc-0000000000aa" / "incident.json"
+    listed: list[dict] = [{"incident_id": "inc-0000000000aa", "path": str(old), "status": "frozen"}]
+
+    class Receiver(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            body = json.dumps(listed).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args) -> None:
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Receiver)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    inject = f"""
+import json, pathlib, shutil, sys, urllib.request
+d = pathlib.Path({str(elsewhere)!r}); d.mkdir(parents=True, exist_ok=True)
+shutil.copy({str(FIXTURE / "incident.json")!r}, d / "incident.json")
+"""
+    comps = world["cfg"]["components"]
+    comps["inject"]["real"] = {"cmd": ["{python}", "-c", inject, "{fault}"]}
+    world["cfg"]["e2e"]["incidents_url"] = f"http://127.0.0.1:{server.server_port}/incidents"
+    real_run = run_command
+
+    def after_inject(name, *args, **kwargs):  # the receiver lists the incident once it exists
+        step = real_run(name, *args, **kwargs)
+        if name == "inject":
+            listed.append(
+                {
+                    "incident_id": "inc-3f9a1c0b7e2d",
+                    "path": str(elsewhere / "incident.json"),
+                    "status": "frozen",
+                }
+            )
+        return step
+
+    import integration.e2e as e2e_mod
+
+    e2e_mod.run_command = after_inject
+    try:
+        result = _run(world)
+    finally:
+        e2e_mod.run_command = real_run
+        server.shutdown()
+    assert _step(result, "incident").status == "ok", _step(result, "incident").detail
+    assert result.incident_dir == world["root"] / "runs" / "inc-3f9a1c0b7e2d"
+    assert (result.incident_dir / "incident.json").exists()
+    assert not (world["root"] / "runs" / "incidents.jsonl").exists()

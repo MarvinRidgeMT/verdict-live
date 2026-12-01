@@ -22,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.request
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -61,6 +62,7 @@ from verdict_common.ids import is_valid_id, new_id
 from verdict_common.runlog import utc_now_iso
 
 HELD_ENV = "VERDICT_CLUSTER_LOCK_HELD"
+RECEIVER_API_TIMEOUT_S = 3
 APPLY_ENV = "VERDICT_VERIFY_APPLY_CMD"
 # What evidence, the agent and the receiver may see of the harness's environment, by exact
 # name. Everything else (notably FAULT and MAKEFLAGS, which `make e2e FAULT=...` exports, and
@@ -202,6 +204,7 @@ class _Pipeline:
         self.injected = False
         self.withhold_fault = True
         self.notes: dict[str, str] = {}
+        self.seen_ids: set[str] = set()
         self.spec = self._variant_spec()
 
     # ---------------------------------------------------------------- bookkeeping
@@ -398,6 +401,7 @@ class _Pipeline:
     def inject(self) -> StepResult:
         log = repo_path(self.cfg, "incidents_log", self.root)
         self.cursor = log.stat().st_size if log.exists() else 0
+        self.seen_ids = set(self._receiver_incidents() or {})
         try:
             resolve_mode(self.cfg, "inject", "real")
             self.injected = True  # the command is about to run: clear must run too
@@ -407,7 +411,28 @@ class _Pipeline:
         _redact(self.log("inject"), self.result.fault)  # argv and P2's output name the variant
         return step
 
+    def _receiver_incidents(self) -> dict[str, str | None] | None:
+        """{incident_id: path} from P4's GET /incidents, oldest first; None if unreachable.
+        Alertmanager posts to one receiver per machine, often started from another checkout,
+        so its runs/incidents.jsonl may not be ours; its API is."""
+        url = self.e2e.get("incidents_url")
+        if not url:
+            return None
+        try:
+            with urllib.request.urlopen(url, timeout=RECEIVER_API_TIMEOUT_S) as resp:
+                views = json.loads(resp.read())
+            return {
+                v["incident_id"]: v.get("path")
+                for v in reversed(views)  # the receiver lists the newest first
+                if isinstance(v, dict) and is_valid_id(v.get("incident_id", ""))
+            }
+        except (OSError, ValueError, TypeError, AttributeError):
+            return None
+
     def _next_incident(self, log: Path) -> tuple[str, Path] | None:
+        for incident_id, path in (self._receiver_incidents() or {}).items():
+            if incident_id not in self.seen_ids and path:  # path is set once it is written
+                return incident_id, Path(path)
         if not log.exists() or log.stat().st_size <= self.cursor:
             return None
         with log.open(encoding="utf-8") as fh:
