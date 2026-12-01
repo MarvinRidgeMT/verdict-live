@@ -47,4 +47,9 @@ Exact config: [eval/verdict_eval/baselines/holmes/CONFIG.md](../../eval/verdict_
 5. **Confirm the runbook corpus path** with Abhinav (`paths.holmes_runbooks`).
 6. **Held-out (after Dec 6):** run `budget --systems holmes --split heldout --n 3`. If it's too
    long, log a subset rule in Deviations **before** running. Then `report`.
-7. **Codex review:** re-run `codex-review:code` on `anish/eval..anish/holmes-baseline`.
+7. **Decide the model route for the comparison.** `anish/eval` now runs Verdict and the
+   baseline through `claude -p` on the Max plan. Holmes can only use an API key, so it needs
+   `ANTHROPIC_API_KEY` and real spend. Compare it with the baseline on the `claude_code` route
+   (headline) or on the `api` route (same client type)? Log the choice in Deviations before
+   the held-out runs.
+8. **Codex review:** re-run `codex-review:code` on `anish/eval..anish/holmes-baseline`.
