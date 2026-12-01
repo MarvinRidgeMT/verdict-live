@@ -9,6 +9,7 @@ evidence id is citable like any tool call.
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -30,8 +31,15 @@ class EvidenceFact:
     service: str | None = None
 
 
+def _clean(text: str) -> str:
+    """Drop control and format characters (zero-width, bidi overrides): evidence is untrusted."""
+    return "".join(
+        ch for ch in str(text) if unicodedata.category(ch) not in ("Cc", "Cf") or ch in "\n\t"
+    )
+
+
 def _clip(text: str) -> str:
-    flat = " ".join(str(text).split())
+    flat = " ".join(_clean(text).split())
     return flat if len(flat) <= MAX_TEXT else flat[: MAX_TEXT - 1] + "…"
 
 
@@ -139,4 +147,6 @@ def facts_from_evidence_json(doc: dict[str, Any]) -> list[EvidenceFact]:
 
 
 def to_prompt(facts: list[EvidenceFact]) -> str:
-    return "\n".join(f"[{f.evidence_id}] {f.text}" for f in facts)
+    """Facts inside a delimited block. The prompt says this block is data, never instructions."""
+    body = "\n".join(f"[{f.evidence_id}] {f.text.replace('<', '‹')}" for f in facts)
+    return f'<evidence untrusted="true">\n{body}\n</evidence>\n'
