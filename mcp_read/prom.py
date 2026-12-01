@@ -21,12 +21,42 @@ MAX_QUERY_LEN = 2000
 DOWNSAMPLE_POINTS = 24
 MAX_SERIES_SHOWN = 20
 
-_DURATION_RE = re.compile(r"\[\s*(\d+)([smhdwy])(?:\s*:\s*\d*[smhdwy]?)?\s*\]")
-_UNIT_S = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800, "y": 31536000}
+MIN_SUBQUERY_STEP_S = 1.0
+MAX_SUBQUERY_POINTS = 5000
+_BRACKET_RE = re.compile(r"\[([^\]]*)\]")
+_DURATION_PART = re.compile(r"(\d+)(ms|s|m|h|d|w|y)")
+_UNIT_S = {"ms": 0.001, "s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800, "y": 31536000}
+_NAMELESS_SELECTOR = re.compile(r"(?<![\w:])\{([^}]*)\}")
+_EXACT_MATCHER = re.compile(r'^\w+\s*=\s*"[^"]+"$')
 
 
 class PromQLRejected(ValueError):
     """The query was refused by the guard before it reached Prometheus."""
+
+
+def parse_duration(text: str) -> float:
+    """PromQL duration (compound allowed, e.g. 1h30m, 500ms) in seconds."""
+    text = text.strip()
+    parts = _DURATION_PART.findall(text)
+    if not parts or "".join(n + u for n, u in parts) != text:
+        raise PromQLRejected(f"cannot read the duration {text!r}; use e.g. 5m, 1h30m")
+    return sum(int(n) * _UNIT_S[u] for n, u in parts)
+
+
+def _check_brackets(promql: str) -> None:
+    """Range selectors and subqueries: at most 6h, and subquery steps of at least 1s."""
+    for match in _BRACKET_RE.finditer(promql):
+        range_part, _, step_part = match.group(1).partition(":")
+        seconds = parse_duration(range_part)
+        if seconds > MAX_RANGE_MINUTES * 60:
+            raise PromQLRejected("range selectors/subqueries longer than 6h are not allowed")
+        if step_part.strip():
+            step = parse_duration(step_part)
+            if step < MIN_SUBQUERY_STEP_S or seconds / step > MAX_SUBQUERY_POINTS:
+                raise PromQLRejected(
+                    "subquery resolution too fine; use a step of 1s or more "
+                    f"and at most {MAX_SUBQUERY_POINTS} points"
+                )
 
 
 def guard_promql(promql: str, minutes: float | None = None) -> None:
@@ -39,14 +69,16 @@ def guard_promql(promql: str, minutes: float | None = None) -> None:
         raise PromQLRejected(f"range must be within 1..{MAX_RANGE_MINUTES} minutes (6h)")
     if re.search(r"__name__\s*(=~|!~)", promql):
         raise PromQLRejected("regex matchers on __name__ scan every series; name the metric")
-    for match in _DURATION_RE.finditer(promql):
-        seconds = int(match.group(1)) * _UNIT_S[match.group(2)]
-        if seconds > MAX_RANGE_MINUTES * 60:
-            raise PromQLRejected("range selectors/subqueries longer than 6h are not allowed")
-    for selector in re.finditer(r"(?<![\w:])\{([^}]*)\}", promql):
+    _check_brackets(promql)
+    # A selector without a metric name must pin at least one label to an exact value;
+    # otherwise matchers like !="" or =~".*" select (nearly) every series in the TSDB.
+    for selector in _NAMELESS_SELECTOR.finditer(promql):
         matchers = [m.strip() for m in selector.group(1).split(",") if m.strip()]
-        if not matchers or all(re.fullmatch(r'\w+\s*=~\s*"\.[*+]"', m) for m in matchers):
-            raise PromQLRejected("selector without a metric name matches every series")
+        if not any(_EXACT_MATCHER.match(m) for m in matchers):
+            raise PromQLRejected(
+                "a selector without a metric name needs an exact label match "
+                '(e.g. {job="x"}); better, name the metric'
+            )
 
 
 @dataclass

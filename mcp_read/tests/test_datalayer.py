@@ -293,3 +293,65 @@ def test_resolve_ref_prefers_deployed_sha(backends, git_repo):
 def test_manifest_objects_reads_only_manifests(backends):
     kinds = {(o["kind"], o["metadata"]["name"]) for o in backends.git.manifest_objects()}
     assert kinds == {("Deployment", "cartservice"), ("Service", "cartservice")}
+
+
+@pytest.mark.parametrize(
+    "path", ["eval/verdict_eval", "eval", "docs/specs", "incident/tests", "README.md", "mcp_read"]
+)
+def test_git_tools_only_allow_platform(backends, path):
+    """Allowlist, not just a denylist: the agent's Git view is platform/ only."""
+    with pytest.raises(PathDenied):
+        backends.git.check_path(path)
+
+
+def test_allowed_files_filters_outside_platform(backends):
+    files = [
+        "platform/manifests/a.yaml",
+        "eval/verdict_eval/x.py",
+        "docs/specs/P2.md",
+        "faults/x.yaml",
+        "platform/audit/api.log",
+    ]
+    assert backends.git.allowed_files(files) == ["platform/manifests/a.yaml"]
+
+
+def test_check_ignore_failure_fails_closed(backends, monkeypatch):
+    from mcp_read.gitread import GitError
+
+    monkeypatch.setattr(backends.git, "repo_root", backends.git.repo_root / "missing")
+    with pytest.raises(GitError):
+        backends.git.ignored(["platform/manifests/a.yaml"])
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "rate(x[1w1s])",
+        "x[50000000ms]",  # 13.9h
+        "rate(x[6h1m])",
+        "max_over_time(x[6h:1ms])",
+        "max_over_time(x[1h:100ms])",
+        '{__name__!=""}',
+        '{job!=""}',
+        '{job=~"..*"}',
+        '{job=~".*", namespace!=""}',
+        'sum({job!~"x"})',
+    ],
+)
+def test_guard_rejects_reviewer_bypasses(query):
+    with pytest.raises(PromQLRejected):
+        guard_promql(query, 30)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "rate(x[5m30s])",
+        "max_over_time(up[1h:1m])",
+        'up{job!=""}',
+        'sum by (pod) (kube_pod_container_status_restarts_total{namespace=~"boutique|monitoring"})',
+        'avg_over_time(x{job="a"}[90s])',
+    ],
+)
+def test_guard_still_accepts_normal(query):
+    guard_promql(query, 30)

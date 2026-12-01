@@ -243,10 +243,19 @@ def jaeger_trace(b: Backends, trace_id: str) -> str:
 # -- Git -----------------------------------------------------------------------------------------
 
 
+def _deployed_ref(b: Backends) -> str:
+    """Resolve the commit the cluster runs (sync stamp), falling back like GitReader does."""
+    try:
+        stamp = k.deployed_commit(b.kube, [b.default_namespace])
+    except (k.KubeError, ValueError, OSError, RuntimeError):
+        stamp = None
+    return b.git.resolve_ref(stamp)
+
+
 def git_log(b: Backends, path: str, since_minutes: int, limit: int) -> str:
     minutes = _clamp(since_minutes, 1, MAX_GIT_SINCE_MINUTES, "since_minutes")
     limit_n = _clamp(limit, 1, 100, "limit")
-    ref = b.git.resolve_ref()
+    ref = _deployed_ref(b)
     commits = b.git.log(path, since=now_utc() - timedelta(minutes=minutes), limit=limit_n, ref=ref)
     if not commits:
         return f"no commits touching {path} in the last {minutes} min (at {ref[:12]})"
@@ -352,7 +361,7 @@ def git_diff_live(b: Backends, kind: str, name: str, namespace: str) -> str:
         raise ValueError(f"kind {kind!r} not allowed; use one of {', '.join(k.GET_RESOURCE_KINDS)}")
     ns = None if canon == "Node" else k.validate_namespace(namespace)
     k.validate_name(name)
-    ref = b.git.resolve_ref()
+    ref = _deployed_ref(b)
     declared = [
         o
         for o in b.git.manifest_objects(ref)

@@ -277,8 +277,8 @@ def test_self_check_passes_when_all_denied(tmp_path):
     cfg.write_text("x")
     runner = FakeRunner()
     self_check(cfg, runner)
-    assert len(runner.cmds) == len(FORBIDDEN_CHECKS)
-    assert all("--all-namespaces" in c and str(cfg) in c for c in runner.cmds)
+    assert len(runner.cmds) == 2 * len(FORBIDDEN_CHECKS)  # cluster-wide + boutique
+    assert all(str(cfg) in c for c in runner.cmds)
 
 
 WRITE_PATTERNS = re.compile(
@@ -306,3 +306,47 @@ def test_no_write_calls_in_source():
 def test_kube_reader_session_only_used_with_get():
     src = (REPO / "mcp_read" / "kube.py").read_text()
     assert re.findall(r"self\.http\.(\w+)\(", src) == ["get"]
+
+
+class NamespacedRunner:
+    """Denies everything cluster-wide but allows `grant` inside one namespace (RoleBinding)."""
+
+    def __init__(self, grant: str, namespace: str = "boutique"):
+        self.grant, self.namespace, self.cmds = grant, namespace, []
+
+    def __call__(self, cmd):
+        self.cmds.append(cmd)
+        in_ns = "-n" in cmd and cmd[cmd.index("-n") + 1] == self.namespace
+        allowed = in_ns and f"{cmd[5]} {cmd[6]}" == self.grant
+        return subprocess.CompletedProcess(
+            cmd, 0 if allowed else 1, stdout="yes\n" if allowed else "no\n", stderr=""
+        )
+
+
+@pytest.mark.parametrize("grant", ["patch deployments.apps", "get secrets", "delete pods"])
+def test_self_check_catches_namespaced_grants(tmp_path, grant):
+    cfg = tmp_path / "reader.kubeconfig"
+    cfg.write_text("x")
+    with pytest.raises(UnsafeConfiguration, match="in namespace boutique"):
+        self_check(cfg, NamespacedRunner(grant), namespaces=("boutique",))
+
+
+def test_self_check_asks_cluster_wide_and_per_namespace(tmp_path):
+    cfg = tmp_path / "reader.kubeconfig"
+    cfg.write_text("x")
+    runner = FakeRunner()
+    self_check(cfg, runner, namespaces=("boutique",))
+    assert sum("--all-namespaces" in c for c in runner.cmds) == len(FORBIDDEN_CHECKS)
+    assert sum("-n" in c for c in runner.cmds) == len(FORBIDDEN_CHECKS)
+
+
+def test_git_tools_follow_the_deployed_stamp_not_head(git_repo):
+    """The cluster runs `initial` (stamp) while the checkout's HEAD is `decoy`."""
+    from fakes import make_backends
+
+    b = make_backends(git_repo, deployed="initial")
+    log = t.git_log(b, "platform/manifests", 600, 20)
+    assert f"deployed ref {git_repo.shas['initial'][:12]}" in log
+    assert git_repo.shas["decoy"] not in log
+    diff = t.git_diff_live(b, "Deployment", "cartservice", "boutique")
+    assert f"Git at {git_repo.shas['initial'][:12]}" in diff

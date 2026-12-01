@@ -657,9 +657,12 @@ def make_git_repo(repo: Path) -> GitFixture:
     return GitFixture(repo, shas)
 
 
-def make_backends(git: GitFixture, *, legacy_jaeger: bool = False) -> Backends:
+def make_backends(
+    git: GitFixture, *, legacy_jaeger: bool = False, deployed: str = "decoy"
+) -> Backends:
+    """``deployed`` names the fixture commit the live Deployments are stamped with."""
     now = datetime.now(UTC)
-    objs = cluster_objects(deployed_sha=git.shas["decoy"])
+    objs = cluster_objects(deployed_sha=git.shas[deployed])
     jaeger_routes = jaeger_v3_routes(now)
     if legacy_jaeger:
         from mcp_read.jaeger import otlp_to_traces

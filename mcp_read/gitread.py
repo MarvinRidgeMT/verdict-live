@@ -20,10 +20,15 @@ import yaml
 
 from mcp_read.timeutil import iso, parse_ts
 
+# Allowlist first: the agent only needs the GitOps manifests (and the rest of platform/).
+ALLOWED_PREFIXES = ("platform",)
+# Denylist on top, as defence in depth (spec: faults/, .secrets/, verdict_eval/, data/, runs/,
+# results/ and anything gitignored).
 DENIED_PREFIXES = (
     "faults",
     ".secrets",
     "verdict_eval",
+    "eval",
     "data",
     "runs",
     "results",
@@ -60,9 +65,14 @@ def normalize_path(path: str) -> str:
     return norm
 
 
-def _denied_prefix(norm: str) -> bool:
+def _under(norm: str, prefixes: tuple[str, ...]) -> bool:
     low = norm.lower()
-    return any(low == p or low.startswith(p + "/") for p in DENIED_PREFIXES)
+    return any(low == p or low.startswith(p + "/") for p in prefixes)
+
+
+def _denied_prefix(norm: str) -> bool:
+    """True unless the path is inside the allowlist and outside the denylist."""
+    return not _under(norm, ALLOWED_PREFIXES) or _under(norm, DENIED_PREFIXES)
 
 
 @dataclass
@@ -93,10 +103,17 @@ class GitReader:
     def ignored(self, paths: list[str]) -> set[str]:
         if not paths:
             return set()
-        out = self._git(
-            "check-ignore", "--no-index", "--stdin", input_text="\n".join(paths), check=False
+        proc = subprocess.run(
+            ["git", "-C", str(self.repo_root), "check-ignore", "--no-index", "--stdin"],
+            capture_output=True,
+            text=True,
+            timeout=GIT_TIMEOUT_S,
+            input="\n".join(paths),
+            env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"},
         )
-        return {line.strip() for line in out.splitlines() if line.strip()}
+        if proc.returncode not in (0, 1):  # 0: some ignored, 1: none; anything else: fail closed
+            raise GitError(f"git check-ignore failed: {proc.stderr.strip()[:200]}")
+        return {line.strip() for line in proc.stdout.splitlines() if line.strip()}
 
     def check_path(self, path: str) -> str:
         """Return the normalized path or raise PathDenied."""

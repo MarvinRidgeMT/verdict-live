@@ -7,6 +7,7 @@ incident builder, and both use the read-only ``verdict-reader`` service account.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -407,3 +408,15 @@ def _matches_involved(ref: dict[str, Any], query: str) -> bool:
         kind, _, name = q.partition("/")
         return ref["kind"].lower() == canonical_kind(kind).lower() and ref["name"].lower() == name
     return q in ref["name"].lower()
+
+
+def deployed_commit(kube: KubeReader, namespaces: list[str]) -> str | None:
+    """The commit the cluster runs: the most common ``verdict/commit`` stamp that ``make sync``
+    puts on every applied object, read from live Deployments."""
+    stamps: Counter[str] = Counter()
+    for ns in namespaces:
+        for d in kube.list_objects("Deployment", ns):
+            sha = (d.get("metadata", {}).get("annotations") or {}).get("verdict/commit")
+            if sha:
+                stamps[sha] += 1
+    return stamps.most_common(1)[0][0] if stamps else None

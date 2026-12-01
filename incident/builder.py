@@ -11,7 +11,6 @@ from __future__ import annotations
 import json
 import logging
 import time
-from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -209,17 +208,6 @@ def _collect_traces(
     return list(pointers.values())
 
 
-def _deployed_sha(kube: KubeReader, namespaces: list[str]) -> str | None:
-    """Most common ``verdict/commit`` stamp (set by make sync) on live Deployments."""
-    stamps: Counter[str] = Counter()
-    for ns in namespaces:
-        for d in kube.list_objects("Deployment", ns):
-            sha = (d.get("metadata", {}).get("annotations") or {}).get("verdict/commit")
-            if sha:
-                stamps[sha] += 1
-    return stamps.most_common(1)[0][0] if stamps else None
-
-
 def build_incident(
     incident_id: str, alerts: list[dict[str, Any]], sources: Sources, now: datetime
 ) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -259,7 +247,7 @@ def build_incident(
         [],
     )
     deployed = section(
-        "deployed_sha", lambda: _deployed_sha(need(sources.kube, "kube"), namespaces), None
+        "deployed_sha", lambda: k.deployed_commit(need(sources.kube, "kube"), namespaces), None
     )
     # The commit the cluster runs. Without Git, the sync stamp itself is the best answer; with
     # neither, manifests_head stays null and the incident fails validation (loudly, not emitted).

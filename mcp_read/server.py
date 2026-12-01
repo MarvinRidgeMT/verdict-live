@@ -80,17 +80,24 @@ def _run(cmd: list[str]) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, capture_output=True, text=True, timeout=20)
 
 
-def self_check(kubeconfig: Path, runner: Runner = _run) -> None:
-    """Refuse to start unless the kubeconfig exists and its account can't write or read secrets."""
+def self_check(
+    kubeconfig: Path, runner: Runner = _run, namespaces: tuple[str, ...] = ("boutique",)
+) -> None:
+    """Refuse to start unless the kubeconfig exists and its account can't write or read secrets.
+
+    Each check is asked cluster-wide (ClusterRoleBindings) and again in every namespace the
+    tools default to: `can-i --all-namespaces` does not see grants from a namespaced RoleBinding,
+    which is exactly how the patcher accounts get their rights."""
     if not kubeconfig.is_file():
         raise UnsafeConfiguration(
             f"reader kubeconfig not found at {kubeconfig}; run `make kubeconfigs` first"
         )
+    scopes = [("--all-namespaces",), *(("-n", ns) for ns in namespaces)]
     allowed = []
     for check in FORBIDDEN_CHECKS:
         verb, resource, *extra = check
-        proc = runner(
-            [
+        for scope in scopes:
+            cmd = [
                 "kubectl",
                 "--kubeconfig",
                 str(kubeconfig),
@@ -98,18 +105,21 @@ def self_check(kubeconfig: Path, runner: Runner = _run) -> None:
                 "can-i",
                 verb,
                 resource,
-                "--all-namespaces",
+                *scope,
                 *extra,
             ]
-        )
-        answer = proc.stdout.strip().lower()
-        if proc.returncode not in (0, 1) or answer not in ("yes", "no"):
-            raise UnsafeConfiguration(
-                f"can-i self-check failed for `{verb} {resource}`: "
-                f"{(proc.stderr or proc.stdout).strip()[:200]}"
-            )
-        if answer == "yes":
-            allowed.append(" ".join(check))
+            proc = runner(cmd)
+            answer = proc.stdout.strip().lower()
+            if proc.returncode not in (0, 1) or answer not in ("yes", "no"):
+                raise UnsafeConfiguration(
+                    f"can-i self-check failed for `{verb} {resource}`: "
+                    f"{(proc.stderr or proc.stdout).strip()[:200]}"
+                )
+            if answer == "yes":
+                where = (
+                    "cluster-wide" if scope[0] == "--all-namespaces" else f"in namespace {scope[1]}"
+                )
+                allowed.append(f"{' '.join(check)} {where}")
     if allowed:
         raise UnsafeConfiguration(
             "refusing to start: the kubeconfig is not read-only; it can " + "; ".join(allowed)
@@ -118,7 +128,8 @@ def self_check(kubeconfig: Path, runner: Runner = _run) -> None:
 
 def backends_from_env() -> t.Backends:
     kubeconfig = default_kubeconfig()
-    self_check(kubeconfig)
+    namespace = os.environ.get("VERDICT_NAMESPACE", "boutique")
+    self_check(kubeconfig, namespaces=(namespace,))
     session = requests.Session()
     return t.Backends(
         kube=reader_from_kubeconfig(kubeconfig),
