@@ -23,7 +23,7 @@ uvx --from huggingface_hub hf download ArtificialAnalysis/ITBench-AA --repo-type
   --include "sre/*/ground_truth.yaml" --include "sre/data.jsonl" --local-dir data/itbench/$REV/ground_truth
 uvx --from huggingface_hub hf download ArtificialAnalysis/ITBench-AA --repo-type dataset --revision $REV \
   --include "sre/*" --exclude "*/ground_truth.yaml" --exclude "sre/data.jsonl" --local-dir data/itbench/$REV/snapshots
-uv run python -m verdict_eval.itbench prepare      # index all 40 (about 7 min, about 27 GB of SQLite in data/itbench/cache)
+uv run python -m verdict_eval.itbench prepare      # index all 40 (about 7 min, 24 GB of SQLite in data/itbench/cache)
 ```
 
 `data/itbench/` is gitignored. The answers (`ground_truth.yaml` per scenario and `sre/data.jsonl`, which also embeds them) are downloaded into their own folder. `find data/itbench/$REV/snapshots -name 'ground_truth*'` prints nothing.
@@ -47,7 +47,7 @@ uv run python -m verdict_eval.itbench prepare      # index all 40 (about 7 min, 
 | `otel_traces_raw.tsv` | spans |
 | `metrics/pod_<pod>_raw.tsv`, `metrics/service_<svc>_raw.tsv` | raw samples: `metric_name, timestamp, value`, then label columns (often a `tags` dict) |
 
-There are two file formats, both handled by `normalize.py`:
+There are two file formats, both handled by `normalize.py` (`prepare` indexed all 40 in about 7 minutes, 24 GB of SQLite):
 - **flat** (Scenarios 3, 26, 27, 37, 40): snake_case columns.
 - **raw OTel ClickHouse export** (the other 35): the Kubernetes objects and events are log records whose `Body` is the object.
 
@@ -55,11 +55,33 @@ No snapshot has an application topology file or a Git repository.
 
 ### Data caveats found while indexing
 
-- **The telemetry stops before the alerts do.** In every scenario, metrics, logs, traces, events and objects end 9–25 minutes before the last alert file. The offline clock ("now" for the tools) is therefore the newest telemetry row, not the last alert file; otherwise the tools' default "last 15 minutes" windows come back empty. Alerts that fired after that are still in the incident, because ITBench gives its agent every alert file too. Some scenarios' traces end before the alert window even starts (Scenario-1 traces end 47 minutes before "now").
+- **The telemetry stops before the alerts do.** In 39 of 40 scenarios, metrics, logs, traces, events and objects end 5–47 minutes before the last alert file (Scenario-38: 47 minutes). Scenario-11 is the exception: its telemetry runs 8 minutes past its single alert file. The offline clock ("now" for the tools) is therefore the newest telemetry row, not the last alert file; otherwise the tools' default "last 15 minutes" windows come back empty. Alerts that fired after that are still in the incident, because ITBench gives its agent every alert file too. Some scenarios' traces end before the alert window even starts (Scenario-1 traces end 47 minutes before "now").
 - **The traces look capped.** Span counts are round numbers (10,000, 20,000, …, 180,000), so the dataset probably sampled the traces.
 - **The flat scenarios are thinner.** They have only 2–5 log lines, and their spans carry no pod name.
 - Scenario-11's alert window is 2 minutes, from its single alert file.
 - Scenarios 20, 24, 102 and 105 have alert windows of about 2.7 hours.
+
+### How many answers can be reached at all (checked 2026-12-01, before any run)
+
+For each task, does any entity that an agent can see through the tools match the root cause? "Visible" means an object in the object dump, or the subject of an event. This bounds the best possible score; it was computed by `gt.py`/`scorer.py` only, and no agent saw it.
+
+| Reachable as | Tasks | What they are |
+|---|---|---|
+| a visible object, strict match | 23 | Deployments, Pods, Services, ConfigMaps, NetworkPolicies, … |
+| an event subject only, strict match | 2 | found with `get_events` |
+| lenient match only | 11 | mostly Chaos Mesh resources (`NetworkChaos`, `StressChaos`, `JVMChaos`, `Schedule`) |
+| not matchable from visible evidence | 4 | Scenarios 26, 27 (chaos objects absent from the flat-format files), 29, 37 (a `Namespace` object not in the dump) |
+
+So the strict score is capped at **25/40 = 0.625** and the lenient score at **36/40 = 0.90**, before any agent error.
+
+Why the Chaos Mesh tasks need the lenient rule:
+- They live in the `chaos-mesh` namespace. Verdict's tools only show them through `get_events(namespace="chaos-mesh")`, because `get_resource` allows core kinds only and the object dump doesn't include them.
+- The names visible there are the children a `Schedule` creates, with generated suffixes, while the answer names the base resource.
+- Artificial Analysis' LLM-normalized matching would plausibly accept the child names, so report the lenient score next to the strict one, never strict alone.
+
+Two scorer bugs were found by this check and fixed before any run:
+- 11 root causes are given by an exact `name` instead of a `filter` (the loader had ignored `name`).
+- One filter, `*.*`, is not a valid regex; it's now read as "any name".
 
 ## The offline tools
 
@@ -94,7 +116,8 @@ Intervals are 95% bootstraps over tasks, keeping each task's repeats together.
 
 Published ITBench-AA scores come from a different harness, so they are context only, never "we beat model X". The differences:
 - **Harness:** the published runs used Artificial Analysis' Stirrup harness: shell access to the raw files, a 100-turn cap, 3 repeats, over all 59 tasks including the 19 private ones.
-- **Matching:** they used LLM-normalized entity matching. Ours is deterministic.
+- **Matching:** they used LLM-normalized entity matching. Ours is deterministic, with a reachable ceiling of 25/40 strict and 36/40 lenient (see above).
+- **Tools:** their agent had a shell over every file. Ours has verdict-read, which only reaches core Kubernetes kinds and the event stream.
 - **Our runs:** the 40 public tasks only, through our offline tools.
 
 **Contamination:** the public tasks and their answers have been on Hugging Face since May 2026, so models trained after that may have seen them. Opaque incident ids keep the scenario name out of the prompt, but that can't rule out recall.
