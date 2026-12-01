@@ -769,3 +769,23 @@ def test_red_status_names_the_failing_rows_not_makes_error_line(world: dict) -> 
     assert step.status == "fail"
     assert "pods boutique" in step.detail and "frontend-x" in step.detail
     assert "Error 1" not in step.detail
+
+
+def test_failed_verify_names_its_failed_checks_even_when_it_exits_nonzero(world, tmp_path):
+    # P3's verify exits 1 when the contract fails; its last output line is JSON ("}").
+    doc = json.loads((FIXTURE / "verify.json").read_text())
+    doc["pass"] = False
+    doc["checks"][0]["pass"] = False
+    src = tmp_path / "failed-verify.json"
+    src.write_text(json.dumps(doc))
+    script = "import shutil, sys; shutil.copy(sys.argv[1], sys.argv[2]); print('}'); sys.exit(1)"
+    world["cfg"]["components"]["verify_run"]["real"]["cmd"] = [
+        "{python}",
+        "-c",
+        script,
+        str(src),
+        "{out}",
+    ]
+    step = _step(_run(world), "verify")
+    assert step.status == "fail"
+    assert doc["checks"][0]["name"] in step.detail and "exited 1: }" not in step.detail

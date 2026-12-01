@@ -680,7 +680,8 @@ class _Pipeline:
             timeout_s=self.e2e["verify_timeout_s"],
             out=out,
         )
-        if step.status != OK:
+        # P3's verify exits non-zero when the contract fails; verify.json says which checks.
+        if step.status != OK and not out.exists():
             return step
         if not out.exists():
             return _failed(step, f"{step.component} wrote no {out}")
@@ -693,6 +694,8 @@ class _Pipeline:
         failed = [c["name"] for c in doc["checks"] if not c["pass"]]
         if not doc["pass"]:
             return _failed(step, f"{contract} failed: {', '.join(failed) or 'pass=false'}")
+        if step.status != OK:  # verify.json says pass, but the process failed: not trusted
+            return _failed(step, f"{step.detail} (verify.json says pass; not trusted)")
         return StepResult(
             "verify",
             step.component,
