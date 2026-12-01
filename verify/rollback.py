@@ -222,9 +222,18 @@ def undo(
     except Exception as exc:  # noqa: BLE001 - unknown state is not "back to pre-fix"
         source = "pre-fix snapshot" if prefix_objects else "git parent of the commit"
         diffs = [f"could not read the live state: {_safe_error(exc)}"]
-    no_worse, detail = _settle_metrics(
-        env, (prefix or {}).get("metrics"), settle_window_s, settle_timeout_s, poll_s, clock, sleep
-    )
+    try:
+        no_worse, detail = _settle_metrics(
+            env,
+            (prefix or {}).get("metrics"),
+            settle_window_s,
+            settle_timeout_s,
+            poll_s,
+            clock,
+            sleep,
+        )
+    except Exception as exc:  # noqa: BLE001 - keep the result (and the revert sha)
+        no_worse, detail = False, f"could not compare metrics: {_safe_error(exc)}"
     result = UndoResult(
         incident_id=incident_id,
         commit=sha,

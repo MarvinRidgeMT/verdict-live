@@ -254,7 +254,7 @@ spec:
       expression: >-
         object.spec.?ingress.orValue([]).all(r,
           size(r.?from.orValue([])) > 0 && size(r.?ports.orValue([])) > 0 &&
-          r.ports.all(pt, has(pt.port) && !has(pt.endPort)) &&
+          r.ports.all(pt, has(pt.port) && type(pt.port) == int && !has(pt.endPort)) &&
           r.from.all(p,
             !has(p.namespaceSelector) && !has(p.ipBlock) && has(p.podSelector) &&
             !has(p.podSelector.matchExpressions) &&

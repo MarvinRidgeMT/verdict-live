@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -949,3 +950,57 @@ def test_kubectl_timeouts_become_redacted_kube_errors(monkeypatch):
     with pytest.raises(kube_mod.KubeError) as exc:
         kube_mod.Kube().run(["patch", "configmap", "x", "-p", '{"data":{"K":"s3cret"}}'])
     assert "s3cret" not in str(exc.value) and "timed out" in str(exc.value)
+
+
+# --- independent review of the round-3 fixes ---------------------------------------------
+
+
+def test_a_commit_that_cannot_be_reverted_is_reported_as_revert_failed(repo, tmp_path, monkeypatch):
+    stub_verify(monkeypatch, True)
+    real_commit_files = gitops.commit_files
+
+    def commit_then_fail(*a, **k):
+        real_commit_files(*a, **k)
+        raise gitops.GitError("rev-parse timed out")
+
+    def revert_fails(*a, **k):
+        raise gitops.GitError("pre-commit hook refused")
+
+    monkeypatch.setattr(gitops, "commit_files", commit_then_fail)
+    monkeypatch.setattr(gitops, "revert", revert_fails)
+    live = synced_cluster(repo)
+    before = gitops.head(repo)
+    result = go(repo, make_patch(repo, RAISE_MEMORY, tmp_path), live)
+    assert result.outcome == "revert_failed"
+    assert result.commit == gitops.head(repo) != before  # the surviving commit is named
+    assert live.calls == []
+    validate_against(json.loads(Path(result.path).read_text()), apply_mod.APPLY_SCHEMA)
+
+
+def test_failures_before_the_commit_still_write_apply_json(repo, tmp_path, monkeypatch):
+    stub_verify(monkeypatch, True)
+
+    def cluster_down(*a, **k):
+        raise apply_mod.KubeError(["get", "deployment"], -1, "timed out after 60s")
+
+    monkeypatch.setattr(apply_mod, "capture", cluster_down)
+    live = synced_cluster(repo)
+    head = gitops.head(repo)
+    result = go(repo, make_patch(repo, RAISE_MEMORY, tmp_path), live)
+    assert result.outcome == "apply_failed" and not result.applied
+    assert gitops.head(repo) == head and live.calls == []
+    assert Path(result.path).exists()
+
+
+def test_ctrl_c_after_the_commit_writes_apply_json_then_reraises(repo, tmp_path, monkeypatch):
+    def interrupted(*a, **k):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(runner, "run", interrupted)
+    live = synced_cluster(repo)
+    patch = make_patch(repo, RAISE_MEMORY, tmp_path)
+    with pytest.raises(KeyboardInterrupt):
+        go(repo, patch, live)
+    doc = json.loads((Path(os.environ["VERDICT_RUNS_DIR"]) / INCIDENT / "apply.json").read_text())
+    assert doc["reverted"] is True and doc["outcome"] == "apply_failed"
+    assert limits(live)["memory"] == "64Mi"

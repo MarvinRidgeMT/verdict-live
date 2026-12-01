@@ -311,19 +311,26 @@ def apply_and_check(
         touched = sorted(
             {*plan.changed, *(("Deployment", config.APP_NAMESPACE, d) for d in plan.config_readers)}
         )
-        prefix = {
-            "objects": capture(env.kube, touched),
-            "metrics": _metrics_or_none(env),
-            "taken_at": iso_ms(clock()),
-        }
+        try:
+            prefix = {
+                "objects": capture(env.kube, touched),
+                "metrics": _metrics_or_none(env),
+                "taken_at": iso_ms(clock()),
+            }
+        except Exception as exc:  # noqa: BLE001 - nothing committed yet
+            failed = _result(base, "apply_failed", plan, errors=[f"pre-fix snapshot: {exc}"[:500]])
+            return _finish(failed, clock, started)
         try:
             commit, bumped = _commit(repo, patch_path, plan, message, incident_id)
-        except Exception as exc:  # noqa: BLE001 - _commit already put Git back
-            return _finish(
-                _result(base, "apply_failed", plan, errors=[f"commit failed: {exc}"[:500]]),
-                clock,
-                started,
-            )
+        except CommitSurvived as exc:
+            survived = _result(base, "revert_failed", plan, commit=exc.sha, errors=[str(exc)])
+            return _finish(survived, clock, started)
+        except Exception as exc:  # noqa: BLE001 - _commit put Git back (CommitSurvived if not)
+            failed = _result(base, "apply_failed", plan, errors=[f"commit failed: {exc}"[:500]])
+            return _finish(failed, clock, started)
+        except BaseException:  # Ctrl-C: Git is back; leave a record, then stop
+            _finish(_result(base, "apply_failed", plan, errors=["interrupted"]), clock, started)
+            raise
 
         # From here on the fix is in Git: anything that fails must roll it back.
         errors: list[str] = []
@@ -386,9 +393,6 @@ def apply_and_check(
                     sleep=sleep,
                 ),
             )
-    if interrupted is not None:
-        raise interrupted
-
     rolled_back = undo_result is not None and undo_result.complete
     if verify_result is not None and verify_result.passed:
         outcome = "verified"
@@ -406,7 +410,28 @@ def apply_and_check(
         verify_result=verify_result,
         undo_result=undo_result,
     )
-    return _finish(result, clock, started)
+    final = _finish(result, clock, started)
+    if interrupted is not None:
+        raise interrupted  # after apply.json is written
+    return final
+
+
+class CommitSurvived(RuntimeError):
+    """The fix commit was created, something failed, and reverting it failed too."""
+
+    def __init__(self, sha: str, cause: BaseException) -> None:
+        super().__init__(
+            f"fix commit {sha[:10]} is still in Git; reverting it failed: {cause}"[:500]
+        )
+        self.sha = sha
+
+
+def _quietly(step: Callable[[], Any]) -> Any:
+    """A cleanup step that must not stop the next one."""
+    try:
+        return step()
+    except Exception:  # noqa: BLE001 - cleanup is best effort; the caller re-checks HEAD
+        return None
 
 
 def _commit(
@@ -427,12 +452,15 @@ def _commit(
         # ConfigMap readers restart through the config-hash annotation `make sync`
         # computes, which is part of the rendered delta (verify/sync_compat.py).
         return commit, list(plan.config_readers)
-    except BaseException:
-        gitops.git(repo, "reset", "-q", "--", MANIFESTS_DIR, check=False)
-        gitops.git(repo, "checkout", "-q", "--", MANIFESTS_DIR, check=False)
-        now = gitops.git(repo, "rev-parse", "HEAD", check=False).strip()
+    except BaseException as exc:
+        _quietly(lambda: gitops.git(repo, "reset", "-q", "--", MANIFESTS_DIR, check=False))
+        _quietly(lambda: gitops.git(repo, "checkout", "-q", "--", MANIFESTS_DIR, check=False))
+        now = (_quietly(lambda: gitops.head(repo)) or "").strip()
         if now and now != before:
-            gitops.revert(repo, now, incident_id)
+            try:
+                gitops.revert(repo, now, incident_id)
+            except Exception as revert_exc:  # noqa: BLE001 - surfaced as CommitSurvived
+                raise CommitSurvived(now, revert_exc) from exc
         raise
 
 

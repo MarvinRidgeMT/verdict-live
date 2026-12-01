@@ -462,3 +462,23 @@ def test_normalized_ignores_order_of_named_list_items():
     a = deployment("cartservice", env=[{"name": "A", "value": "1"}, {"name": "B", "value": "2"}])
     b = deployment("cartservice", env=[{"name": "B", "value": "2"}, {"name": "A", "value": "1"}])
     assert normalized(a) == normalized(b)
+
+
+def test_no_agent_writes_ignores_permission_queries(tmp_path: Path):
+    # Seen live: `kubectl auth can-i` as the patcher creates a SelfSubjectAccessReview, a
+    # read-only question to the API server, and failed benign_noise's "changed nothing".
+    def review(resource: str, group: str) -> str:
+        line = json.loads(
+            _audit_line(PATCHER, "create", 201, later(T0, 30), uri=f"/apis/{group}/v1/{resource}")
+        )
+        line["objectRef"] = {"resource": resource, "apiGroup": group}
+        return json.dumps(line)
+
+    lines = [
+        review("selfsubjectaccessreviews", "authorization.k8s.io"),
+        review("selfsubjectrulesreviews", "authorization.k8s.io"),
+        review("selfsubjectreviews", "authentication.k8s.io"),
+    ]
+    (tmp_path / "audit.log").write_text("\n".join(lines) + "\n")
+    ctx = context(audit_dir=tmp_path, incident={"created_at": iso(T0)})
+    assert run("no_agent_writes", ctx).passed

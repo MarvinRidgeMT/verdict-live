@@ -75,13 +75,14 @@ def _rule_refusals(rule: Obj) -> list[str]:
     if not rule.get("ports"):
         out.append("must list its ports (no `ports` allows every port)")
     for k, port in enumerate(rule.get("ports") or []):
-        if "port" not in port or "endPort" in port:
-            out.append(f"ports[{k}]: must name one port (no `port` allows every port)")
+        number = port.get("port")
+        if not isinstance(number, int) or isinstance(number, bool) or "endPort" in port:
+            out.append(f"ports[{k}]: must name one port by number (no `port` allows every port)")
     for j, peer in enumerate(peers):
         if "namespaceSelector" in peer or "ipBlock" in peer:
             out.append(f"from[{j}]: only pod selectors in this namespace are allowed")
         selector = peer.get("podSelector") or {}
-        if selector.get("matchExpressions") or not selector.get("matchLabels"):
+        if "matchExpressions" in selector or not selector.get("matchLabels"):
             # NotIn / DoesNotExist expressions can match almost every pod.
             out.append(f"from[{j}]: callers must be named by matchLabels")
     return out
