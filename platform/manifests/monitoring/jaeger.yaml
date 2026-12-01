@@ -1,0 +1,114 @@
+# Jaeger v2 all-in-one (an OpenTelemetry Collector distribution), in-memory storage
+# capped at 20k traces to bound RAM. Receives OTLP from otel-collector only.
+# UI: NodePort 30686 (host port in platform/ports.env, default 16686).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: jaeger-config
+  labels:
+    app: jaeger
+data:
+  config.yaml: |
+    service:
+      extensions: [jaeger_storage, jaeger_query]
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [batch]
+          exporters: [jaeger_storage_exporter]
+      telemetry:
+        resource:
+          service.name: jaeger
+        metrics:
+          level: none
+        logs:
+          level: info
+    extensions:
+      jaeger_query:
+        storage:
+          traces: memstore
+        http:
+          endpoint: 0.0.0.0:16686
+        grpc:
+          endpoint: 0.0.0.0:16685
+      jaeger_storage:
+        backends:
+          memstore:
+            memory:
+              max_traces: 20000
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+    processors:
+      batch: {}
+    exporters:
+      jaeger_storage_exporter:
+        trace_storage: memstore
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jaeger
+  labels:
+    app: jaeger
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: jaeger
+  template:
+    metadata:
+      labels:
+        app: jaeger
+    spec:
+      containers:
+        - name: jaeger
+          image: jaegertracing/jaeger:2.23.0
+          args: ["--config=/conf/config.yaml"]
+          ports:
+            - {name: otlp-grpc, containerPort: 4317}
+            - {name: query-http, containerPort: 16686}
+            - {name: query-grpc, containerPort: 16685}
+          readinessProbe:
+            httpGet: {path: /, port: 16686}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 50m, memory: 192Mi}
+            limits: {cpu: 300m, memory: 512Mi}
+          volumeMounts:
+            - {name: config, mountPath: /conf}
+      volumes:
+        - name: config
+          configMap:
+            name: jaeger-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: jaeger
+  labels:
+    app: jaeger
+spec:
+  selector:
+    app: jaeger
+  ports:
+    - {name: otlp-grpc, port: 4317, targetPort: 4317}
+    - {name: query-http, port: 16686, targetPort: 16686}
+    - {name: query-grpc, port: 16685, targetPort: 16685}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: jaeger-ui
+  labels:
+    app: jaeger
+spec:
+  type: NodePort
+  selector:
+    app: jaeger
+  ports:
+    - {name: http, port: 16686, targetPort: 16686, nodePort: 30686}

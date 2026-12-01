@@ -1,0 +1,155 @@
+# Alert rules for the verdict cluster. Short `for:` windows because the eval runs many
+# incidents. Every rule carries `severity`, `namespace` and `service` labels and a
+# `summary` annotation. Annotations describe what is observed (symptoms), never causes
+# or fixes. Metric names are checked against the running kube-state-metrics v2.20.0
+# and the span_metrics connector (otelcol-contrib 0.165.0); see docs/platform/metrics.md.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: verdict-alerts
+  labels:
+    app: verdict-alerts
+spec:
+  groups:
+    - name: verdict.workloads
+      interval: 15s
+      rules:
+        - alert: PodCrashLooping
+          expr: |
+            label_replace(
+              max by (namespace, pod, container) (
+                kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff"} == 1
+              )
+              * on (namespace, pod) group_left (label_app) max by (namespace, pod, label_app) (kube_pod_labels),
+              "service", "$1", "label_app", "(.*)"
+            )
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Container {{ $labels.container }} in pod {{ $labels.namespace }}/{{ $labels.pod }} is in CrashLoopBackOff."
+
+        - alert: ContainerOOMKilled
+          expr: |
+            label_replace(
+              (
+                max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total[5m])) > 0
+                and on (namespace, pod, container)
+                max by (namespace, pod, container) (kube_pod_container_status_last_terminated_reason{reason="OOMKilled"}) == 1
+              )
+              * on (namespace, pod) group_left (label_app) max by (namespace, pod, label_app) (kube_pod_labels),
+              "service", "$1", "label_app", "(.*)"
+            )
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Container {{ $labels.container }} in pod {{ $labels.namespace }}/{{ $labels.pod }} restarted in the last 5m; its last termination reason was OOMKilled."
+
+        - alert: PodNotReady
+          expr: |
+            label_replace(
+              (
+                max by (namespace, pod) (kube_pod_status_ready{condition="false"}) == 1
+                unless on (namespace, pod) max by (namespace, pod) (kube_pod_status_phase{phase="Succeeded"}) == 1
+                unless on (namespace, pod) max by (namespace, pod) (kube_pod_owner{owner_kind="Job"})
+              )
+              * on (namespace, pod) group_left (label_app) max by (namespace, pod, label_app) (kube_pod_labels),
+              "service", "$1", "label_app", "(.*)"
+            )
+          for: 2m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} has not been Ready for 2 minutes."
+
+        - alert: DeploymentRolloutStuck
+          expr: |
+            label_replace(
+              (
+                max by (namespace, deployment) (kube_deployment_status_replicas_updated)
+                  < max by (namespace, deployment) (kube_deployment_spec_replicas)
+              )
+              or
+              max by (namespace, deployment) (kube_deployment_status_condition{condition="Progressing", status="false"}) == 1,
+              "service", "$1", "deployment", "(.*)"
+            )
+          for: 3m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Deployment {{ $labels.namespace }}/{{ $labels.deployment }} has had fewer updated replicas than desired, or is not progressing, for 3 minutes."
+
+        - alert: ImagePullFailing
+          expr: |
+            label_replace(
+              max by (namespace, pod, container) (
+                kube_pod_container_status_waiting_reason{reason=~"ErrImagePull|ImagePullBackOff"} == 1
+              )
+              * on (namespace, pod) group_left (label_app) max by (namespace, pod, label_app) (kube_pod_labels),
+              "service", "$1", "label_app", "(.*)"
+            )
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Container {{ $labels.container }} in pod {{ $labels.namespace }}/{{ $labels.pod }} cannot pull its image ({{ $labels.reason }})."
+
+    - name: verdict.services
+      interval: 15s
+      rules:
+        - alert: ServiceNoEndpoints
+          # kube-state-metrics 2.20 has no kube_endpoint_* metrics; EndpointSlices are
+          # mapped to their Service via the kubernetes.io/service-name label (allowlisted
+          # in platform/monitoring/values-lite.yaml).
+          expr: |
+            max by (namespace, service) (kube_service_info{namespace="boutique"})
+            unless on (namespace, service)
+            label_replace(
+              sum by (namespace, label_kubernetes_io_service_name) (
+                count by (namespace, endpointslice) (kube_endpointslice_endpoints{namespace="boutique", ready="true"})
+                * on (namespace, endpointslice) group_left (label_kubernetes_io_service_name)
+                max by (namespace, endpointslice, label_kubernetes_io_service_name) (kube_endpointslice_labels{namespace="boutique"})
+              ) > 0,
+              "service", "$1", "label_kubernetes_io_service_name", "(.*)"
+            )
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Service {{ $labels.namespace }}/{{ $labels.service }} has no ready endpoints."
+
+        - alert: HighErrorRate
+          # Server spans per service (span_metrics connector). Services without tracing
+          # (cartservice, shippingservice, adservice) show up through their callers.
+          expr: |
+            label_replace(
+              (
+                sum by (service_name) (rate(traces_span_metrics_calls_total{span_kind="SPAN_KIND_SERVER", status_code="STATUS_CODE_ERROR"}[2m]))
+                /
+                sum by (service_name) (rate(traces_span_metrics_calls_total{span_kind="SPAN_KIND_SERVER"}[2m]))
+              ) > 0.05,
+              "service", "$1", "service_name", "(.*)"
+            )
+          for: 2m
+          labels:
+            severity: critical
+            namespace: boutique
+          annotations:
+            summary: "{{ $labels.service }}: {{ $value | humanizePercentage }} of requests ended in error over the last 2 minutes (threshold 5%)."
+
+        - alert: HighLatencyP95
+          # Threshold = about 3x the healthy p95 baseline; see docs/platform/metrics.md.
+          expr: |
+            label_replace(
+              histogram_quantile(0.95,
+                sum by (service_name, le) (rate(traces_span_metrics_duration_milliseconds_bucket{span_kind="SPAN_KIND_SERVER"}[2m]))
+              ) > 500,
+              "service", "$1", "service_name", "(.*)"
+            )
+          for: 2m
+          labels:
+            severity: warning
+            namespace: boutique
+          annotations:
+            summary: "{{ $labels.service }}: p95 request latency is {{ $value | humanize }} ms over the last 2 minutes (threshold 500 ms)."
