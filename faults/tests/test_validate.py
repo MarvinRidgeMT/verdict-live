@@ -75,3 +75,19 @@ def test_resync_check_follows_the_real_manifests(tmp_path):
     )
     backed = check_against_manifests(cat, p1_like, check_resync=True)
     assert not any("env-frontend-cart-port" in p for p in backed)
+
+
+def test_heldout_count_comes_from_the_hash_file_when_files_are_absent(tmp_path, monkeypatch):
+    """CI has no private held-out files: before pre-registration there is nothing to count;
+    after it, the committed hash file must list >= 2 held-out specs per family."""
+    from faults import paths
+    from faults.validate import _check_counts
+
+    cat = load_catalog(include_heldout=False)
+    hash_file = tmp_path / "heldout.sha256"
+    monkeypatch.setattr(paths, "HELDOUT_HASH_FILE", hash_file)
+    assert not any("heldout.sha256" in p for p in _check_counts(cat))  # not registered yet
+    hash_file.write_text("".join(f"{i:064x}  hx-{i:06x}.yaml\n" for i in range(5)))
+    assert any("lists 5 held-out specs" in p for p in _check_counts(cat))
+    hash_file.write_text("".join(f"{i:064x}  hx-{i:06x}.yaml\n" for i in range(30)))
+    assert not any("heldout.sha256" in p for p in _check_counts(cat))

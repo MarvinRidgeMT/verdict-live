@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from faults import heldout
+from faults import heldout, paths
 from faults.catalog import Catalog, load_catalog
 from faults.families import FAMILY_IDS, available
 from faults.families._common import PlanError
@@ -149,7 +149,10 @@ def _check_counts(cat: Catalog) -> list[str]:
             p.append(f"family {fam}: {held[fam]} held-out variants (need >= {MIN_HELDOUT})")
         if fam != "two_faults" and not {"commit", "drift"} <= methods[fam]:
             p.append(f"family {fam}: must use both commit and drift (has {sorted(methods[fam])})")
-    if not cat.heldout_present:
+    # Without the private files (CI, teammates) the committed hash file is the only evidence of
+    # the held-out split. Before pre-registration (hash committed after live calibration) there
+    # is nothing to count yet; once it exists, its size is enforced.
+    if not cat.heldout_present and paths.HELDOUT_HASH_FILE.exists():
         listed = heldout.listed_spec_count()
         if listed < MIN_HELDOUT * len(FAMILY_IDS):
             p.append(
