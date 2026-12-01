@@ -32,6 +32,7 @@ HEALTH_TIMEOUT_S = 600
 HEALTH_POLL_S = 15
 DECOY_EXCLUDE = ("loadgenerator", "redis-cart")
 GIT_DATE = "%Y-%m-%dT%H:%M:%S%z"
+SYNC_STAMP = "verdict/commit"
 
 
 class InjectionError(RuntimeError):
@@ -77,16 +78,22 @@ def inject(
             chosen_targets=tuple(s.target.to_dict() for s in steps if s.role == "fault")
         )
         decoy = _decoy_when(variant, rng)
+        slept = 0.0
         try:
             if decoy == "before":
                 rec = _decoy(platform, rec, steps, rng, runs_dir)
             for step in (s for s in steps if s.role == "distractor"):
                 rec = _apply(platform, rec, step, rng, runs_dir)
             platform.sleep(rec.onset_delay_s)
-            faults_ = [s for s in steps if s.role == "fault"]
-            for i, step in enumerate(faults_):
+            slept += rec.onset_delay_s
+            for i, step in enumerate(_git_work_first(steps)):
+                if decoy == "after" and step.component.method == "drift":
+                    rec = _decoy(platform, rec, steps, rng, runs_dir)
+                    decoy = None
                 if i:
-                    platform.sleep(rng.randint(*variant.stagger_s))
+                    pause = rng.randint(*variant.stagger_s)
+                    platform.sleep(pause)
+                    slept += pause
                 rec = _apply(platform, rec, step, rng, runs_dir)
             if decoy == "after":
                 rec = _decoy(platform, rec, steps, rng, runs_dir)
@@ -96,13 +103,9 @@ def inject(
             raise
         rec = rec.evolve(state="active", injected_at=iso(platform.now()))
         records.save(rec, runs_dir)
-        platform.runlog(
-            run_id,
-            "apply_change",
-            True,
-            int((time.monotonic() - started) * 1000),
-            "change applied to the cluster",
-        )
+        # Work time only: the onset and stagger pauses would hint at the variant's shape.
+        busy_ms = max(0, int((time.monotonic() - started - slept) * 1000))
+        platform.runlog(run_id, "apply_change", True, busy_ms, "change applied to the cluster")
     return rec
 
 
@@ -146,6 +149,16 @@ def _steps(variant: Variant, catalog: Catalog, rng: random.Random) -> list[Step]
     for comp in variant.components:
         steps += [Step("fault", comp, t) for t in _targets(comp, rng)]
     return steps
+
+
+def _git_work_first(steps: list[Step]) -> list[Step]:
+    """Fault steps with every commit before every drift step (stable otherwise).
+
+    `make sync` is a server-side apply with --force-conflicts, so any sync after an
+    out-of-band patch would put Git's value back and silently erase the drift.
+    """
+    faults_ = [s for s in steps if s.role == "fault"]
+    return sorted(faults_, key=lambda s: s.component.method == "drift")
 
 
 def _targets(comp: Component, rng: random.Random) -> list[Target]:
@@ -226,13 +239,31 @@ def _apply_commit(
             created.append({"target": _plain_target(ch.target), "role": step.role})
         elif ch.ops:
             tree.apply_ops(ch.target, list(ch.ops))
-        if ch.restart is not None:
+        if ch.restart is not None and ch.target.kind != "ConfigMap":
+            # ConfigMap changes need no restart in Git: sync stamps a config hash on the pod
+            # template, which rolls the consumers. Other restarts are the GitOps-style
+            # template stamp, in the format `kubectl rollout restart` writes.
             doc = tree.get(ch.restart)
-            tree.apply_ops(ch.restart, _restart_ops(doc, iso(platform.now())))
+            tree.apply_ops(ch.restart, _restart_ops(doc, _kubectl_time(platform.now())))
     lead = changes[0]
     sha, entry = _commit(platform, rec, lead.change_kind, lead.context, step.role, rng)
-    platform.sync(Path(rec.worktree))
+    _sync_and_confirm(platform, rec, sha, [ch.target for ch in changes])
     return rec.evolve(commits=rec.commits + (entry,), created=rec.created + tuple(created))
+
+
+def _kubectl_time(ts: Any) -> str:
+    return ts.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _sync_and_confirm(platform: Any, rec: InjectionRecord, sha: str, targets: list[Target]) -> None:
+    """Sync, then check the commit is live, so a failed apply never yields a fault-free run."""
+    if not platform.sync(Path(rec.worktree)):
+        raise InjectionError("make sync failed; the change is not on the cluster")
+    for target in targets:
+        live = platform.kube.get(target) or {}
+        stamped = (live.get("metadata", {}).get("annotations") or {}).get(SYNC_STAMP)
+        if stamped != sha:
+            raise InjectionError(f"{target.ref} is not at the new commit after sync")
 
 
 def _commit(
@@ -321,8 +352,8 @@ def _decoy(
                 )
             ),
         )
-    _, entry = _commit(platform, rec, kind, {"svc": target.name}, "decoy", rng)
-    platform.sync(Path(rec.worktree))
+    sha, entry = _commit(platform, rec, kind, {"svc": target.name}, "decoy", rng)
+    _sync_and_confirm(platform, rec, sha, [target])
     rec = rec.evolve(commits=rec.commits + (entry,))
     records.save(rec, runs_dir)
     return rec

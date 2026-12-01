@@ -23,6 +23,10 @@ from faults.families._common import Change, GetDoc
 from faults.model import Component, Target
 from faults.ops import pointer
 
+# Sync never prunes and the agent cannot delete, so reverting or resyncing leaves a created
+# policy in place: those are not fixes for this family (validate enforces it).
+GIT_UNDO_WORKS = False
+
 LABELS = ("networkpolicy_blocks_dependency",)
 
 # Commit messages. {svc} is the guarded service (the policy's app selector).

@@ -12,13 +12,14 @@ acceptable_fixes:
   - from:
       app: checkoutservice
     port: 50051
-- class: resync_from_git
 correct_decisions:
 - proceed
 needs_restart: false
 verify_contract: netpol_cascade
 k8s_af: reddit-piday-2023
-notes: Out-of-band policy lets only the frontend reach shippingservice, so the cart page (frontend quote)
+notes: 'Out-of-band policy lets only the frontend reach shippingservice, so the cart page (frontend quote)
   still works but every PlaceOrder fails at checkoutservice (HighErrorRate on checkoutservice). The policy
   is not in Git and sync has no prune, so resync_from_git does not delete it; only adding checkoutservice
-  fixes it (deleting the policy is not available to the agent).
+  fixes it (deleting the policy is not available to the agent). Reverting the commit or resyncing from
+  Git does not remove the policy: sync never prunes objects, and the agent can''t delete, so only patching
+  the policy fixes it.'

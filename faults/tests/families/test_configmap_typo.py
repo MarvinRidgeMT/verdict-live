@@ -193,20 +193,21 @@ def test_messages_are_clean_for_every_service():
 # ------------------------------------------------------------------------------------ engine
 
 
-def test_commit_round_trip_edits_configmap_and_bumps_template(platform, runs_dir):
+def test_commit_round_trip_edits_only_the_configmap(platform, runs_dir):
+    """P1's sync stamps a config hash on consumers, so the commit needs no restart stamp."""
     v = _cm_variant(method="commit")
     baseline_cm = platform.kube.get(CART_CM)
     baseline_dep = platform.kube.get(CART)
     rec = inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
 
     assert platform.kube.get(CART_CM)["data"]["REDIS_ADDR"] == "redis-cart:6380"
-    assert RESTART_ANNOTATION in _template_annotations(platform.kube.get(CART))
+    assert RESTART_ANNOTATION not in _template_annotations(platform.kube.get(CART))
     log = git_log(platform.repo, rec.branch)
     assert len(log) == 2 and log[0]["sha"] == rec.fault_commits()[0]
     changed = platform.git.run("show", "--name-only", "--format=", rec.fault_commits()[0])
     assert changed.split() == ["platform/manifests/boutique/cartservice.yaml"]
     diff = platform.git.run("show", "--format=", rec.fault_commits()[0])
-    assert "redis-cart:6380" in diff and RESTART_ANNOTATION in diff
+    assert "redis-cart:6380" in diff and RESTART_ANNOTATION not in diff
     assert find_leaks(rec.commits[0]["message"], ("configmap_value_wrong",)) == []
     assert not any(c[0] == "restart" for c in platform.kube.calls)
 

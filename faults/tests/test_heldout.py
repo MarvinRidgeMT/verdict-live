@@ -60,3 +60,18 @@ def test_committed_hash_file_matches_private_files_when_present():
     if not paths.HELDOUT_HASH_FILE.exists() or not any(paths.HELDOUT_DIR.glob("*.yaml")):
         pytest.skip("held-out files or hash not present on this machine")
     heldout.verify(paths.HELDOUT_DIR)
+
+
+def test_hash_salts_every_file_once(tmp_path):
+    src, out = tmp_path / "heldout", tmp_path / "h.sha256"
+    _make(src)
+    first = heldout.write_hash_file(src, out)
+    texts = {p: p.read_text() for p in src.rglob("*.yaml")}
+    assert all(
+        t.startswith(heldout.NONCE_PREFIX) and len(t.split("\n")[0]) == 9 + 32
+        for t in texts.values()
+    )
+    assert heldout.write_hash_file(src, out) == first  # idempotent: no second nonce
+    import yaml
+
+    assert yaml.safe_load(texts[src / "hx-0a1b2c.yaml"])["id"] == "hx-0a1b2c"  # still YAML

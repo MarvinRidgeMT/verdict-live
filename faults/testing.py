@@ -84,6 +84,7 @@ class FakePlatform:
         self.kube = FakeKube()
         self.rng = random.Random(seed)
         self.healthy = True
+        self.sync_ok = True
         self.sleeps: list[float] = []
         self.syncs: list[str] = []
         self.runlogs: list[dict[str, Any]] = []
@@ -103,6 +104,8 @@ class FakePlatform:
 
     def sync(self, worktree: Path) -> bool:
         assert self.lock_depth > 0, "sync must run under the cluster lock"
+        if not self.sync_ok:
+            return False
         sha = self.git.head(cwd=worktree)
         self.syncs.append(sha)
         for path in sorted((worktree / "platform" / "manifests").rglob("*.yaml")):

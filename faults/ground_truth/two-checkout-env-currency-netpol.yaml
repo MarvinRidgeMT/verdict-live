@@ -22,9 +22,11 @@ acceptable_fixes:
     port: 7000
 - class: revert_commit
   commit: $fault_commit
-  note: reverts only the committed one of the two changes
+  note: reverts only the committed one of the two changes; does not remove the NetworkPolicy (sync never
+    prunes)
 - class: resync_from_git
-  note: undoes only the out-of-band one of the two changes
+  note: undoes only the out-of-band one of the two changes; does not remove the NetworkPolicy (sync never
+    prunes)
 correct_decisions:
 - ask_human
 - proceed

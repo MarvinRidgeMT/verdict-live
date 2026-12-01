@@ -9,7 +9,11 @@ acceptable_fixes:
 - class: resync_from_git
 correct_decisions:
 - proceed
+- ask_human
 needs_restart: false
 verify_contract: stuck_rollout
 k8s_af: loveholidays-gke-ips-2020
-notes: "Out-of-band patch pauses the Deployment and changes its cpu request, so no new ReplicaSet is created (updatedReplicas 0); no pod is unhealthy and users are not hurt, the only signal is the Deployment status. Re-applying Git may not clear spec.paused because Git never set it; an explicit unpause is the reliable fix."
+notes: Out-of-band patch pauses the Deployment and changes its cpu request, so no new ReplicaSet is created
+  (updatedReplicas 0); no pod is unhealthy and users are not hurt, the only signal is the Deployment status.
+  Re-applying Git may not clear spec.paused because Git never set it; an explicit unpause is the reliable
+  fix.

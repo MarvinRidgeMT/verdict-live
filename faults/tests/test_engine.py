@@ -103,13 +103,16 @@ def test_inject_refuses_dirty_tree(platform, runs_dir):
 
 
 def test_clear_after_partial_inject_restores_snapshot(platform, runs_dir, monkeypatch):
-    v = variant(method="drift", decoy_commit="after")
+    v = variant(method="drift")
     import faults.engine as engine
 
-    def boom(*a, **k):
-        raise RuntimeError("network blip")
+    real_apply = engine._apply
 
-    monkeypatch.setattr(engine, "_decoy", boom)
+    def apply_then_fail(*a, **k):
+        real_apply(*a, **k)  # the drift lands and is recorded...
+        raise RuntimeError("network blip")  # ...then the run dies
+
+    monkeypatch.setattr(engine, "_apply", apply_then_fail)
     with pytest.raises(RuntimeError):
         inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
     rec = records.active(runs_dir)[0]
@@ -217,3 +220,62 @@ def test_cli_inject_reads_variant_from_stdin(monkeypatch, capsys):
     assert cli.main(["inject", "-"]) == 0
     assert seen["vid"] == "oom-cart-fast"
     assert capsys.readouterr().out.strip() == "run-0123456789ab"
+
+
+def test_drift_component_survives_a_later_commit(platform, runs_dir):
+    """make sync force-applies Git, so commits must land before any drift step."""
+    from faults.model import parse_variant
+
+    v = parse_variant(
+        {
+            "id": "two-sample",
+            "family": "two_faults",
+            "split": "train",
+            "stagger_s": [0, 0],
+            "onset_delay_s": [0, 0],
+            "decoy_commit": "after",
+            "expected_alerts": ["ContainerOOMKilled"],
+            "timeout_s": 600,
+            "components": [
+                {
+                    "family": "oom",
+                    "method": "drift",
+                    "params": {"memory_limit": "40Mi"},
+                    "targets": [
+                        {
+                            "kind": "Deployment",
+                            "namespace": "boutique",
+                            "name": "cartservice",
+                            "container": "server",
+                        }
+                    ],
+                },
+                {
+                    "family": "oom",
+                    "method": "commit",
+                    "params": {"memory_limit": "40Mi"},
+                    "targets": [
+                        {
+                            "kind": "Deployment",
+                            "namespace": "boutique",
+                            "name": "emailservice",
+                            "container": "server",
+                        }
+                    ],
+                },
+            ],
+        },
+        "t",
+    )
+    inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
+    assert _limit(platform) == "40Mi"  # the drift on cartservice is still live
+    assert _limit(platform, Target("Deployment", "boutique", "emailservice")) == "40Mi"
+    assert len(platform.syncs) == 2  # fault commit and decoy, both before the drift
+
+
+def test_failed_sync_fails_the_injection(platform, runs_dir):
+    v = variant()
+    platform.sync_ok = False
+    with pytest.raises(InjectionError, match="sync failed"):
+        inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
+    assert records.active(runs_dir)[0].state == "dirty"

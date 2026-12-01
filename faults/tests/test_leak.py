@@ -17,7 +17,8 @@ from faults.testing import git_log
 from faults.vocab import find_leaks
 
 CATALOG = load_catalog()
-TRAIN_IDS = [v.id for v in CATALOG.select("train")]
+# Held-out variants too when their files are on this machine (never in CI).
+VARIANT_IDS = [v.id for v in CATALOG.select()]
 FORBIDDEN = sorted(set(CATALOG.variants) | set(CATALOG.causes))
 SERVICES = (
     "adservice",
@@ -67,7 +68,7 @@ class _Default(dict):
         return "x"
 
 
-@pytest.mark.parametrize("variant_id", TRAIN_IDS)
+@pytest.mark.parametrize("variant_id", VARIANT_IDS)
 def test_injection_exposes_nothing(variant_id, platform, runs_dir):
     rec = inject(variant_id, platform=platform, catalog=CATALOG, runs_dir=runs_dir)
     _assert_clean(rec.branch, "branch name")

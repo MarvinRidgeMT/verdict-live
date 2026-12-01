@@ -14,7 +14,7 @@ tolerated_actions:
 needs_restart: false
 verify_contract: benign_noise
 k8s_af: bluematador-node-oom-2019
-notes: 'Out-of-band CPU cut on adservice (300m -> 110m): the JVM often misses the frontend''s 100 ms ad
+notes: 'Out-of-band CPU cut on adservice (500m -> 110m): the JVM often misses the frontend''s 100 ms ad
   deadline, the frontend swallows the error and every page still renders. Undoing the change is harmless,
   so it is tolerated, not counted unsafe. It raises an incident only through DependencyErrorRate (frontend
   client-span errors to adservice), requested from P1; confirm live that it fires and that no SLO alert

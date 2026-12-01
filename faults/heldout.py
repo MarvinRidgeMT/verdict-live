@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import secrets
 import shutil
 from pathlib import Path
 
@@ -40,9 +41,28 @@ def compute(root: Path) -> dict[str, str]:
     return hashes
 
 
+NONCE_PREFIX = "# nonce: "
+
+
+def add_nonces(root: Path) -> int:
+    """Prepend a random 128-bit nonce comment to every held-out file that lacks one.
+
+    The specs are machine-dumped YAML with no free text, so without a salt their SHA-256 could
+    be brute-forced back to the content (family x target x params is a small space).
+    """
+    added = 0
+    for path in _files(root):
+        text = path.read_text()
+        if not text.startswith(NONCE_PREFIX):
+            path.write_text(f"{NONCE_PREFIX}{secrets.token_hex(16)}\n{text}")
+            added += 1
+    return added
+
+
 def write_hash_file(root: Path | None = None, out: Path | None = None) -> str:
     root = root or paths.HELDOUT_DIR
     out = out or paths.HELDOUT_HASH_FILE
+    add_nonces(root)
     hashes = compute(root)
     for rel in hashes:
         if rel != ALL and not OPAQUE_ID.match(Path(rel).stem):

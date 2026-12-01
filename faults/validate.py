@@ -39,6 +39,8 @@ def _check_variant(v: Variant, cat: Catalog, fams: dict) -> list[str]:
         d = cat.variants.get(v.distractor)
         if d is None or d.family != "benign_noise":
             p.append(f"distractor {v.distractor!r} must be an existing benign_noise variant")
+        elif any(c.method != "commit" for c in d.components):
+            p.append("a distractor must use the commit method (a later sync would erase drift)")
         elif v.split == "train" and d.split != "train":
             p.append("a train variant may not reference a held-out distractor")
     if v.split == "heldout" and not heldout.OPAQUE_ID.match(v.id):
@@ -60,10 +62,21 @@ def _check_truth(v: Variant, cat: Catalog, fams: dict) -> list[str]:
         p.append(f"root cause labels {labels} don't match what the params produce {expected}")
     classes = [f["class"] for f in gt.acceptable_fixes]
     p += [f"unknown fix class {c!r}" for c in classes if c not in cat.fix_classes]
-    if "commit" in v.methods and v.family != "benign_noise" and "revert_commit" not in classes:
+    undo_works = all(getattr(fams.get(c.family), "GIT_UNDO_WORKS", True) for c in v.components)
+    needs_undo = v.family != "benign_noise" and undo_works
+    if "commit" in v.methods and needs_undo and "revert_commit" not in classes:
         p.append("commit variants must accept revert_commit")
-    if "drift" in v.methods and v.family != "benign_noise" and "resync_from_git" not in classes:
+    if "drift" in v.methods and needs_undo and "resync_from_git" not in classes:
         p.append("drift variants must accept resync_from_git")
+    if v.family != "two_faults" and not undo_works:
+        bad = {"revert_commit", "resync_from_git"} & set(classes)
+        if bad:
+            p.append(f"{sorted(bad)} listed but cannot fix this family (sync never prunes)")
+    for c in v.components:
+        if c.family == CONFIGMAP_FAMILY and c.method == "drift":
+            for f in gt.acceptable_fixes:
+                if f["class"] == "resync_from_git" and not f.get("requires_restart_of"):
+                    p.append("resync of a drifted ConfigMap must name requires_restart_of")
     p += [f"unknown verify_contract {c!r}" for c in gt.verify_contract if c not in KNOWN_CONTRACTS]
     story = cat.stories.get(gt.k8s_af)
     if story is None:

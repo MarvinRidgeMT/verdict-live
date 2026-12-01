@@ -13,8 +13,10 @@ from faults.validate import validate
 
 
 def _cmd_list(args: argparse.Namespace) -> int:
-    cat = load_catalog()
-    rows = cat.select(args.split, args.family)
+    # Train by default: held-out rows only on an explicit --split heldout, so a teammate
+    # running `list` never sees them by accident.
+    cat = load_catalog(include_heldout=args.split == "heldout")
+    rows = cat.select(args.split or "train", args.family)
     print(f"{'id':28} {'family':16} {'split':8} {'method':7} {'difficulty':10} targets")
     for v in rows:
         targets = ", ".join(t.ref.split("/", 1)[1] for c in v.components for t in c.targets)
@@ -56,7 +58,8 @@ def _cmd_status(_: argparse.Namespace) -> int:
     if not runs:
         print("no active injection")
     for r in runs:
-        print(f"{r.run_id}  state={r.state}  variant={r.variant_id}  since={r.created_at}")
+        # No variant id: the mapping lives only in faults/.runs/ (see `records.py`).
+        print(f"{r.run_id}  state={r.state}  since={r.created_at}")
     return 0
 
 
@@ -79,7 +82,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m faults")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("list")
-    p.add_argument("--split", choices=["train", "heldout"])
+    p.add_argument("--split", choices=["train", "heldout"], help="default: train")
     p.add_argument("--family")
     p.set_defaults(fn=_cmd_list)
     p = sub.add_parser("validate")
