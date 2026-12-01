@@ -27,6 +27,7 @@ import fcntl
 import hashlib
 import json
 import os
+from collections.abc import Callable
 from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
@@ -148,14 +149,24 @@ def append_runlog(path: str | Path, **fields: Any) -> dict[str, Any]:
         )
     line = {"schema_version": SCHEMA_VERSION, "ts": utc_now_iso(), **fields}
     validate_runlog_line(line)
+
+    def build(prev: str) -> dict[str, Any]:
+        chained = {**line, "prev_hash": prev}
+        return {**chained, "hash": line_hash(chained)}
+
+    return chained_append(path, build)
+
+
+def chained_append(path: str | Path, build: Callable[[str], dict[str, Any]]) -> dict[str, Any]:
+    """Append `build(prev_hash)` as one line, holding an exclusive flock on the file while
+    reading the last line's hash and writing. `build` must return the complete line."""
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     with target.open("a+b") as fh:
         fcntl.flock(fh, fcntl.LOCK_EX)  # released when the file is closed
-        chained = {**line, "prev_hash": _prev_hash(fh, target)}
-        chained["hash"] = line_hash(chained)
+        line = build(_prev_hash(fh, target))
         # One write() in append mode, under the lock: no interleaving, no lost link.
-        fh.write((_encode(chained) + "\n").encode("utf-8"))
+        fh.write((_encode(line) + "\n").encode("utf-8"))
         fh.flush()
         os.fsync(fh.fileno())
-    return chained
+    return line
