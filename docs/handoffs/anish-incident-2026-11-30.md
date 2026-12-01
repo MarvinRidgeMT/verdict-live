@@ -1,40 +1,33 @@
-# Handoff: anish/incident (P4), 2026-11-30
+# Handoff: anish/incident (P4), updated 2026-12-01
 
 Plan: `docs/plans/anish-incident.md`. Spec: `docs/specs/P4-incident-and-mcp-read.md`.
+Reference for the team: `docs/platform/incident-and-mcp-read.md`.
 
-## Done (committed)
-- `mcp_read/`: GET-only data layer (kube, prom, jaeger, git), 11 tools, FastMCP server with
-  can-i self-check, 8k caps, evidence-id run-log lines, `.mcp.json`.
-- `incident/`: grouping (`assign()` hook), builder, store, notify, FastAPI receiver, `incident.mk`.
-- Tests (160 pass before the merge), offline leak scan, live OOM test (skipped).
-- Merged `origin/main` (P0 setup + test layout). **Tests have not been re-run since the merge.**
+## State
+- Built and merged with `origin/main` (P0 setup, test layout, lock fixes). `make test`: 289
+  passed, 3 live skipped. `make lint` clean.
+- Independent review: all Important and Minor findings fixed and re-verified. The Codex review
+  did not run (Codex usage limit); re-run `/codex-review:code` when it resets.
+- Live checks done against kind-verdict (read-only, except one synthetic Alertmanager alert under
+  `scripts/with-cluster-lock`):
+  - Alertmanager reaches the receiver on 127.0.0.1:9095 (Docker Desktop).
+  - Incident built 39 s after the alert (30 s group_wait + 5 s settle); resolved notification
+    recorded.
+  - Valid against the contract; leak scan clean; 140 ms build (no reader kubeconfig yet).
+  - Jaeger v3, Prometheus spanmetrics and the can-i self-check (refuses admin) confirmed live.
 
-## Findings worth keeping
-- Jaeger on P1's cluster is v2.19+ style: `/api/services` and `/api/traces` search return 404;
-  only `/api/v3/*`, `/api/traces/{id}` and `/api/dependencies` exist. JaegerClient speaks v3 with
-  legacy fallback.
-- cartservice emits no traces; builder resolves callers for every affected service.
-- `origin/main` locks `mcp` 2.3.0, which has no `mcp.server.fastmcp`: must pin `mcp>=1.20,<2`.
+## Blocked / next
+1. **P3 reader kubeconfig** (`.secrets/reader.kubeconfig`): needed for pods/events in incidents
+   and for verdict-read to start at all.
+2. **P2 faults** merged into this branch: then run
+   `RUN_LIVE=1 uv run pytest -m live incident/tests` (OOM round trip, every MCP tool, leak scan),
+   record the example incident.json and the median build latency, and run the leak scan for one
+   variant per available family.
+3. Point the P1 webhook at this receiver (it already uses :9095) and stop the echo receiver.
 
-## Next steps (in order)
-1. `pyproject.toml`: pin `mcp>=1.20,<2`, add `httpx` to dev; `uv lock && uv sync`.
-2. Replace `verdict_common.paths` imports (doesn't exist in P0) with a local module, e.g.
-   `mcp_read/paths.py` (REPO_ROOT, runs_dir(), contracts path).
-3. Conform to P0's schemas:
-   - run-log: `run_id` and `incident_id` must be opaque ids. Missing `RUN_ID` → per-process
-     `new_id("adhoc")`; missing or invalid `INCIDENT_ID` → `null`. Validate with
-     `verdict_common.ids.is_valid_id`.
-   - incident: severity enum (`info|warning|critical|none`, default `none`); fingerprint is 16
-     hex (derive sha256[:16] if invalid); bare-pod owner is `null`; phase and event type are
-     enums; container state uses camelCase k8s keys (`exitCode`, `finishedAt`; terminated
-     `message` stays dropped); `manifests_head` must be a sha (fallback is the `verdict/commit`
-     stamp, else the incident is invalid).
-4. Move tests to `mcp_read/tests/` and `incident/tests/` (P0 layout, `--import-mode=importlib`);
-   drop `tests/conftest.py` (root `conftest.py` handles live skips) but keep the `isolated_runs`,
-   `git_repo` and `backends` fixtures plus a sys.path insert for `fakes.py`; use 16-hex
-   fingerprints in fixtures.
-5. Add `include incident/incident.mk` to the Makefile; run `make test lint`.
-6. Write `docs/platform/incident-and-mcp-read.md` (subscribers, env vars, tool signatures).
-7. Run requesting-code-review + codex-review, then push and `gh pr create` into main (never merge).
-8. When P3 provides `.secrets/reader.kubeconfig` and P2 merges: `RUN_LIVE=1` OOM test, example
-   incident.json, median build latency.
+## Open questions for Anish
+- Leak vocabulary exempts P2's family name `latency` (also a symptom word in P1's alert text).
+- Commit messages are withheld when a manifests commit also touches files outside `platform/`
+  (conservative: docs/ may name families). Narrow it to denied paths only if that's too noisy.
+- P0's `verdict_common/tests/test_cluster_lock.py::test_child_keeps_lock_if_wrapper_is_killed`
+  failed intermittently here; not touched by this branch.
