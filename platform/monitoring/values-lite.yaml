@@ -1,0 +1,138 @@
+# kube-prometheus-stack values for the verdict laptop cluster (chart version pinned in
+# platform/versions.env). Smallest footprint that still gives: Prometheus, Alertmanager,
+# kube-state-metrics, the operator (PrometheusRule / ServiceMonitor CRDs).
+#
+# Installed by Helm (`make monitoring`), never by `make sync`. Our own rules,
+# ServiceMonitors, collector and Jaeger live in platform/manifests/monitoring/.
+#
+fullnameOverride: kps
+
+# The webhook URL placeholder in alertmanager.config is filled in at install time
+# from scripts/webhook-url.sh (override with INCIDENT_WEBHOOK_URL).
+
+# Only our rules (platform/manifests/monitoring/rules.yaml) should page the incident
+# builder; the chart's ~150 default alerts would flood it.
+defaultRules:
+  create: false
+
+grafana:
+  enabled: false
+
+nodeExporter:
+  enabled: false
+
+windowsMonitoring:
+  enabled: false
+
+# kind runs these on 127.0.0.1 inside the node, so their targets would always be down.
+# The API server's own metrics are large and nothing here uses them.
+kubeApiServer:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false
+coreDns:
+  enabled: false
+
+# kubelet (cAdvisor) stays on: per-container memory, CPU throttling and OOM evidence.
+kubelet:
+  enabled: true
+
+kube-state-metrics:
+  # Only the objects our rules and the agent's evidence need. Notably NO `secrets`
+  # collector, so kube-state-metrics gets no RBAC on Secrets at all.
+  collectors:
+    - configmaps
+    - cronjobs
+    - daemonsets
+    - deployments
+    - endpointslices
+    - horizontalpodautoscalers
+    - jobs
+    - namespaces
+    - networkpolicies
+    - nodes
+    - persistentvolumeclaims
+    - poddisruptionbudgets
+    - pods
+    - replicasets
+    - resourcequotas
+    - services
+    - statefulsets
+  # Exposes kube_pod_labels{label_app=...} / kube_deployment_labels so alert rules can
+  # carry a `service` label (`app` is the upstream Online Boutique label), and
+  # kube_endpointslice_labels{label_kubernetes_io_service_name=...} so ServiceNoEndpoints
+  # can map EndpointSlices back to their Service (KSM 2.20 has no kube_endpoint_* metrics).
+  metricLabelsAllowlist:
+    - pods=[app]
+    - deployments=[app]
+    - endpointslices=[kubernetes.io/service-name]
+  resources:
+    requests: {cpu: 20m, memory: 48Mi}
+    limits: {cpu: 200m, memory: 128Mi}
+
+prometheusOperator:
+  enabled: true
+  # The validating webhook needs a cert-generation Job and a TLS port; skipping it makes
+  # installs faster and lighter. Rules are still validated by Prometheus on load.
+  admissionWebhooks:
+    enabled: false
+  tls:
+    enabled: false
+  resources:
+    requests: {cpu: 20m, memory: 48Mi}
+    limits: {cpu: 200m, memory: 128Mi}
+
+prometheus:
+  service:
+    type: NodePort
+    nodePort: 30090
+  prometheusSpec:
+    replicas: 1
+    retention: 6h
+    retentionSize: 1GB
+    scrapeInterval: 15s
+    evaluationInterval: 15s
+    walCompression: true
+    # Pick up every PrometheusRule / ServiceMonitor / PodMonitor in the cluster, not
+    # just the ones carrying this Helm release's label.
+    ruleSelectorNilUsesHelmValues: false
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+    scrapeConfigSelectorNilUsesHelmValues: false
+    resources:
+      requests: {cpu: 100m, memory: 400Mi}
+      limits: {cpu: "1", memory: 1Gi}
+
+alertmanager:
+  service:
+    type: NodePort
+    nodePort: 30093
+  alertmanagerSpec:
+    replicas: 1
+    retention: 24h
+    resources:
+      requests: {cpu: 10m, memory: 32Mi}
+      limits: {cpu: 100m, memory: 96Mi}
+  config:
+    global:
+      resolve_timeout: 5m
+    route:
+      receiver: verdict-incident
+      group_by: [namespace, alertname]
+      group_wait: 30s
+      group_interval: 1m
+      repeat_interval: 30m
+      routes: []
+    receivers:
+      - name: verdict-incident
+        webhook_configs:
+          - url: __INCIDENT_WEBHOOK_URL__
+            send_resolved: true
+    inhibit_rules: []
