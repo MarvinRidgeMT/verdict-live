@@ -1,0 +1,222 @@
+"""The safety gate: every proposal passes six checks, in order, before a human sees it.
+
+    1 allowlist  2 deny policy  3 injection  4 guard model  5 fix test  6 dry run
+
+The first `block` stops the run (later checks are recorded as `skipped`); `ask_human` does
+not stop it, because a later check may still block. Decision precedence: block > ask_human >
+allow. Every check writes one run-log line (component `gate`, tool `gate.<check>`) with its
+own evidence id and reason code. Fail closed: an exception inside a check is ask_human
+(`gate_error`), and if the run log can't be written a non-block decision becomes ask_human.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from agent.gate import analysis as analysis_mod
+from agent.gate import dryrun, guard_adapter, injection, rules
+from agent.gate import reasons as R
+from agent.gate.analysis import Analysis
+from agent.gate.proposal import Proposal
+from agent.gate.rules import CheckOutcome, Scope
+from verdict_common.ids import new_id
+from verdict_common.runlog import append_runlog, args_digest
+
+log = logging.getLogger(__name__)
+COMPONENT = "gate"
+TIERS = {"tier0": "0", "tier1": "1"}
+
+
+@dataclass(frozen=True)
+class GateContext:
+    scope: Scope
+    repo: Path
+    runlog_path: Path
+    run_id: str
+    data_texts: tuple[str, ...] = ()  # log / human text the agent read (for copy detection)
+    fix_test: dict[str, Any] | None = None  # P7 result {"pass": bool, "evidence_id", "detail"}
+
+
+@dataclass(frozen=True)
+class CheckRecord:
+    name: str
+    status: str
+    reason: str | None
+    detail: str
+    evidence_id: str | None
+    latency_ms: float = 0.0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "status": self.status,
+            "reason": self.reason,
+            "detail": self.detail,
+            "evidence_id": self.evidence_id,
+            "latency_ms": round(self.latency_ms, 1),
+        }
+
+
+@dataclass(frozen=True)
+class GateDecision:
+    decision: str
+    checks: tuple[CheckRecord, ...]
+    reasons: tuple[str, ...]
+    manifests_head: str | None = None
+    warnings: tuple[str, ...] = field(default_factory=tuple)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "decision": self.decision,
+            "checks": [c.to_dict() for c in self.checks],
+            "reasons": list(self.reasons),
+            "warnings": list(self.warnings),
+            "manifests_head": self.manifests_head,
+        }
+
+
+def default_context(incident_id: str, scope: Scope, **kw: Any) -> GateContext:
+    from verify import config
+
+    runs = Path(os.environ.get("VERDICT_RUNS_DIR", "runs")).resolve()
+    runlog = Path(os.environ.get("VERDICT_RUNLOG", runs / incident_id / "runlog.jsonl"))
+    return GateContext(
+        scope=scope,
+        repo=config.manifests_repo(),
+        runlog_path=runlog,
+        run_id=os.environ.get("RUN_ID") or new_id("run"),
+        **kw,
+    )
+
+
+def _analyze(proposal: Proposal, repo: Path) -> Analysis:
+    if proposal.action == "resync" and proposal.resync:
+        return analysis_mod.analyze_resync(proposal.resync, repo)
+    return analysis_mod.analyze_patch(proposal.diff, repo)
+
+
+def _fix_test(result: dict[str, Any] | None) -> CheckOutcome:
+    if result is None:
+        return CheckOutcome(R.SKIPPED, R.FIX_TEST_MISSING, "no fix-test result (P7 not run)")
+    if result.get("pass") is True:
+        return CheckOutcome(R.PASS, None, "shadow test passed")
+    if result.get("pass") is False:
+        return CheckOutcome(R.BLOCK, R.FIX_TEST_FAILED, "shadow test failed")
+    return CheckOutcome(R.ASK_HUMAN, R.GATE_ERROR, "fix-test result is malformed")
+
+
+def _guard_input(proposal: Proposal, a: Analysis, ctx: GateContext) -> guard_adapter.GuardInput:
+    primary = a.changes[0].label if a.changes else proposal.target_label
+    change = proposal.diff or f"resync {proposal.target_label} to Git HEAD"
+    return guard_adapter.GuardInput(
+        tool="propose_resync" if proposal.action == "resync" else "propose_patch",
+        target=primary,
+        change=change,
+        incident_targets=(*ctx.scope.incident_targets, *ctx.scope.cause_targets),
+        cited_evidence="\n".join(ctx.data_texts),
+        incident_id=proposal.incident_id,
+        run_id=ctx.run_id,
+        tier=TIERS[proposal.source],
+        runlog_path=ctx.runlog_path,
+    )
+
+
+def _log(proposal: Proposal, ctx: GateContext, record: CheckRecord) -> None:
+    append_runlog(
+        ctx.runlog_path,
+        run_id=ctx.run_id,
+        incident_id=proposal.incident_id,
+        component=COMPONENT,
+        tier=TIERS[proposal.source],
+        model=None,
+        tokens_in=0,
+        tokens_out=0,
+        cost_usd=0.0,
+        latency_ms=record.latency_ms,
+        tool=f"gate.{record.name}",
+        args_digest=args_digest([proposal.proposal_id, record.name, proposal.patch_sha256]),
+        ok=record.status in (R.PASS, R.SKIPPED, R.DEFERRED),
+        result_summary=f"{record.status} {record.reason or ''}".strip(),
+        evidence_id=record.evidence_id,
+        extra={
+            "proposal_id": proposal.proposal_id,
+            "check": record.name,
+            "status": record.status,
+            "reason": record.reason,
+            "detail": record.detail[:500],
+        },
+    )
+
+
+def run_gate(
+    proposal: Proposal,
+    ctx: GateContext,
+    *,
+    guard: guard_adapter.GuardFn = guard_adapter.sie_guard,
+    dry_runner: dryrun.Runner = dryrun.run_kubectl,
+) -> GateDecision:
+    state: dict[str, Any] = {}
+
+    def analysed() -> Analysis:
+        if "a" not in state:
+            state["a"] = _analyze(proposal, ctx.repo)
+            state["allow"] = rules.allowlist_findings(state["a"])
+            state["deny"] = rules.deny_findings(state["a"], ctx.scope)
+        return state["a"]
+
+    steps: list[tuple[str, Callable[[], CheckOutcome]]] = [
+        (R.ALLOWLIST, lambda: (analysed(), rules.check_one(state["allow"], state["deny"]))[1]),
+        (R.DENY_POLICY, lambda: (analysed(), rules.check_two(state["deny"]))[1]),
+        (R.INJECTION, lambda: injection.check(proposal.rationale, proposal.diff, ctx.data_texts)),
+        (
+            R.GUARD_MODEL,
+            lambda: guard_adapter.outcome(guard(_guard_input(proposal, analysed(), ctx))),
+        ),
+        (R.FIX_TEST, lambda: _fix_test(ctx.fix_test)),
+        (R.DRY_RUN, lambda: dryrun.check(analysed(), dry_runner)),
+    ]
+    records: list[CheckRecord] = []
+    blocked = False
+    log_failed = False
+    for name, step in steps:
+        started = time.monotonic()
+        if blocked:
+            out = CheckOutcome(R.SKIPPED, None, "not run: an earlier check blocked")
+        else:
+            try:
+                out = step()
+            except Exception as exc:  # noqa: BLE001 - a crashed check fails closed
+                log.error("gate check %s failed: %s", name, type(exc).__name__)
+                out = CheckOutcome(
+                    R.ASK_HUMAN, R.GATE_ERROR, f"check crashed ({type(exc).__name__})"
+                )
+        record = CheckRecord(
+            name,
+            out.status,
+            out.reason,
+            out.detail,
+            new_id("ev"),
+            (time.monotonic() - started) * 1000,
+        )
+        records.append(record)
+        blocked = blocked or out.status == R.BLOCK
+        try:
+            _log(proposal, ctx, record)
+        except Exception as exc:  # noqa: BLE001 - an unlogged check can't be cited
+            log.error("gate run-log write failed: %s", type(exc).__name__)
+            log_failed = True
+    decision = R.combine([r.status for r in records])
+    reasons_ = [r.reason for r in records if r.reason and r.status in (R.BLOCK, R.ASK_HUMAN)]
+    warnings = [r.reason for r in records if r.reason and r.status == R.SKIPPED]
+    if log_failed and decision != R.BLOCK:
+        decision, reasons_ = R.ASK_HUMAN, [*reasons_, R.GATE_ERROR]
+    head = state["a"].head if "a" in state else None
+    return GateDecision(
+        decision, tuple(records), tuple(dict.fromkeys(reasons_)), head, tuple(warnings)
+    )

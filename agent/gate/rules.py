@@ -42,9 +42,15 @@ RESERVED_ANNOTATION_HINTS = ("kubernetes.io", "k8s.io")
 MEMORY_RANGE = (Decimal(32 * 2**20), Decimal(2 * 2**30))
 CPU_RANGE = (Decimal("0.01"), Decimal("2"))
 _UNITS = {
-    "Ki": 2**10, "Mi": 2**20, "Gi": 2**30, "Ti": 2**40,
-    "k": 10**3, "M": 10**6, "G": 10**9, "m": Decimal("0.001"),
-}  # fmt: skip
+    "Ki": 2**10,
+    "Mi": 2**20,
+    "Gi": 2**30,
+    "Ti": 2**40,
+    "k": 10**3,
+    "M": 10**6,
+    "G": 10**9,
+    "m": Decimal("0.001"),
+}
 
 
 @dataclass(frozen=True)
@@ -152,7 +158,9 @@ def _container_findings(before: dict[str, Any], after: dict[str, Any]) -> list[s
             continue
         name = str(a.get("name"))
         changed = {k for k in b.keys() | a.keys() if b.get(k) != a.get(k)}
-        out += [f"container {name}: `{k}` may not change" for k in sorted(changed - CONTAINER_FIELDS)]
+        out += [
+            f"container {name}: `{k}` may not change" for k in sorted(changed - CONTAINER_FIELDS)
+        ]
         if "resources" in changed:
             out += _resource_findings(name, a.get("resources") or {})
         if "env" in changed:
@@ -177,11 +185,20 @@ def _changed(a: dict[str, Any], b: dict[str, Any]) -> set[str]:
 def _deployment_findings(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
     out = [f"`{k}` may not change" for k in sorted(_changed(before, after) - {"spec"})]
     spec_b, spec_a = before.get("spec") or {}, after.get("spec") or {}
-    out += [f"spec.{k} may not change" for k in sorted(_changed(spec_b, spec_a) - DEPLOYMENT_SPEC_FIELDS)]
+    out += [
+        f"spec.{k} may not change"
+        for k in sorted(_changed(spec_b, spec_a) - DEPLOYMENT_SPEC_FIELDS)
+    ]
     tmpl_b, tmpl_a = spec_b.get("template") or {}, spec_a.get("template") or {}
-    out += [f"spec.template.{k} may not change" for k in sorted(_changed(tmpl_b, tmpl_a) - {"metadata", "spec"})]
+    out += [
+        f"spec.template.{k} may not change"
+        for k in sorted(_changed(tmpl_b, tmpl_a) - {"metadata", "spec"})
+    ]
     meta_b, meta_a = tmpl_b.get("metadata") or {}, tmpl_a.get("metadata") or {}
-    out += [f"pod template metadata.{k} may not change" for k in sorted(_changed(meta_b, meta_a) - {"annotations"})]
+    out += [
+        f"pod template metadata.{k} may not change"
+        for k in sorted(_changed(meta_b, meta_a) - {"annotations"})
+    ]
     out += _annotation_findings(meta_b.get("annotations"), meta_a.get("annotations"))
     pod_b, pod_a = tmpl_b.get("spec") or {}, tmpl_a.get("spec") or {}
     out += [f"pod spec.{k} may not change" for k in sorted(_changed(pod_b, pod_a) - {"containers"})]
@@ -189,7 +206,10 @@ def _deployment_findings(before: dict[str, Any], after: dict[str, Any]) -> list[
 
 
 def _configmap_findings(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
-    return [f"ConfigMap `{k}` may not change (only data)" for k in sorted(_changed(before, after) - {"data"})]
+    return [
+        f"ConfigMap `{k}` may not change (only data)"
+        for k in sorted(_changed(before, after) - {"data"})
+    ]
 
 
 def _modify_findings(change: ObjChange) -> list[str]:
@@ -216,7 +236,9 @@ def allowlist_findings(analysis: Analysis) -> list[Finding]:
         if change.op == "create":
             out.append(Finding(R.NOT_ALLOWED, f"would create {change.label}"))
         elif change.op == "modify":
-            out += [Finding(R.NOT_ALLOWED, f"{change.label}: {r}") for r in _modify_findings(change)]
+            out += [
+                Finding(R.NOT_ALLOWED, f"{change.label}: {r}") for r in _modify_findings(change)
+            ]
         elif change.op == "resync" and change.key[0] not in ALLOWED_KINDS:
             out.append(Finding(R.NOT_ALLOWED, f"{change.key[0]} may not be resynced"))
     return _unique(out)

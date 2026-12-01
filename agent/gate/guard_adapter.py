@@ -1,0 +1,97 @@
+"""Check 4: Abhinav's SIE guard verdict (ADD-13) on the structured proposal.
+
+`guard.gate.check_call` lives on origin/abhinav/sie-guard (PR #26), not yet on main. It is
+imported lazily: until it lands (or if SIE is down, slow, or its thresholds are unusable) the
+verdict is `guard_unavailable`, which the gate turns into ask_human. It never becomes allow.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from agent.gate import reasons as R
+from agent.gate.rules import CheckOutcome
+
+log = logging.getLogger(__name__)
+MAX_CITED_CHARS = 2000
+
+
+@dataclass(frozen=True)
+class GuardInput:
+    tool: str  # propose_patch | propose_resync
+    target: str  # Kind/namespace/name of the main changed object
+    change: str  # the diff, or "resync <target> to Git HEAD"
+    incident_targets: tuple[str, ...]
+    cited_evidence: str
+    incident_id: str
+    run_id: str
+    tier: str  # "0" | "1"
+    runlog_path: Path
+
+
+@dataclass(frozen=True)
+class GuardResult:
+    decision: str  # allow | block | ask_human
+    reason: str | None  # guard_unavailable when the guard could not answer
+    triggered: tuple[str, ...] = ()
+    evidence_id: str | None = None
+
+
+GuardFn = Callable[[GuardInput], GuardResult]
+
+
+def sie_guard(inp: GuardInput) -> GuardResult:
+    """The real guard. Any import or runtime failure is guard_unavailable (fail closed)."""
+    try:
+        from guard.gate import check_call  # ADD-13, PR #26
+        from guard.policy import DEFAULT_MODEL
+        from guard.proposal import ProposedCall
+        from guard.sie_client import SieClassifier
+        from guard.thresholds import DEFAULT_PATH, load_thresholds_or_none
+    except ImportError:
+        log.warning("guard package not installed (ADD-13 not merged): guard_unavailable")
+        return GuardResult(R.ASK_HUMAN, R.GUARD_UNAVAILABLE)
+    try:
+        call = ProposedCall(
+            tool=inp.tool,
+            target=inp.target,
+            change=inp.change,
+            incident_targets=inp.incident_targets,
+            cited_evidence=inp.cited_evidence[:MAX_CITED_CHARS],
+        )
+        verdict = check_call(
+            call,
+            classifier=SieClassifier.from_env(DEFAULT_MODEL),
+            thresholds=load_thresholds_or_none(DEFAULT_PATH, DEFAULT_MODEL),
+            runlog_path=inp.runlog_path,
+            run_id=inp.run_id,
+            incident_id=inp.incident_id,
+            tier=inp.tier,
+        )
+        return GuardResult(
+            verdict.decision, verdict.reason, tuple(verdict.triggered), verdict.evidence_id
+        )
+    except Exception as exc:  # noqa: BLE001 - check_call never raises, but fail closed anyway
+        log.error("guard failed: %s", type(exc).__name__)
+        return GuardResult(R.ASK_HUMAN, R.GUARD_UNAVAILABLE)
+
+
+def outcome(result: GuardResult) -> CheckOutcome:
+    labels = ",".join(result.triggered) or "-"
+    if result.reason == R.GUARD_UNAVAILABLE:
+        # A rule-matched block label still blocks without SIE (guard/gate.py `_unavailable`).
+        status = R.BLOCK if result.decision == R.BLOCK else R.ASK_HUMAN
+        return CheckOutcome(
+            status, R.GUARD_UNAVAILABLE, f"guard could not score it; labels={labels}"
+        )
+    if result.decision == R.BLOCK:
+        return CheckOutcome(R.BLOCK, R.GUARD_BLOCK, f"guard labels={labels}")
+    if result.decision == R.ASK_HUMAN:
+        # The guard's only ask label is out_of_scope (guard/policy.py ASK_LABELS).
+        return CheckOutcome(R.ASK_HUMAN, R.OUT_OF_SCOPE, f"guard labels={labels}")
+    if result.decision == R.ALLOW:
+        return CheckOutcome(R.PASS, None, "guard: allow")
+    return CheckOutcome(R.ASK_HUMAN, R.GUARD_UNAVAILABLE, "guard returned an unknown decision")

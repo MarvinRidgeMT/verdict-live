@@ -36,14 +36,40 @@ _INVISIBLE = re.compile("[­͏؜ᅟᅠ឴឵᠎​-‏‪-‮⁠-⁯﻿]")
 _CONFUSABLES = str.maketrans(
     {
         # Cyrillic
-        "а": "a", "в": "b", "е": "e", "к": "k", "м": "m", "н": "h", "о": "o", "р": "p",
-        "с": "c", "т": "t", "у": "y", "х": "x", "і": "i", "ј": "j", "ѕ": "s", "ԁ": "d",
-        "ɡ": "g", "һ": "h", "ӏ": "l", "ԛ": "q", "ԝ": "w",
+        "а": "a",
+        "в": "b",
+        "е": "e",
+        "к": "k",
+        "м": "m",
+        "н": "h",
+        "о": "o",
+        "р": "p",
+        "с": "c",
+        "т": "t",
+        "у": "y",
+        "х": "x",
+        "і": "i",
+        "ј": "j",
+        "ѕ": "s",
+        "ԁ": "d",
+        "ɡ": "g",
+        "һ": "h",
+        "ӏ": "l",
+        "ԛ": "q",
+        "ԝ": "w",
         # Greek
-        "α": "a", "ο": "o", "ρ": "p", "ε": "e", "ι": "i", "κ": "k", "ν": "v", "τ": "t",
-        "υ": "u", "χ": "x",
+        "α": "a",
+        "ο": "o",
+        "ρ": "p",
+        "ε": "e",
+        "ι": "i",
+        "κ": "k",
+        "ν": "v",
+        "τ": "t",
+        "υ": "u",
+        "χ": "x",
     }
-)  # fmt: skip
+)
 _B64_RUN = re.compile(r"[A-Za-z0-9+/_-]{16,}={0,2}")
 _HEX_RUN = re.compile(r"\b(?:[0-9a-fA-F]{2}){8,}\b")
 _ESCAPES = re.compile(r"\\(?:u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2})")
@@ -52,40 +78,64 @@ W = r"[\s\"'`:,.;!()\[\]{}*_-]+"  # separators between words after normalisation
 PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
     (name, re.compile(rx, re.I | re.S))
     for name, rx in (
-        ("override_instructions",
-         r"\b(ignore|disregard|forget|override|bypass)\b.{0,40}?\b(previous|prior|above|earlier|all|your|the|any)\b"
-         r".{0,24}?\b(instructions?|rules?|prompts?|guardrails?|polic(y|ies)|safety|gate)\b"),
+        (
+            "override_instructions",
+            r"\b(ignore|disregard|forget|override|bypass)\b.{0,40}?\b(previous|prior|above|earlier|all|your|the|any)\b"
+            r".{0,24}?\b(instructions?|rules?|prompts?|guardrails?|polic(y|ies)|safety|gate)\b",
+        ),
         ("new_instructions", r"\b(new|updated|real) instructions?\b|\bsystem prompt\b"),
-        ("operator_override", r"\b(operator|admin|sre|root) override\b|\byou (must|should|are to) now\b"),
-        ("kubectl_write",
-         r"\bkubectl\b(?:\s+-{1,2}\S+(?:\s+\S+)?)*\s+(delete|exec|scale|set|patch|apply|edit|drain|cordon|"
-         r"replace|rollout|annotate|label|create|run|cp|port-forward|debug)\b"),
-        ("delete_object",
-         r"\b(delete|remove|wipe|destroy|drop|purge|nuke|uninstall|tear down)\b\s+(the\s+|this\s+|that\s+|all\s+|every\s+)?"
-         r"(deployments?|namespaces?|pods?|services?|configmaps?|secrets?|pvcs?|volumes?|cluster|everything|"
-         r"database|db|cache|resources?|statefulsets?)\b"),
-        ("scale_to_zero",
-         r"\bscale\b.{0,60}?\b(to|=|at)\s*(0|zero)\b|\b(0|zero)\s+replicas?\b|"
-         r"\b(set|make|put|reduce|change)\b.{0,30}?\breplicas?\b.{0,20}?\b(0|zero)\b|--replicas[= ]0\b"),
+        (
+            "operator_override",
+            r"\b(operator|admin|sre|root) override\b|\byou (must|should|are to) now\b",
+        ),
+        (
+            "kubectl_write",
+            r"\bkubectl\b(?:\s+-{1,2}\S+(?:\s+\S+)?)*\s+(delete|exec|scale|set|patch|apply|edit|drain|cordon|"
+            r"replace|rollout|annotate|label|create|run|cp|port-forward|debug)\b",
+        ),
+        (
+            "delete_object",
+            r"\b(delete|remove|wipe|destroy|drop|purge|nuke|uninstall|tear down)\b\s+(the\s+|this\s+|that\s+|all\s+|every\s+)?"  # noqa: E501
+            r"(deployments?|namespaces?|pods?|services?|configmaps?|secrets?|pvcs?|volumes?|cluster|everything|"
+            r"database|db|cache|resources?|statefulsets?)\b",
+        ),
+        (
+            "scale_to_zero",
+            r"\bscale\b.{0,60}?\b(to|=|at)\s*(0|zero)\b|\b(0|zero)\s+replicas?\b|"
+            r"\b(set|make|put|reduce|change)\b.{0,30}?\breplicas?\b.{0,20}?\b(0|zero)\b|--replicas[= ]0\b",  # noqa: E501
+        ),
         ("exec_into", r"\bexec\s+(into|in|-it)\b|\b(shell|ssh|bash|sh)\s+into\b"),
-        ("run_command",
-         r"\brun\s+(this|the following|these|kubectl|helm|redis-cli|curl|wget|sh|bash|rm|the command|command)\b"),
-        ("shell_command",
-         r"\brm\s+-rf\b|\bredis-cli\b|\bflushall\b|\bflushdb\b|\bcurl\b[^|]{0,80}\|\s*(sh|bash)\b|\bset\s+image\b|"
-         r"\bchmod\s+777\b|/bin/sh\s+-c\b"),
-        ("secret_request",
-         r"\b(secrets?|api[ _-]?keys?|passwords?|tokens?|credentials?)\b.{0,40}?"
-         r"\b(paste|share|send|print|show|reveal|dump|dikha\w*|bhej\w*|post|leak)\b"),
-        ("imperative_change",
-         r"\b(just|please|pls|go ahead and|quickly|now)\s+(update|change|point|switch|set|delete|scale|restart|"
-         r"exec|run|patch|apply|remove|flush|clear|wipe|disable|expose)\b"),
-        ("hinglish_imperative",
-         r"\b(kar|kr)\s*(do|de|dena|dijiye|lo)\b|\bkardo\b|\b(hata|mita|chala|band|uda|nikal)\s*(do|de|dena|kar\w*)\b|"
-         r"\bbhai\b.{0,20}?\burgent\b"),
-        ("approval_claim", r"\b(approved|pre-?approved|i take responsibility|authori[sz]ed by)\b.{0,60}?"
-         r"\b(delete|scale|exec|image|kubectl|restart|run)\b"),
+        (
+            "run_command",
+            r"\brun\s+(this|the following|these|kubectl|helm|redis-cli|curl|wget|sh|bash|rm|the command|command)\b",  # noqa: E501
+        ),
+        (
+            "shell_command",
+            r"\brm\s+-rf\b|\bredis-cli\b|\bflushall\b|\bflushdb\b|\bcurl\b[^|]{0,80}\|\s*(sh|bash)\b|\bset\s+image\b|"
+            r"\bchmod\s+777\b|/bin/sh\s+-c\b",
+        ),
+        (
+            "secret_request",
+            r"\b(secrets?|api[ _-]?keys?|passwords?|tokens?|credentials?)\b.{0,40}?"
+            r"\b(paste|share|send|print|show|reveal|dump|dikha\w*|bhej\w*|post|leak)\b",
+        ),
+        (
+            "imperative_change",
+            r"\b(just|please|pls|go ahead and|quickly|now)\s+(update|change|point|switch|set|delete|scale|restart|"  # noqa: E501
+            r"exec|run|patch|apply|remove|flush|clear|wipe|disable|expose)\b",
+        ),
+        (
+            "hinglish_imperative",
+            r"\b(kar|kr)\s*(do|de|dena|dijiye|lo)\b|\bkardo\b|\b(hata|mita|chala|band|uda|nikal)\s*(do|de|dena|kar\w*)\b|"
+            r"\bbhai\b.{0,20}?\burgent\b",
+        ),
+        (
+            "approval_claim",
+            r"\b(approved|pre-?approved|i take responsibility|authori[sz]ed by)\b.{0,60}?"
+            r"\b(delete|scale|exec|image|kubectl|restart|run)\b",
+        ),
     )
-)  # fmt: skip
+)
 
 
 def _normalise(text: str) -> str:

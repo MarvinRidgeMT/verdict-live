@@ -46,7 +46,9 @@ class Analysis:
     p3_refusals: tuple[str, ...] = ()
     error: str | None = None
     deletes_files: bool = False
-    derived: tuple[str, ...] = field(default_factory=tuple)  # config-hash bumps only
+    # reader Deployments whose only change is the config-hash `make sync` computes: not an
+    # edit the agent made, so checks 1-2 skip them, but apply sends them and the dry run tries them
+    derived: tuple[ObjChange, ...] = field(default_factory=tuple)
 
 
 def _without_config_hash(obj: dict[str, Any]) -> dict[str, Any]:
@@ -103,7 +105,7 @@ def analyze_patch(diff: str, repo: Path) -> Analysis:
                 deletes_files=deletes_files,
             )
     changes: list[ObjChange] = []
-    derived: list[str] = []
+    derived: list[ObjChange] = []
     for key in sorted(before.keys() | after.keys()):
         b, a = before.get(key), after.get(key)
         if b == a:
@@ -113,7 +115,7 @@ def analyze_patch(diff: str, repo: Path) -> Analysis:
         elif a is None:
             changes.append(ObjChange(key, "delete", b, None))
         elif _is_derived(b, a):
-            derived.append("/".join(key))
+            derived.append(ObjChange(key, "derived", b, a))
         else:
             changes.append(ObjChange(key, "modify", b, a))
     error = None if changes or plan.refusals else "the patch changes no rendered object"
