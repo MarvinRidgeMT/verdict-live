@@ -470,3 +470,6 @@ def test_receiver_started_by_e2e_gets_the_allowlisted_env(world: dict, monkeypat
     assert _step(result, "receiver").status == "ok"
     env = json.loads(dump.read_text())
     assert "oom-train-1" not in json.dumps(env)
+    # P4's receiver writes runs/incidents.jsonl under VERDICT_RUNS_DIR (default: its own
+    # checkout); point it at the runs/ this run reads, e.g. inside .integration/<date>.
+    assert env["VERDICT_RUNS_DIR"] == str(world["root"] / "runs")

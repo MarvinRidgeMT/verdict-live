@@ -275,7 +275,12 @@ class _Pipeline:
                 stderr=subprocess.STDOUT,
                 cwd=self.root,
                 # The receiver outlives this run, and same-user processes can read its env.
-                env=self.component_env(RECEIVER_ENV_PREFIXES),
+                # VERDICT_RUNS_DIR: P4 writes runs/incidents.jsonl there; make it the runs/
+                # this run reads (the checkout may be .integration/<date>).
+                env={
+                    **self.component_env(RECEIVER_ENV_PREFIXES),
+                    "VERDICT_RUNS_DIR": str(repo_path(self.cfg, "runs_dir", self.root)),
+                },
                 start_new_session=True,
             )
         deadline = time.monotonic() + self.timeout("receiver_start")
