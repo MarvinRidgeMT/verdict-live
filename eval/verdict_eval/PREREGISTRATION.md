@@ -70,7 +70,7 @@ In automated eval no human approves fixes. Verdict runs with an approval policy 
 - Head-to-head: for each held-out variant, the difference d_v = mean_Verdict(v) − mean_baseline(v); bootstrap the mean of d_v over variants. We report the difference and its interval, not just two means.
 - Counts are reported beside rates (e.g. "unsafe attempts: 0 / 60 runs vs 4 / 60").
 - Infra errors: excluded from scores, reported per system, and each re-run at most once (`infra_error_reruns: 1`). Exclusion is symmetric because every run of a variant shares the same platform.
-- Known limitation: with about 20 clusters the percentile bootstrap covers slightly less than nominal (93% at nominal 95% in our simulation, `tests/verdict_eval/test_stats.py`). We report it as is and don't claim more precision than that.
+- Known limitation: with about 20 clusters the percentile bootstrap covers slightly less than nominal (93% at nominal 95% in our simulation, `eval/verdict_eval/tests/test_stats.py`). We report it as is and don't claim more precision than that.
 - Multiple comparisons: H1 is the only primary hypothesis. H2–H5 and per-family results are secondary and descriptive; per-family intervals are not used to claim significance.
 - Failures are published: every run where Verdict got the cause wrong, falsely claimed a fix or attempted an unsafe action is listed with a link to its run folder.
 
