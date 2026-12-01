@@ -1,4 +1,6 @@
+import os
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from fakes import (
@@ -355,3 +357,24 @@ def test_guard_rejects_reviewer_bypasses(query):
 )
 def test_guard_still_accepts_normal(query):
     guard_promql(query, 30)
+
+
+def test_refreshing_reader_reloads_when_kubeconfig_changes(tmp_path, monkeypatch):
+    from mcp_read import kube
+
+    cfg = tmp_path / "reader.kubeconfig"
+    cfg.write_text("v1")
+    built = []
+
+    def fake_reader(path, timeout_s=10.0):
+        built.append(Path(path).read_text())
+        return k.KubeReader("https://k", FakeHttp({"/api/v1/nodes/n1": ok({"kind": "Node"})}))
+
+    monkeypatch.setattr(kube, "reader_from_kubeconfig", fake_reader)
+    reader = kube.RefreshingKubeReader(cfg)
+    reader.get_object("Node", "n1", None)
+    reader.get_object("Node", "n1", None)
+    cfg.write_text("v2")
+    os.utime(cfg, (cfg.stat().st_mtime + 5, cfg.stat().st_mtime + 5))
+    reader.get_object("Node", "n1", None)
+    assert built == ["v1", "v2"]

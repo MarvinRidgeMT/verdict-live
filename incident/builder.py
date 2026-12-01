@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -98,6 +99,20 @@ def _restarted_in_window(containers: list[dict[str, Any]], start: datetime) -> b
     return False
 
 
+CONDITION_STATUSES = ("True", "False", "Unknown")
+TRACE_ID = re.compile(r"^[0-9a-f]{16,32}$")
+
+
+def _condition(c: dict[str, Any]) -> dict[str, Any]:
+    status = c.get("status")
+    return {
+        "type": str(c.get("type", "")),
+        "status": status if status in CONDITION_STATUSES else "Unknown",
+        "reason": c.get("reason"),
+        "message": c.get("message"),
+    }
+
+
 def _collect_pods(
     kube: KubeReader, namespaces: list[str], named: set[str], start: datetime
 ) -> tuple[list[dict[str, Any]], set[str]]:
@@ -119,27 +134,26 @@ def _collect_pods(
                 continue
             if (restarted or not healthy) and owner_name:
                 unhealthy_owners.add(owner_name)
+            # Pods of the workload the alert names first, then other unhealthy ones.
+            priority = (not is_named, healthy and not restarted)
             pods.append(
                 {
+                    "_priority": priority,
                     "namespace": ns,
                     "name": meta.get("name", ""),
                     "owner": owner,
                     "phase": k.pod_phase(raw),
                     "node": raw.get("spec", {}).get("nodeName"),
                     "conditions": [
-                        {
-                            "type": c.get("type", ""),
-                            "status": c.get("status", ""),
-                            "reason": c.get("reason"),
-                            "message": c.get("message"),
-                        }
-                        for c in raw.get("status", {}).get("conditions") or []
+                        _condition(c) for c in raw.get("status", {}).get("conditions") or []
                     ],
                     "containers": containers,
                 }
             )
-    pods.sort(key=lambda p: (p["namespace"], p["name"]))
-    return pods[:MAX_PODS], unhealthy_owners
+    # Cap by relevance (named and unhealthy first), then present in a stable name order.
+    kept = sorted(pods, key=lambda p: (p["_priority"], p["namespace"], p["name"]))[:MAX_PODS]
+    kept = [{k_: v for k_, v in p.items() if k_ != "_priority"} for p in kept]
+    return sorted(kept, key=lambda p: (p["namespace"], p["name"])), unhealthy_owners
 
 
 def _log_pointers(pods: list[dict[str, Any]], since: str, until: str) -> list[dict[str, Any]]:
@@ -171,7 +185,7 @@ def _collect_events(
 
 def _collect_traces(
     jaeger: JaegerClient, services: set[str], start: datetime, end: datetime
-) -> list[dict[str, Any]]:
+) -> tuple[list[dict[str, Any]], int]:
     """Error and slowest traces for the affected services and their direct callers.
 
     Callers are resolved for every affected service, including ones that emit no traces of
@@ -182,12 +196,19 @@ def _collect_traces(
     for svc in sorted(services):
         targets.update(c for c in jaeger.callers(svc, end.timestamp(), lookback) if c in known)
     pointers: dict[str, dict[str, Any]] = {}
+    dropped = 0
 
     def add(service: str, summary: dict[str, Any], error: bool) -> None:
-        if summary.get("spans") and summary["trace_id"] not in pointers:
-            pointers[summary["trace_id"]] = {
+        nonlocal dropped
+        trace_id = str(summary.get("trace_id", "")).lower()
+        if not TRACE_ID.match(trace_id):  # one odd id must not invalidate the incident
+            dropped += 1
+            log.warning("dropping trace pointer with unexpected id %r", trace_id[:40])
+            return
+        if summary.get("spans") and trace_id not in pointers:
+            pointers[trace_id] = {
                 "service": service,
-                "trace_id": summary["trace_id"],
+                "trace_id": trace_id,
                 "error": error,
                 "start": summary["start"],
                 "duration_ms": summary["duration_ms"],
@@ -205,7 +226,7 @@ def _collect_traces(
             :SLOWEST_TRACES
         ]:
             add(svc, s, s.get("error_spans", 0) > 0)
-    return list(pointers.values())
+    return list(pointers.values()), dropped
 
 
 def build_incident(
@@ -241,10 +262,10 @@ def build_incident(
     events = section(
         "events", lambda: _collect_events(need(sources.kube, "kube"), namespaces, start), []
     )
-    traces = section(
+    traces, dropped_traces = section(
         "trace_pointers",
         lambda: _collect_traces(need(sources.jaeger, "jaeger"), named | unhealthy, start, now),
-        [],
+        ([], 0),
     )
     deployed = section(
         "deployed_sha", lambda: k.deployed_commit(need(sources.kube, "kube"), namespaces), None
@@ -292,6 +313,7 @@ def build_incident(
                 "recent_commits",
             )
         },
+        "dropped": {"trace_pointers": dropped_traces},
         "latency_ms": round((time.monotonic() - started) * 1000, 1),
     }
     return incident, meta

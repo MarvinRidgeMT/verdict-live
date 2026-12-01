@@ -2,7 +2,7 @@
 
 Needs: the kind-verdict cluster (make status green), P2's ``faults`` package, P3's
 ``.secrets/reader.kubeconfig``, and the incident receiver on :9095 with Alertmanager pointed at it
-(``make incident-receiver-bg``). Run with ``RUN_LIVE=1 uv run pytest -m live tests/incident``.
+(``make incident-receiver-bg``). Run with ``RUN_LIVE=1 uv run pytest -m live incident/tests``.
 
 Locking: ``faults.inject`` / ``faults.clear`` take the cluster lock themselves (P2 spec, Step 7);
 taking it here as well would deadlock on the same flock file, so this test doesn't.
@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 import requests
 import yaml
-from leakscan import scan_folder, vocabulary
+from leakscan import scan_folder, scan_text, vocabulary
 
 from incident.builder import validate_incident
 from mcp_read import tools as t
@@ -99,8 +99,8 @@ def test_live_oom_round_trip():
 
         words = vocabulary(REPO_ROOT) | {variant["id"]}
         assert scan_folder(path.parent, words) == {}
-        joined = "\n".join(outputs.values())
-        assert variant["id"] not in joined
+        # Same vocabulary for what the agent sees through the tools.
+        assert scan_text("\n".join(outputs.values()), words) == set()
         build = json.loads((path.parent / "build.json").read_text())
         print(f"incident {incident['incident_id']} build latency {build['latency_ms']} ms")
     finally:

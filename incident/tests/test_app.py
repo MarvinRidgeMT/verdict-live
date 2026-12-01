@@ -179,7 +179,9 @@ def test_update_and_resolved_go_to_updates_jsonl(isolated_runs, sources):
         ("resolved", FP("fp-1")),
     ]
     status = json.loads((folder / "alerts_status.json").read_text())
-    assert status[FP("fp-1")]["status"] == "resolved" and status[FP("fp-2")]["status"] == "firing"
+    by_fp = {v["fingerprint"]: v for v in status.values()}
+    assert by_fp[FP("fp-1")]["status"] == "resolved" and by_fp[FP("fp-2")]["status"] == "firing"
+    assert by_fp[FP("fp-2")]["update"] is True
     assert len(index_lines(isolated_runs)) == 1  # no rebuild, no second incident
 
 
@@ -226,3 +228,32 @@ def test_settings_from_env(monkeypatch, tmp_path):
     monkeypatch.setenv("INCIDENT_SUBSCRIBERS", "http://a:1/x, https://b/y ,ftp://bad")
     s = Settings.from_env()
     assert s.settle_s == 12.0 and s.subscribers == ("http://a:1/x", "https://b/y")
+
+
+def test_malformed_kubeconfig_degrades_to_empty_pods(tmp_path):
+    from incident.app import default_sources_factory
+
+    bad = tmp_path / "reader.kubeconfig"
+    bad.write_text("this: is: not: a kubeconfig")
+    factory = default_sources_factory(Settings(reader_kubeconfig=bad, runs_dir=tmp_path))
+    assert factory().kube is None  # logged, not raised
+
+
+def test_builder_loop_survives_a_failing_due(isolated_runs, sources):
+    from incident.grouping import IncidentTracker
+
+    class Flaky(IncidentTracker):
+        calls = 0
+
+        def due(self, now=None):
+            Flaky.calls += 1
+            if Flaky.calls == 1:
+                raise RuntimeError("boom")
+            return super().due(now)
+
+    app = create_app(
+        settings(isolated_runs), tracker=Flaky(settle_s=0), sources_factory=lambda: sources
+    )
+    with TestClient(app) as client:
+        client.post("/alerts", json=webhook())
+        assert wait_for(lambda: index_lines(isolated_runs))

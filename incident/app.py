@@ -70,7 +70,10 @@ def default_sources_factory(settings: Settings) -> Callable[[], Sources]:
     def factory() -> Sources:
         kube = None
         if settings.reader_kubeconfig.is_file():
-            kube = reader_from_kubeconfig(settings.reader_kubeconfig)
+            try:
+                kube = reader_from_kubeconfig(settings.reader_kubeconfig)
+            except Exception as exc:  # noqa: BLE001 - degrade to empty pods/events, loudly
+                log.error("cannot load reader kubeconfig %s: %s", settings.reader_kubeconfig, exc)
         else:
             log.error(
                 "reader kubeconfig missing at %s: pods/events will be empty "
@@ -162,10 +165,13 @@ def create_app(
 
     async def builder_loop() -> None:
         while True:
-            for state in tracker.due():
-                asyncio.get_running_loop().run_in_executor(
-                    None, process, state, tracker, settings, factory
-                )
+            try:
+                for state in tracker.due():
+                    asyncio.get_running_loop().run_in_executor(
+                        None, process, state, tracker, settings, factory
+                    )
+            except Exception:  # noqa: BLE001 - the loop must outlive any one bad tick
+                log.exception("incident builder loop tick failed; continuing")
             await asyncio.sleep(settings.poll_s)
 
     @asynccontextmanager

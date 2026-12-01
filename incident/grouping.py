@@ -36,6 +36,11 @@ def _fingerprint(raw_fp: Any, labels: dict[str, str]) -> str:
     return hashlib.sha256(blob.encode()).hexdigest()[:16]
 
 
+def instance_key(alert: dict[str, Any]) -> str:
+    """One alert instance: same fingerprint and same startsAt."""
+    return f"{alert['fingerprint']}@{alert['starts_at']}"
+
+
 def normalize_alert(raw: dict[str, Any]) -> dict[str, Any]:
     """Alertmanager webhook v4 alert -> incident.json alert. The raw severity label stays in
     ``labels``; ``severity`` is mapped onto the contract's enum (unknown -> "none")."""
@@ -62,11 +67,15 @@ class IncidentState:
     group_key: str
     first_seen: datetime
     settle_deadline: datetime
-    alerts: dict[str, dict[str, Any]] = field(default_factory=dict)  # fingerprint -> alert
+    # instance key (fingerprint@startsAt) -> alert; a re-fire of the same fingerprint is a new
+    # instance and never overwrites the frozen one.
+    alerts: dict[str, dict[str, Any]] = field(default_factory=dict)
     status: str = SETTLING
     frozen_at: datetime | None = None
     path: str | None = None
     error: str | None = None
+    last_seen: datetime | None = None
+    snapshot: list[dict[str, Any]] = field(default_factory=list)  # alerts at freeze time
 
     def view(self) -> dict[str, Any]:
         return {
@@ -81,10 +90,11 @@ class IncidentState:
                 {
                     "name": a["name"],
                     "status": a["status"],
-                    "fingerprint": fp,
+                    "fingerprint": a["fingerprint"],
                     "starts_at": a["starts_at"],
+                    "update": bool(a.get("update")),
                 }
-                for fp, a in self.alerts.items()
+                for a in self.alerts.values()
             ],
         }
 
@@ -105,7 +115,12 @@ class Registry:
         return sorted(self._items.values(), key=lambda s: s.first_seen, reverse=True)
 
     def prune(self, now: datetime) -> None:
-        for iid in [i for i, s in self._items.items() if now - s.first_seen > RETENTION]:
+        """Forget incidents with no activity for RETENTION (re-sends of a long-running alert
+        count as activity, so they never open a duplicate incident)."""
+        stale = [
+            i for i, s in self._items.items() if now - (s.last_seen or s.first_seen) > RETENTION
+        ]
+        for iid in stale:
             del self._items[iid]
 
 
@@ -122,8 +137,7 @@ class GroupKeyStrategy:
     def assign(self, alert: dict[str, Any], registry: Registry, now: datetime) -> str:
         # A re-sent notification for an alert we already hold belongs to the same incident.
         for state in registry.recent():
-            known = state.alerts.get(alert["fingerprint"])
-            if known and known["starts_at"] == alert["starts_at"]:
+            if instance_key(alert) in state.alerts:
                 return state.incident_id
         window = timedelta(seconds=self.update_window_s)
         for state in registry.recent():
@@ -181,13 +195,14 @@ class IncidentTracker:
         return changes
 
     def _ingest_one(self, alert: dict[str, Any], group_key: str, now: datetime) -> Change:
-        fp = alert["fingerprint"]
+        key = instance_key(alert)
         if alert["status"] == "resolved":
-            owner = next((s for s in self.registry.recent() if fp in s.alerts), None)
+            owner = next((s for s in self.registry.recent() if key in s.alerts), None)
             if owner is None:
                 return Change("", "ignored", alert)
-            previous = owner.alerts[fp]
-            owner.alerts[fp] = {**previous, "status": "resolved", "ends_at": alert["ends_at"]}
+            owner.last_seen = now
+            previous = owner.alerts[key]
+            owner.alerts[key] = {**previous, "status": "resolved", "ends_at": alert["ends_at"]}
             if previous["status"] == "resolved":
                 return Change(owner.incident_id, "duplicate", alert)
             return Change(
@@ -196,25 +211,24 @@ class IncidentTracker:
         iid = assign({**alert, "group_key": group_key}, self.registry, now)
         state = self.registry.get(iid)
         if state is None:
-            state = IncidentState(iid, group_key, now, now + self.settle)
-            state.alerts[fp] = alert
+            state = IncidentState(iid, group_key, now, now + self.settle, last_seen=now)
+            state.alerts[key] = alert
             self.registry.add(state)
             return Change(iid, "created", alert)
-        known = state.alerts.get(fp)
+        state.last_seen = now
         # Same fingerprint and startsAt is the same alert instance: a re-send, or a stale firing
         # notification delivered after its resolve. Never flip a resolved alert back to firing.
-        same_instance = bool(known) and known["starts_at"] == alert["starts_at"]
+        if key in state.alerts:
+            return Change(iid, "merged" if state.status == SETTLING else "duplicate", alert)
         if state.status == SETTLING:
-            if not (same_instance and known["status"] == "resolved"):
-                state.alerts[fp] = alert
+            state.alerts[key] = alert
             return Change(iid, "merged", alert)
-        if same_instance:
-            return Change(iid, "duplicate", alert)
-        state.alerts[fp] = {**alert, "update": True}
+        state.alerts[key] = {**alert, "update": True}
         return Change(iid, "update", alert)
 
     def due(self, now: datetime | None = None) -> list[IncidentState]:
-        """Freeze and return incidents whose settle window has ended."""
+        """Freeze and return incidents whose settle window has ended. The alert snapshot used
+        for incident.json is taken here, under the lock, so later updates can't change it."""
         now = now or now_utc()
         ready = []
         with self._lock:
@@ -222,17 +236,14 @@ class IncidentTracker:
                 if state.status == SETTLING and now >= state.settle_deadline:
                     state.status = BUILDING
                     state.frozen_at = now
+                    state.snapshot = [dict(a) for a in state.alerts.values()]
                     ready.append(state)
         return ready
 
     def snapshot_alerts(self, state: IncidentState) -> list[dict[str, Any]]:
-        """Alerts captured at freeze time (excludes alerts that arrived as later updates)."""
+        """Alerts captured at freeze time (later updates are not in incident.json)."""
         with self._lock:
-            return [
-                {k: v for k, v in a.items() if k != "update"}
-                for a in state.alerts.values()
-                if not a.get("update")
-            ]
+            return [dict(a) for a in state.snapshot]
 
     def mark(
         self, state: IncidentState, status: str, path: str | None = None, error: str | None = None

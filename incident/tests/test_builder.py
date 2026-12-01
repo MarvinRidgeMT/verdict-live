@@ -230,3 +230,34 @@ def test_otel_export_spans_are_not_trace_pointers(backends):
     srcs = Sources(kube=backends.kube, jaeger=backends.jaeger, git=backends.git)
     incident, _ = build(srcs)
     assert "f" * 32 not in {t["trace_id"] for t in incident["trace_pointers"]}
+
+
+def test_pod_cap_keeps_unhealthy_and_named_pods(sources, monkeypatch):
+    import incident.builder as builder
+
+    monkeypatch.setattr(builder, "MAX_PODS", 2)
+    # Alert names frontend (healthy). By name alone the cap would keep cart + checkout.
+    incident, _ = build(sources, [alert(service="frontend")])
+    assert {p["name"] for p in incident["pods"]} == {FRONTEND_POD, CART_POD}
+
+
+def test_bad_external_values_are_dropped_not_fatal(sources, monkeypatch):
+    from mcp_read import jaeger as j
+
+    real = j.trace_summary
+
+    def with_bad_id(trace):
+        s = real(trace)
+        return {**s, "trace_id": "NOT-HEX"} if s["trace_id"].endswith("1") else s
+
+    monkeypatch.setattr("incident.builder.trace_summary", with_bad_id)
+    incident, meta = build(sources)
+    assert validate_incident(incident) == []
+    assert all(t["trace_id"] != "NOT-HEX" for t in incident["trace_pointers"])
+    assert "dropped" in meta and meta["dropped"]["trace_pointers"] >= 1
+
+
+def test_condition_status_outside_enum_becomes_unknown():
+    from incident.builder import _condition
+
+    assert _condition({"type": "Ready", "status": "maybe"})["status"] == "Unknown"

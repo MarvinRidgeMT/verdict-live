@@ -241,10 +241,18 @@ class GitReader:
             try:
                 docs = yaml.safe_load_all(self._git("show", f"{ref}:{name}"))
                 for doc in docs:
-                    if isinstance(doc, dict) and doc.get("kind") and doc.get("metadata"):
+                    if (
+                        isinstance(doc, dict)
+                        and doc.get("kind")
+                        and isinstance(doc.get("metadata"), dict)
+                    ):
                         objects.append({**doc, "_file": name})
                     elif isinstance(doc, dict) and doc.get("kind") == "List":
-                        objects.extend({**i, "_file": name} for i in doc.get("items") or [])
+                        objects.extend(
+                            {**i, "_file": name}
+                            for i in doc.get("items") or []
+                            if isinstance(i, dict) and isinstance(i.get("metadata"), dict)
+                        )
             except yaml.YAMLError:
                 continue
         return objects

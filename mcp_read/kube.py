@@ -196,6 +196,27 @@ def reader_from_kubeconfig(path: str | Path, timeout_s: float = DEFAULT_TIMEOUT_
     return KubeReader(base_url=cfg.host, http=session, timeout_s=timeout_s)
 
 
+class RefreshingKubeReader(KubeReader):
+    """KubeReader for long-lived processes (the MCP server): P3's reader token lasts 24h and
+    ``make kubeconfigs`` rewrites the file, so reload credentials whenever its mtime changes."""
+
+    def __init__(self, path: str | Path, timeout_s: float = DEFAULT_TIMEOUT_S) -> None:
+        self.path = Path(path)
+        self.timeout_s = timeout_s
+        self._mtime: float | None = None
+        self._reload()
+
+    def _reload(self) -> None:
+        mtime = self.path.stat().st_mtime
+        if mtime != self._mtime:
+            fresh = reader_from_kubeconfig(self.path, self.timeout_s)
+            self.base_url, self.http, self._mtime = fresh.base_url, fresh.http, mtime
+
+    def _get(self, path: str, params: dict[str, Any] | None) -> Any:
+        self._reload()
+        return super()._get(path, params)
+
+
 # -- views shared by the incident builder and the MCP tools --------------------------------------
 
 

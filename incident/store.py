@@ -87,13 +87,15 @@ def append_update(runs: Path, incident_id: str, kind: str, alert: dict[str, Any]
 
 def write_alert_status(runs: Path, incident_id: str, alerts: dict[str, dict[str, Any]]) -> None:
     status = {
-        fp: {
+        key: {
             "name": a["name"],
+            "fingerprint": a["fingerprint"],
             "status": a["status"],
             "starts_at": a["starts_at"],
             "ends_at": a["ends_at"],
+            "update": bool(a.get("update")),
         }
-        for fp, a in alerts.items()
+        for key, a in alerts.items()
     }
     _atomic_write(
         incident_dir(runs, incident_id) / "alerts_status.json",

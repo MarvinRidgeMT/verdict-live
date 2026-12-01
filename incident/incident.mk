@@ -33,4 +33,4 @@ mcp-read: ## Run the verdict-read MCP server on stdio (uses .secrets/reader.kube
 	uv run python -m mcp_read
 
 test-incident: ## Offline tests for incident/ and mcp_read/
-	uv run pytest tests/incident tests/mcp_read -q
+	uv run pytest incident/tests mcp_read/tests -q

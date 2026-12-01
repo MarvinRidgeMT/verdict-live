@@ -89,6 +89,11 @@ def test_different_group_keys_are_separate():
     assert a.incident_id != b.incident_id
 
 
+def status_of(tr, iid, name):
+    (alert,) = [a for a in tr.registry.get(iid).alerts.values() if a["fingerprint"] == FP(name)]
+    return alert["status"]
+
+
 def frozen_tracker():
     tr = g.IncidentTracker(settle_s=30)
     first = tr.ingest(payload(raw_alert(fp="a")), now=T0)[0]
@@ -128,7 +133,7 @@ def test_resolved_updates_status_without_rebuild():
     tr, iid = frozen_tracker()
     (c,) = tr.ingest(payload(raw_alert(fp="a", status="resolved")), now=T0 + timedelta(minutes=6))
     assert (c.incident_id, c.action) == (iid, "resolved")
-    assert tr.registry.get(iid).alerts[FP("a")]["status"] == "resolved"
+    assert status_of(tr, iid, "a") == "resolved"
     assert tr.due(T0 + timedelta(minutes=7)) == []  # no rebuild
     (again,) = tr.ingest(
         payload(raw_alert(fp="a", status="resolved")), now=T0 + timedelta(minutes=8)
@@ -184,4 +189,25 @@ def test_stale_firing_after_resolve_is_duplicate_and_stays_resolved():
     tr.ingest(payload(raw_alert(fp="a", status="resolved")), now=T0 + timedelta(minutes=2))
     (c,) = tr.ingest(payload(raw_alert(fp="a")), now=T0 + timedelta(minutes=3))
     assert c.action == "duplicate"
-    assert tr.registry.get(iid).alerts[FP("a")]["status"] == "resolved"
+    assert status_of(tr, iid, "a") == "resolved"
+
+
+def test_update_between_freeze_and_snapshot_keeps_original_alert():
+    """A new instance (new startsAt) of a held fingerprint arriving after due() but before the
+    worker snapshots must not drop the frozen alert from incident.json."""
+    tr = g.IncidentTracker(settle_s=30)
+    tr.ingest(payload(raw_alert(fp="a")), now=T0)
+    (state,) = tr.due(T0 + timedelta(seconds=30))
+    later = raw_alert(fp="a", starts=T0 + timedelta(minutes=3))
+    (c,) = tr.ingest(payload(later), now=T0 + timedelta(minutes=3))
+    assert c.action == "update"
+    snap = tr.snapshot_alerts(state)
+    assert [a["starts_at"] for a in snap] == ["2026-11-30T12:00:00.000Z"]
+    assert len(state.view()["alerts"]) == 2  # original + update both visible
+
+
+def test_long_running_alert_resend_after_retention_is_still_duplicate():
+    tr, iid = frozen_tracker()
+    for hours in (2, 4, 6, 8):  # repeat_interval re-sends keep the incident alive
+        (c,) = tr.ingest(payload(raw_alert(fp="a")), now=T0 + timedelta(hours=hours))
+        assert (c.incident_id, c.action) == (iid, "duplicate")

@@ -21,7 +21,7 @@ from mcp_read import tools as t
 from mcp_read.calllog import logged_call
 from mcp_read.gitread import GitError, GitReader, PathDenied
 from mcp_read.jaeger import JaegerClient
-from mcp_read.kube import KubeError, reader_from_kubeconfig
+from mcp_read.kube import KubeError, RefreshingKubeReader
 from mcp_read.paths import REPO_ROOT
 from mcp_read.prom import PromClient, PromQLRejected
 
@@ -132,7 +132,7 @@ def backends_from_env() -> t.Backends:
     self_check(kubeconfig, namespaces=(namespace,))
     session = requests.Session()
     return t.Backends(
-        kube=reader_from_kubeconfig(kubeconfig),
+        kube=RefreshingKubeReader(kubeconfig),
         prom=PromClient(os.environ.get("VERDICT_PROM_URL", "http://localhost:9090"), session),
         jaeger=JaegerClient(
             os.environ.get("VERDICT_JAEGER_URL", "http://localhost:16686"), session
