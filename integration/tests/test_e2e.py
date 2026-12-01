@@ -330,11 +330,42 @@ def test_fault_id_never_reaches_evidence_or_agent_env(world: dict, monkeypatch, 
     assert env["VERDICT_RUN_ID"].startswith("run-") and "PATH" in env
 
 
-def test_lock_held_marker_is_the_lock_path(monkeypatch, tmp_path: Path) -> None:
+def test_lock_held_marker_is_exactly_what_cluster_lock_compares(monkeypatch) -> None:
+    # verdict_common.cluster skips re-locking only if the env value == lock_path() (abspath,
+    # NOT symlink-resolved: on macOS /tmp -> /private/tmp would never match).
     from integration.e2e import held_marker
+    from verdict_common.cluster import lock_path
 
-    monkeypatch.setenv("VERDICT_CLUSTER_LOCK", str(tmp_path / "x.lock"))
-    assert held_marker() == str((tmp_path / "x.lock").resolve())
+    monkeypatch.setenv("VERDICT_CLUSTER_LOCK", "/tmp/p11-marker-test.lock")
+    assert held_marker() == lock_path() == "/tmp/p11-marker-test.lock"
+
+
+def test_children_get_the_env_cluster_lock_pins_while_held(world: dict, monkeypatch, tmp_path):
+    import contextlib
+
+    import integration.e2e as e2e_mod
+
+    @contextlib.contextmanager
+    def fake_lock(holder):
+        monkeypatch.setenv("VERDICT_CLUSTER_LOCK_HELD", "/tmp/verdict-cluster.lock")
+        monkeypatch.setenv("KUBECONFIG", "/pinned/kubeconfig")
+        yield 3
+
+    monkeypatch.setattr(e2e_mod, "cluster_lock", fake_lock)
+    dump = tmp_path / "inject-env.json"
+    world["cfg"]["components"]["inject"]["real"]["cmd"] = ["{python}", "-c", DUMP_ENV, str(dump)]
+    opts = E2EOptions(
+        fault="oom-train-1",
+        evidence="mock",
+        agent="mock",
+        root=world["root"],
+        hold_lock=True,
+        poll_s=0.1,
+    )
+    run_e2e(opts, world["cfg"])
+    env = json.loads(dump.read_text())
+    assert env["VERDICT_CLUSTER_LOCK_HELD"] == "/tmp/verdict-cluster.lock"
+    assert env["KUBECONFIG"] == "/pinned/kubeconfig"
 
 
 def test_no_fix_means_no_pass_even_if_verify_passes(world: dict, monkeypatch, tmp_path):

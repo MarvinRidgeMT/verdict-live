@@ -43,7 +43,12 @@ from integration.contracts import read_runlog, runlog_violations, violations
 from integration.crossref import cause_violations, evidence_id_violations, load_cause_labels
 from integration.report import render_report
 from integration.steps import FAIL, OK, StepResult, run_command, short_path, skipped
-from verdict_common.cluster import ClusterContextError, ClusterLockTimeout, lock_path
+from verdict_common.cluster import (
+    ClusterContextError,
+    ClusterLockTimeout,
+    cluster_lock,
+    lock_path,
+)
 from verdict_common.ids import is_valid_id, new_id
 from verdict_common.runlog import utc_now_iso
 
@@ -577,18 +582,24 @@ class _Pipeline:
     # ---------------------------------------------------------------- orchestration
     @contextlib.contextmanager
     def lock(self) -> Iterator[None]:
+        """Hold the cluster lock (it verifies the kind-verdict context itself) and give
+        children the env it sets while held: VERDICT_CLUSTER_LOCK_HELD, pinned KUBECONFIG."""
         if not self.opts.hold_lock:
             yield
             return
-        from verdict_common.cluster import assert_kind_context, cluster_lock
-
         with cluster_lock(f"make e2e {self.result.run_id}"):
-            assert_kind_context()
-            self.env[HELD_ENV] = held_marker()
+            saved = {k: self.env.get(k) for k in (HELD_ENV, "KUBECONFIG")}
+            self.env[HELD_ENV] = os.environ.get(HELD_ENV) or held_marker()
+            if os.environ.get("KUBECONFIG"):
+                self.env["KUBECONFIG"] = os.environ["KUBECONFIG"]
             try:
                 yield
             finally:
-                self.env.pop(HELD_ENV, None)
+                for key, value in saved.items():
+                    if value is None:
+                        self.env.pop(key, None)
+                    else:
+                        self.env[key] = value
 
     def skip_from(self, names: tuple[str, ...], reason: str) -> None:
         comp = {
@@ -677,9 +688,9 @@ class _Pipeline:
 
 
 def held_marker() -> str:
-    """Value for VERDICT_CLUSTER_LOCK_HELD: the absolute lock path (P0's convention in
-    verdict_common.cluster; P3 verify accepts any value)."""
-    return str(Path(lock_path()).resolve())
+    """Value for VERDICT_CLUSTER_LOCK_HELD: exactly lock_path() (an abspath, deliberately not
+    symlink-resolved), which is what verdict_common.cluster compares against."""
+    return lock_path()
 
 
 def _load_json(path: Path, component: str) -> tuple[Any, str | None]:
