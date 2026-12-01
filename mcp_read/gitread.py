@@ -57,7 +57,7 @@ def normalize_path(path: str) -> str:
     raw = path.strip().replace("\\", "/")
     if raw in ("", ".", "./"):
         return "."
-    if raw.startswith(("/", ":", "~")) or any(ch in raw for ch in "*?[]\x00\n"):
+    if raw.startswith(("/", ":", "~")) or any(ch in raw for ch in "*?[]%\x00\n"):
         raise PathDenied(f"path not allowed: {path!r}")
     norm = posixpath.normpath(raw)
     if norm == ".." or norm.startswith("../"):
@@ -65,14 +65,14 @@ def normalize_path(path: str) -> str:
     return norm
 
 
-def _under(norm: str, prefixes: tuple[str, ...]) -> bool:
-    low = norm.lower()
-    return any(low == p or low.startswith(p + "/") for p in prefixes)
+def _under(path: str, prefixes: tuple[str, ...]) -> bool:
+    return any(path == p or path.startswith(p + "/") for p in prefixes)
 
 
 def _denied_prefix(norm: str) -> bool:
-    """True unless the path is inside the allowlist and outside the denylist."""
-    return not _under(norm, ALLOWED_PREFIXES) or _under(norm, DENIED_PREFIXES)
+    """True unless the path is inside the allowlist (exact case, as Git stores it) and outside
+    the denylist (any case, so FAULTS/ on a case-insensitive filesystem is still refused)."""
+    return not _under(norm, ALLOWED_PREFIXES) or _under(norm.lower(), DENIED_PREFIXES)
 
 
 @dataclass
@@ -113,16 +113,17 @@ class GitReader:
                 "check-ignore",
                 "--no-index",
                 "--stdin",
+                "-z",  # NUL-delimited both ways: no C-quoting of odd names
             ],
             capture_output=True,
             text=True,
             timeout=GIT_TIMEOUT_S,
-            input="\n".join(paths),
+            input="\0".join(paths) + "\0",
             env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"},
         )
         if proc.returncode not in (0, 1):  # 0: some ignored, 1: none; anything else: fail closed
             raise GitError(f"git check-ignore failed: {proc.stderr.strip()[:200]}")
-        return {line.strip() for line in proc.stdout.splitlines() if line.strip()}
+        return {name for name in proc.stdout.split("\0") if name}
 
     def check_path(self, path: str) -> str:
         """Return the normalized path or raise PathDenied."""
@@ -134,7 +135,14 @@ class GitReader:
         return norm
 
     def allowed_files(self, files: list[str]) -> list[str]:
-        candidates = [f for f in files if not _denied_prefix(normalize_path(f))]
+        """The subset of ``files`` the tools may show; anything odd is dropped, never raised."""
+        candidates = []
+        for f in files:
+            try:
+                if not _denied_prefix(normalize_path(f)):
+                    candidates.append(f)
+            except PathDenied:
+                continue
         ignored = self.ignored(candidates)
         return [f for f in candidates if f not in ignored]
 
@@ -180,6 +188,7 @@ class GitReader:
             f"--max-count={max(1, int(limit))}",
             "--full-diff",
             "--name-only",
+            "-z",  # file names NUL-separated and unquoted
             "--diff-merges=first-parent",
             f"--format={_REC}%H{_FLD}%cI{_FLD}%an{_FLD}%B{_FLD}",
         ]
@@ -189,7 +198,7 @@ class GitReader:
         commits = []
         for record in out.split(_REC)[1:]:
             sha, ts, author, message, files_blob = record.split(_FLD, 4)
-            files = [f for f in files_blob.splitlines() if f.strip()]
+            files = [f for f in files_blob.lstrip("\0\n").split("\0") if f]
             allowed = self.allowed_files(files)
             commits.append(
                 {
@@ -209,9 +218,9 @@ class GitReader:
         files = [
             f
             for f in self._git(
-                "show", "--diff-merges=first-parent", "--name-only", "--format=", sha
-            ).splitlines()
-            if f.strip()
+                "show", "--diff-merges=first-parent", "--name-only", "-z", "--format=", sha
+            ).split("\0")
+            if f.strip("\n")
         ]
         allowed = self.allowed_files(files)
         if path is not None:
