@@ -180,6 +180,17 @@ like the eval, exports `VERDICT_CLUSTER_LOCK_HELD`).
 
 ## Live status
 
-Built and unit-tested offline (fixtures; 176 tests). Waiting on P1's cluster and P2's
-injector for: the live RBAC matrix and audit-log 403s, live no-op runs per family, measured
-verify durations, and the Part E scenarios recorded into `docs/examples/`.
+Checked read-only against the running cluster on 2026-12-01 (no cluster changes):
+
+- `verify run --contract baseline_health --window 0` passes all 10 checks; one poll of the
+  whole contract takes about **2.8 s** (well inside the 10 s poll interval), including the
+  real server-side drift diff (27 objects match Git HEAD) and a real add-to-cart.
+- Healthy values seen: server-span error ratio 0 everywhere; p95 frontend 38 ms,
+  checkoutservice 113 ms, others 2–4 ms; memory working set 13–85 % of the limit
+  (adservice's JVM is the highest at 85 %, under the 0.92 `memory_headroom` threshold).
+- The RBAC and guardrail manifests pass a server-side dry run (the API server accepts the
+  CEL).
+
+Still to run (they change the cluster, so they wait for P1's go-ahead): applying RBAC and
+the live matrix/403/audit test, live no-op runs per family, measured verify durations after
+a fix, and the Part E scenarios recorded into `docs/examples/`.

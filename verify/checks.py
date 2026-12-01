@@ -373,11 +373,12 @@ def latency_p95_below(ctx: CheckContext, params: dict, state: dict) -> CheckResu
 
 def memory_headroom_query() -> str:
     c = metrics_config()["cadvisor"]
-    sel = f'{{namespace="{APP_NAMESPACE}", container!="", container!="POD"}}'
-    used = f"{c['working_set']}{sel}"
-    limit = f"{c['memory_limit']}{sel}"
-    # A container without a limit divides by 0; the client drops the +Inf sample.
-    return f"max by (pod) ({used} / on (namespace, pod, container) {limit})"
+    ns = f'namespace="{APP_NAMESPACE}"'
+    by = "max by (namespace, pod, container)"
+    used = f'{by} ({c["working_set"]}{{{ns}, container!="", container!="POD"}})'
+    limit = f'{by} ({c["memory_limit"]}{{{ns}, resource="memory"}})'
+    # Containers without a limit have no KSM series, so they drop out of the division.
+    return f"max by (pod) ({used} / {limit})"
 
 
 def memory_headroom(ctx: CheckContext, params: dict, state: dict) -> CheckResult:

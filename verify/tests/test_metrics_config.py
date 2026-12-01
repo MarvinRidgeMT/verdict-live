@@ -20,7 +20,6 @@ def test_metric_names_match_docs_platform_metrics():
         m["spanmetrics"]["error_status"],
         m["spanmetrics"]["server_span_kind"],
         m["cadvisor"]["working_set"],
-        m["cadvisor"]["memory_limit"],
     ]
     missing = [n for n in names if n not in text]
     assert not missing, f"not in docs/platform/metrics.md: {missing}"

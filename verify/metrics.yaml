@@ -25,7 +25,9 @@ untraced_services: [cartservice, shippingservice, adservice, redis-cart, loadgen
 # Missing data for these counts as a failure (no traffic at the entry point = broken).
 require_data: [frontend]
 
-# cAdvisor (job kubelet) series used by memory_headroom.
+# Series used by memory_headroom: working set from cAdvisor (job kubelet), limit from
+# kube-state-metrics. container_spec_memory_limit_bytes is not scraped on this stack
+# (checked live 2026-12-01), so the limit comes from KSM.
 cadvisor:
   working_set: container_memory_working_set_bytes
-  memory_limit: container_spec_memory_limit_bytes
+  memory_limit: kube_pod_container_resource_limits
