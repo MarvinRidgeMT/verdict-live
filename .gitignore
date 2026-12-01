@@ -12,3 +12,4 @@ platform/audit/*.log
 *.kubeconfig
 .env
 .DS_Store
+.tools/
