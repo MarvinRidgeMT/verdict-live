@@ -69,7 +69,8 @@ with open({str(incidents_log)!r}, "a") as fh:
 
 def _run(world: dict, **kw) -> object:
     base = {"fault": "oom-train-1", "evidence": "mock", "agent": "mock", "poll_s": 0.1}
-    opts = E2EOptions(root=world["root"], hold_lock=False, **{**base, **kw})
+    base = {"hold_lock": False, **base}
+    opts = E2EOptions(root=world["root"], **{**base, **kw})
     return run_e2e(opts, world["cfg"])
 
 
@@ -712,3 +713,27 @@ shutil.copy({str(FIXTURE / "incident.json")!r}, d / "incident.json")
     assert result.incident_dir == world["root"] / "runs" / "inc-3f9a1c0b7e2d"
     assert (result.incident_dir / "incident.json").exists()
     assert not (world["root"] / "runs" / "incidents.jsonl").exists()
+
+
+def test_cluster_status_is_checked_while_holding_the_lock(world: dict, monkeypatch, tmp_path):
+    # On a shared cluster another session's fault may be live until it releases the lock:
+    # checking status before the lock aborts runs that should queue, and proves nothing.
+    import contextlib
+
+    import integration.e2e as e2e_mod
+
+    @contextlib.contextmanager
+    def fake_lock(holder):
+        monkeypatch.setenv("VERDICT_CLUSTER_LOCK_HELD", "/tmp/verdict-cluster.lock")
+        yield 3
+
+    monkeypatch.setattr(e2e_mod, "cluster_lock", fake_lock)
+    seen = tmp_path / "status-seen.txt"
+    record = (
+        "import os, sys; open(sys.argv[1], 'a')"
+        ".write(os.environ.get('VERDICT_CLUSTER_LOCK_HELD', 'NOT HELD') + '\\n')"
+    )
+    world["cfg"]["components"]["status"]["real"] = {"cmd": ["{python}", "-c", record, str(seen)]}
+    result = _run(world, hold_lock=True)
+    assert seen.read_text().splitlines() == ["/tmp/verdict-cluster.lock"] * 2
+    assert _step(result, "status").status == "ok" and _step(result, "status_after").status == "ok"

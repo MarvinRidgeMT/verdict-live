@@ -2,8 +2,9 @@
 
     make e2e [FAULT=<train variant id>] [EVIDENCE=real|mock|auto] [AGENT=real|mock|auto]
 
-Steps: status, receiver, [cluster lock] inject, incident, evidence, agent, apply, verify,
-score, clear [unlock], status_after. Each has a timeout; a failure skips what depends on
+Steps: receiver, [cluster lock] status, inject, incident, evidence, agent, apply, verify,
+score, clear, status_after [unlock]. Status runs under the lock: on the shared cluster
+another session's fault may be live until it releases the lock. Each has a timeout; a failure skips what depends on
 it, and clear always runs once something was injected. Every artifact is checked against
 its contract as soon as it is produced, so a failure names the component and the field.
 
@@ -751,6 +752,7 @@ class _Pipeline:
             "verify": "verify_run",
             "score": "score",
             "clear": "clear",
+            "status": "status",
             "status_after": "status",
             "receiver": "receiver_check",
         }
@@ -801,23 +803,27 @@ class _Pipeline:
         self.write()
         if not self.preflight():
             return self.finish()
-        if self.add(self.status("status")).status != OK:
+        if self.add(self.receiver()).status != OK:
             self.skip_from(
-                ("receiver", *CORE, *AFTER_AGENT, "clear", "status_after"), "cluster not green"
+                ("status", *CORE, *AFTER_AGENT, "clear", "status_after"), "no incident receiver"
             )
             return self.finish()
-        if self.add(self.receiver()).status != OK:
-            self.skip_from((*CORE, *AFTER_AGENT, "clear", "status_after"), "no incident receiver")
-            return self.finish()
+        # Both status checks run under the cluster lock: on a shared cluster another session's
+        # fault may be live until it releases the lock, so a check outside it proves nothing.
         try:
             with self.lock():
+                if self.add(self.status("status")).status != OK:
+                    self.skip_from(
+                        (*CORE, *AFTER_AGENT, "clear", "status_after"), "cluster not green"
+                    )
+                    return self.finish()
                 try:
                     self.core_and_after()
                 finally:
                     self.add(self.guarded("clear", self.clear))
+                self.add(self.status("status_after"))
         except (ClusterLockTimeout, ClusterContextError) as exc:
             self.add(StepResult("lock", "cluster lock (Anish, P0)", FAIL, 0.0, str(exc)))
-        self.add(self.status("status_after"))
         return self.finish()
 
     def finish(self) -> E2EResult:

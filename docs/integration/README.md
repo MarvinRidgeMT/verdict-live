@@ -5,7 +5,7 @@ The harness that tells us each evening what is connected and what isn't.
 | Command | What it does | Needs the cluster |
 |---|---|---|
 | `make contract-test` | Runs evidence + agent (real if installed, else mock) on `docs/examples/oom-train/`, validates every artifact and run-log line against its contract, checks cross-references. Also runs in `make test`. | no |
-| `make e2e [FAULT=<train variant>] [EVIDENCE=real\|mock\|auto] [AGENT=real\|mock\|auto]` | Live smoke test: status → receiver → inject → incident → evidence → agent → apply → verify → score → clear → status. Takes the cluster lock from inject to clear. Prints a one-screen report. | yes |
+| `make e2e [FAULT=<train variant>] [EVIDENCE=real\|mock\|auto] [AGENT=real\|mock\|auto]` | Live smoke test: receiver → [lock] status → inject → incident → evidence → agent → apply → verify → score → clear → status [unlock]. Holds the cluster lock for every cluster step, so on the shared cluster it queues behind other sessions' live runs instead of failing on their faults. Prints a one-screen report. | yes |
 | `make integrate` (`--dry-run` to only list) | Local `integration/<date>` branch from `origin/main`, merges open PRs labelled `ready-to-integrate`, runs `make ci` and `make e2e` there, writes `docs/integration/<date>.md` and refreshes [gates.md](gates.md). Never pushes or merges a PR. | yes (for e2e) |
 
 Defaults are `auto`: a real component is used when its module is installed (`python -m <module>` runs), else the mock. `make e2e EVIDENCE=mock AGENT=mock` forces mocks.
