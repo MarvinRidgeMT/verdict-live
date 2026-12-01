@@ -249,6 +249,55 @@ def test_error_rate_system_scope_tolerates_noise_present_in_snapshot():
     assert not run("error_rate_below", context(prom=prom), {"scope": "system"}).passed
 
 
+def _without(service: str) -> FakeProm:
+    base = healthy_prom()
+    return FakeProm(
+        error_ratio={k: v for k, v in base.error_ratio.items() if k != service},
+        rps={k: v for k, v in base.rps.items() if k != service},
+        p95_ms={k: v for k, v in base.p95_ms.items() if k != service},
+    )
+
+
+def test_target_that_lost_its_traffic_fails():
+    # Codex round 2 #7: a "fix" that cuts a backend off would otherwise be skipped as
+    # low traffic and pass its target checks.
+    snapshot = {"rps": {"productcatalogservice": 2.0}}
+    ctx = context(
+        prom=_without("productcatalogservice"),
+        snapshot=snapshot,
+        targets=("productcatalogservice",),
+    )
+    result = run("error_rate_below", ctx, {"scope": "targets"})
+    assert not result.passed and "productcatalogservice: traffic lost" in result.detail
+
+
+def test_system_scope_notices_a_service_that_vanished():
+    snapshot = {"rps": {"currencyservice": 1.5}}
+    result = run(
+        "error_rate_below",
+        context(prom=_without("currencyservice"), snapshot=snapshot),
+        {"scope": "system"},
+    )
+    assert not result.passed and "currencyservice: traffic lost" in result.detail
+
+
+def test_low_traffic_before_and_after_is_still_skipped():
+    snapshot = {"rps": {"emailservice": 0.01}}
+    prom = _prom(error_ratio={"emailservice": 0.5}, rps={"emailservice": 0.005})
+    result = run("error_rate_below", context(prom=prom, snapshot=snapshot), {"scope": "system"})
+    assert result.passed and "emailservice" in result.detail
+
+
+def test_traffic_dip_under_the_lost_fraction_only_fails():
+    snapshot = {"rps": {"cartservice": 1.0}}
+    ok = _prom(rps={"cartservice": 0.6})  # some jitter: still counted normally
+    assert run(
+        "error_rate_below",
+        context(prom=ok, snapshot=snapshot, targets=("cartservice",)),
+        {"scope": "targets"},
+    ).passed
+
+
 def test_latency_target_scope_is_strict_relative_to_snapshot():
     prom = _prom(p95_ms={"productcatalogservice": 300.0, "frontend": 350.0})
     snapshot = {"p95_ms": {"productcatalogservice": 20.0, "frontend": 60.0}}

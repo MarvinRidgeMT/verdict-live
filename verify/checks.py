@@ -287,10 +287,16 @@ def latency_p95_query() -> str:
     return f"histogram_quantile(0.95, sum by (le, {svc}) ({inner})) * {factor}"
 
 
+# A service that had at least min_rps before the incident and now has less than this
+# fraction of its old rate has lost its traffic: fail it instead of skipping it.
+TRAFFIC_LOST_FRACTION = 0.25
+
+
 def _scoped_services(ctx: CheckContext, params: dict, data: dict[str, float]) -> list[str]:
     untraced = set(metrics_config().get("untraced_services", []))
     if params.get("scope", "system") == "system" or ctx.targets.empty:
-        names = set(data) | set(metrics_config().get("require_data", []))
+        snapshot_services = set((ctx.snapshot or {}).get("rps") or {})
+        names = set(data) | set(metrics_config().get("require_data", [])) | snapshot_services
     else:
         names = set(ctx.targets.with_upstream())
     exclude = set(params.get("exclude_services", []))
@@ -323,9 +329,14 @@ def _metric_check(
     min_rps = float(params.get("min_rps", 0.02))
     required = set(metrics_config().get("require_data", []))
     snap = (ctx.snapshot or {}).get(snapshot_key, {})
+    snap_rps = (ctx.snapshot or {}).get("rps") or {}
     bad, skipped, worst = [], [], 0.0
     for svc in _scoped_services(ctx, params, values):
-        if svc not in values or rates.get(svc, 0.0) < min_rps:
+        before, now = snap_rps.get(svc, 0.0), rates.get(svc, 0.0)
+        if before >= min_rps and now < before * TRAFFIC_LOST_FRACTION:
+            bad.append(f"{svc}: traffic lost ({before:.3g} -> {now:.3g} req/s)")
+            continue
+        if svc not in values or now < min_rps:
             if svc in required:
                 bad.append(f"{svc}: no traffic")
             else:
