@@ -1,0 +1,66 @@
+"""The model summary writer, with a fake client (no network, no spend)."""
+
+import json
+from types import SimpleNamespace
+
+from postmortem.build import build_postmortem
+from postmortem.load import load_run
+from postmortem.summary_llm import Summary, SummarySentence, model_writer
+
+
+class FakeMessages:
+    def __init__(self, response):
+        self.response, self.calls = response, []
+
+    def parse(self, **kwargs):
+        self.calls.append(kwargs)
+        return self.response
+
+
+def _client(sentences, stop="end_turn"):
+    parsed = Summary(sentences=[SummarySentence(**s) for s in sentences]) if sentences else None
+    usage = SimpleNamespace(input_tokens=1200, output_tokens=150)
+    return SimpleNamespace(
+        messages=FakeMessages(SimpleNamespace(stop_reason=stop, parsed_output=parsed, usage=usage))
+    )
+
+
+def _last_line(run_dir):
+    return json.loads((run_dir / "runlog.jsonl").read_text().splitlines()[-1])
+
+
+def test_model_summary_is_used_and_logged_with_cost(run_dir):
+    bundle = load_run(run_dir)
+    client = _client(
+        [
+            {"text": "Cart pods ran out of memory.", "evidence_ids": ["ev-0a7e4c19d58f"]},
+            {"text": "A larger limit passed verify.", "evidence_ids": ["ev-b6e10d4f72a9"]},
+        ]
+    )
+    pm = build_postmortem(bundle, summary_writer=model_writer(bundle, client=client))
+    assert [f.text for f in pm.summary] == [
+        "Cart pods ran out of memory.",
+        "A larger limit passed verify.",
+    ]
+    call = client.messages.calls[0]
+    assert call["model"] == "claude-opus-5-5" and "Facts:" in call["messages"][0]["content"]
+    line = _last_line(run_dir)
+    assert line["component"] == "postmortem.write" and line["model"] == "claude-opus-5-5"
+    assert line["tokens_in"] == 1200 and line["cost_usd"] == 0.0078  # 1200*4/1e6 + 150*20/1e6
+
+
+def test_model_summary_citing_an_unseen_id_falls_back_to_template(run_dir):
+    bundle = load_run(run_dir)
+    client = _client([{"text": "Something happened.", "evidence_ids": ["ev-111111111111"]}])
+    pm = build_postmortem(bundle, summary_writer=model_writer(bundle, client=client))
+    assert pm.summary[0].text.startswith("KubePodCrashLooping fired at")
+
+
+def test_refusal_falls_back_and_logs_failure(run_dir):
+    bundle = load_run(run_dir)
+    pm = build_postmortem(
+        bundle, summary_writer=model_writer(bundle, client=_client([], "refusal"))
+    )
+    assert pm.summary[0].text.startswith("KubePodCrashLooping fired at")
+    line = _last_line(run_dir)
+    assert line["ok"] is False and "refusal" in line["result_summary"]

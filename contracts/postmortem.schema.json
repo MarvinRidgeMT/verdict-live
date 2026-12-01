@@ -1,0 +1,217 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://verdict-live.local/contracts/postmortem.schema.json",
+  "$comment": "DRAFT v0.1 \u2014 owner Sid (ADD-08); consumers: incident memory (Abhinav), approval page",
+  "title": "Postmortem",
+  "description": "postmortem.json: the same data as postmortem.md. Every fact cites run-log evidence_ids; facts with an empty evidence_ids list say 'unknown'.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "incident_id",
+    "generated_at",
+    "summary",
+    "impact",
+    "timeline",
+    "root_cause",
+    "resolution",
+    "diff",
+    "went_well",
+    "went_badly",
+    "follow_ups",
+    "evidence_index"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "0.1"
+    },
+    "incident_id": {
+      "type": "string",
+      "pattern": "^inc-[0-9a-f]{12}$"
+    },
+    "generated_at": {
+      "$ref": "#/$defs/utc"
+    },
+    "summary": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "items": {
+        "$ref": "#/$defs/cited_fact"
+      }
+    },
+    "impact": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/fact"
+      }
+    },
+    "timeline": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ts",
+          "source",
+          "text",
+          "evidence_id",
+          "check"
+        ],
+        "properties": {
+          "ts": {
+            "$ref": "#/$defs/utc"
+          },
+          "source": {
+            "type": "string",
+            "pattern": "^(alert|agent|gate|approval|verify|human( \\([a-z]+\\))?)$"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1
+          },
+          "evidence_id": {
+            "$ref": "#/$defs/evidence_id"
+          },
+          "check": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^(confirmed|contradicted|unverifiable)(, (confirmed|contradicted|unverifiable))*$",
+            "description": "Human claims only; null otherwise. A row backed by several claims joins their results with ', '."
+          }
+        }
+      }
+    },
+    "root_cause": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/fact"
+      }
+    },
+    "resolution": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/fact"
+      }
+    },
+    "diff": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The fix as a unified diff, or null when no fix was proposed."
+    },
+    "went_well": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/fact"
+      }
+    },
+    "went_badly": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/fact"
+      }
+    },
+    "follow_ups": {
+      "type": "array",
+      "items": {
+        "allOf": [
+          {
+            "$ref": "#/$defs/fact"
+          },
+          {
+            "properties": {
+              "text": {
+                "pattern": "^Suggestion: "
+              }
+            }
+          }
+        ]
+      }
+    },
+    "evidence_index": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "evidence_id",
+          "component",
+          "tool",
+          "line_no"
+        ],
+        "properties": {
+          "evidence_id": {
+            "$ref": "#/$defs/evidence_id"
+          },
+          "component": {
+            "type": "string"
+          },
+          "tool": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "line_no": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "1-based line in runlog.jsonl."
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "utc": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    },
+    "evidence_id": {
+      "type": "string",
+      "pattern": "^ev-[0-9a-f]{12}$"
+    },
+    "fact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text",
+        "evidence_ids"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/evidence_id"
+          }
+        }
+      }
+    },
+    "cited_fact": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/fact"
+        },
+        {
+          "properties": {
+            "evidence_ids": {
+              "minItems": 1
+            }
+          }
+        }
+      ]
+    }
+  }
+}
