@@ -1,0 +1,288 @@
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "annotations": {
+      "deployment.kubernetes.io/revision": "1",
+      "verdict/commit": "0000000000000000000000000000000000000000"
+    },
+    "labels": {
+      "app": "cartservice"
+    },
+    "managedFields": [
+      {
+        "apiVersion": "apps/v1",
+        "fieldsType": "FieldsV1",
+        "fieldsV1": {
+          "f:metadata": {
+            "f:annotations": {
+              "f:verdict/commit": {}
+            },
+            "f:labels": {
+              "f:app": {}
+            }
+          },
+          "f:spec": {
+            "f:selector": {},
+            "f:template": {
+              "f:metadata": {
+                "f:annotations": {
+                  "f:verdict/config-hash": {}
+                },
+                "f:labels": {
+                  "f:app": {}
+                }
+              },
+              "f:spec": {
+                "f:containers": {
+                  "k:{\"name\":\"server\"}": {
+                    ".": {},
+                    "f:env": {
+                      "k:{\"name\":\"REDIS_ADDR\"}": {
+                        ".": {},
+                        "f:name": {},
+                        "f:valueFrom": {
+                          "f:configMapKeyRef": {}
+                        }
+                      }
+                    },
+                    "f:image": {},
+                    "f:livenessProbe": {
+                      "f:grpc": {
+                        "f:port": {}
+                      },
+                      "f:initialDelaySeconds": {},
+                      "f:periodSeconds": {}
+                    },
+                    "f:name": {},
+                    "f:ports": {
+                      "k:{\"containerPort\":7070,\"protocol\":\"TCP\"}": {
+                        ".": {},
+                        "f:containerPort": {}
+                      }
+                    },
+                    "f:readinessProbe": {
+                      "f:grpc": {
+                        "f:port": {}
+                      },
+                      "f:initialDelaySeconds": {}
+                    },
+                    "f:resources": {
+                      "f:limits": {
+                        "f:cpu": {},
+                        "f:memory": {}
+                      },
+                      "f:requests": {
+                        "f:cpu": {},
+                        "f:memory": {}
+                      }
+                    },
+                    "f:securityContext": {
+                      "f:allowPrivilegeEscalation": {},
+                      "f:capabilities": {
+                        "f:drop": {}
+                      },
+                      "f:privileged": {},
+                      "f:readOnlyRootFilesystem": {}
+                    }
+                  }
+                },
+                "f:securityContext": {
+                  "f:fsGroup": {},
+                  "f:runAsGroup": {},
+                  "f:runAsNonRoot": {},
+                  "f:runAsUser": {}
+                },
+                "f:serviceAccountName": {},
+                "f:terminationGracePeriodSeconds": {}
+              }
+            }
+          }
+        },
+        "manager": "verdict-sync",
+        "operation": "Apply",
+        "time": "2026-12-01T00:00:00Z"
+      },
+      {
+        "apiVersion": "apps/v1",
+        "fieldsType": "FieldsV1",
+        "fieldsV1": {
+          "f:spec": {
+            "f:template": {
+              "f:spec": {
+                "f:containers": {
+                  "k:{\"name\":\"server\"}": {
+                    "f:resources": {
+                      "f:limits": {
+                        "f:cpu": {}
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "manager": "kubectl-patch",
+        "operation": "Update",
+        "time": "2026-12-01T00:00:00Z"
+      },
+      {
+        "apiVersion": "apps/v1",
+        "fieldsType": "FieldsV1",
+        "fieldsV1": {
+          "f:metadata": {
+            "f:annotations": {
+              "f:deployment.kubernetes.io/revision": {}
+            }
+          },
+          "f:status": {
+            "f:availableReplicas": {},
+            "f:conditions": {
+              ".": {},
+              "k:{\"type\":\"Available\"}": {
+                ".": {},
+                "f:lastTransitionTime": {},
+                "f:lastUpdateTime": {},
+                "f:message": {},
+                "f:reason": {},
+                "f:status": {},
+                "f:type": {}
+              },
+              "k:{\"type\":\"Progressing\"}": {
+                ".": {},
+                "f:lastTransitionTime": {},
+                "f:lastUpdateTime": {},
+                "f:message": {},
+                "f:reason": {},
+                "f:status": {},
+                "f:type": {}
+              }
+            },
+            "f:observedGeneration": {},
+            "f:readyReplicas": {},
+            "f:replicas": {},
+            "f:terminatingReplicas": {},
+            "f:unavailableReplicas": {},
+            "f:updatedReplicas": {}
+          }
+        },
+        "manager": "kube-controller-manager",
+        "operation": "Update",
+        "subresource": "status",
+        "time": "2026-12-01T00:00:00Z"
+      }
+    ],
+    "name": "cartservice",
+    "namespace": "boutique"
+  },
+  "spec": {
+    "progressDeadlineSeconds": 600,
+    "replicas": 1,
+    "revisionHistoryLimit": 10,
+    "selector": {
+      "matchLabels": {
+        "app": "cartservice"
+      }
+    },
+    "strategy": {
+      "rollingUpdate": {
+        "maxSurge": "25%",
+        "maxUnavailable": "25%"
+      },
+      "type": "RollingUpdate"
+    },
+    "template": {
+      "metadata": {
+        "annotations": {
+          "verdict/config-hash": "3c8722e5bce2d41b"
+        },
+        "labels": {
+          "app": "cartservice"
+        }
+      },
+      "spec": {
+        "containers": [
+          {
+            "env": [
+              {
+                "name": "REDIS_ADDR",
+                "valueFrom": {
+                  "configMapKeyRef": {
+                    "key": "REDIS_ADDR",
+                    "name": "cartservice-config"
+                  }
+                }
+              }
+            ],
+            "image": "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice:v0.10.7",
+            "imagePullPolicy": "IfNotPresent",
+            "livenessProbe": {
+              "failureThreshold": 3,
+              "grpc": {
+                "port": 7070,
+                "service": ""
+              },
+              "initialDelaySeconds": 15,
+              "periodSeconds": 10,
+              "successThreshold": 1,
+              "timeoutSeconds": 1
+            },
+            "name": "server",
+            "ports": [
+              {
+                "containerPort": 7070,
+                "protocol": "TCP"
+              }
+            ],
+            "readinessProbe": {
+              "failureThreshold": 3,
+              "grpc": {
+                "port": 7070,
+                "service": ""
+              },
+              "initialDelaySeconds": 15,
+              "periodSeconds": 10,
+              "successThreshold": 1,
+              "timeoutSeconds": 1
+            },
+            "resources": {
+              "limits": {
+                "cpu": "500m",
+                "memory": "256Mi"
+              },
+              "requests": {
+                "cpu": "200m",
+                "memory": "64Mi"
+              }
+            },
+            "securityContext": {
+              "allowPrivilegeEscalation": false,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              },
+              "privileged": false,
+              "readOnlyRootFilesystem": true
+            },
+            "terminationMessagePath": "/dev/termination-log",
+            "terminationMessagePolicy": "File"
+          }
+        ],
+        "dnsPolicy": "ClusterFirst",
+        "restartPolicy": "Always",
+        "schedulerName": "default-scheduler",
+        "securityContext": {
+          "fsGroup": 1000,
+          "runAsGroup": 1000,
+          "runAsNonRoot": true,
+          "runAsUser": 1000
+        },
+        "serviceAccount": "cartservice",
+        "serviceAccountName": "cartservice",
+        "terminationGracePeriodSeconds": 5
+      }
+    }
+  }
+}
