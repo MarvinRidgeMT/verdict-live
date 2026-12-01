@@ -12,3 +12,6 @@ platform/audit/*.log
 *.kubeconfig
 .env
 .DS_Store
+.tools/
+platform/audit/.policy-in-use.yaml
+platform/audit/.policy-restart-pending
