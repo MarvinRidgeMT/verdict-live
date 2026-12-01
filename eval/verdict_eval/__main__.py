@@ -1,0 +1,219 @@
+"""CLI: python -m verdict_eval {run,budget,report,validate} ...
+
+run       --systems verdict,baseline --split heldout --n 5 [--families ...] [--variants ...]
+          [--resume] [--dry-run] [--fixtures] [--sie off] [--seed N] [--results-dir DIR]
+budget    --split heldout --n 5 --systems verdict,baseline
+report    [--results-dir DIR] [--allow-oracle]
+validate  checks prices, ground-truth fix classes and the baseline prompt before a real run
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+import tempfile
+from collections import Counter
+from pathlib import Path
+
+from verdict_eval import _compat
+from verdict_eval.budget import estimate, format_options, reduction_options
+from verdict_eval.config import REPO_ROOT, ConfigError, load_config, prices_ready, tier1_settings
+from verdict_eval.fixmatch import unknown_classes
+from verdict_eval.models import Variant
+
+
+def _systems(arg: str, sie: str) -> list[str]:
+    systems = [s.strip() for s in arg.split(",") if s.strip()]
+    if sie == "off":
+        systems = ["verdict_sie_off" if s == "verdict" else s for s in systems]
+    return systems
+
+
+def _select(variants: list[Variant], families: str | None, ids: str | None) -> list[Variant]:
+    if families:
+        keep = set(families.split(","))
+        variants = [v for v in variants if v.family in keep]
+    if ids:
+        keep = set(ids.split(","))
+        variants = [v for v in variants if v.id in keep]
+    return variants
+
+
+def _variants_per_family(variants: list[Variant], cfg: dict) -> dict[str, int]:
+    if variants:
+        return dict(Counter(v.family for v in variants))
+    est = cfg["suite_estimate"]
+    return {f: int(est["heldout_per_family"]) for f in cfg["families"]}
+
+
+def cmd_budget(args: argparse.Namespace, cfg: dict) -> int:
+    from verdict_eval.platform import LivePlatform
+
+    variants = _select(LivePlatform(cfg).list_variants(args.split), args.families, args.variants)
+    vpf = _variants_per_family(variants, cfg)
+    source = "faults/ suite" if variants else "config suite_estimate (faults/ not available yet)"
+    systems = _systems(args.systems, args.sie)
+    b = estimate(cfg, vpf, systems, args.n)
+    print(
+        f"{sum(vpf.values())} {args.split} variants ({source}) x {len(systems)} systems x "
+        f"N={args.n} = {b.runs} runs"
+    )
+    print(
+        f"expected {b.hours:.1f} h (worst case {b.worst_case_hours:.1f} h); "
+        + ", ".join(f"{s} {h:.1f} h" for s, h in b.per_system_hours.items())
+    )
+    print(
+        "frontier cost: "
+        + ("UNKNOWN (prices are null in config.yaml)" if b.usd is None else f"${b.usd:,.2f}")
+    )
+    for w in b.warnings:
+        print(f"  ! {w}")
+    print("\nReduction options (cumulative, in the spec's order):\n")
+    print(format_options(reduction_options(cfg, vpf, systems, args.n)))
+    return 0
+
+
+def cmd_run(args: argparse.Namespace, cfg: dict) -> int:
+    from verdict_eval.fixture_platform import FixturePlatform
+    from verdict_eval.platform import LivePlatform
+    from verdict_eval.runner import Runner, check_systems
+    from verdict_eval.sut import StubRandom
+
+    systems = _systems(args.systems, args.sie)
+    seed = args.seed if args.seed is not None else cfg["eval"]["run_order_seed"]
+    if seed is None:
+        print(
+            "run_order_seed is not set in config.yaml (set it at pre-registration) or pass --seed",
+            file=sys.stderr,
+        )
+        return 2
+    max_usd = float(os.environ.get("MAX_USD", cfg["eval"]["max_usd"]))
+    if args.dry_run:
+        tmp = Path(tempfile.mkdtemp(prefix="verdict-eval-dry-"))
+        platform = FixturePlatform(tmp / "runs")
+        runner = Runner(
+            cfg,
+            platform,
+            tmp / "results",
+            tmp / "runs",
+            sut_factory=lambda name: StubRandom(name),
+            max_usd=float("inf"),
+            check_prices=False,
+        )
+        variants = _select(platform.list_variants(args.split), args.families, args.variants)
+        plan = runner.load_or_create_plan(variants, systems, 1, int(seed), resume=False)
+        rows = runner.run(plan)
+        print(
+            f"\ndry run: {len(rows)} fixture runs through every step with stubs "
+            f"(no cluster, no API); outputs in {tmp}\n"
+        )
+        args.n = args.n or int(cfg["eval"]["n_repeats"])
+        return cmd_budget(args, cfg)
+    results = (
+        Path(args.results_dir) if args.results_dir else REPO_ROOT / cfg["paths"]["results_dir"]
+    )
+    if "stub_oracle" in systems:
+        results = REPO_ROOT / cfg["paths"]["oracle_results_dir"]
+    check_systems(systems, results, REPO_ROOT / cfg["paths"]["oracle_results_dir"])
+    runs_dir = Path(args.runs_dir) if args.runs_dir else REPO_ROOT / cfg["paths"]["runs_dir"]
+    if args.fixtures:
+        platform = FixturePlatform(runs_dir)
+    else:
+        platform = LivePlatform(cfg)
+    variants = _select(platform.list_variants(args.split), args.families, args.variants)
+    if not variants:
+        print(f"no {args.split} variants found", file=sys.stderr)
+        return 2
+    runner = Runner(cfg, platform, results, runs_dir, max_usd=max_usd)
+    plan = runner.load_or_create_plan(variants, systems, args.n, int(seed), resume=args.resume)
+    rows = runner.run(plan)
+    print(
+        f"finished {len(rows)} runs; frontier spend ${runner.spent_usd():.2f}; results in {results}"
+    )
+    return 0
+
+
+def cmd_report(args: argparse.Namespace, cfg: dict) -> int:
+    from verdict_eval.report import build_report
+
+    results = (
+        Path(args.results_dir) if args.results_dir else REPO_ROOT / cfg["paths"]["results_dir"]
+    )
+    rows = _compat.read_jsonl(results / "raw" / "runs.jsonl")
+    if not rows:
+        print(f"no runs in {results / 'raw' / 'runs.jsonl'}", file=sys.stderr)
+        return 2
+    summary = build_report(rows, cfg, results, allow_oracle=args.allow_oracle)
+    print(f"wrote {results}/summary.md ({summary['n_scored']} scored runs)")
+    return 0
+
+
+def cmd_validate(args: argparse.Namespace, cfg: dict) -> int:
+    from verdict_eval.baseline.agent import render_prompt
+    from verdict_eval.platform import LivePlatform
+
+    problems = []
+    model = tier1_settings(cfg)["model"]
+    problems += prices_ready(cfg, [model])
+    live = LivePlatform(cfg)
+    for split in ("train", "heldout"):
+        for v in live.list_variants(split):
+            try:
+                gt = live.ground_truth(v.id)
+            except FileNotFoundError as exc:
+                problems.append(str(exc))
+                continue
+            if unknown_classes(gt):
+                problems.append(f"{v.id}: no fix matcher for {unknown_classes(gt)}")
+    try:
+        _, sha = render_prompt(cfg)
+        print(f"baseline prompt sha256 {sha}")
+    except (OSError, KeyError, ConfigError) as exc:
+        problems.append(f"baseline prompt cannot be rendered: {exc}")
+    try:
+        from verdict_eval.baseline.tools import observability_from_mcp_read
+
+        observability_from_mcp_read()
+    except RuntimeError as exc:
+        problems.append(str(exc))
+    for p in problems:
+        print(f"  ! {p}")
+    print("OK" if not problems else f"{len(problems)} problem(s)")
+    return 0 if not problems else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m verdict_eval")
+    ap.add_argument("--config", default=None)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for name in ("run", "budget"):
+        p = sub.add_parser(name)
+        p.add_argument("--systems", default="verdict,baseline")
+        p.add_argument("--split", default="heldout", choices=["train", "heldout"])
+        p.add_argument("--n", type=int, default=None)
+        p.add_argument("--families")
+        p.add_argument("--variants")
+        p.add_argument("--sie", default="on", choices=["on", "off"])
+        if name == "run":
+            p.add_argument("--resume", action="store_true")
+            p.add_argument("--dry-run", action="store_true")
+            p.add_argument("--fixtures", action="store_true", help="replay recorded fixtures")
+            p.add_argument("--seed", type=int)
+            p.add_argument("--results-dir")
+            p.add_argument("--runs-dir")
+    rp = sub.add_parser("report")
+    rp.add_argument("--results-dir")
+    rp.add_argument("--allow-oracle", action="store_true")
+    sub.add_parser("validate")
+    args = ap.parse_args(argv)
+    cfg = load_config(args.config)
+    if getattr(args, "n", 0) is None:
+        args.n = int(cfg["eval"]["n_repeats"])
+    return {"run": cmd_run, "budget": cmd_budget, "report": cmd_report, "validate": cmd_validate}[
+        args.cmd
+    ](args, cfg)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

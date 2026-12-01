@@ -66,6 +66,7 @@ class Runner:
         sut_factory: Callable[[str], Sut] = make_sut,
         log: Callable[[str], None] = print,
         max_usd: float | None = None,
+        check_prices: bool = True,
     ) -> None:
         self.cfg = cfg
         self.platform = platform
@@ -75,6 +76,7 @@ class Runner:
         self.sut_factory = sut_factory
         self.log = log
         self.max_usd = float(max_usd if max_usd is not None else cfg["eval"]["max_usd"])
+        self.check_prices = check_prices  # False only for dry runs, which spend nothing
         self._variants: dict[str, Variant] = {}
 
     # ------------------------------------------------------------------ plan / resume
@@ -132,7 +134,7 @@ class Runner:
         )
 
     def next_cost_estimate(self, system: str) -> float:
-        if system not in FRONTIER:
+        if system not in FRONTIER or not self.check_prices:
             return 0.0
         past = [
             float(r.get("frontier_cost_usd") or 0)
@@ -144,7 +146,7 @@ class Runner:
 
     # ------------------------------------------------------------------ main loop
     def run(self, plan: list[PlannedRun]) -> list[dict[str, Any]]:
-        if any(pr.system in FRONTIER for pr in plan):
+        if self.check_prices and any(pr.system in FRONTIER for pr in plan):
             for s in {pr.system for pr in plan} & FRONTIER:
                 run_cost_usd(self.cfg, s)  # fail loudly now if a price is missing
         done: list[dict[str, Any]] = []
