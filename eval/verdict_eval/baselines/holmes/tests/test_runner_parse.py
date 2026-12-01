@@ -201,3 +201,35 @@ def test_guard_logs_usage_synchronously_and_stops_before_a_call_over_the_cap(tmp
     assert len(calls) == 2 and guard.attempts == 2
     lines = (tmp_path / "events.jsonl").read_text().splitlines()
     assert len(lines) == 2
+
+
+class RateLimitError(Exception):
+    pass
+
+
+class InternalServerError(Exception):
+    def __init__(self, msg, status_code=500):
+        super().__init__(msg)
+        self.status_code = status_code
+
+
+def test_limit_errors_are_recognised_like_the_baselines():
+    from verdict_eval.baselines.holmes.runner import is_limit_error
+
+    assert is_limit_error(RateLimitError("429"))
+    assert is_limit_error(InternalServerError("AnthropicException - Overloaded", 500))
+    assert is_limit_error(InternalServerError("x", status_code=529))
+    assert not is_limit_error(InternalServerError("AnthropicException - bad request", 500))
+    assert not is_limit_error(ValueError("x"))
+
+
+def test_limit_errors_are_found_when_holmes_wraps_them():
+    from verdict_eval.baselines.holmes.runner import is_limit_error
+
+    try:
+        try:
+            raise RateLimitError("429")
+        except RateLimitError as inner:
+            raise RuntimeError("LLM call failed") from inner
+    except RuntimeError as outer:
+        assert is_limit_error(outer)

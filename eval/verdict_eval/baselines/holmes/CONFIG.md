@@ -57,6 +57,23 @@ Every run records the Holmes version it ran in `holmes_meta.json`.
   guard label, the key and the `kind` network, and stops with a `ConfigError` if one is
   missing.
 
+## Model route: API key only (differs from the pre-registered route)
+
+The eval's pre-registered route for Verdict's Tier 1 and the plain baseline is `claude -p` on the
+Max plan (`model_route.route: claude_code`, merged into this branch 2026-12-01). HolmesGPT calls
+Anthropic through LiteLLM, so it can only use an API key (`ANTHROPIC_API_KEY`), and Holmes runs
+are billed per token.
+
+- **Same model and settings:** model, max_tokens, effort, no temperature, caching on.
+  Only the client differs: LiteLLM instead of Claude Code.
+- **Cost:** reported the same way as for every system, as the API list-price equivalent of its
+  tokens. Holmes's spend is left out of the Max-plan pre-flight (`budget.API_ONLY_SYSTEMS`).
+- **Rate limits:** a 429/529 that outlasts LiteLLM's retries is `infra_error` (`usage_limit`),
+  excluded and rerun later, the same rule as the baseline's API route.
+- **Fairest comparison:** if a key is available, Holmes vs the baseline on the `api` route
+  (`run --model-route api`) uses the same client type for both. Which comparison is published
+  is logged in Deviations before the Holmes held-out runs.
+
 ## Model settings (from `models.tier1`, the block Verdict's Tier 1 and the baseline use)
 
 | setting | value | how it reaches the API |

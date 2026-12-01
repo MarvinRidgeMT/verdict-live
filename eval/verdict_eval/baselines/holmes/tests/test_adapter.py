@@ -392,3 +392,28 @@ def test_prepare_inputs_turns_runbooks_into_skills_and_enables_them(tmp_path):
     assert (in_dir / "skills" / "oom" / "SKILL.md").exists()
     hc = yaml.safe_load((in_dir / "holmes_config.yaml").read_text())
     assert hc["custom_skill_paths"] == ["/in/skills"]
+
+
+def test_a_rate_limit_is_an_infra_error_like_the_baselines(tmp_path):
+    from verdict_eval.models import USAGE_LIMIT
+
+    result = {
+        "stop_reason": "error",
+        "error": "RateLimitError: 429",
+        "llm_attempts": 3,
+        "rate_limited": True,
+    }
+    c, res = run_sut(tmp_path, result, [LLM])
+    assert res.infra_reason == USAGE_LIMIT and res.verdict is None
+    assert len(c.runlog_path.read_text().splitlines()) == 1  # its tokens still count
+
+
+def test_holmes_spend_is_not_counted_against_the_max_plan():
+    from verdict_eval.budget import estimate, plan_totals
+
+    both = estimate(CFG, {"oom": 2}, ["baseline", "holmes"], 3)
+    alone = estimate(CFG, {"oom": 2}, ["baseline"], 3)
+    assert both.usd > alone.usd  # list-price equivalent includes Holmes
+    assert both.plan_usd == pytest.approx(alone.usd)  # but the plan check doesn't
+    usd, _ = plan_totals(CFG, [("baseline", "oom"), ("holmes", "oom")])
+    assert usd == pytest.approx(plan_totals(CFG, [("baseline", "oom")])[0])

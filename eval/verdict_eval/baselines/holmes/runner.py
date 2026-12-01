@@ -86,6 +86,23 @@ def check_budget(
         raise TokenCapReached("token_cap")
 
 
+def is_limit_error(exc: BaseException | None) -> bool:
+    """An API rate limit (429) or overload (529) that outlasted LiteLLM's retries, anywhere in
+    the exception chain (Holmes may wrap it). LiteLLM maps Anthropic 429 to RateLimitError and
+    529 to InternalServerError("... Overloaded ...") (exception_mapping_utils, 1.103.10). Same
+    rule as the plain baseline's `_is_limit_error`."""
+    seen = 0
+    while exc is not None and seen < 10:
+        status = getattr(exc, "status_code", None)
+        name = type(exc).__name__
+        if status in (429, 529) or name in ("RateLimitError", "OverloadedError"):
+            return True
+        if name == "InternalServerError" and "overloaded" in str(exc).lower():
+            return True
+        exc, seen = exc.__cause__ or exc.__context__, seen + 1
+    return False
+
+
 def validate_answer(ans: Any, labels: list[str]) -> list[str]:
     """Same checks as verdict_eval.baseline.agent.validate_final_answer (a host test keeps the
     two in step)."""
@@ -283,6 +300,7 @@ def main() -> int:  # pragma: no cover - runs in the image; covered by the smoke
             "stop_reason": "error",
             "error": f"{type(exc).__name__}: {exc}"[:2000],
             "answer_text": None,
+            "rate_limited": is_limit_error(exc),
         }
     # 0 attempts: Holmes never reached the model (setup failure, not an investigation).
     result["llm_attempts"] = guard_box[0].attempts if guard_box else 0

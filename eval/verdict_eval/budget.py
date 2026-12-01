@@ -1,4 +1,8 @@
-"""Time and cost estimate for an eval plan (Part F). One cluster runs one incident at a time."""
+"""Time and cost estimate for an eval plan (Part F). One cluster runs one incident at a time.
+
+Cost is the API list-price equivalent (tokens x config prices) on either model route. On the
+claude_code route, `plan_fit` also checks the plan against the Max plan's usage limits.
+"""
 
 from __future__ import annotations
 
@@ -8,6 +12,10 @@ from typing import Any
 from verdict_eval.config import ConfigError, TokenUsage, cost_usd, tier1_settings, with_overrides
 
 FRONTIER_SYSTEMS = ("verdict", "verdict_sie_off", "baseline", "holmes")
+# Systems that always call the model through an API key, whatever model_route says: HolmesGPT
+# calls Anthropic through LiteLLM and can't use the Max plan. Their spend is reported in the
+# list-price equivalent but is not plan demand.
+API_ONLY_SYSTEMS = ("holmes",)
 
 
 @dataclass(frozen=True)
@@ -18,6 +26,7 @@ class Budget:
     usd: float | None
     per_system_hours: dict[str, float]
     warnings: tuple[str, ...] = ()
+    plan_usd: float | None = None  # usd without API_ONLY_SYSTEMS: what the Max plan must carry
 
 
 @dataclass(frozen=True)
@@ -78,11 +87,15 @@ def estimate(
             runs += count * n
     warnings: list[str] = []
     usd: float | None = 0.0
+    plan_usd: float | None = 0.0
     try:
         for s in systems:
-            usd += sum(variants_per_family.values()) * n * run_cost_usd(cfg, s)  # type: ignore[operator]
+            cost = sum(variants_per_family.values()) * n * run_cost_usd(cfg, s)
+            usd += cost  # type: ignore[operator]
+            if s not in API_ONLY_SYSTEMS:
+                plan_usd += cost  # type: ignore[operator]
     except ConfigError as exc:
-        usd = None
+        usd = plan_usd = None
         warnings.append(str(exc))
     return Budget(
         runs=runs,
@@ -91,6 +104,7 @@ def estimate(
         usd=usd,
         per_system_hours={s: v / 3600 for s, v in secs.items()},
         warnings=tuple(warnings),
+        plan_usd=plan_usd,
     )
 
 
@@ -182,6 +196,113 @@ def reduction_options(
     ]
 
 
+@dataclass(frozen=True)
+class PlanFit:
+    """Does a plan fit the subscription's usage limits? All money is API list-price equivalent.
+
+    status: "fits", "tight" (over 80% of a usable limit), "throttled" (a 5-hour window fills
+    up: the runner waits for resets, so the eval takes longer), "exceeds_weekly" (more than a
+    week's usable limit), "unknown" (capacity not calibrated or prices null), "n/a" (api)."""
+
+    status: str
+    usd: float | None
+    hours: float
+    usd_per_window: float | None = None
+    usd_per_week: float | None = None
+    window_capacity: float | None = None
+    weekly_capacity: float | None = None
+    extra_hours: float = 0.0
+    notes: tuple[str, ...] = ()
+
+
+TIGHT = 0.8
+WEEK_H = 168.0
+
+
+def plan_fit(cfg: dict[str, Any], usd: float | None, hours: float) -> PlanFit:
+    """Average demand per rolling window and per week against the calibrated capacity, with a
+    share held back for the team's other Claude use. Runs are spread evenly over `hours` (one
+    cluster, back to back), which is how the runner spends them."""
+    route = cfg.get("model_route") or {}
+    if route.get("route") != "claude_code":
+        return PlanFit("n/a", usd, hours, notes=("api route: billed per token, no plan limits",))
+    if usd is None:
+        return PlanFit("unknown", None, hours, notes=("prices are null in config.yaml",))
+    plan = route.get("plan") or {}
+    window_h = float(plan.get("window_h") or 5)
+    usable = 1.0 - float(plan.get("reserve_share") or 0.0)
+    per_window = usd if hours <= window_h else usd / hours * window_h
+    per_week = usd if hours <= WEEK_H else usd / hours * WEEK_H
+    cap_w = plan.get("window_capacity_usd")
+    cap_wk = plan.get("weekly_capacity_usd")
+    cap_w = None if cap_w is None else float(cap_w) * usable
+    cap_wk = None if cap_wk is None else float(cap_wk) * usable
+    base = dict(
+        usd=usd,
+        hours=hours,
+        usd_per_window=per_window,
+        usd_per_week=per_week,
+        window_capacity=cap_w,
+        weekly_capacity=cap_wk,
+    )
+    if cap_w is None and cap_wk is None:
+        return PlanFit(
+            "unknown",
+            **base,
+            notes=(
+                "plan capacity not calibrated (model_route.plan in config.yaml); "
+                "see docs/eval/budget.md, Calibrating",
+            ),
+        )
+    notes: list[str] = []
+    status, extra = "fits", 0.0
+    if cap_wk is not None and per_week > cap_wk:
+        status = "exceeds_weekly"
+        extra = max(extra, usd / cap_wk * WEEK_H - hours)
+        notes.append(f"needs ~{usd / cap_wk:.1f} weeks of usable weekly limit")
+    if cap_w is not None and per_window > cap_w:
+        status = status if status != "fits" else "throttled"
+        extra = max(extra, usd / (cap_w / window_h) - hours)
+        notes.append(f"each {window_h:g} h window needs ${per_window:,.0f} of ${cap_w:,.0f} usable")
+    if status == "fits":
+        ratios = [d / c for d, c in ((per_window, cap_w), (per_week, cap_wk)) if c]
+        if ratios and max(ratios) > TIGHT:
+            status = "tight"
+            notes.append(f"uses {max(ratios):.0%} of a usable limit; other Claude use may tip it")
+    return PlanFit(status, **base, extra_hours=extra, notes=tuple(notes))
+
+
+def format_plan_fit(fit: PlanFit) -> str:
+    def usd(x: float | None) -> str:
+        return "unknown" if x is None else f"${x:,.0f}"
+
+    lines = [f"plan limits pre-flight: {fit.status.upper()}"]
+    if fit.status != "n/a":
+        lines.append(
+            f"  demand (API list-price equivalent): {usd(fit.usd)} over {fit.hours:.1f} h = "
+            f"{usd(fit.usd_per_window)} per window, {usd(fit.usd_per_week)} per week"
+        )
+        lines.append(
+            f"  usable capacity: {usd(fit.window_capacity)} per window, "
+            f"{usd(fit.weekly_capacity)} per week"
+        )
+    if fit.extra_hours > 0:
+        lines.append(f"  expect ~{fit.extra_hours:.1f} h extra waiting for limits to reset")
+    lines += [f"  - {n}" for n in fit.notes]
+    return "\n".join(lines)
+
+
+def plan_totals(cfg: dict[str, Any], runs: list[tuple[str, str]]) -> tuple[float | None, float]:
+    """(API list-price-equivalent USD the Max plan must carry, or None if unpriced; expected
+    hours) for (system, family) runs. API-only systems take time but not plan usage."""
+    hours = sum(per_run_seconds(cfg, s, f) for s, f in runs) / 3600
+    try:
+        usd = sum(run_cost_usd(cfg, s) for s, _ in runs if s not in API_ONLY_SYSTEMS)
+    except ConfigError:
+        return None, hours
+    return usd, hours
+
+
 def format_options(options: list[Option]) -> str:
     def usd(b: Budget | None) -> str:
         if b is None:
@@ -189,7 +310,7 @@ def format_options(options: list[Option]) -> str:
         return "unknown (prices null)" if b.usd is None else f"${b.usd:,.0f}"
 
     lines = [
-        "| option | runs | headline h (worst) | ablation h | total h | frontier $ |",
+        "| option | runs | headline h (worst) | ablation h | total h | list-price equiv. $ |",
         "|---|---|---|---|---|---|",
     ]
     for o in options:

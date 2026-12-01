@@ -39,7 +39,7 @@ from verdict_eval.config import (
     repo_path,
     tier1_settings,
 )
-from verdict_eval.models import SutResult, SutSetupError
+from verdict_eval.models import USAGE_LIMIT, SutResult, SutSetupError
 
 TASK_FILE = Path(__file__).resolve().parent / "TASK.md"
 START, END = "<!-- TASK START -->", "<!-- TASK END -->"
@@ -469,6 +469,17 @@ class HolmesSut:
             # Holmes never reached the model, so it changed nothing: our integration failed,
             # not its investigation. The runner excludes the run as infra_error and reruns it.
             raise SutSetupError(f"holmes: {setup_error}")
+        if result.get("rate_limited"):
+            # A 429/529 that outlasted retries: excluded and re-run later, as the baseline's is.
+            return SutResult(
+                exit_code=0,
+                timed_out=False,
+                started=start,
+                ended=ctx.platform.now(),
+                verdict=None,
+                error=str(result.get("error") or "rate limited")[:300],
+                infra_reason=USAGE_LIMIT,
+            )
         answer, error = self._answer(ctx, result, timed_out)
         return SutResult(
             exit_code=0 if code == 0 else code,

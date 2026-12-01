@@ -2,7 +2,8 @@
 
 run       --systems verdict,baseline --split heldout --n 5 [--families ...] [--variants ...]
           [--resume] [--dry-run] [--fixtures] [--sie off] [--seed N] [--results-dir DIR]
-budget    --split heldout --n 5 --systems verdict,baseline
+          [--model-route claude_code|api] [--ignore-plan-limits]
+budget    --split heldout --n 5 --systems verdict,baseline [--model-route ...]
 report    [--results-dir DIR] [--allow-oracle]
 validate  checks prices, ground-truth fix classes and the baseline prompt before a real run
 """
@@ -18,7 +19,15 @@ from collections import Counter
 from pathlib import Path
 
 from verdict_eval import _compat
-from verdict_eval.budget import estimate, format_options, reduction_options
+from verdict_eval.budget import (
+    estimate,
+    format_options,
+    format_plan_fit,
+    plan_fit,
+    plan_totals,
+    reduction_options,
+)
+from verdict_eval.claude_route import ROUTES, route_settings
 from verdict_eval.config import (
     REPO_ROOT,
     ConfigError,
@@ -72,11 +81,13 @@ def cmd_budget(args: argparse.Namespace, cfg: dict) -> int:
         + ", ".join(f"{s} {h:.1f} h" for s, h in b.per_system_hours.items())
     )
     print(
-        "frontier cost: "
+        "frontier cost (API list-price equivalent): "
         + ("UNKNOWN (prices are null in config.yaml)" if b.usd is None else f"${b.usd:,.2f}")
     )
     for w in b.warnings:
         print(f"  ! {w}")
+    print(f"model route: {route_settings(cfg)['route']}")
+    print(format_plan_fit(plan_fit(cfg, b.plan_usd, b.hours)))
     print("\nReduction options (cumulative, in the spec's order):\n")
     print(format_options(reduction_options(cfg, vpf, systems, args.n)))
     return 0
@@ -139,12 +150,24 @@ def cmd_run(args: argparse.Namespace, cfg: dict) -> int:
     if not variants:
         print(f"no {args.split} variants found", file=sys.stderr)
         return 2
+    if not args.fixtures:
+        runs = [(s, v.family) for v in variants for s in systems for _ in range(args.n)]
+        fit = plan_fit(cfg, *plan_totals(cfg, runs))
+        print(format_plan_fit(fit))
+        if fit.status == "exceeds_weekly" and not args.ignore_plan_limits:
+            print(
+                "the plan needs more than a week of the plan's usable limit; cut runs, raise "
+                "the plan, or pass --ignore-plan-limits (the runner backs off and waits)",
+                file=sys.stderr,
+            )
+            return 2
     runner = Runner(cfg, platform, results, runs_dir, max_usd=max_usd)
     signal.signal(signal.SIGTERM, _sigterm_as_interrupt)
     plan = runner.load_or_create_plan(variants, systems, args.n, int(seed), resume=args.resume)
     rows = runner.run(plan)
     print(
-        f"finished {len(rows)} runs; frontier spend ${runner.spent_usd():.2f}; results in {results}"
+        f"finished {len(rows)} runs; frontier spend ${runner.spent_usd():.2f} (API list-price "
+        f"equivalent); results in {results}"
     )
     return 0
 
@@ -183,21 +206,52 @@ def cmd_validate(args: argparse.Namespace, cfg: dict) -> int:
             unknown = sorted(str(c) for c in classes - KNOWN_CLASSES)
             if unknown:
                 problems.append(f"{v.id}: no fix matcher for {unknown}")
+    problems += _route_problems(cfg)
     try:
         _, sha = render_prompt(cfg)
         print(f"baseline prompt sha256 {sha}")
     except (OSError, KeyError, ConfigError) as exc:
         problems.append(f"baseline prompt cannot be rendered: {exc}")
     try:
-        from verdict_eval.baseline.tools import observability_from_mcp_read
+        if route_settings(cfg)["route"] == "api":
+            from verdict_eval.baseline.tools import observability_from_mcp_read
 
-        observability_from_mcp_read()
-    except RuntimeError as exc:
+            observability_from_mcp_read()  # the api route binds verdict-read's functions
+        else:
+            from verdict_eval.claude_route import mcp_config_for
+            from verdict_eval.config import repo_path
+
+            mcp_config_for(repo_path(cfg, "mcp_config"))  # the claude_code route uses the server
+    except (RuntimeError, ConfigError) as exc:
         problems.append(str(exc))
     for p in problems:
         print(f"  ! {p}")
     print("OK" if not problems else f"{len(problems)} problem(s)")
     return 0 if not problems else 1
+
+
+def _route_problems(cfg: dict) -> list[str]:
+    """The claude_code route needs the CLI and a Max-plan token; the api route a key."""
+    try:
+        block = route_settings(cfg)
+    except ConfigError as exc:
+        return [str(exc)]
+    if block["route"] == "api":
+        return [] if os.environ.get("ANTHROPIC_API_KEY") else ["ANTHROPIC_API_KEY is not set"]
+    import shutil
+    import subprocess
+
+    out = []
+    exe = shutil.which(str(block.get("claude_bin") or "claude"))
+    if not exe:
+        out.append("`claude` is not on PATH (model_route.claude_bin)")
+    else:
+        ver = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=30)
+        print(f"claude: {ver.stdout.strip()} (tested: {block.get('claude_code_version')})")
+    token_env = str(block.get("oauth_token_env") or "CLAUDE_CODE_OAUTH_TOKEN")
+    if not os.environ.get(token_env):
+        out.append(f"{token_env} is not set (run `claude setup-token` on the Max plan)")
+    return out
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -212,7 +266,18 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--families")
         p.add_argument("--variants")
         p.add_argument("--sie", default="on", choices=["on", "off"])
+        p.add_argument(
+            "--model-route",
+            choices=ROUTES,
+            help="override model_route.route for both systems (api = API-key fallback;"
+            " log the switch in PREREGISTRATION.md Deviations)",
+        )
         if name == "run":
+            p.add_argument(
+                "--ignore-plan-limits",
+                action="store_true",
+                help="start even if the pre-flight says the plan exceeds a week of usage",
+            )
             p.add_argument("--resume", action="store_true")
             p.add_argument("--dry-run", action="store_true")
             p.add_argument("--fixtures", action="store_true", help="replay recorded fixtures")
@@ -232,6 +297,8 @@ def main(argv: list[str] | None = None) -> int:
     cfg = load_config(args.config)
     if getattr(args, "n", 0) is None:
         args.n = int(cfg["eval"]["n_repeats"])
+    if getattr(args, "model_route", None):
+        cfg = with_overrides(cfg, {"model_route.route": args.model_route})
     return {"run": cmd_run, "budget": cmd_budget, "report": cmd_report, "validate": cmd_validate}[
         args.cmd
     ](args, cfg)
