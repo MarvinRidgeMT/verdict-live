@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://verdict-live.local/contracts/verdict.schema.json",
+  "$comment": "DRAFT v0.1 — owner Anish; Sid finalizes with team",
+  "title": "Verdict",
+  "description": "The agent's output for one incident (Sid -> Anish). Drafted here so the eval can be built against it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "incident_id", "tier", "cause_set", "coverage_level", "decision",
+    "fix", "approval", "claims"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "0.1" },
+    "incident_id": { "$ref": "#/$defs/opaque_id" },
+    "tier": { "type": "string", "enum": ["0", "1"] },
+    "cause_set": {
+      "description": "Conformal set of candidate root causes, highest score first. Empty only when decision is no_action.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["cause", "score", "evidence_ids"],
+        "properties": {
+          "cause": {
+            "description": "Label from faults/causes.yaml.",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_.-]*$"
+          },
+          "score": { "type": "number", "minimum": 0, "maximum": 1 },
+          "evidence_ids": { "type": "array", "items": { "$ref": "#/$defs/opaque_id" } }
+        }
+      }
+    },
+    "coverage_level": {
+      "description": "Target coverage of the cause set, e.g. 0.9.",
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "exclusiveMaximum": 1
+    },
+    "decision": { "type": "string", "enum": ["proceed", "ask_human", "no_action"] },
+    "fix": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["patch", "target"],
+          "properties": {
+            "patch": {
+              "description": "Unified diff against platform/manifests.",
+              "type": "string",
+              "minLength": 1
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "name", "namespace"],
+              "properties": {
+                "kind": { "type": "string", "enum": ["Deployment", "ConfigMap", "Service", "NetworkPolicy"] },
+                "name": { "type": "string" },
+                "namespace": { "type": "string" }
+              }
+            }
+          }
+        },
+        { "type": "null" }
+      ]
+    },
+    "approval": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["required", "approved", "by", "at"],
+          "properties": {
+            "required": { "type": "boolean" },
+            "approved": { "type": ["boolean", "null"], "description": "null while pending." },
+            "by": { "type": ["string", "null"] },
+            "at": { "oneOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }] }
+          }
+        },
+        { "type": "null" }
+      ]
+    },
+    "claims": {
+      "description": "Every factual claim in the report, each citing run-log evidence_ids.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["text", "evidence_ids"],
+        "properties": {
+          "text": { "type": "string", "minLength": 1 },
+          "evidence_ids": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/opaque_id" } }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "opaque_id": { "type": "string", "pattern": "^[a-z][a-z0-9]{1,7}-[0-9a-f]{12}$" }
+  }
+}

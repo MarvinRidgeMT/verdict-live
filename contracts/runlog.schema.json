@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://verdict-live.local/contracts/runlog.schema.json",
+  "$comment": "DRAFT v0.1 — owner Anish; Sid finalizes with team",
+  "title": "Run-log line",
+  "description": "One JSON object per line. Every tool or model call that matters for evaluation writes one (everyone -> eval harness).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "ts", "run_id", "incident_id", "component", "tier", "model",
+    "tokens_in", "tokens_out", "cost_usd", "latency_ms", "tool", "args_digest",
+    "ok", "result_summary", "evidence_id"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "0.1" },
+    "ts": {
+      "description": "UTC ISO-8601 with milliseconds.",
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+    },
+    "run_id": { "$ref": "#/$defs/opaque_id" },
+    "incident_id": {
+      "description": "Null for calls not tied to an incident (e.g. platform health sweeps).",
+      "oneOf": [{ "$ref": "#/$defs/opaque_id" }, { "type": "null" }]
+    },
+    "component": {
+      "description": "Dotted lowercase name, e.g. tier0, tier1, sie.extract, mcp_read, gate, verify, baseline.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)*$"
+    },
+    "tier": { "type": "string", "enum": ["0", "1", "baseline", "platform"] },
+    "model": { "type": ["string", "null"], "minLength": 1 },
+    "tokens_in": { "type": "integer", "minimum": 0 },
+    "tokens_out": { "type": "integer", "minimum": 0 },
+    "cost_usd": { "type": "number", "minimum": 0 },
+    "latency_ms": { "type": "number", "minimum": 0 },
+    "tool": { "type": ["string", "null"], "minLength": 1 },
+    "args_digest": {
+      "description": "sha256 of the canonical JSON arguments, first 16 hex characters (verdict_common.runlog.args_digest).",
+      "type": "string",
+      "pattern": "^[0-9a-f]{16}$"
+    },
+    "ok": { "type": "boolean" },
+    "result_summary": { "type": "string", "maxLength": 300 },
+    "evidence_id": {
+      "description": "Opaque; lets verdicts and reports cite this call.",
+      "$ref": "#/$defs/opaque_id"
+    },
+    "extra": {
+      "description": "Free-form, component-specific fields. Never put ground truth here.",
+      "type": "object"
+    }
+  },
+  "$defs": {
+    "opaque_id": { "type": "string", "pattern": "^[a-z][a-z0-9]{1,7}-[0-9a-f]{12}$" }
+  }
+}
