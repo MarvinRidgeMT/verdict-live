@@ -38,8 +38,11 @@ pointers: up to 20 error traces and the 5 slowest per affected service and each 
 exporter self-traces dropped. Commits to `platform/manifests/` from window start − 1 h at the
 deployed commit (the `verdict/commit` stamp). If any backend is down, that section is empty,
 the error goes to `build.json`, and the incident is still written. Bounds per build: 5
-namespaces, 10 trace services, 2 builds at a time, and a 60 s deadline after which the remaining
-sections are skipped (recorded in `build.json`).
+namespaces, 10 trace services, 2 builds at a time (further due incidents keep settling until a
+slot frees), and a 60 s deadline after which the remaining optional sections are skipped
+(recorded in `build.json`). The deployed commit and Git head are resolved first and ignore the
+deadline, so a slow build still yields a valid incident. The deadline is soft by up to one
+request timeout per section. Timing settings must be finite seconds in 0..86400.
 
 **Scrubbing.** Label and annotation keys naming a fault, variant, family, chaos, injector, ground
 truth, held-out set or scenario are dropped from alerts, the `groupKey` and the `raw/` copies
@@ -96,7 +99,7 @@ be written, the call returns an error and withholds the result (no uncitable evi
 | `git_diff_live` | `(kind, name, namespace="boutique")` | Git-vs-live diff of declared fields (drift); defaults ignored |
 
 **Guards.**
-- PromQL: ranges and subqueries ≤ 6 h (compound durations like `1h30m` and `ms` parsed),
+- PromQL: no `#` comments, ranges and subqueries ≤ 6 h (compound durations like `1h30m` and `ms` parsed),
   subquery steps ≥ 1 s and ≤ 5,000 points, no `__name__` regex, and a selector without a
   metric name needs an exact label match (`{job="x"}`). 10 s timeout.
 - Git: only hex SHAs (no `rev:path`). Paths go through an **allowlist** (`platform/` only), then
@@ -108,7 +111,8 @@ be written, the call returns an error and withholds the result (no uncitable evi
   not the checkout's HEAD.
 - Self-check (`mcp_read/selfcheck.py`), fail-closed: (1) `can-i` probes for 29 dangerous
   verb/resource pairs, cluster-wide **and** in `VERDICT_NAMESPACE` (`--all-namespaces` alone
-  misses RoleBinding grants); (2) `can-i --list` in every namespace the account can list: only
+  misses RoleBinding grants); (2) `can-i --list` in every namespace (the account must be able to
+  list namespaces, or it is refused; so is a missing or hung `kubectl`): only
   get/list/watch on non-secret, non-wildcard resources (no exec/attach/portforward/proxy/token)
   passes, plus the self-review `create`s and non-resource `get`s. The reader kubeconfig is
   reloaded when it changes (so a refreshed 24 h token needs no restart): a private snapshot of
@@ -116,7 +120,7 @@ be written, the call returns an error and withholds the result (no uncitable evi
   for 30 s. The kubeconfig must carry its credentials inline (as `make kubeconfigs` writes
   them); relative certificate paths won't resolve from the snapshot.
 - Prometheus series labels, `get_resource` and `git_diff_live` output go through the same
-  scrubber as incidents; secret-looking env values (`*PASSWORD*`, `*TOKEN*`, `*_DSN`,
+  scrubber as incidents (sensitive keys at any level); secret-looking env values (`*PASSWORD*`, `*TOKEN*`, `*_DSN`,
   database `*_URL`/`*_URI`, ...) are redacted. ConfigMap data is shown as is: Secrets are refused,
   and Online Boutique keeps no credentials in ConfigMaps.
 - Reads are budgeted before the 8k cap: backend HTTP answers stop at 8 MiB
@@ -133,3 +137,7 @@ be written, the call returns an error and withholds the result (no uncitable evi
 - **mcp pin:** `mcp>=1.20,<2`. mcp 2.x removed `mcp.server.fastmcp`.
 - **Leak test vocabulary:** P2's family name `latency` is exempted because it's also a symptom
   word in P1's alert text; variant ids and fault words are never exempted.
+- **What the scrubber does not do:** it drops *keys*, not text. Logs, events, object names, span
+  errors and commit text are returned as they are: a text filter would need the variant
+  vocabulary (ground truth) inside the agent-facing process, and symptom words are evidence.
+  Text-level leaks are kept out upstream (P2's injector leak test) and checked by P9's audit.
