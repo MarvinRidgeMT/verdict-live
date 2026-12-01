@@ -169,7 +169,11 @@ def _write_flat(d: Path) -> None:
         d / "metrics" / f"pod_{CART_POD}_raw.tsv",
         ["metric_name", "timestamp", "value", "pod_name", "namespace"],
         [["container_memory_working_set_bytes", f"2026-03-12 21:3{i}:00.000", str(100 + i),
-          CART_POD, NS] for i in range(10)],
+          CART_POD, NS] for i in range(10)]
+        # Two containers' counters under one label set (the flat files dropped the container
+        # label): same series, same timestamp, different values.
+        + [["container_cpu_usage_seconds_total", f"2026-03-12 21:3{i}:00.000", str(v * i),
+            CART_POD, NS] for i in range(10) for v in (1, 50)],
     )  # fmt: skip
     _tsv(
         d / "metrics" / "service_frontend_raw.tsv",
@@ -247,7 +251,10 @@ def _write_otel(d: Path) -> None:
         d / "metrics" / f"pod_{CART_POD}_raw.tsv",
         ["metric_name", "timestamp", "value", "pod_name", "namespace", "tags"],
         [["container_memory_working_set_bytes", f"2026-03-12 21:3{i}:00.000", str(100 + i),
-          CART_POD, NS, tags] for i in range(10)],
+          CART_POD, NS, tags] for i in range(10)]
+        + [["container_cpu_usage_seconds_total", f"2026-03-12 21:3{i}:00.000", str(v * i),
+            CART_POD, NS, repr({"container": c, "pod": CART_POD})]
+           for i in range(10) for v, c in ((1, "main"), (50, "sidecar"))],
     )  # fmt: skip
     _tsv(
         d / "metrics" / "service_frontend_raw.tsv",

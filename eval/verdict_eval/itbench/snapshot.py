@@ -34,7 +34,7 @@ from typing import Any
 
 from verdict_eval.itbench import normalize as nz
 
-INDEX_VERSION = "4"  # bump on any change to what is indexed
+INDEX_VERSION = "5"  # bump on any change to what is indexed
 BATCH = 5000
 TSV_FILES = {
     "objects": "k8s_objects_raw.tsv",
@@ -189,6 +189,14 @@ def _build(scenario_dir: Path, db_path: Path) -> None:
         _load_alerts(db, alert_files)
         for stmt in INDEXES:
             db.execute(stmt)
+        # Metrics whose files lost the labels that tell series apart (the flat scenarios drop
+        # e.g. the container label): one label set, one timestamp, several values. Their values
+        # can't be evaluated honestly, so the offline Prometheus refuses them.
+        db.execute(
+            "CREATE TABLE mixed_metrics AS SELECT DISTINCT metric_name FROM ("
+            "SELECT metric_name FROM metrics GROUP BY metric_name, labels, ts "
+            "HAVING count(DISTINCT value) > 1)"
+        )
         db.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
         db.executemany("INSERT INTO meta VALUES (?, ?)", list(_window(db, alert_files).items()))
         db.commit()
@@ -206,6 +214,7 @@ class Snapshot:
     end: datetime
     alerts_end: datetime
     namespace: str
+    mixed_metrics: frozenset[str]
     _db: sqlite3.Connection
 
     @classmethod
@@ -238,6 +247,9 @@ class Snapshot:
             start=datetime.fromisoformat(meta["start"]),
             end=datetime.fromisoformat(meta["end"]),
             alerts_end=datetime.fromisoformat(meta["alerts_end"]),
+            mixed_metrics=frozenset(
+                r[0] for r in db.execute("SELECT metric_name FROM mixed_metrics")
+            ),
             namespace=ns["namespace"] if ns else "default",
             _db=db,
         )

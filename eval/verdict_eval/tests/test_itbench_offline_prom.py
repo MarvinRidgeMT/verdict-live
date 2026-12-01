@@ -1,5 +1,5 @@
 import pytest
-from itbench_fixtures import CART_POD, NS
+from itbench_fixtures import CART_POD, NS, write_scenario
 from verdict_eval.itbench.offline_prom import SnapshotProm
 from verdict_eval.itbench.snapshot import Snapshot
 
@@ -117,3 +117,24 @@ def test_prom_query_tool_through_verdict_read(prom, snap):
         out = t.prom_query(b, f"sum by (status_code) (rate({CALLS}[5m]))", 10, 60)
     assert "2 series" in out
     assert "STATUS_CODE_ERROR" in out
+
+
+CPU = "container_cpu_usage_seconds_total"
+
+
+def test_mixed_series_are_refused_not_answered(tmp_path):
+    # The flat files lost the container label, so two counters share one label set.
+    snap = Snapshot.open(write_scenario(tmp_path / "flat", fmt="flat"), tmp_path / "cache")
+    prom = SnapshotProm(snap)
+    for q in (CPU, f"rate({CPU}[5m])", f"sum({CPU})"):
+        with pytest.raises(ValueError, match="mixed"):
+            prom.instant_query(q)
+    assert snap.mixed_metrics == frozenset({CPU})
+    assert float(prom.instant_query(MEM)["result"][0]["value"][1]) == 109.0  # others still work
+
+
+def test_series_with_full_labels_are_answered(tmp_path):
+    snap = Snapshot.open(write_scenario(tmp_path / "otel", fmt="otel"), tmp_path / "cache")
+    assert snap.mixed_metrics == frozenset()
+    rates = SnapshotProm(snap).instant_query(f"rate({CPU}[5m])")["result"]
+    assert sorted(float(r["value"][1]) for r in rates) == pytest.approx([1 / 60, 50 / 60])

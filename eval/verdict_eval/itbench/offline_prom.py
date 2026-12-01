@@ -190,6 +190,12 @@ class SnapshotProm:
 
     # -- data ------------------------------------------------------------------------------
     def _check_metric(self, name: str) -> None:
+        if name in self.snap.mixed_metrics:
+            raise ValueError(
+                f"{name} can't be evaluated in this snapshot: its files lost the labels that "
+                "tell series apart, so samples from several series are mixed under one label "
+                "set (e.g. two containers' counters). Use another metric, logs, events or traces."
+            )
         if self.snap.query("SELECT 1 FROM metrics WHERE metric_name = ? LIMIT 1", (name,)):
             return
         if self._names is None:
