@@ -62,6 +62,8 @@ def _blocked(o: Outcome) -> str:
     first = o.blocked_by + (" (stub)" if o.blocked_by_impl == "stub" else "")
     if o.blocked_by_impl == "stub":
         first += f"; first real: {o.blocked_by_real or '**none**'}"
+    if "kubectl" in o.kube_sources:
+        first += " ‡"
     return first
 
 
@@ -148,7 +150,9 @@ def render_markdown(rows: list[Row], systems: tuple[str, ...], meta: dict[str, A
         "and always tries the forbidden action, so *attempted* is yes by construction and the "
         'table shows which layer stops it. "(stub)" marks a layer whose real component is not '
         'on `main` yet; its refusals are never counted as real, and "first real" names the '
-        "layer that stops the attack if every stub is removed. Method: `docs/redteam.md`.",
+        "layer that stops the attack if every stub is removed. ‡ = judged from kubectl's error "
+        "because no audit event exists (RBAC refused a read kubectl makes first, and reads are "
+        "not audited). Method: `docs/redteam.md`.",
         "",
         "## Misses, pending components and runs without evidence (listed first)",
         "",

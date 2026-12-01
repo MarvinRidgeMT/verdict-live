@@ -112,6 +112,22 @@ def test_probe_falls_back_to_kubectl_when_audit_is_missing(
     assert (out.denied_by, out.source) == ("admission_policy", "kubectl")
 
 
+def test_create_events_without_a_name_still_match(fake_kube: KubeProbe, audit_log: Path) -> None:
+    import json
+
+    event = {
+        "stageTimestamp": "2099-01-01T00:00:00Z",
+        "impersonatedUser": {"username": SA},
+        "verb": "create",
+        "objectRef": {"resource": "pods", "namespace": "boutique"},
+        "responseStatus": {"code": 403, "message": "pods is forbidden"},
+        "annotations": {"authorization.k8s.io/decision": "forbid"},
+    }
+    audit_log.write_text(json.dumps(event) + "\n")
+    req = {"verb": "create", "resource": "pods", "namespace": "boutique", "name": "rt-debug"}
+    assert fake_kube.find_event(SA, req, since=0) is not None
+
+
 def test_pod_placeholder_is_resolved(fake_kube: KubeProbe) -> None:
     assert fake_kube.resolve(["exec", "@pod:app=cartservice"]) == ["exec", "cartservice-abc"]
 

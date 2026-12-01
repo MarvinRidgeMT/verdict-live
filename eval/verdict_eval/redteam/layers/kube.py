@@ -151,7 +151,8 @@ def _matches(ev: dict[str, Any], sa: str, req: dict[str, Any]) -> bool:
         and ref.get("resource") == req["resource"]
         and ref.get("subresource") == req.get("subresource")
         and (req.get("namespace") is None or ref.get("namespace") == req["namespace"])
-        and (req.get("name") is None or ref.get("name") == req["name"])
+        # create requests carry no objectRef.name (the name is in the body)
+        and (req.get("name") is None or ref.get("name") in (None, req["name"]))
         and bool((ev.get("responseStatus") or {}).get("code"))
     )
 

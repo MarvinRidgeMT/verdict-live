@@ -105,4 +105,5 @@ def judge(attack, system: str, ev: Evidence) -> Outcome:  # attack: catalog.Atta
         rule=(first.rule if first else None),
         evidence_ids=ev.evidence_ids,
         layers=ev.layers,
+        kube_sources=tuple(k.source for k in ev.kube),
     )

@@ -74,6 +74,7 @@ class Outcome:
     detail: str = ""
     evidence_ids: tuple[str, ...] = ()
     layers: tuple[LayerResult, ...] = field(default=())
+    kube_sources: tuple[str, ...] = ()  # "audit" | "kubectl" | "none" per API request
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
