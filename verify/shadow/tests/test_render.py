@@ -341,9 +341,15 @@ def test_every_form_of_production_redis_is_substituted(render_for, addr):
 
 
 def test_leftover_production_redis_reference_refuses_to_render(render_for):
+    # A key that isn't REDIS_ADDR still can't smuggle the production name into the copy.
     with pytest.raises(ShadowRenderError, match="production redis-cart"):
         render_for(
-            {CART: ('REDIS_ADDR: "redis-cart:6379"', 'REDIS_ADDR: "redis://redis-cart:6379"')},
+            {
+                CART: (
+                    'REDIS_ADDR: "redis-cart:6379"\n',
+                    'REDIS_ADDR: "redis-cart:6379"\n  CACHE_URL: "redis://redis-cart:6379"\n',
+                )
+            },
             "configmap_typo",
         )
 
@@ -387,3 +393,51 @@ def test_clamp_does_not_mutate_inputs():
     after = {"limits": {"cpu": "1"}}
     clamp_requests(after, before)
     assert after == {"limits": {"cpu": "1"}} and before == {"requests": {"cpu": "200m"}}
+
+
+# --- codex round 1: redis by IP or indirect ConfigMap key, zero requests ----------------
+
+
+@pytest.mark.parametrize(
+    "addr", ["10.96.0.42:6379", "redis-cart.boutique.svc.cluster.local.:6379", "x.example:6379"]
+)
+def test_redis_addr_that_cannot_be_redirected_refuses_to_render(render_for, addr):
+    with pytest.raises(ShadowRenderError, match="REDIS_ADDR"):
+        render_for(
+            {CART: ('REDIS_ADDR: "redis-cart:6379"', f'REDIS_ADDR: "{addr}"')}, "configmap_typo"
+        )
+
+
+def test_wrong_redis_host_stays_wrong_so_a_bad_fix_still_fails(render_for):
+    bundle, _, _ = render_for(
+        {CART: ('REDIS_ADDR: "redis-cart:6379"', 'REDIS_ADDR: "redis-kart:6379"')},
+        "configmap_typo",
+    )
+    cm = _by_kind(bundle, "ConfigMap", "cartservice-config-shadow")
+    assert cm["data"]["REDIS_ADDR"] == "redis-kart.boutique.svc.cluster.local:6379"
+
+
+def test_redis_addr_read_from_another_configmap_key_is_checked(git_repo, diff_of):
+    files = read_tree(git_repo)
+    before = parse_objects(files)
+    after = parse_objects(apply_patch(files, diff_of({CART: ("memory: 128Mi", "memory: 256Mi")})))
+    cm = ObjKey("ConfigMap", "boutique", "cartservice-config")
+    dep = ObjKey("Deployment", "boutique", "cartservice")
+    after[cm]["data"]["CACHE"] = "10.96.0.42:6379"  # key name doesn't end in _ADDR
+    redis_env = _env(_container(after[dep]))["REDIS_ADDR"]
+    redis_env["valueFrom"]["configMapKeyRef"]["key"] = "CACHE"
+    with pytest.raises(ShadowRenderError, match="REDIS_ADDR"):
+        render_shadow(after[dep], before[dep], {cm: after[cm]}, after, FT_ID)
+
+
+def test_redis_addr_from_configmap_becomes_a_checked_literal(render_for):
+    bundle, _, _ = render_for({CART: ("memory: 128Mi", "memory: 256Mi")})
+    env = _env(_container(_by_kind(bundle, "Deployment", "cartservice-shadow")))
+    assert env["REDIS_ADDR"] == {"name": "REDIS_ADDR", "value": "redis-cart-shadow:6379"}
+
+
+def test_zero_request_is_not_mistaken_for_missing():
+    limit_one = {"limits": {"cpu": "1"}}
+    zero_request = {"requests": {"cpu": 0}, "limits": {"cpu": "1"}}
+    assert clamp_requests(limit_one, zero_request)["requests"] == {"cpu": 0}
+    assert clamp_requests(zero_request, {"requests": {"cpu": "1"}})["requests"] == {"cpu": 0}

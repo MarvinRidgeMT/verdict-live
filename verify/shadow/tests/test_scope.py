@@ -499,3 +499,28 @@ def test_malformed_shapes_are_refused_not_crashed(scope_of, edit, words):
 )
 def test_more_fields_outside_the_allowlist_are_refused(scope_of, edit, words):
     _refused(scope_of({CART: edit}), *words)
+
+
+# --- codex round 1: rollout fields alongside a container change; duplicate env names ----
+
+
+def test_rollout_change_alongside_a_container_change_is_refused(git_repo, diff_of):
+    # The copy always runs 1 replica, so replicas: 0 plus a memory raise would "pass" on the
+    # copy while taking production down.
+    files = read_tree(git_repo)
+    before = parse_objects(files)
+    after = parse_objects(
+        apply_patch(files, diff_of({CATALOG: ("memory: 128Mi", "memory: 256Mi")}))
+    )
+    after[ObjKey("Deployment", "boutique", "productcatalogservice")]["spec"]["replicas"] = 0
+    _refused(decide(before, after, "oom"), "rollout")
+
+
+def test_duplicate_env_names_are_refused(scope_of):
+    _refused(
+        scope_of(
+            {CATALOG: ("            - name: DISABLE_PROFILER\n", "            - name: PORT\n")},
+            "crashloop_env",
+        ),
+        "duplicate env",
+    )

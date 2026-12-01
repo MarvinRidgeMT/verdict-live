@@ -106,6 +106,8 @@ def _check_container_shape(container: dict[str, Any], where: str) -> None:
         where,
         "an env entry has no name",
     )
+    env_names = [e.get("name") for e in container.get("env") or []]
+    _need(len(env_names) == len(set(env_names)), where, "duplicate env names in a container")
     resources = container.get("resources")
     _need(resources is None or isinstance(resources, dict), where, "resources is not a mapping")
     for part in ("requests", "limits"):

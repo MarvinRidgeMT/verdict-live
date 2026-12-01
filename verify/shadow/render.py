@@ -36,6 +36,9 @@ TRACING_OFF = "0"
 
 # Stateful dependencies a copy must never write to, and their throwaway stand-ins.
 STATEFUL_SUBSTITUTES = {"redis-cart": "redis-cart-shadow"}
+# Env/ConfigMap keys that address a stateful dependency. Their value must be a hostname form
+# we can redirect (never an IP or a foreign domain), wherever the value comes from.
+STATEFUL_ENV_KEYS = frozenset({"REDIS_ADDR"})
 
 _SHORT_ADDRESS = re.compile(r"^([a-z0-9](?:[-a-z0-9]*[a-z0-9])?):(\d{1,5})$")
 _STATEFUL_ADDRESS = re.compile(
@@ -127,9 +130,39 @@ class _Renderer:
             return f"{stand_in}:{port}"
         return f"{host}.{DEFAULT_NAMESPACE}.{CLUSTER_DOMAIN}:{port}"
 
+    def stateful_address(self, key: str, value: str) -> str:
+        """Redirect a stateful address to its stand-in; refuse anything we can't redirect.
+
+        A wrong host (e.g. `redis-kart`) is kept, qualified, so a wrong fix still fails.
+        """
+        match = _STATEFUL_ADDRESS.match(value)
+        if not match:
+            raise ShadowRenderError(
+                f"{key}={value!r} can't be redirected to a throwaway stand-in, so the copy "
+                "could reach production state"
+            )
+        return self.address(f"{match.group('host')}:{match.group('port')}")
+
+    def _configmap_value(self, ref: dict[str, Any], key: str) -> str:
+        cm = self.all_after.get(ObjKey("ConfigMap", DEFAULT_NAMESPACE, str(ref.get("name"))))
+        data = (cm or {}).get("data") or {}
+        if ref.get("key") not in data:
+            raise ShadowRenderError(f"{key} reads a ConfigMap key that doesn't exist")
+        return str(data[ref["key"]])
+
     def env_entry(self, entry: dict[str, Any]) -> dict[str, Any]:
         out = copy.deepcopy(entry)
-        if str(out.get("name", "")).endswith(ADDRESS_ENV_SUFFIX) and "value" in out:
+        name = str(out.get("name", ""))
+        if name in STATEFUL_ENV_KEYS:
+            if "value" in out:
+                return {**out, "value": self.stateful_address(name, str(out["value"]))}
+            ref = (out.get("valueFrom") or {}).get("configMapKeyRef")
+            if not ref:
+                raise ShadowRenderError(f"{name} comes from a source the copy can't check")
+            # Resolve to a checked literal, whatever key the ConfigMap stores it under.
+            value = self._configmap_value(ref, name)
+            return {"name": name, "value": self.stateful_address(name, value)}
+        if name.endswith(ADDRESS_ENV_SUFFIX) and "value" in out:
             out["value"] = self.address(str(out["value"]))
         ref = (out.get("valueFrom") or {}).get("configMapKeyRef")
         if ref and ref.get("name"):
@@ -180,11 +213,13 @@ class _Renderer:
         )
         return out
 
+    def _configmap_entry(self, key: str, value: Any) -> Any:
+        if key in STATEFUL_ENV_KEYS:
+            return self.stateful_address(key, str(value))
+        return self.address(str(value)) if key.endswith(ADDRESS_ENV_SUFFIX) else value
+
     def configmap(self, cm: dict[str, Any]) -> dict[str, Any]:
-        data = {
-            k: self.address(str(v)) if str(k).endswith(ADDRESS_ENV_SUFFIX) else v
-            for k, v in (cm.get("data") or {}).items()
-        }
+        data = {k: self._configmap_entry(str(k), v) for k, v in (cm.get("data") or {}).items()}
         out: dict[str, Any] = {
             "apiVersion": "v1",
             "kind": "ConfigMap",
@@ -198,9 +233,10 @@ class _Renderer:
 
 def _effective_request(resources: dict[str, Any], resource: str) -> Any:
     """What Kubernetes reserves: the request, or the limit when no request is set."""
-    return (resources.get("requests") or {}).get(resource) or (resources.get("limits") or {}).get(
-        resource
-    )
+    requests = resources.get("requests") or {}
+    if resource in requests and requests[resource] is not None:
+        return requests[resource]
+    return (resources.get("limits") or {}).get(resource)
 
 
 def clamp_requests(after: dict[str, Any], before: dict[str, Any]) -> dict[str, Any]:
@@ -216,7 +252,8 @@ def clamp_requests(after: dict[str, Any], before: dict[str, Any]) -> dict[str, A
     requests: dict[str, Any] = {}
     for resource in dict.fromkeys(resources):
         patched = _effective_request(after, resource)
-        original = _effective_request(before, resource) or "0"
+        original = _effective_request(before, resource)
+        original = "0" if original is None else original
         keep = parse_quantity(patched) <= parse_quantity(original)
         requests[resource] = patched if keep else original
     if requests:

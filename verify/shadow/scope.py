@@ -185,10 +185,14 @@ def _check_deployment(key: ObjKey, before: dict[str, Any], after: dict[str, Any]
     """Refuse changes a copy can't run; return True if a container changed."""
     outer = changed_paths(_without_containers(before), _without_containers(after))
     rollout = [p for p in outer if p.startswith(ROLLOUT_FIELDS)]
-    other = [p for p in outer if p not in rollout]
-    if other:
+    if rollout:
         raise _Refuse(
-            f"the fix changes {other[0]} on {key}; a copy only runs resource, env, "
+            f"the fix changes rollout settings ({', '.join(rollout)}), which a fresh "
+            "single-replica copy can't exercise"
+        )
+    if outer:
+        raise _Refuse(
+            f"the fix changes {outer[0]} on {key}; a copy only runs resource, env, "
             "probe and image-tag changes before approval"
         )
     # initContainers are outside the allowlist: any change shows up in `outer` above.
@@ -202,11 +206,6 @@ def _check_deployment(key: ObjKey, before: dict[str, Any], after: dict[str, Any]
             for n in containers_before
         ]
     )
-    if rollout and not container_changed:
-        raise _Refuse(
-            f"the fix only changes rollout settings ({', '.join(rollout)}), which a "
-            "fresh single-replica copy can't exercise"
-        )
     if _reads_secret(after):
         raise _Refuse(f"{key} reads a Secret, and copies never get Secrets")
     return container_changed

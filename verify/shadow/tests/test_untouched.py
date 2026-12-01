@@ -11,7 +11,6 @@ import pytest
 from verify.shadow.manifests import ObjKey
 from verify.shadow.untouched import (
     COMMIT_ANNOTATION,
-    ObjFingerprint,
     compare_snapshots,
     fingerprint,
     snapshot,
@@ -49,15 +48,13 @@ def _configmap(name="cartservice-config", rv="2002", commit="abc123"):
 
 
 def test_fingerprint_uses_generation_when_present():
-    assert fingerprint(_deployment()) == ObjFingerprint(
-        generation=3, resource_version=None, commit="abc123"
-    )
+    fp = fingerprint(_deployment())
+    assert (fp.generation, fp.resource_version, fp.commit) == (3, None, "abc123")
 
 
 def test_fingerprint_falls_back_to_resource_version():
-    assert fingerprint(_configmap()) == ObjFingerprint(
-        generation=None, resource_version="2002", commit="abc123"
-    )
+    fp = fingerprint(_configmap())
+    assert (fp.generation, fp.resource_version, fp.commit) == (None, "2002", "abc123")
 
 
 def test_fingerprint_without_commit_annotation():
@@ -135,3 +132,20 @@ def test_inputs_are_not_mutated():
     original = copy.deepcopy(objects)
     snapshot(objects)
     assert objects == original
+
+
+def test_delete_and_recreate_is_reported_by_uid():
+    old = _deployment()
+    old["metadata"]["uid"] = "u-1"
+    new = _deployment()
+    new["metadata"]["uid"] = "u-2"
+    assert compare_snapshots(snapshot([old]), snapshot([new])) == [
+        "Deployment boutique/cartservice: uid u-1 -> u-2"
+    ]
+
+
+def test_label_or_annotation_change_is_reported_even_without_a_generation_bump():
+    changed = _deployment()
+    changed["metadata"]["labels"] = {"extra": "x"}
+    diffs = compare_snapshots(snapshot([_deployment()]), snapshot([changed]))
+    assert diffs == ["Deployment boutique/cartservice: labels or annotations changed"]
