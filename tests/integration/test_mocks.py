@@ -191,3 +191,24 @@ def test_mock_agent_reports_missing_verify_without_failing(incident_dir: Path, t
     assert proc.returncode == 0
     assert "apply-and-check not run" in proc.stderr
     assert (run_dir / "verdict.json").exists() and not (run_dir / "apply.json").exists()
+
+
+def test_mock_agent_reads_manifests_root_from_env(incident_dir: Path, tmp_path: Path) -> None:
+    run_dir = tmp_path / "run"
+    _evidence(incident_dir, run_dir)
+    env = {**__import__("os").environ, "VERDICT_MANIFESTS_ROOT": str(FIXTURE / "manifests")}
+    proc = _run(
+        "integration.mocks.agent",
+        "--incident",
+        str(incident_dir / "incident.json"),
+        "--evidence",
+        str(run_dir / "evidence.json"),
+        "--run-dir",
+        str(run_dir),
+        "--approval-policy",
+        POLICY,
+        "--no-apply",
+        env=env,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads((run_dir / "verdict.json").read_text())["decision"] == "proceed"

@@ -1,0 +1,13 @@
+{
+  "schema_version": "0.1",
+  "incident_id": "inc-3f9a1c0b7e2d",
+  "applied": true,
+  "commit": "9f1c2e7a4b30d5e8c6a1f0b2d4e6c8a0b1c3d5e7",
+  "target": { "kind": "Deployment", "name": "cartservice", "namespace": "boutique" },
+  "verify": { "contract": "pod_stable_and_slo", "pass": true, "path": "runs/run-8c41e07b2a9d/apply-verify.json" },
+  "reverted": false,
+  "revert_commit": null,
+  "started": "2026-12-03T14:08:01.004Z",
+  "ended": "2026-12-03T14:12:03.551Z",
+  "detail": "fix committed as 9f1c2e7, synced, pod_stable_and_slo passed"
+}

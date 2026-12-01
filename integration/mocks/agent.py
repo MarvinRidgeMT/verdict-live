@@ -3,6 +3,8 @@
     python -m integration.mocks.agent --incident I --evidence E --run-dir D \
         --approval-policy auto-approve-if-gate-passes [--manifests-root R] [--no-apply]
 
+The manifests root defaults to $VERDICT_MANIFESTS_ROOT, else platform/manifests.
+
 OOMKilled fact -> raise the container's memory limit by mock.memory_multiplier (2x),
 decision proceed, Tier 0, zero frontier tokens. Anything else, or no limit/manifest to
 patch -> ask_human with no fix. Writes <run-dir>/verdict.json and one run-log line
@@ -15,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import time
@@ -189,7 +192,10 @@ def main(argv: list[str] | None = None) -> int:
     cfg = load_config()
     incident = json.loads(args.incident.read_text(encoding="utf-8"))
     evidence = json.loads(args.evidence.read_text(encoding="utf-8"))
-    manifests = args.manifests_root or repo_path(cfg, "manifests_root")
+    env_root = os.environ.get("VERDICT_MANIFESTS_ROOT")
+    manifests = args.manifests_root or (
+        Path(env_root) if env_root else repo_path(cfg, "manifests_root")
+    )
     args.run_dir.mkdir(parents=True, exist_ok=True)
     body = plan(incident, evidence, cfg, manifests, args.approval_policy)
     verdict = write_verdict(incident, body, cfg, args.run_dir)
