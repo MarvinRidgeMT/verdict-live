@@ -29,7 +29,6 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
-MANIFESTS="$ROOT/platform/manifests"
 RUNLOG="${RUNLOG_PATH:-$ROOT/runs/platform.jsonl}"
 start_ms=$(python3 -c 'import time; print(int(time.time()*1000))')
 
@@ -40,13 +39,16 @@ if [[ -n "$dirty" ]]; then
 fi
 sha="$(git -C "$ROOT" rev-parse HEAD)"
 
-work="$(mktemp -d -t verdict-sync.XXXXXX)"
+# kustomize only accepts relative resource paths, so the stamping overlay lives
+# inside the repo (gitignored .tools/) and points back at ../../platform/manifests.
+mkdir -p "$ROOT/.tools"
+work="$(mktemp -d "$ROOT/.tools/sync.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 cat >"$work/kustomization.yaml" <<EOF
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-  - $MANIFESTS
+  - ../../platform/manifests
 transformers:
   - stamp.yaml
 EOF
