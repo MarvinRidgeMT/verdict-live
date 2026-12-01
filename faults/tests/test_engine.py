@@ -168,6 +168,7 @@ def test_make_inherits_the_lock_marker_and_reports_stderr(monkeypatch, tmp_path)
     assert seen["cmd"][-1] == "sync"
     assert seen["env"]["VERDICT_CLUSTER_LOCK_HELD"] == "/tmp/verdict-cluster.lock"
     assert seen["env"]["VERDICT_SYNC_WAIT"] == "0"
+    assert seen["env"]["PATH"].startswith(str(tmp_path / ".venv" / "bin"))  # deps for sync.sh
     assert "kustomize: boom" in plat.last_error
 
 

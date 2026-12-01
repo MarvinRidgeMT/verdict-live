@@ -97,7 +97,18 @@ class DefaultPlatform:
         return self._make("status", self.repo)
 
     def sync(self, worktree: Path) -> bool:
-        return self._make("sync", worktree, {"VERDICT_SYNC_WAIT": "0"})
+        # The run worktree has no .venv or .tools (both per-checkout and gitignored), so P1's
+        # sync would fall back to the system python, which lacks the run-log dependencies.
+        # Put this checkout's environment first on PATH rather than linking it in: a symlink
+        # isn't covered by the `.venv/` ignore rule and `git add -A` would commit it.
+        path = os.pathsep.join(
+            [
+                str(self.repo / ".venv" / "bin"),
+                str(self.repo / ".tools" / "bin"),
+                os.environ["PATH"],
+            ]
+        )
+        return self._make("sync", worktree, {"VERDICT_SYNC_WAIT": "0", "PATH": path})
 
     def new_run_id(self) -> str:
         _, ids, _ = _verdict_common()
