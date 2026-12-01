@@ -208,5 +208,15 @@ Against the running cluster on 2026-12-01:
   checkoutservice 113 ms, others 2–4 ms; memory working set 13–85 % of the limit
   (adservice's JVM is the highest at 85 %, under the 0.92 `memory_headroom` threshold).
 
-Still to run (needs P2's injector merged with P1's sync): live no-op runs per family,
-measured verify durations after a fix, and the Part E scenarios into `docs/examples/`.
+- **Part E (live, with P2's injector and P1's sync merged locally):** see
+  [`docs/examples/`](../examples/README.md). Good fix → `verified` in **150.8 s** (rollout
+  plus the 120 s window; that is the typical verify time for a correct fix). Bad fix →
+  fails at the 600 s timeout, reverted in 93 s, `back_to_prefix_state: true`, fault still
+  present. Harmful fix → `frontend_ok` and the system-wide checks fail, reverted in 71 s, back to the pre-fix state.
+- **Host sleep:** the Mac went to sleep (lid closed, on battery) in the middle of one live
+  run; the poll gap was 22 minutes. The window now restarts after any gap longer than
+  `3 × poll + 30 s` (`gap_s` in the history), so unobserved time can never count as
+  "held". Run long live jobs on AC power with `caffeinate`.
+
+Still to run: the live no-op suite (`RUN_LIVE=1 uv run pytest verify/tests/test_noop_live.py`,
+about 12 minutes per family).

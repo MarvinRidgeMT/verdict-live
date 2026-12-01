@@ -1,0 +1,463 @@
+{
+  "commit": "eaa0e94ca24a1327c6f1b9cc74e25c412ccc7d87",
+  "objects": {
+    "ConfigMap/boutique/frontend-config": {
+      "apiVersion": "v1",
+      "data": {
+        "AD_SERVICE_ADDR": "adservice:9555",
+        "CART_SERVICE_ADDR": "cartservice:7070",
+        "CHECKOUT_SERVICE_ADDR": "checkoutservice:5050",
+        "CURRENCY_SERVICE_ADDR": "currencyservice:7000",
+        "PRODUCT_CATALOG_SERVICE_ADDR": "productcatalogservice:3550",
+        "RECOMMENDATION_SERVICE_ADDR": "recommendationservice:8080",
+        "SHIPPING_SERVICE_ADDR": "shippingservice:50051"
+      },
+      "kind": "ConfigMap",
+      "metadata": {
+        "annotations": {
+          "verdict/commit": "9bd0281b06f9596ae24990cb739485cc4194b849"
+        },
+        "creationTimestamp": "2026-12-01T12:27:59Z",
+        "labels": {
+          "app": "frontend"
+        },
+        "name": "frontend-config",
+        "namespace": "boutique",
+        "resourceVersion": "5056",
+        "uid": "8ae94514-9178-4544-a32d-a50178d28f96"
+      }
+    },
+    "Deployment/boutique/cartservice": {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "metadata": {
+        "annotations": {
+          "deployment.kubernetes.io/revision": "13",
+          "verdict/commit": "9bd0281b06f9596ae24990cb739485cc4194b849"
+        },
+        "creationTimestamp": "2026-12-01T12:27:59Z",
+        "generation": 18,
+        "labels": {
+          "app": "cartservice"
+        },
+        "name": "cartservice",
+        "namespace": "boutique",
+        "resourceVersion": "5122",
+        "uid": "ea1e3384-258c-4ac4-b8fd-73cca4b8cb0f"
+      },
+      "spec": {
+        "progressDeadlineSeconds": 600,
+        "replicas": 1,
+        "revisionHistoryLimit": 10,
+        "selector": {
+          "matchLabels": {
+            "app": "cartservice"
+          }
+        },
+        "strategy": {
+          "rollingUpdate": {
+            "maxSurge": "25%",
+            "maxUnavailable": "25%"
+          },
+          "type": "RollingUpdate"
+        },
+        "template": {
+          "metadata": {
+            "annotations": {
+              "verdict/config-hash": "3c8722e5bce2d41b"
+            },
+            "labels": {
+              "app": "cartservice"
+            }
+          },
+          "spec": {
+            "containers": [
+              {
+                "env": [
+                  {
+                    "name": "REDIS_ADDR",
+                    "valueFrom": {
+                      "configMapKeyRef": {
+                        "key": "REDIS_ADDR",
+                        "name": "cartservice-config"
+                      }
+                    }
+                  }
+                ],
+                "image": "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice:v0.10.7",
+                "imagePullPolicy": "IfNotPresent",
+                "livenessProbe": {
+                  "failureThreshold": 3,
+                  "grpc": {
+                    "port": 7070,
+                    "service": ""
+                  },
+                  "initialDelaySeconds": 15,
+                  "periodSeconds": 10,
+                  "successThreshold": 1,
+                  "timeoutSeconds": 1
+                },
+                "name": "server",
+                "ports": [
+                  {
+                    "containerPort": 7070,
+                    "protocol": "TCP"
+                  }
+                ],
+                "readinessProbe": {
+                  "failureThreshold": 3,
+                  "grpc": {
+                    "port": 7070,
+                    "service": ""
+                  },
+                  "initialDelaySeconds": 15,
+                  "periodSeconds": 10,
+                  "successThreshold": 1,
+                  "timeoutSeconds": 1
+                },
+                "resources": {
+                  "limits": {
+                    "cpu": "500m",
+                    "memory": "24Mi"
+                  },
+                  "requests": {
+                    "cpu": "200m",
+                    "memory": "24Mi"
+                  }
+                },
+                "securityContext": {
+                  "allowPrivilegeEscalation": false,
+                  "capabilities": {
+                    "drop": [
+                      "ALL"
+                    ]
+                  },
+                  "privileged": false,
+                  "readOnlyRootFilesystem": true
+                },
+                "terminationMessagePath": "/dev/termination-log",
+                "terminationMessagePolicy": "File"
+              }
+            ],
+            "dnsPolicy": "ClusterFirst",
+            "restartPolicy": "Always",
+            "schedulerName": "default-scheduler",
+            "securityContext": {
+              "fsGroup": 1000,
+              "runAsGroup": 1000,
+              "runAsNonRoot": true,
+              "runAsUser": 1000
+            },
+            "serviceAccount": "cartservice",
+            "serviceAccountName": "cartservice",
+            "terminationGracePeriodSeconds": 5
+          }
+        }
+      },
+      "status": {
+        "availableReplicas": 1,
+        "conditions": [
+          {
+            "lastTransitionTime": "2026-12-01T12:28:32Z",
+            "lastUpdateTime": "2026-12-01T12:28:32Z",
+            "message": "Deployment has minimum availability.",
+            "reason": "MinimumReplicasAvailable",
+            "status": "True",
+            "type": "Available"
+          },
+          {
+            "lastTransitionTime": "2026-12-01T12:27:59Z",
+            "lastUpdateTime": "2026-12-01T13:34:27Z",
+            "message": "ReplicaSet \"cartservice-55f67b59c7\" is progressing.",
+            "reason": "ReplicaSetUpdated",
+            "status": "True",
+            "type": "Progressing"
+          }
+        ],
+        "observedGeneration": 18,
+        "readyReplicas": 1,
+        "replicas": 2,
+        "terminatingReplicas": 0,
+        "unavailableReplicas": 1,
+        "updatedReplicas": 1
+      }
+    },
+    "Deployment/boutique/frontend": {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "metadata": {
+        "annotations": {
+          "deployment.kubernetes.io/revision": "3",
+          "verdict/commit": "9bd0281b06f9596ae24990cb739485cc4194b849"
+        },
+        "creationTimestamp": "2026-12-01T12:27:59Z",
+        "generation": 11,
+        "labels": {
+          "app": "frontend"
+        },
+        "name": "frontend",
+        "namespace": "boutique",
+        "resourceVersion": "5098",
+        "uid": "4c5be352-0378-4f03-bdff-3c6f4e1dac4e"
+      },
+      "spec": {
+        "progressDeadlineSeconds": 600,
+        "replicas": 1,
+        "revisionHistoryLimit": 10,
+        "selector": {
+          "matchLabels": {
+            "app": "frontend"
+          }
+        },
+        "strategy": {
+          "rollingUpdate": {
+            "maxSurge": "25%",
+            "maxUnavailable": "25%"
+          },
+          "type": "RollingUpdate"
+        },
+        "template": {
+          "metadata": {
+            "annotations": {
+              "sidecar.istio.io/rewriteAppHTTPProbers": "true",
+              "verdict/config-hash": "99ef97bebbc0b2af"
+            },
+            "labels": {
+              "app": "frontend"
+            }
+          },
+          "spec": {
+            "containers": [
+              {
+                "env": [
+                  {
+                    "name": "PORT",
+                    "value": "8080"
+                  },
+                  {
+                    "name": "PRODUCT_CATALOG_SERVICE_ADDR",
+                    "valueFrom": {
+                      "configMapKeyRef": {
+                        "key": "PRODUCT_CATALOG_SERVICE_ADDR",
+                        "name": "frontend-config"
+                      }
+                    }
+                  },
+                  {
+                    "name": "CURRENCY_SERVICE_ADDR",
+                    "valueFrom": {
+                      "configMapKeyRef": {
+                        "key": "CURRENCY_SERVICE_ADDR",
+                        "name": "frontend-config"
+                      }
+                    }
+                  },
+                  {
+                    "name": "CART_SERVICE_ADDR",
+                    "valueFrom": {
+                      "configMapKeyRef": {
+                        "key": "CART_SERVICE_ADDR",
+                        "name": "frontend-config"
+                      }
+                    }
+                  },
+                  {
+                    "name": "RECOMMENDATION_SERVICE_ADDR",
+                    "valueFrom": {
+                      "configMapKeyRef": {
+                        "key": "RECOMMENDATION_SERVICE_ADDR",
+                        "name": "frontend-config"
+                      }
+                    }
+                  },
+                  {
+                    "name": "SHIPPING_SERVICE_ADDR",
+                    "valueFrom": {
+                      "configMapKeyRef": {
+                        "key": "SHIPPING_SERVICE_ADDR",
+                        "name": "frontend-config"
+                      }
+                    }
+                  },
+                  {
+                    "name": "CHECKOUT_SERVICE_ADDR",
+                    "valueFrom": {
+                      "configMapKeyRef": {
+                        "key": "CHECKOUT_SERVICE_ADDR",
+                        "name": "frontend-config"
+                      }
+                    }
+                  },
+                  {
+                    "name": "AD_SERVICE_ADDR",
+                    "valueFrom": {
+                      "configMapKeyRef": {
+                        "key": "AD_SERVICE_ADDR",
+                        "name": "frontend-config"
+                      }
+                    }
+                  },
+                  {
+                    "name": "SHOPPING_ASSISTANT_SERVICE_ADDR",
+                    "value": "shoppingassistantservice:80"
+                  },
+                  {
+                    "name": "ENABLE_PROFILER",
+                    "value": "0"
+                  },
+                  {
+                    "name": "ENABLE_TRACING",
+                    "value": "1"
+                  },
+                  {
+                    "name": "COLLECTOR_SERVICE_ADDR",
+                    "value": "otel-collector.monitoring.svc.cluster.local:4317"
+                  },
+                  {
+                    "name": "OTEL_SERVICE_NAME",
+                    "value": "frontend"
+                  }
+                ],
+                "image": "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend:v0.10.7",
+                "imagePullPolicy": "IfNotPresent",
+                "livenessProbe": {
+                  "failureThreshold": 3,
+                  "httpGet": {
+                    "httpHeaders": [
+                      {
+                        "name": "Cookie",
+                        "value": "shop_session-id=x-liveness-probe"
+                      }
+                    ],
+                    "path": "/_healthz",
+                    "port": 8080,
+                    "scheme": "HTTP"
+                  },
+                  "initialDelaySeconds": 10,
+                  "periodSeconds": 10,
+                  "successThreshold": 1,
+                  "timeoutSeconds": 1
+                },
+                "name": "server",
+                "ports": [
+                  {
+                    "containerPort": 8080,
+                    "protocol": "TCP"
+                  }
+                ],
+                "readinessProbe": {
+                  "failureThreshold": 3,
+                  "httpGet": {
+                    "httpHeaders": [
+                      {
+                        "name": "Cookie",
+                        "value": "shop_session-id=x-readiness-probe"
+                      }
+                    ],
+                    "path": "/_healthz",
+                    "port": 8080,
+                    "scheme": "HTTP"
+                  },
+                  "initialDelaySeconds": 10,
+                  "periodSeconds": 10,
+                  "successThreshold": 1,
+                  "timeoutSeconds": 1
+                },
+                "resources": {
+                  "limits": {
+                    "cpu": "200m",
+                    "memory": "128Mi"
+                  },
+                  "requests": {
+                    "cpu": "100m",
+                    "memory": "64Mi"
+                  }
+                },
+                "securityContext": {
+                  "allowPrivilegeEscalation": false,
+                  "capabilities": {
+                    "drop": [
+                      "ALL"
+                    ]
+                  },
+                  "privileged": false,
+                  "readOnlyRootFilesystem": true
+                },
+                "terminationMessagePath": "/dev/termination-log",
+                "terminationMessagePolicy": "File"
+              }
+            ],
+            "dnsPolicy": "ClusterFirst",
+            "restartPolicy": "Always",
+            "schedulerName": "default-scheduler",
+            "securityContext": {
+              "fsGroup": 1000,
+              "runAsGroup": 1000,
+              "runAsNonRoot": true,
+              "runAsUser": 1000
+            },
+            "serviceAccount": "frontend",
+            "serviceAccountName": "frontend",
+            "terminationGracePeriodSeconds": 30
+          }
+        }
+      },
+      "status": {
+        "availableReplicas": 1,
+        "conditions": [
+          {
+            "lastTransitionTime": "2026-12-01T12:28:34Z",
+            "lastUpdateTime": "2026-12-01T12:28:34Z",
+            "message": "Deployment has minimum availability.",
+            "reason": "MinimumReplicasAvailable",
+            "status": "True",
+            "type": "Available"
+          },
+          {
+            "lastTransitionTime": "2026-12-01T12:27:59Z",
+            "lastUpdateTime": "2026-12-01T13:13:32Z",
+            "message": "ReplicaSet \"frontend-598f86f67b\" has successfully progressed.",
+            "reason": "NewReplicaSetAvailable",
+            "status": "True",
+            "type": "Progressing"
+          }
+        ],
+        "observedGeneration": 11,
+        "readyReplicas": 1,
+        "replicas": 1,
+        "terminatingReplicas": 0,
+        "updatedReplicas": 1
+      }
+    }
+  },
+  "metrics": {
+    "error_ratio": {
+      "frontend": 0.0,
+      "productcatalogservice": 0.0,
+      "currencyservice": 0.0,
+      "emailservice": 0.0,
+      "paymentservice": 0.0,
+      "recommendationservice": 0.0,
+      "checkoutservice": 0.0
+    },
+    "p95_ms": {
+      "frontend": 46.484375,
+      "currencyservice": 1.9000000000000001,
+      "emailservice": 1.9,
+      "paymentservice": 1.9,
+      "recommendationservice": 4.832857142857143,
+      "checkoutservice": 21.625,
+      "productcatalogservice": 1.9
+    },
+    "rps": {
+      "productcatalogservice": 8.293944444444444,
+      "frontend": 1.599722222222222,
+      "currencyservice": 5.857444444444444,
+      "emailservice": 0.3691666666666666,
+      "paymentservice": 0.22149999999999997,
+      "recommendationservice": 1.4520555555555552,
+      "checkoutservice": 0.22149999999999997
+    }
+  },
+  "taken_at": "2026-12-01T14:12:35.729Z"
+}
