@@ -31,13 +31,17 @@ INCIDENT_TIMEOUT="${E2E_INCIDENT_TIMEOUT:-600}"
 ROWS=()
 row() { ROWS+=("| $1 | $2 | $3 |"); }
 write_summary() {
-  {
+  local table
+  table="$(
     echo "## e2e: profile \`$PROFILE\` (runner RAM ${MEM_GIB} GiB)"
     echo
     echo "| Stage | Result | Note |"
     echo "|---|---|---|"
     printf '%s\n' "${ROWS[@]}"
-  } >>"$SUMMARY"
+  )"
+  echo "$table"  # in the job log too
+  [[ "$SUMMARY" != /dev/stdout ]] && echo "$table" >>"$SUMMARY"
+  return 0
 }
 trap write_summary EXIT
 
