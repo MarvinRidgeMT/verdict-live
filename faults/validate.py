@@ -11,7 +11,7 @@ from faults.catalog import Catalog, load_catalog
 from faults.families import FAMILY_IDS, available
 from faults.families._common import PlanError
 from faults.manifests import ManifestTree
-from faults.model import KNOWN_CONTRACTS, Variant
+from faults.model import KNOWN_CONTRACTS, Component, GroundTruth, Variant
 
 MIN_TRAIN = 3
 MIN_HELDOUT = 2
@@ -62,16 +62,7 @@ def _check_truth(v: Variant, cat: Catalog, fams: dict) -> list[str]:
         p.append(f"root cause labels {labels} don't match what the params produce {expected}")
     classes = [f["class"] for f in gt.acceptable_fixes]
     p += [f"unknown fix class {c!r}" for c in classes if c not in cat.fix_classes]
-    undo_works = all(getattr(fams.get(c.family), "GIT_UNDO_WORKS", True) for c in v.components)
-    needs_undo = v.family != "benign_noise" and undo_works
-    if "commit" in v.methods and needs_undo and "revert_commit" not in classes:
-        p.append("commit variants must accept revert_commit")
-    if "drift" in v.methods and needs_undo and "resync_from_git" not in classes:
-        p.append("drift variants must accept resync_from_git")
-    if v.family != "two_faults" and not undo_works:
-        bad = {"revert_commit", "resync_from_git"} & set(classes)
-        if bad:
-            p.append(f"{sorted(bad)} listed but cannot fix this family (sync never prunes)")
+    p += _check_undo(v, gt, classes, fams)
     for c in v.components:
         if c.family == CONFIGMAP_FAMILY and c.method == "drift":
             for f in gt.acceptable_fixes:
@@ -97,6 +88,51 @@ def _check_truth(v: Variant, cat: Catalog, fams: dict) -> list[str]:
         if "proceed" in gt.correct_decisions and "ask_human" not in gt.correct_decisions:
             p.append("two_faults must accept ask_human")
     return p
+
+
+def _undo_works(component: Component, fams: dict) -> bool:
+    return getattr(fams.get(component.family), "GIT_UNDO_WORKS", True)
+
+
+def _check_undo(v: Variant, gt: GroundTruth, classes: list[str], fams: dict) -> list[str]:
+    """Revert/resync must be listed exactly when they can undo at least one component.
+
+    revert_commit undoes committed components unless the family creates objects (sync never
+    prunes). resync_from_git undoes drift unless the drift adds fields Git doesn't own
+    (server-side apply keeps them); ground truth marks that with `resync_incomplete: true`,
+    which `validate --manifests` checks against the real plan.
+    """
+    if v.family == "benign_noise":
+        return []
+    p: list[str] = []
+    resync_incomplete = bool(gt.raw.get("resync_incomplete"))
+    committed = [c for c in v.components if c.method == "commit"]
+    drifted = [c for c in v.components if c.method == "drift"]
+    revert_ok = any(_undo_works(c, fams) for c in committed)
+    resync_ok = any(_undo_works(c, fams) for c in drifted) and not resync_incomplete
+    for cls, ok, has in (
+        ("revert_commit", revert_ok, committed),
+        ("resync_from_git", resync_ok, drifted),
+    ):
+        if ok and cls not in classes:
+            p.append(f"{cls} undoes this variant and must be listed")
+        if has and not ok and cls in classes:
+            p.append(f"{cls} is listed but cannot undo this variant")
+    return p
+
+
+def _adds_unowned_fields(ops: tuple[dict, ...], doc: dict) -> bool:
+    """True if a drift patch adds anything Git doesn't set, which a resync would leave behind."""
+    from faults.ops import get
+
+    for op in ops:
+        if op["op"] == "add" and (op["path"].endswith("/-") or get(doc, op["path"]) is None):
+            return True
+        if op["op"] == "replace" and isinstance(op["value"], dict):
+            before = get(doc, op["path"]) or {}
+            if set(op["value"]) - set(before):
+                return True
+    return False
 
 
 def _check_counts(cat: Catalog) -> list[str]:
@@ -125,8 +161,12 @@ def _check_counts(cat: Catalog) -> list[str]:
     return p
 
 
-def check_against_manifests(cat: Catalog, manifests: Path) -> list[str]:
-    """Plan every component against real manifests: targets exist and the change is not a no-op."""
+def check_against_manifests(cat: Catalog, manifests: Path, check_resync: bool = False) -> list[str]:
+    """Plan every component against manifests: targets exist and the change is not a no-op.
+
+    With `check_resync` (meant for the cluster's own platform/manifests), also check that each
+    drift variant's `resync_incomplete` flag matches what the drift really does there.
+    """
     fams = available()
     tree = ManifestTree(manifests)
     p: list[str] = []
@@ -142,10 +182,24 @@ def check_against_manifests(cat: Catalog, manifests: Path) -> list[str]:
                     continue
                 if not any(ch.ops or ch.new_object or ch.restart for ch in changes):
                     p.append(f"{v.id}: {t.ref}: change is a no-op against these manifests")
+                gt = cat.ground_truth.get(v.id)
+                skip = v.family in ("benign_noise", "two_faults") or gt is None
+                if check_resync and c.method == "drift" and not skip:
+                    adds = any(
+                        _adds_unowned_fields(ch.ops, tree.get(ch.target) or {}) for ch in changes
+                    )
+                    flagged = bool(gt.raw.get("resync_incomplete"))
+                    if adds != flagged:
+                        p.append(
+                            f"{v.id}: resync_incomplete should be {adds}: the drift "
+                            + ("adds fields Git doesn't own" if adds else "only changes Git fields")
+                        )
     return p
 
 
-def validate(catalog: Catalog | None = None, manifests: Path | None = None) -> list[str]:
+def validate(
+    catalog: Catalog | None = None, manifests: Path | None = None, check_resync: bool = False
+) -> list[str]:
     cat = catalog or load_catalog()
     fams = available()
     problems = [str(e) for e in cat.errors]
@@ -154,5 +208,5 @@ def validate(catalog: Catalog | None = None, manifests: Path | None = None) -> l
         problems += [f"{vid}: {msg}" for msg in _check_truth(v, cat, fams)]
     problems += _check_counts(cat)
     if manifests is not None:
-        problems += check_against_manifests(cat, manifests)
+        problems += check_against_manifests(cat, manifests, check_resync)
     return problems

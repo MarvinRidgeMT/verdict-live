@@ -148,21 +148,27 @@ def test_cli_inject_prints_only_run_id(platform, runs_dir, monkeypatch, capsys):
     assert out.startswith("run-") and len(out.split()) == 1 and v.id not in out
 
 
-def test_sync_called_with_lock_held_env(monkeypatch, tmp_path):
+def test_make_inherits_the_lock_marker_and_reports_stderr(monkeypatch, tmp_path):
+    """P0's cluster_lock exports VERDICT_CLUSTER_LOCK_HELD=<lock path>; children must inherit
+    it unchanged (forcing "1" would make `make sync` wait for our own lock)."""
     import subprocess
 
-    from faults.platform import LOCK_HELD_ENV, DefaultPlatform
+    from faults.platform import DefaultPlatform
 
+    monkeypatch.setenv("VERDICT_CLUSTER_LOCK_HELD", "/tmp/verdict-cluster.lock")
     seen = {}
 
     def fake_run(cmd, env, **kw):
         seen["cmd"], seen["env"] = cmd, env
-        return subprocess.CompletedProcess(cmd, 0, "", "")
+        return subprocess.CompletedProcess(cmd, 2, "", "kustomize: boom")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
-    assert DefaultPlatform(repo=tmp_path, kube=None).sync(tmp_path / "wt")
-    assert seen["cmd"][-1] == "sync" and seen["env"][LOCK_HELD_ENV] == "1"
+    plat = DefaultPlatform(repo=tmp_path, kube=None)
+    assert plat.sync(tmp_path / "wt") is False
+    assert seen["cmd"][-1] == "sync"
+    assert seen["env"]["VERDICT_CLUSTER_LOCK_HELD"] == "/tmp/verdict-cluster.lock"
     assert seen["env"]["VERDICT_SYNC_WAIT"] == "0"
+    assert "kustomize: boom" in plat.last_error
 
 
 def test_resolved_ground_truth_fills_placeholders(platform, runs_dir, monkeypatch):
@@ -299,3 +305,103 @@ def test_background_history_hides_the_fault_commit(platform, runs_dir):
     base_time = int(platform.git.run("show", "-s", "--format=%ct", rec.base_sha))
     assert [line.split()[0] for line in reversed(log)] == shas
     assert times == sorted(times) and times[0] >= base_time  # history never runs backwards
+
+
+def _netpol_variant(method):
+    return variant(
+        family="netpol_cascade",
+        method=method,
+        targets=[{"kind": "NetworkPolicy", "namespace": "boutique", "name": "currencyservice"}],
+        params={
+            "pod_selector": {"app": "currencyservice"},
+            "allow_from": [{"app": "checkoutservice"}],
+            "ports": [7000],
+        },
+        expected_alerts=["HighErrorRate"],
+    )
+
+
+@pytest.mark.parametrize("method", ["commit", "drift"])
+def test_failed_inject_keeps_snapshots_so_clear_removes_the_change(
+    platform, runs_dir, monkeypatch, method
+):
+    """C1: the dirty record must keep what _apply saved, or clear leaves the policy behind."""
+    import faults.engine as engine
+
+    real_apply = engine._apply
+
+    def apply_then_fail(*a, **k):
+        real_apply(*a, **k)
+        raise RuntimeError("kubectl: connection reset")
+
+    monkeypatch.setattr(engine, "_apply", apply_then_fail)
+    v = _netpol_variant(method)
+    policy = Target("NetworkPolicy", "boutique", "currencyservice")
+    with pytest.raises(RuntimeError):
+        inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
+    rec = records.active(runs_dir)[0]
+    assert rec.state == "dirty" and rec.created and platform.kube.get(policy) is not None
+    clear(rec.run_id, platform=platform, runs_dir=runs_dir)
+    assert platform.kube.get(policy) is None
+
+
+def test_clear_removes_fields_added_out_of_band(platform, runs_dir):
+    """Server-side apply keeps fields another manager added; clear must still remove them."""
+    v = variant(
+        family="wrong_selector",
+        method="drift",
+        targets=[{"kind": "Service", "namespace": "boutique", "name": "cartservice"}],
+        params={"mode": "add", "selector": {"version": "v2"}},
+        expected_alerts=["ServiceNoEndpoints"],
+    )
+    svc = Target("Service", "boutique", "cartservice")
+    rec = inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
+    assert platform.kube.get(svc)["spec"]["selector"] == {"app": "cartservice", "version": "v2"}
+    platform.lock_depth += 1
+    platform.sync(platform.repo)  # a plain resync does NOT remove the drift-added key...
+    platform.lock_depth -= 1
+    assert "version" in platform.kube.get(svc)["spec"]["selector"]
+    clear(rec.run_id, platform=platform, runs_dir=runs_dir)  # ...but clear does
+    assert platform.kube.get(svc)["spec"]["selector"] == {"app": "cartservice"}
+
+
+def test_clear_retry_keeps_the_original_final_ref(platform, runs_dir):
+    """I1: a retried clear must not repoint refs/verdict-runs/<id> at the base commit."""
+    v = variant()
+    rec = inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
+    fault_sha = rec.fault_commits()[0]
+    platform.healthy = False
+    with pytest.raises(InjectionError):
+        clear(rec.run_id, platform=platform, runs_dir=runs_dir, health_timeout_s=0)
+    platform.healthy = True
+    clear(rec.run_id, platform=platform, runs_dir=runs_dir)
+    assert platform.git.run("rev-parse", f"refs/verdict-runs/{rec.run_id}") == fault_sha
+    assert records.load(rec.run_id, runs_dir).final_sha == fault_sha
+
+
+def test_clear_stamps_every_object_with_the_base_commit(platform, runs_dir):
+    """I2: Git is applied last, so no object keeps a stamp from the run's private history."""
+    v = variant()
+    platform.background_commits = (5, 15)
+    rec = inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
+    clear(rec.run_id, platform=platform, runs_dir=runs_dir)
+    stamps = {
+        o["metadata"]["annotations"]["verdict/commit"] for o in platform.kube.objects.values()
+    }
+    assert stamps == {rec.base_sha}
+
+
+def test_clear_fails_loudly_when_sync_fails(platform, runs_dir):
+    v = variant()
+    rec = inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
+    platform.sync_ok = False
+    with pytest.raises(InjectionError, match="sync failed"):
+        clear(rec.run_id, platform=platform, runs_dir=runs_dir)
+    assert records.load(rec.run_id, runs_dir).state == "dirty"
+
+
+@pytest.mark.parametrize("bad", ["../escape", "run-XYZ", "oom-cart-fast"])
+def test_inject_rejects_malformed_run_ids(platform, runs_dir, bad):
+    v = variant(method="drift")
+    with pytest.raises(InjectionError, match="run id"):
+        inject(v.id, bad, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)

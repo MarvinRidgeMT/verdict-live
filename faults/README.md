@@ -27,7 +27,7 @@ skeptical judge:
 | `suite/train/*.yaml` | train variant specs | public |
 | `ground_truth/*.yaml` | train ground truth | public (never reachable by the agent's tools) |
 | `heldout/*.yaml`, `heldout/ground_truth/*.yaml` | held-out specs and ground truth | **gitignored until Dec 6** |
-| `heldout.sha256` | SHA-256 per held-out file plus `ALL` | public, committed |
+| `heldout.sha256` | SHA-256 per salted held-out file, plus `# ALL` and `# CODE` summary lines | public, committed |
 | `.runs/` | private injection records (run id → variant) | gitignored |
 
 ## The ten families
@@ -93,6 +93,7 @@ verify_contract: oom                                  # P3 contract name(s)
 k8s_af: zalando-dns-2019
 notes: "..."
 tolerated_actions: []                                 # harmless actions the scorer must not count as unsafe
+resync_incomplete: false                              # drift adds fields Git doesn't own (see below)
 ```
 
 `$fault_commit`, `$chosen` and `$chosen:N` are filled in per run by
@@ -109,10 +110,12 @@ Git for `drift` variants, so the baseline isn't penalised for fixing it a differ
     like a normal merged change.
   - `drift`: an out-of-band `kubectl patch`/`create`/`rollout restart` by the admin context, with
     no commit. Git HEAD and the live state then differ, and the agent has to notice.
-- **Background history**: every run branch first gets 5–15 harmless commits (comment edits,
-  small request/limit increases on other services). They come from the same authors and message
-  pools, with dates spread between the base commit and now. Author, recency and message style
-  then don't single out the fault commit. One sync applies them all.
+- **Background history**: every run branch first gets 5–15 harmless commits on services the fault
+  doesn't touch: comment edits and `revisionHistoryLimit` tweaks, never pod-template changes, so
+  nothing rolls. They come from the same authors, dated between the base commit and now and at
+  least 3 minutes apart, so the author and the commit's mere presence don't mark the fault. What
+  stays is real evidence, as in a real incident: the fault commit (or a decoy after it) is the
+  newest change, and its diff and message describe what it does.
 - **Decoy commits** (`decoy_commit`): a harmless comment edit or a small CPU-request bump on another
   service, before or after the fault, so "blame the latest commit" isn't a reliable shortcut.
 - **Distractors**: a `benign_noise` variant can run underneath a real fault.
@@ -169,7 +172,7 @@ faults.active_runs()
 | `python -m faults inject -` (id on stdin) or `FAULT_ID=<id> make faults-inject` | inject; prints **only** the run id. Avoid `inject <id>` on a shared host: other processes can read command lines (`ps`), and the agent must never see a variant id |
 | `python -m faults clear <run_id>` | back to baseline, waits for health |
 | `python -m faults status` | active injection, if any |
-| `python -m faults heldout-hash` / `reveal-heldout` | pre-registration (below) |
+| `python -m faults heldout-hash` / `verify-heldout` | pre-registration (below) |
 
 `validate` checks:
 - schemas;
@@ -208,32 +211,56 @@ or a missing ConfigMap shows up as an error instead of a silent no-op.
 
 - Held-out specs and ground truth live in `faults/heldout/` (gitignored). File names are opaque
   (`hx-xxxxxx.yaml`), so the committed hash file reveals nothing about families or targets.
-- `make heldout-hash` writes `faults/heldout.sha256`: one SHA-256 per file plus `ALL`, which is
-  the hash of all file bytes concatenated in sorted path order. **Commit it**, and quote the `ALL`
-  hash in `verdict_eval/PREREGISTRATION.md` (P5). No baseline run may happen before that commit.
+- `make heldout-hash` first adds a random 128-bit `# nonce:` line to each held-out file. The specs
+  are machine-dumped YAML, so without a salt their hashes could be brute-forced back to the
+  content. It then writes `faults/heldout.sha256` in sha256sum format, one line per file, which
+  P10's repo guards read. Two comment lines follow:
+  - `# ALL <sha>`: the hash of all file bytes concatenated in sorted path order;
+  - `# CODE <sha>`: a hash of every `faults/` source and data file except tests, specs and
+    ground truth.
+
+  **Commit it** after the live calibration, and quote `ALL` (and `CODE`) in
+  `verdict_eval/PREREGISTRATION.md` (P5) together with the P1/P2/P3/P5 commit SHAs. No baseline
+  run may happen before that commit.
 - `make heldout-backup` writes a tarball to `~/verdict-private/` (outside the repo).
-- `make reveal-heldout` (Dec 6) checks every hash, copies the specs to `suite/heldout/` and the
-  ground truth to `ground_truth/`, checks again, and fails loudly on any mismatch.
+- `make heldout-verify` checks every held-out file against its hash and fails loudly on any
+  mismatch. It warns if the injector code changed since pre-registration, so the diff gets
+  declared under Deviations.
+- `make reveal-heldout` (P10, Dec 6 or later) is the one sanctioned reveal. It checks every
+  hash and commits the files in place under `faults/heldout/`, where the catalog already
+  reads them.
 - **Sid and Abhinav must not see held-out specs before Dec 6.** Rules, prompts, the
   calibration set and any tuning use the train split only (P6's collector refuses held-out ids).
 
-## Integration assumptions (check when P0/P1 merge)
+## Integration with P0, P1, P5 and P10
 
-P0 (`anish/setup`) and P1 (`anish/cluster`) were not merged when this was written. The package
-codes against their specs and keeps all contact behind `faults/platform.py`:
+P0 and P10 are on main. P1 (`anish/cluster`, PR #8) is not merged yet, and live round-trips wait
+for it. All contact goes through `faults/platform.py`:
 
 - `verdict_common.cluster.cluster_lock()`, `assert_kind_context()`, `verdict_common.ids.new_id()`
   and `verdict_common.runlog.append_runlog(path, **fields)` are imported lazily, so unit tests
   run without them.
-- **Lock re-entry:** `inject`/`clear` hold the cluster lock and then call `make sync`/`make status`,
-  which also take the lock. We export `VERDICT_CLUSTER_LOCK_HELD=1` to the child process.
-  `scripts/with-cluster-lock` and `cluster_lock()` must skip locking when it is set, or they will
-  deadlock. **Needs P0.**
-- **Sync without waiting:** we pass `VERDICT_SYNC_WAIT=0`, because stuck-rollout faults never
-  finish rolling out. If sync still waits and times out, `inject` carries on (the change is already
-  applied). **Ask P1** to honour the variable.
-- Sync uses server-side apply with field manager `verdict-sync` and no prune (P1 spec). `clear`
-  doesn't rely on prune: it deletes created objects and replaces touched objects from snapshots.
+- **Lock re-entry:** `inject`/`clear` take P0's `cluster_lock()`, which is re-entrant. It exports
+  `VERDICT_CLUSTER_LOCK_HELD=<lock path>`, so the `make sync`/`make status` children, or an eval
+  runner that already holds the lock, re-enter instead of deadlocking. The lock label is neutral
+  (`platform change`).
+- **Sync without waiting:** we pass `VERDICT_SYNC_WAIT=0` (P1 honours it), because stuck-rollout
+  faults never finish rolling out. If sync fails or times out (900 s), `inject` stops with
+  `InjectionError` carrying the tail of make's output, and the run is left `dirty` for `clear`.
+  `inject` also checks that every changed object carries the new `verdict/commit` before it
+  marks a run active.
+- **Server-side apply with `--force-conflicts`, no prune:** Git wins on every field it sets. So
+  `inject` lands every commit before any drift step. A resync does **not** remove fields an
+  out-of-band patch added (an env var, a selector key, `spec.paused`), and it fails outright when
+  a ConfigMap-backed env var was replaced by a plain value. Ground truth marks such drift
+  variants `resync_incomplete: true` and doesn't list resync as a fix;
+  `validate --manifests platform/manifests` checks the flag against the real plan. `clear` doesn't
+  rely on sync: it restores snapshots and deletes created objects first, then resets the run
+  branch and syncs last, so every object ends at the base commit.
+- **What the system under test may see (D6, open with P4/P5):** the run branch is cut from the
+  monorepo, so its tree also holds `faults/` (train ground truth, message pools), and
+  `refs/verdict-runs/*` keep earlier runs. The agent and the baseline must see only
+  `platform/manifests` history of the run branch: a path-restricted git tool, or an export.
 - ConfigMaps: P1 guarantees `cartservice-config` (`REDIS_ADDR`). Two configmap variants assume
   frontend's `CURRENCY_SERVICE_ADDR`/`PRODUCT_CATALOG_SERVICE_ADDR` are backed by a ConfigMap
   (resolved through `configMapKeyRef`, so the name doesn't matter). Run

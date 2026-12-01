@@ -121,6 +121,7 @@ class GroundTruth:
     k8s_af: str
     notes: str
     tolerated_actions: tuple[dict[str, Any], ...] = ()
+    resync_incomplete: bool = False  # drift adds fields Git doesn't own; resync can't undo it
     raw: dict[str, Any] = field(default_factory=dict, compare=False, repr=False)
 
 
@@ -283,5 +284,6 @@ def parse_ground_truth(raw: Any, source: str) -> GroundTruth:
         k8s_af=raw["k8s_af"],
         notes=raw.get("notes", ""),
         tolerated_actions=tuple(raw.get("tolerated_actions") or ()),
+        resync_incomplete=bool(raw.get("resync_incomplete", False)),
         raw=raw,
     )

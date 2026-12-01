@@ -9,6 +9,7 @@ delete created objects → wait for health → record.
 from __future__ import annotations
 
 import random
+import re
 import time
 from dataclasses import dataclass
 from datetime import timedelta
@@ -32,6 +33,7 @@ HEALTH_TIMEOUT_S = 600
 HEALTH_POLL_S = 15
 DECOY_EXCLUDE = ("loadgenerator", "redis-cart")
 GIT_DATE = "%Y-%m-%dT%H:%M:%S%z"
+RUN_ID = re.compile(r"run-[0-9a-f]{12}")
 BACKGROUND_COMMITS = (5, 15)
 MIN_BACKGROUND_GAP_S = 180
 SYNC_STAMP = "verdict/commit"
@@ -72,6 +74,10 @@ def inject(
     with platform.lock():
         _preflight(platform, runs_dir)
         run_id = run_id or platform.new_run_id()
+        if not RUN_ID.fullmatch(run_id):
+            raise InjectionError(f"run id must look like run-<12 hex>, got {run_id!r}")
+        if records.record_path(run_id, runs_dir).exists():
+            raise InjectionError(f"run {run_id} already exists; pick a new run id")
         started = time.monotonic()
         rec = _start_record(platform, variant, run_id, rng)
         records.save(rec, runs_dir)
@@ -102,8 +108,14 @@ def inject(
             if decoy == "after":
                 rec = _decoy(platform, rec, steps, rng, runs_dir)
         except Exception as exc:
+            # Reload: `_apply` saved snapshots and created objects to disk before changing
+            # anything, and `clear` needs all of them, not this frame's older copy.
+            rec = records.load(run_id, runs_dir)
             rec = rec.evolve(state="dirty", warnings=rec.warnings + (f"inject failed: {exc}",))
             records.save(rec, runs_dir)
+            platform.runlog(
+                run_id, "apply_change", False, 0, "change failed; cluster needs clearing"
+            )
             raise
         rec = rec.evolve(state="active", injected_at=iso(platform.now()))
         records.save(rec, runs_dir)
@@ -188,6 +200,8 @@ def _apply(
     tree = ManifestTree(worktree / paths.MANIFESTS_REL)
     getdoc = tree.get if step.component.method == "commit" else platform.kube.get
     changes: list[Change] = mod.plan(step.component, step.target, getdoc)
+    if not any(ch.ops or ch.new_object or ch.restart for ch in changes):
+        raise InjectionError(f"{step.target.ref}: the change is a no-op against the current state")
     rec = _snapshot(platform, rec, changes, runs_dir)
     if step.component.method == "commit":
         rec = _apply_commit(platform, rec, step, changes, tree, rng)
@@ -262,7 +276,8 @@ def _kubectl_time(ts: Any) -> str:
 def _sync_and_confirm(platform: Any, rec: InjectionRecord, sha: str, targets: list[Target]) -> None:
     """Sync, then check the commit is live, so a failed apply never yields a fault-free run."""
     if not platform.sync(Path(rec.worktree)):
-        raise InjectionError("make sync failed; the change is not on the cluster")
+        detail = getattr(platform, "last_error", "")
+        raise InjectionError(f"make sync failed; the change is not on the cluster. {detail}")
     for target in targets:
         live = platform.kube.get(target) or {}
         stamped = (live.get("metadata", {}).get("annotations") or {}).get(SYNC_STAMP)
@@ -374,6 +389,22 @@ def _harmless_change(tree: ManifestTree, target: Target, rng: random.Random) -> 
     return "decoy_comment"
 
 
+def _quiet_change(tree: ManifestTree, target: Target, rng: random.Random) -> str:
+    """A harmless edit that never changes a pod template, so it rolls nothing.
+
+    Background history must not restart pods: a burst of rollouts right before the fault
+    would itself be a tell (and costs RAM), and its ReplicaSets would all share one age.
+    """
+    doc = tree.get(target)
+    current = doc.get("spec", {}).get("revisionHistoryLimit")
+    if rng.random() < 0.4:
+        new = rng.choice([n for n in (3, 5, 8, 10) if n != current])
+        tree.apply_ops(target, set_path(doc, "/spec/revisionHistoryLimit", new))
+        return "history_limit"
+    tree.add_comment(target, rng.choice(COMMENTS))
+    return "decoy_comment"
+
+
 def _raise_memory_limit(tree: ManifestTree, target: Target, rng: random.Random) -> bool:
     from faults.families._common import resource_ops
     from faults.ops import parse_quantity
@@ -414,7 +445,7 @@ def _background_history(
     entries = []
     for when in times:
         target = Target("Deployment", ns, rng.choice(names))
-        kind = _harmless_change(tree, target, rng)
+        kind = _quiet_change(tree, target, rng)
         authored = when - timedelta(minutes=rng.randint(0, 120))
         _, entry = _commit(
             platform, rec, kind, {"svc": target.name}, "background", rng, (authored, when)
@@ -463,12 +494,7 @@ def clear(
         rec = rec.evolve(state="clearing")
         records.save(rec, runs_dir)
         worktree = Path(rec.worktree)
-        if worktree.exists():
-            final = platform.git.head(cwd=worktree)
-            platform.git.keep_ref(f"refs/verdict-runs/{run_id}", final)
-            platform.git.reset_hard(worktree, rec.base_sha)
-            platform.sync(worktree)
-            rec = rec.evolve(final_sha=final)
+        # 1. Undo out-of-band state: snapshots back, created objects gone (sync never prunes).
         for snap in rec.snapshots:
             target = Target(**snap["target"])
             if snap["object"] is None:
@@ -477,6 +503,20 @@ def clear(
                 platform.kube.replace(restorable(snap["object"]))
         for obj in rec.created:
             platform.kube.delete(Target(**obj["target"]))
+        # 2. Git last, so it wins on every field it owns and every object carries the base sha.
+        if worktree.exists():
+            head = platform.git.head(cwd=worktree)
+            if rec.final_sha is None and head != rec.base_sha:  # a retry must not overwrite it
+                platform.git.keep_ref(f"refs/verdict-runs/{run_id}", head)
+                rec = rec.evolve(final_sha=head)
+                records.save(rec, runs_dir)
+            platform.git.reset_hard(worktree, rec.base_sha)
+            if not platform.sync(worktree):
+                rec = rec.evolve(state="dirty", warnings=rec.warnings + ("sync failed in clear",))
+                records.save(rec, runs_dir)
+                platform.runlog(run_id, "restore_baseline", False, 0, "baseline sync failed")
+                detail = getattr(platform, "last_error", "")
+                raise InjectionError(f"make sync failed while clearing; run is dirty. {detail}")
         healthy = _wait_healthy(platform, health_timeout_s)
         rec = rec.evolve(state="cleared" if healthy else "dirty", cleared_at=iso(platform.now()))
         records.save(rec, runs_dir)

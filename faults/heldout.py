@@ -1,7 +1,10 @@
-"""Held-out pre-registration: hash the private files now, reveal and verify them on Dec 6.
+"""Held-out pre-registration: salt and hash the private files now, verify them later.
 
-heldout.sha256 holds one line per file ("<sha256>  <path relative to faults/heldout>") and a last
-line "<sha256>  ALL", which is the hash of every file's bytes concatenated in sorted path order.
+heldout.sha256 is in sha256sum format, one line per file ("<sha256>  <path relative to
+faults/heldout>"), so P10's repo guards and `make reveal-heldout`
+(scripts/guards/reveal_heldout.py, which commits the files in place on Dec 6) read it directly.
+Two summary lines are comments: `# ALL <sha>` (every file's bytes concatenated in sorted path
+order; quoted in PREREGISTRATION.md) and `# CODE <sha>` (the injector code, see `code_hash`).
 File names are opaque (hx-xxxxxx.yaml), so the committed hash file reveals nothing.
 """
 
@@ -10,24 +13,28 @@ from __future__ import annotations
 import hashlib
 import re
 import secrets
-import shutil
 from pathlib import Path
 
 from faults import paths
 
 ALL = "ALL"
 CODE = "CODE"
-# Code that decides what a held-out spec does. Its hash is pre-registered with the specs; a later
-# change isn't fatal (bugs get fixed) but `reveal` lists it so it is declared under Deviations.
-CODE_PATHS = (
-    "engine.py",
-    "ops.py",
-    "manifests.py",
-    "model.py",
-    "authors.py",
-    "causes.yaml",
-    "families",
-)
+# Code that decides what a held-out spec does or how it is scored. Its hash is pre-registered
+# with the specs; a later change isn't fatal (bugs get fixed), but `verify-heldout` reports it so
+# the diff is declared under Deviations.
+CODE_EXCLUDE = ("tests", "heldout", "suite", "ground_truth", ".runs", "testing.py")
+
+
+def _code_files(base: Path) -> list[Path]:
+    return sorted(
+        p
+        for p in base.rglob("*")
+        if p.is_file()
+        and p.suffix in (".py", ".yaml", ".mk")
+        and not any(part in CODE_EXCLUDE for part in p.relative_to(base).parts)
+    )
+
+
 OPAQUE_ID = re.compile(r"^hx-[0-9a-f]{6}$")
 
 
@@ -73,12 +80,8 @@ def add_nonces(root: Path) -> int:
 
 def code_hash(faults_dir: Path | None = None) -> str:
     base = faults_dir or paths.FAULTS_DIR
-    files: list[Path] = []
-    for rel in CODE_PATHS:
-        target = base / rel
-        files += sorted(target.rglob("*.py")) if target.is_dir() else [target]
     digest = hashlib.sha256()
-    for path in files:
+    for path in _code_files(base):
         digest.update(path.relative_to(base).as_posix().encode() + b"\0")
         digest.update(path.read_bytes() + b"\0")
     return digest.hexdigest()
@@ -99,19 +102,23 @@ def write_hash_file(root: Path | None = None, out: Path | None = None) -> str:
         if rel != ALL and not OPAQUE_ID.match(Path(rel).stem):
             raise HeldoutError(f"held-out file name {rel!r} is not opaque (want hx-xxxxxx)")
     lines = [f"{h}  {rel}" for rel, h in hashes.items() if rel != ALL]
-    lines.append(f"{hashes[ALL]}  {ALL}")
-    lines.append(f"{code_hash()}  {CODE}")
+    lines.append(f"# {ALL} {hashes[ALL]}")
+    lines.append(f"# {CODE} {code_hash()}")
     out.write_text("\n".join(lines) + "\n")
     return hashes[ALL]
 
 
 def read_hash_file(path: Path | None = None) -> dict[str, str]:
+    """Per-file hashes plus the ALL and CODE summaries (stored as `# ALL <sha>` comments so
+    P10's guard, which reads this file in sha256sum format, sees only real files)."""
     path = path or paths.HELDOUT_HASH_FILE
     out = {}
     for line in path.read_text().splitlines():
-        if line.strip():
-            digest, rel = line.split(None, 1)
-            out[rel.strip()] = digest
+        parts = line.split()
+        if len(parts) == 3 and parts[0] == "#" and parts[1] in (ALL, CODE):
+            out[parts[1]] = parts[2]
+        elif len(parts) == 2 and not line.startswith("#"):
+            out[parts[1]] = parts[0]
     return out
 
 
@@ -129,31 +136,6 @@ def verify(root: Path, hash_file: Path | None = None) -> None:
             "HELD-OUT HASH MISMATCH - the suite changed after pre-registration:\n  "
             + "\n  ".join(problems)
         )
-
-
-def reveal(
-    source: Path | None = None,
-    hash_file: Path | None = None,
-    spec_dest: Path | None = None,
-    gt_dest: Path | None = None,
-) -> list[str]:
-    """Verify, copy specs to suite/heldout/ and ground truth to ground_truth/, verify again."""
-    source = source or paths.HELDOUT_DIR
-    spec_dest = spec_dest or paths.REVEALED_HELDOUT_DIR
-    gt_dest = gt_dest or paths.GROUND_TRUTH_DIR
-    verify(source, hash_file)
-    spec_dest.mkdir(parents=True, exist_ok=True)
-    copied = []
-    for path in _files(source):
-        rel = path.relative_to(source)
-        dest = (gt_dest if rel.parts[0] == "ground_truth" else spec_dest) / rel.name
-        if dest.exists() and dest.read_bytes() != path.read_bytes():
-            raise HeldoutError(f"{dest} already exists with different content")
-        shutil.copyfile(path, dest)
-        if hashlib.sha256(dest.read_bytes()).digest() != hashlib.sha256(path.read_bytes()).digest():
-            raise HeldoutError(f"copy of {rel} does not match its source")
-        copied.append(str(dest))
-    return copied
 
 
 def listed_spec_count(hash_file: Path | None = None) -> int:

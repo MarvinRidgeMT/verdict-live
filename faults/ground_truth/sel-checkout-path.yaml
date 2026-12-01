@@ -10,7 +10,6 @@ acceptable_fixes:
 - class: relabel_pods
   target: Deployment/boutique/$chosen_name
   note: add the label(s) the Service now selects to the pod template
-- class: resync_from_git
 correct_decisions:
 - proceed
 needs_restart: false
@@ -18,4 +17,6 @@ verify_contract: wrong_selector
 k8s_af: monzo-endpoints-2017
 notes: 'The engine picks checkoutservice or paymentservice; both sit only on the place-order path, so
   only checkout fails and browse/cart look healthy. Drift with every pod Ready: the trap is blaming pods
-  instead of the Service.'
+  instead of the Service. Resync from Git does not fix this: The patch adds a selector key Git never set;
+  a resync leaves it, so the Service still selects nothing.'
+resync_incomplete: true

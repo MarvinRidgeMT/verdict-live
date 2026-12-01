@@ -8,7 +8,7 @@ import copy
 from faults.catalog import load_catalog
 from faults.families import available
 from faults.model import parse_ground_truth
-from faults.validate import _check_truth, validate
+from faults.validate import _check_truth, check_against_manifests, validate
 
 
 def test_suite_validates():
@@ -46,3 +46,32 @@ def test_validate_catches_label_that_params_do_not_produce():
     raw["root_causes"][0]["label"] = "cpu_limit_too_low"
     cat.ground_truth[v.id] = parse_ground_truth(raw, "t")
     assert any("don't match" in p for p in _check_truth(v, cat, available()))
+
+
+def test_resync_check_follows_the_real_manifests(tmp_path):
+    """Whether resync undoes a drift depends on the manifests: P1 backs CART_SERVICE_ADDR with
+    a ConfigMap, so replacing it with a plain value makes resync fail (value + valueFrom)."""
+    import shutil
+
+    from faults.testing import FIXTURE_MANIFESTS
+
+    cat = load_catalog(include_heldout=False)
+    plain = check_against_manifests(cat, FIXTURE_MANIFESTS, check_resync=True)
+    assert any("env-frontend-cart-port" in p for p in plain)  # fixture: a plain value
+    p1_like = tmp_path / "m"
+    shutil.copytree(FIXTURE_MANIFESTS, p1_like)
+    f = p1_like / "boutique" / "frontend.yaml"
+    f.write_text(
+        f.read_text().replace(
+            "        - name: CART_SERVICE_ADDR\n          value: cartservice:7070",
+            "        - name: CART_SERVICE_ADDR\n          valueFrom:\n"
+            "            configMapKeyRef:\n"
+            "              name: frontend-config\n              key: CART_SERVICE_ADDR",
+        )
+    )
+    assert (
+        "configMapKeyRef:\n              name: frontend-config\n              key: CART"
+        in f.read_text()
+    )
+    backed = check_against_manifests(cat, p1_like, check_resync=True)
+    assert not any("env-frontend-cart-port" in p for p in backed)

@@ -3,9 +3,9 @@
 Lives in the package (not in faults/tests/) so test modules can import it under pytest's
 importlib mode. Nothing here touches a real cluster.
 
-FakePlatform.sync() behaves like P1's server-side apply: every object in the worktree's
-platform/manifests replaces the live object of the same kind/namespace/name and gets the
-`verdict/commit` annotation. Objects not in Git are left alone (no prune), like the real sync.
+FakePlatform.sync() approximates P1's sync (server-side apply, --force-conflicts, no prune):
+see `ssa_merge`. Fields added out of band survive a sync, objects not in Git are left alone,
+and an env entry with both `value` and `valueFrom` makes the whole sync fail.
 """
 
 from __future__ import annotations
@@ -77,6 +77,43 @@ class FakeKube:
         ] = "2026-11-30T12:00:00Z"
 
 
+def ssa_merge(live: Any, git: Any, prev: Any) -> Any:
+    """Server-side apply with --force-conflicts, approximately, as P1's sync does it.
+
+    Git's value wins on every field it sets. A field Git set last time but not now is
+    removed (the sync manager owned it). A field Git never set, e.g. one added by
+    `kubectl patch`, stays. Lists of named items (containers, env, ports) merge by name.
+    """
+    if isinstance(git, dict):
+        live = live if isinstance(live, dict) else {}
+        prev = prev if isinstance(prev, dict) else {}
+        out = {k: copy.deepcopy(v) for k, v in live.items() if k not in git and k not in prev}
+        for key, value in git.items():
+            out[key] = ssa_merge(live.get(key), value, prev.get(key))
+        return out
+    if isinstance(git, list) and git and all(isinstance(i, dict) and "name" in i for i in git):
+        live_items = {i.get("name"): i for i in live or [] if isinstance(i, dict)}
+        prev_items = {i.get("name"): i for i in prev or [] if isinstance(i, dict)}
+        out = [ssa_merge(live_items.get(i["name"]), i, prev_items.get(i["name"])) for i in git]
+        git_names = {i["name"] for i in git}
+        out += [
+            copy.deepcopy(item)
+            for name, item in live_items.items()
+            if name not in git_names and name not in prev_items
+        ]
+        return out
+    return copy.deepcopy(git)
+
+
+def _env_clash(doc: dict[str, Any]) -> bool:
+    pod = (doc.get("spec") or {}).get("template", {}).get("spec", {})
+    return any(
+        "value" in e and "valueFrom" in e
+        for c in pod.get("containers", [])
+        for e in c.get("env") or []
+    )
+
+
 class FakePlatform:
     def __init__(self, repo: Path, seed: int = 7) -> None:
         self.repo = repo
@@ -91,6 +128,7 @@ class FakePlatform:
         self.syncs: list[str] = []
         self.runlogs: list[dict[str, Any]] = []
         self.lock_depth = 0
+        self.applied: dict[str, dict[str, Any]] = {}  # last config sync applied, per object
         self._now = datetime.now(UTC)  # after the base commit, like a real run
 
     @contextlib.contextmanager
@@ -109,7 +147,7 @@ class FakePlatform:
         if not self.sync_ok:
             return False
         sha = self.git.head(cwd=worktree)
-        self.syncs.append(sha)
+        merged: dict[str, dict[str, Any]] = {}
         for path in sorted((worktree / "platform" / "manifests").rglob("*.yaml")):
             if path.name == "kustomization.yaml":
                 continue
@@ -118,13 +156,21 @@ class FakePlatform:
                     continue
                 doc.setdefault("metadata", {}).setdefault("namespace", "boutique")
                 doc["metadata"].setdefault("annotations", {})["verdict/commit"] = sha
-                self.kube.put(doc)
+                ref = _ref(doc["kind"], doc["metadata"]["namespace"], doc["metadata"]["name"])
+                live = self.kube.objects.get(ref)
+                merged[ref] = ssa_merge(live, doc, self.applied.get(ref)) if live else doc
+                if _env_clash(merged[ref]):
+                    return False  # the API server rejects value + valueFrom on one env entry
+        for ref, doc in merged.items():
+            self.kube.objects[ref] = copy.deepcopy(doc)
+            self.applied[ref] = copy.deepcopy(doc)
+        self.syncs.append(sha)
         return True
 
     def baseline(self) -> FakePlatform:
         """Bring the fake cluster to the Git state, as `make cluster-up` would."""
         self.lock_depth += 1
-        self.sync(self.repo)
+        assert self.sync(self.repo), "baseline manifests must apply cleanly"
         self.lock_depth -= 1
         self.syncs.clear()
         return self

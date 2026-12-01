@@ -4,8 +4,8 @@ The default implementation uses P0's `verdict_common` package and P1's `make sta
 Both are imported or run lazily, so this package (and its unit tests) work before P0 and P1 land.
 
 Integration contract with P0/P1 (see faults/README.md, "Integration assumptions"):
-  * `make sync` and `scripts/with-cluster-lock` run from a process that already holds the cluster
-    lock must not wait for it again. We export VERDICT_CLUSTER_LOCK_HELD=1 to signal that.
+  * P0's cluster_lock() is re-entrant: it exports VERDICT_CLUSTER_LOCK_HELD (the lock path) so
+    `make sync` / `make status` run under our lock don't wait for it again.
   * VERDICT_SYNC_WAIT=0 asks sync not to wait for rollouts (stuck-rollout faults never finish).
 """
 
@@ -26,7 +26,9 @@ from faults import paths
 from faults.gitrepo import Git
 from faults.kube import Kube, KubectlKube
 
-LOCK_HELD_ENV = "VERDICT_CLUSTER_LOCK_HELD"
+# Shown to other processes waiting on the lock; never name a variant or mechanism here.
+LOCK_LABEL = "platform change"
+MAKE_TIMEOUT_S = 900
 
 
 class PlatformNotReady(RuntimeError):
@@ -61,29 +63,34 @@ class DefaultPlatform:
     rng: random.Random = field(default_factory=random.SystemRandom)
     # Harmless commits added to each run branch before the fault (see engine._background_history).
     background_commits: tuple[int, int] = (5, 15)
+    last_error: str = ""
 
     def __post_init__(self) -> None:
         self.git = Git(self.repo)
 
     @contextlib.contextmanager
     def lock(self) -> Iterator[None]:
+        # P0's cluster_lock checks the context before and after waiting, re-enters when this
+        # process (or an ancestor, e.g. the eval runner) already holds it, and exports
+        # VERDICT_CLUSTER_LOCK_HELD so `make sync` / `make status` children re-enter too.
         cluster, _, _ = _verdict_common()
-        cluster.assert_kind_context()
-        if os.environ.get(LOCK_HELD_ENV) == "1":
+        with cluster.cluster_lock(LOCK_LABEL):
             yield
-            return
-        with cluster.cluster_lock("python -m faults (inject/clear)"):
-            os.environ[LOCK_HELD_ENV] = "1"
-            try:
-                yield
-            finally:
-                os.environ.pop(LOCK_HELD_ENV, None)
 
     def _make(self, target: str, cwd: Path, extra_env: dict[str, str] | None = None) -> bool:
-        env = {**os.environ, LOCK_HELD_ENV: "1", **(extra_env or {})}
-        proc = subprocess.run(
-            ["make", "-C", str(cwd), target], env=env, capture_output=True, text=True, timeout=900
-        )
+        env = {**os.environ, **(extra_env or {})}
+        try:
+            proc = subprocess.run(
+                ["make", "-C", str(cwd), target],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=MAKE_TIMEOUT_S,
+            )
+        except subprocess.TimeoutExpired:
+            self.last_error = f"make {target} timed out after {MAKE_TIMEOUT_S}s"
+            return False
+        self.last_error = "" if proc.returncode == 0 else (proc.stderr or proc.stdout)[-800:]
         return proc.returncode == 0
 
     def cluster_healthy(self) -> bool:

@@ -11,8 +11,6 @@ REPO_ROOT = Path(os.environ.get("VERDICT_REPO_ROOT", FAULTS_DIR.parent)).resolve
 CAUSES_FILE = FAULTS_DIR / "causes.yaml"
 K8S_AF_FILE = FAULTS_DIR / "k8s_af.yaml"
 TRAIN_DIR = FAULTS_DIR / "suite" / "train"
-# After the Dec 6 reveal, held-out specs are copied here and committed.
-REVEALED_HELDOUT_DIR = FAULTS_DIR / "suite" / "heldout"
 GROUND_TRUTH_DIR = FAULTS_DIR / "ground_truth"
 
 # Private until Dec 6 (gitignored). Specs at the top level, ground truth in a subfolder.

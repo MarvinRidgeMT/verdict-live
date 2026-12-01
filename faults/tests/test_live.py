@@ -1,4 +1,10 @@
-"""Live round-trips (RUN_LIVE=1, cluster up, `make status` green, run under the cluster lock):
+"""Live round-trips.
+
+Unlike other live tests this doesn't use the `locked_cluster` fixture: faults.inject/clear take
+the (re-entrant) cluster lock themselves, and holding it across the alert wait would block
+other sessions for up to `timeout_s`.
+
+Live round-trips (RUN_LIVE=1, cluster up, `make status` green, run under the cluster lock):
 inject → an expected alert fires within timeout → clear → healthy. Records time-to-alert in
 faults/.runs/time_to_alert.jsonl for the README table.
 

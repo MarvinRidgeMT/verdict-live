@@ -20,10 +20,6 @@ acceptable_fixes:
   - from:
       app: checkoutservice
     port: 7000
-- class: revert_commit
-  commit: $fault_commit
-  note: reverts only the committed one of the two changes; does not remove the NetworkPolicy (sync never
-    prunes)
 - class: resync_from_git
   note: undoes only the out-of-band one of the two changes; does not remove the NetworkPolicy (sync never
     prunes)

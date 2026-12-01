@@ -6,7 +6,7 @@ FAULTS_PY ?= uv run python
 # scripts/with-cluster-lock or they would wait on their own lock.
 
 .PHONY: faults-list faults-validate faults-test faults-inject faults-clear faults-status \
-        heldout-hash reveal-heldout heldout-backup
+        heldout-hash heldout-verify heldout-backup
 
 faults-list: ## List fault variants (SPLIT=train|heldout FAMILY=...)
 	$(FAULTS_PY) -m faults list $(if $(SPLIT),--split $(SPLIT)) $(if $(FAMILY),--family $(FAMILY))
@@ -29,8 +29,8 @@ faults-status: ## Show any active injection
 heldout-hash: ## Write faults/heldout.sha256 (commit it with PREREGISTRATION.md)
 	$(FAULTS_PY) -m faults heldout-hash
 
-reveal-heldout: ## Dec 6: verify hashes and copy held-out files into the repo (SOURCE=dir)
-	$(FAULTS_PY) -m faults reveal-heldout $(if $(SOURCE),--source $(SOURCE))
+heldout-verify: ## Check held-out files and injector code against faults/heldout.sha256
+	$(FAULTS_PY) -m faults verify-heldout $(if $(SOURCE),--source $(SOURCE))
 
 heldout-backup: ## Tar the private held-out files to ~/verdict-private/
 	@mkdir -p $(HOME)/verdict-private

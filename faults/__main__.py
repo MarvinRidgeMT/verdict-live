@@ -1,4 +1,4 @@
-"""CLI: python -m faults {list,validate,inject,clear,status,heldout-hash,reveal-heldout}."""
+"""CLI: python -m faults {list,validate,inject,clear,status,heldout-hash,verify-heldout}."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from faults import heldout, records
+from faults import heldout, paths, records
 from faults.catalog import load_catalog
 from faults.engine import clear, inject
 from faults.validate import validate
@@ -26,7 +26,9 @@ def _cmd_list(args: argparse.Namespace) -> int:
 
 
 def _cmd_validate(args: argparse.Namespace) -> int:
-    problems = validate(manifests=Path(args.manifests) if args.manifests else None)
+    # --manifests is the cluster's own platform/manifests, so the resync check applies.
+    manifests = Path(args.manifests) if args.manifests else None
+    problems = validate(manifests=manifests, check_resync=manifests is not None)
     for prob in problems:
         print(f"FAIL {prob}")
     if problems:
@@ -68,13 +70,13 @@ def _cmd_hash(_: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_reveal(args: argparse.Namespace) -> int:
+def _cmd_verify(args: argparse.Namespace) -> int:
     try:
-        copied = heldout.reveal(Path(args.source) if args.source else None)
+        heldout.verify(Path(args.source) if args.source else paths.HELDOUT_DIR)
     except heldout.HeldoutError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 3
-    print(f"revealed {len(copied)} files; all hashes match")
+    print("held-out files match faults/heldout.sha256")
     if heldout.code_changed():
         print(
             "WARNING: injector code changed since pre-registration (CODE hash differs); "
@@ -102,9 +104,9 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(fn=_cmd_clear)
     sub.add_parser("status").set_defaults(fn=_cmd_status)
     sub.add_parser("heldout-hash").set_defaults(fn=_cmd_hash)
-    p = sub.add_parser("reveal-heldout")
-    p.add_argument("--source", help="directory holding the held-out files (default faults/heldout)")
-    p.set_defaults(fn=_cmd_reveal)
+    p = sub.add_parser("verify-heldout", help="check held-out files and code against the hash")
+    p.add_argument("--source", help="held-out directory (default faults/heldout)")
+    p.set_defaults(fn=_cmd_verify)
     args = ap.parse_args(argv)
     return args.fn(args)
 

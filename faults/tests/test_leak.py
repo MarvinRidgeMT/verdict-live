@@ -75,6 +75,14 @@ def test_injection_exposes_nothing(variant_id, platform, runs_dir):
     _assert_clean(rec.branch, "branch name")
     for entry in git_log(platform.repo, rec.branch):
         _assert_clean(entry["message"] + " " + entry["author"], "commit")
+    for commit in rec.commits:  # what each commit adds to the files, not just its message
+        diff = platform.git.run("show", "--format=", "--unified=0", commit["sha"])
+        added = "\n".join(
+            line[1:]
+            for line in diff.splitlines()
+            if line.startswith("+") and not line.startswith("+++")
+        )
+        _assert_clean(added, f"diff of {commit['role']} commit")
     touched = {
         f"{s['target']['kind']}/{s['target']['namespace']}/{s['target']['name']}"
         for s in rec.snapshots

@@ -47,6 +47,11 @@ COMMON_MESSAGES = {
         "tidy {svc} manifest comments",
         "note owner for {svc}",
     ),
+    "history_limit": (
+        "trim {svc} rollout history",
+        "keep fewer old replicasets for {svc}",
+        "set revision history limit on {svc}",
+    ),
     "memory_up": (
         "give {svc} more memory headroom",
         "raise {svc} memory limit after usage review",

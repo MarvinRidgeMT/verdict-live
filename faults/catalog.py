@@ -50,10 +50,8 @@ def _spec_files(directory: Path) -> list[Path]:
 
 def heldout_spec_dirs() -> list[tuple[Path, Path]]:
     """(spec dir, ground-truth dir) pairs that may hold held-out files."""
-    return [
-        (paths.HELDOUT_DIR, paths.HELDOUT_GT_DIR),
-        (paths.REVEALED_HELDOUT_DIR, paths.GROUND_TRUTH_DIR),
-    ]
+    # Private files until Dec 6; P10's `make reveal-heldout` then commits them in place.
+    return [(paths.HELDOUT_DIR, paths.HELDOUT_GT_DIR)]
 
 
 def load_catalog(include_heldout: bool = True) -> Catalog:
