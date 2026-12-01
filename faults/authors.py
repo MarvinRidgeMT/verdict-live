@@ -47,6 +47,11 @@ COMMON_MESSAGES = {
         "tidy {svc} manifest comments",
         "note owner for {svc}",
     ),
+    "memory_up": (
+        "give {svc} more memory headroom",
+        "raise {svc} memory limit after usage review",
+        "bump {svc} memory limit for peak traffic",
+    ),
     "decoy_cpu_request": (
         "bump {svc} cpu request slightly",
         "give {svc} a little more cpu headroom",

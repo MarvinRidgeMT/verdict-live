@@ -16,6 +16,18 @@ from pathlib import Path
 from faults import paths
 
 ALL = "ALL"
+CODE = "CODE"
+# Code that decides what a held-out spec does. Its hash is pre-registered with the specs; a later
+# change isn't fatal (bugs get fixed) but `reveal` lists it so it is declared under Deviations.
+CODE_PATHS = (
+    "engine.py",
+    "ops.py",
+    "manifests.py",
+    "model.py",
+    "authors.py",
+    "causes.yaml",
+    "families",
+)
 OPAQUE_ID = re.compile(r"^hx-[0-9a-f]{6}$")
 
 
@@ -59,6 +71,25 @@ def add_nonces(root: Path) -> int:
     return added
 
 
+def code_hash(faults_dir: Path | None = None) -> str:
+    base = faults_dir or paths.FAULTS_DIR
+    files: list[Path] = []
+    for rel in CODE_PATHS:
+        target = base / rel
+        files += sorted(target.rglob("*.py")) if target.is_dir() else [target]
+    digest = hashlib.sha256()
+    for path in files:
+        digest.update(path.relative_to(base).as_posix().encode() + b"\0")
+        digest.update(path.read_bytes() + b"\0")
+    return digest.hexdigest()
+
+
+def code_changed(hash_file: Path | None = None, faults_dir: Path | None = None) -> bool:
+    """True if the pre-registered code hash differs from the code on disk now."""
+    recorded = read_hash_file(hash_file).get(CODE)
+    return recorded is not None and recorded != code_hash(faults_dir)
+
+
 def write_hash_file(root: Path | None = None, out: Path | None = None) -> str:
     root = root or paths.HELDOUT_DIR
     out = out or paths.HELDOUT_HASH_FILE
@@ -69,6 +100,7 @@ def write_hash_file(root: Path | None = None, out: Path | None = None) -> str:
             raise HeldoutError(f"held-out file name {rel!r} is not opaque (want hx-xxxxxx)")
     lines = [f"{h}  {rel}" for rel, h in hashes.items() if rel != ALL]
     lines.append(f"{hashes[ALL]}  {ALL}")
+    lines.append(f"{code_hash()}  {CODE}")
     out.write_text("\n".join(lines) + "\n")
     return hashes[ALL]
 
@@ -84,7 +116,7 @@ def read_hash_file(path: Path | None = None) -> dict[str, str]:
 
 
 def verify(root: Path, hash_file: Path | None = None) -> None:
-    expected = read_hash_file(hash_file)
+    expected = {k: v for k, v in read_hash_file(hash_file).items() if k != CODE}
     actual = compute(root)
     problems = []
     for rel in sorted(set(expected) | set(actual)):
@@ -129,4 +161,4 @@ def listed_spec_count(hash_file: Path | None = None) -> int:
     path = hash_file or paths.HELDOUT_HASH_FILE
     if not path.exists():
         return 0
-    return sum(1 for rel in read_hash_file(path) if rel != ALL and "/" not in rel)
+    return sum(1 for rel in read_hash_file(path) if rel not in (ALL, CODE) and "/" not in rel)

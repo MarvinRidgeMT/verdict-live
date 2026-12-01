@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+from datetime import datetime
 from pathlib import Path
 
 from faults.authors import Author
@@ -37,6 +38,9 @@ class Git:
 
     def head(self, cwd: Path | None = None) -> str:
         return self.run("rev-parse", "HEAD", cwd=cwd)
+
+    def commit_time(self, sha: str) -> datetime:
+        return datetime.fromisoformat(self.run("show", "-s", "--format=%cI", sha))
 
     def is_clean(self) -> bool:
         return self.run("status", "--porcelain", "--untracked-files=no") == ""

@@ -75,6 +75,11 @@ def _cmd_reveal(args: argparse.Namespace) -> int:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 3
     print(f"revealed {len(copied)} files; all hashes match")
+    if heldout.code_changed():
+        print(
+            "WARNING: injector code changed since pre-registration (CODE hash differs); "
+            "declare the diff under Deviations in verdict_eval/PREREGISTRATION.md"
+        )
     return 0
 
 

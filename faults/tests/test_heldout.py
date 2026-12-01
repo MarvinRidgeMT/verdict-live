@@ -19,7 +19,7 @@ def test_hash_file_has_per_file_lines_and_all(tmp_path):
     _make(src)
     total = heldout.write_hash_file(src, out)
     lines = out.read_text().splitlines()
-    assert lines[-1] == f"{total}  ALL" and len(lines) == 4
+    assert lines[-2] == f"{total}  ALL" and lines[-1].endswith("  CODE") and len(lines) == 5
     assert heldout.listed_spec_count(out) == 2  # ground truth not counted as a spec
 
 
@@ -75,3 +75,19 @@ def test_hash_salts_every_file_once(tmp_path):
     import yaml
 
     assert yaml.safe_load(texts[src / "hx-0a1b2c.yaml"])["id"] == "hx-0a1b2c"  # still YAML
+
+
+def test_code_hash_detects_injector_changes(tmp_path):
+    import shutil
+
+    from faults import paths
+
+    fake = tmp_path / "faults"
+    shutil.copytree(paths.FAULTS_DIR, fake, ignore=shutil.ignore_patterns("heldout", ".runs"))
+    before = heldout.code_hash(fake)
+    (fake / "families" / "oom.py").write_text((fake / "families" / "oom.py").read_text() + "#\n")
+    assert heldout.code_hash(fake) != before
+    (fake / "suite" / "train" / "oom-cart-fast.yaml").write_text("changed: true\n")
+    out = tmp_path / "h.sha256"
+    out.write_text(f"x  hx-000000.yaml\ny  ALL\n{heldout.code_hash(fake)}  CODE\n")
+    assert not heldout.code_changed(out, fake)  # specs aren't code

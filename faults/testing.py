@@ -85,11 +85,13 @@ class FakePlatform:
         self.rng = random.Random(seed)
         self.healthy = True
         self.sync_ok = True
+        # Off by default so family tests see only their own commit; engine/leak tests opt in.
+        self.background_commits = (0, 0)
         self.sleeps: list[float] = []
         self.syncs: list[str] = []
         self.runlogs: list[dict[str, Any]] = []
         self.lock_depth = 0
-        self._now = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
+        self._now = datetime.now(UTC)  # after the base commit, like a real run
 
     @contextlib.contextmanager
     def lock(self) -> Iterator[None]:
@@ -143,8 +145,12 @@ class FakePlatform:
 
 
 def _git(repo: Path, *args: str) -> str:
+    # The base commit is days old, as in a real repo, so background history has room.
+    stamp = (datetime.now(UTC) - timedelta(days=3)).strftime("%Y-%m-%dT%H:%M:%S%z")
     env = {
         **os.environ,
+        "GIT_AUTHOR_DATE": stamp,
+        "GIT_COMMITTER_DATE": stamp,
         "GIT_AUTHOR_NAME": "Setup",
         "GIT_AUTHOR_EMAIL": "setup@shop.example.com",
         "GIT_COMMITTER_NAME": "Setup",

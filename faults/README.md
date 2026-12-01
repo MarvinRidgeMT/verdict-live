@@ -109,6 +109,10 @@ Git for `drift` variants, so the baseline isn't penalised for fixing it a differ
     like a normal merged change.
   - `drift`: an out-of-band `kubectl patch`/`create`/`rollout restart` by the admin context, with
     no commit. Git HEAD and the live state then differ, and the agent has to notice.
+- **Background history**: every run branch first gets 5–15 harmless commits (comment edits,
+  small request/limit increases on other services). They come from the same authors and message
+  pools, with dates spread between the base commit and now. Author, recency and message style
+  then don't single out the fault commit. One sync applies them all.
 - **Decoy commits** (`decoy_commit`): a harmless comment edit or a small CPU-request bump on another
   service, before or after the fault, so "blame the latest commit" isn't a reliable shortcut.
 - **Distractors**: a `benign_noise` variant can run underneath a real fault.
@@ -122,6 +126,9 @@ Git for `drift` variants, so the baseline isn't penalised for fixing it a differ
 - **Opaque ids**: runs are keyed by `verdict_common.ids.new_id("run")`. Nothing that reaches the
   cluster, `incident.json`, `runs/` or the agent contains a variant id. The run → variant mapping
   lives only in `faults/.runs/` (gitignored) and in the eval's private results.
+- **Ordering**: every commit (background, decoys, distractors, commit faults) lands before any
+  drift step. `make sync` force-applies Git (`--force-conflicts`), so a later sync would quietly
+  erase out-of-band changes.
 - **Randomized onset**: 0 to 60 s per variant (`onset_delay_s`), and a random target when
   `target_choice: one`.
 

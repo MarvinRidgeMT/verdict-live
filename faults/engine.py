@@ -32,6 +32,8 @@ HEALTH_TIMEOUT_S = 600
 HEALTH_POLL_S = 15
 DECOY_EXCLUDE = ("loadgenerator", "redis-cart")
 GIT_DATE = "%Y-%m-%dT%H:%M:%S%z"
+BACKGROUND_COMMITS = (5, 15)
+MIN_BACKGROUND_GAP_S = 180
 SYNC_STAMP = "verdict/commit"
 
 
@@ -80,6 +82,8 @@ def inject(
         decoy = _decoy_when(variant, rng)
         slept = 0.0
         try:
+            rec = _background_history(platform, rec, steps, rng)
+            records.save(rec, runs_dir)
             if decoy == "before":
                 rec = _decoy(platform, rec, steps, rng, runs_dir)
             for step in (s for s in steps if s.role == "distractor"):
@@ -273,11 +277,15 @@ def _commit(
     context: dict[str, str],
     role: str,
     rng: random.Random,
+    dates: tuple[Any, Any] | None = None,
 ) -> tuple[str, dict[str, Any]]:
     author = pick_author(rng)
     message = render_message(kind, context, rng)
-    now = platform.now()
-    authored = now - timedelta(minutes=rng.randint(2, 90), seconds=rng.randint(0, 59))
+    if dates is None:
+        now = platform.now()
+        authored = now - timedelta(minutes=rng.randint(2, 90), seconds=rng.randint(0, 59))
+    else:
+        authored, now = dates
     sha = platform.git.commit_all(
         Path(rec.worktree), message, author, authored.strftime(GIT_DATE), now.strftime(GIT_DATE)
     )
@@ -338,20 +346,7 @@ def _decoy(
     if not candidates:
         return rec.evolve(warnings=rec.warnings + ("no decoy candidate",))
     target = rng.choice(candidates)
-    kind = rng.choice(("decoy_comment", "decoy_cpu_request"))
-    if kind == "decoy_cpu_request" and not _nudge_cpu_request(tree, target, rng):
-        kind = "decoy_comment"
-    if kind == "decoy_comment":
-        tree.add_comment(
-            target,
-            rng.choice(
-                (
-                    "owned by the storefront team",
-                    "see runbook in the team wiki",
-                    "ports must match the Service definition",
-                )
-            ),
-        )
+    kind = _harmless_change(tree, target, rng)
     sha, entry = _commit(platform, rec, kind, {"svc": target.name}, "decoy", rng)
     _sync_and_confirm(platform, rec, sha, [target])
     rec = rec.evolve(commits=rec.commits + (entry,))
@@ -359,15 +354,78 @@ def _decoy(
     return rec
 
 
-def _deployment_names(tree: ManifestTree) -> list[str]:
-    from ruamel.yaml import YAML
+COMMENTS = (
+    "owned by the storefront team",
+    "see runbook in the team wiki",
+    "ports must match the Service definition",
+    "keep requests in line with the capacity sheet",
+    "probe timings tuned for cold starts",
+)
 
-    names = []
-    for path in tree.files():
-        for doc in YAML(typ="safe").load_all(path.read_text()):
-            if isinstance(doc, dict) and doc.get("kind") == "Deployment":
-                names.append(doc["metadata"]["name"])
-    return sorted(names)
+
+def _harmless_change(tree: ManifestTree, target: Target, rng: random.Random) -> str:
+    """Make a real but harmless edit to `target` and return its change kind."""
+    kind = rng.choice(("decoy_comment", "decoy_cpu_request", "memory_up"))
+    if kind == "decoy_cpu_request" and _nudge_cpu_request(tree, target, rng):
+        return kind
+    if kind == "memory_up" and _raise_memory_limit(tree, target, rng):
+        return kind
+    tree.add_comment(target, rng.choice(COMMENTS))
+    return "decoy_comment"
+
+
+def _raise_memory_limit(tree: ManifestTree, target: Target, rng: random.Random) -> bool:
+    from faults.families._common import resource_ops
+    from faults.ops import parse_quantity
+
+    doc = tree.get(target)
+    res = doc["spec"]["template"]["spec"]["containers"][0].get("resources") or {}
+    lim = (res.get("limits") or {}).get("memory")
+    if not lim:
+        return False
+    new = int(parse_quantity(lim) / 2**20) + rng.choice((16, 32, 64))
+    tree.apply_ops(target, resource_ops(doc, None, "memory", limit=f"{new}Mi"))
+    return True
+
+
+def _background_history(
+    platform: Any, rec: InjectionRecord, steps: list[Step], rng: random.Random
+) -> InjectionRecord:
+    """5-15 harmless commits by the same authors and message pools as the fault, spread
+    between the base commit and now, so author, recency and message style stop
+    identifying the fault commit. One sync applies them all."""
+    tree = ManifestTree(Path(rec.worktree) / paths.MANIFESTS_REL)
+    ns = steps[0].target.namespace
+    touched = {s.target.name for s in steps}
+    names = [n for n in _deployment_names(tree) if n not in DECOY_EXCLUDE and n not in touched]
+    if not names:
+        return rec
+    now = platform.now()
+    start = max(platform.git.commit_time(rec.base_sha), now - timedelta(days=7))
+    end = now - timedelta(minutes=10)
+    span = (end - start).total_seconds()
+    # Never denser than one commit per few minutes: a burst right after a fresh base commit
+    # would itself look staged. A very recent base simply gets fewer (or no) commits.
+    wanted = getattr(platform, "background_commits", BACKGROUND_COMMITS)
+    count = min(rng.randint(*wanted), int(span // MIN_BACKGROUND_GAP_S))
+    if count <= 0:
+        return rec
+    times = sorted(start + timedelta(seconds=rng.uniform(0, span)) for _ in range(count))
+    entries = []
+    for when in times:
+        target = Target("Deployment", ns, rng.choice(names))
+        kind = _harmless_change(tree, target, rng)
+        authored = when - timedelta(minutes=rng.randint(0, 120))
+        _, entry = _commit(
+            platform, rec, kind, {"svc": target.name}, "background", rng, (authored, when)
+        )
+        entries.append(entry)
+    _sync_and_confirm(platform, rec, entries[-1]["sha"], [])
+    return rec.evolve(commits=rec.commits + tuple(entries))
+
+
+def _deployment_names(tree: ManifestTree) -> list[str]:
+    return tree.names("Deployment")
 
 
 def _nudge_cpu_request(tree: ManifestTree, target: Target, rng: random.Random) -> bool:

@@ -70,6 +70,7 @@ class _Default(dict):
 
 @pytest.mark.parametrize("variant_id", VARIANT_IDS)
 def test_injection_exposes_nothing(variant_id, platform, runs_dir):
+    platform.background_commits = (5, 15)  # scan background history too
     rec = inject(variant_id, platform=platform, catalog=CATALOG, runs_dir=runs_dir)
     _assert_clean(rec.branch, "branch name")
     for entry in git_log(platform.repo, rec.branch):

@@ -59,6 +59,8 @@ class DefaultPlatform:
     repo: Path = field(default_factory=lambda: paths.REPO_ROOT)
     kube: Kube = field(default_factory=KubectlKube)
     rng: random.Random = field(default_factory=random.SystemRandom)
+    # Harmless commits added to each run branch before the fault (see engine._background_history).
+    background_commits: tuple[int, int] = (5, 15)
 
     def __post_init__(self) -> None:
         self.git = Git(self.repo)

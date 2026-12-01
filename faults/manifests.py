@@ -13,6 +13,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+import yaml
 from ruamel.yaml import YAML
 
 from faults.model import Target
@@ -37,23 +38,30 @@ def _plain(node: Any) -> Any:
     return json.loads(json.dumps(node, default=str))
 
 
-def _matches(doc: Any, target: Target) -> bool:
-    if not isinstance(doc, dict):
-        return False
-    meta = doc.get("metadata") or {}
-    ns = meta.get("namespace")
-    return (
-        doc.get("kind") == target.kind
-        and meta.get("name") == target.name
-        and (ns is None or ns == target.namespace)
-    )
-
-
 class ManifestTree:
     """A directory of Kubernetes YAML (one or more documents per file)."""
 
     def __init__(self, root: Path):
         self.root = Path(root)
+        # path -> ((mtime_ns, size), [(kind, namespace, name), ...]); refreshed when a file changes
+        self._index: dict[Path, tuple[tuple[int, int], list[tuple[Any, Any, Any]]]] = {}
+
+    def _keys(self, path: Path) -> list[tuple[Any, Any, Any]]:
+        st = path.stat()
+        stamp = (st.st_mtime_ns, st.st_size)
+        cached = self._index.get(path)
+        if cached is None or cached[0] != stamp:
+            loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+            keys = []
+            for doc in yaml.load_all(path.read_text(), Loader=loader):
+                meta = (doc or {}).get("metadata") or {} if isinstance(doc, dict) else {}
+                kind = doc.get("kind") if isinstance(doc, dict) else None
+                keys.append((kind, meta.get("namespace"), meta.get("name")))
+            self._index[path] = (stamp, keys)
+        return self._index[path][1]
+
+    def names(self, kind: str) -> list[str]:
+        return sorted(n for p in self.files() for k, _, n in self._keys(p) if k == kind and n)
 
     def files(self) -> list[Path]:
         return sorted(
@@ -69,9 +77,8 @@ class ManifestTree:
 
     def find(self, target: Target) -> tuple[Path, int] | None:
         for path in self.files():
-            _, docs, _ = self._load(path)
-            for i, doc in enumerate(docs):
-                if _matches(doc, target):
+            for i, (kind, ns, name) in enumerate(self._keys(path)):
+                if kind == target.kind and name == target.name and ns in (None, target.namespace):
                     return path, i
         return None
 

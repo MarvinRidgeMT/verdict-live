@@ -43,13 +43,13 @@ adversarial-review skill: two read-only reviewers from different model families 
 | L14 | Hashing before calibration | Hash only after the live round-trips (already the plan; the spec orders it after live tests) |
 | L15 | Difficulty labels are guesses | No claims use difficulty until relabelled from baseline dry runs |
 
-## Open decisions (asked in one gate; answers recorded below)
+## Decisions (one gate, 2026-12-01; answered by Anish; gate closed)
 
 | # | Question | Answer |
 |---|---|---|
-| D1 | Benign noise: how to keep it benign given the 100 ms latency SLO | _pending_ |
-| D2 | Commit realism: injected commits are easy to tell from the real history | _pending_ |
-| D3 | NetworkPolicies: create-only (found with one `kubectl get`), or P1 vendors upstream's per-service policies | _pending_ |
-| D4 | Freeze code with the held-out hash | _pending_ |
-| D5 | Acceptable-fix audit before the baseline runs | _pending_ |
-| D6 | Baseline and agent isolation from `faults/` on this host | _pending_ |
+| D1 | Benign noise: how to keep it benign given the 100 ms latency SLO | Tune live; fall back: pick a CPU cut where DependencyErrorRate fires and HighLatencyP95 stays quiet. If none exists, also accept a revert as correct for benign variants |
+| D2 | Commit realism: injected commits are easy to tell from the real history | Background history: each run branch first gets 5-15 harmless commits by the pool authors, spread between the base commit and now, using the shared message pools (built in this branch) |
+| D3 | NetworkPolicies: create-only (found with one `kubectl get`), or P1 vendors upstream's per-service policies | Ask P1 to vendor the upstream per-service NetworkPolicies (deny by default). Netpol variants then edit one policy among many, and Git undo works again |
+| D4 | Freeze code with the held-out hash | Hash code too: `heldout.sha256` gets a CODE line over the injector, families, taxonomy and message pools, and PREREGISTRATION.md records the P1/P2/P3/P5 SHAs. `reveal-heldout` lists code changes as Deviations instead of failing |
+| D5 | Acceptable-fix audit before the baseline runs | Live dry-run every listed fix against its verify contract during calibration, tightening `min_value`. P5 scores a fix correct when verify passes, with the class used only for diagnostics |
+| D6 | Baseline and agent isolation from `faults/` on this host | Run the baseline and the agent from a separate clean checkout (or a container) without `faults/` ground truth, held-out or run records; tools only. P9 audits it |

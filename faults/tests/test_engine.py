@@ -279,3 +279,23 @@ def test_failed_sync_fails_the_injection(platform, runs_dir):
     with pytest.raises(InjectionError, match="sync failed"):
         inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
     assert records.active(runs_dir)[0].state == "dirty"
+
+
+def test_background_history_hides_the_fault_commit(platform, runs_dir):
+    """Author, recency and message pool must not single out the fault commit."""
+    from faults.authors import AUTHORS
+
+    v = variant()
+    platform.background_commits = (5, 15)
+    rec = inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
+    roles = [c["role"] for c in rec.commits]
+    assert all("cartservice" not in c["message"] for c in rec.commits if c["role"] != "fault")
+    assert 5 <= roles.count("background") <= 15 and roles[-1] == "fault"
+    pool = {a.ident for a in AUTHORS}
+    assert {c["author"] for c in rec.commits} <= pool
+    shas = [c["sha"] for c in rec.commits]
+    log = platform.git.run("log", "--format=%H %ct", f"{rec.base_sha}..{rec.branch}").split("\n")
+    times = [int(line.split()[1]) for line in reversed(log)]
+    base_time = int(platform.git.run("show", "-s", "--format=%ct", rec.base_sha))
+    assert [line.split()[0] for line in reversed(log)] == shas
+    assert times == sorted(times) and times[0] >= base_time  # history never runs backwards
