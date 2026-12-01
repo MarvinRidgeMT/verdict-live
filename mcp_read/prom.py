@@ -27,7 +27,8 @@ _BRACKET_RE = re.compile(r"\[([^\]]*)\]")
 _DURATION_PART = re.compile(r"(\d+)(ms|s|m|h|d|w|y)")
 _UNIT_S = {"ms": 0.001, "s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800, "y": 31536000}
 _NAMELESS_SELECTOR = re.compile(r"(?<![\w:])\{([^}]*)\}")
-_EXACT_MATCHER = re.compile(r'^\w+\s*=\s*"[^"]+"$')
+_EXACT_MATCHER = re.compile(r"""^\w+\s*=\s*(?:"[^"]+"|'[^']+'|`[^`]+`)$""")
+_STRING_LITERAL = re.compile(r""""(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`[^`]*`""")
 
 
 class PromQLRejected(ValueError):
@@ -44,8 +45,10 @@ def parse_duration(text: str) -> float:
 
 
 def _check_brackets(promql: str) -> None:
-    """Range selectors and subqueries: at most 6h, and subquery steps of at least 1s."""
-    for match in _BRACKET_RE.finditer(promql):
+    """Range selectors and subqueries: at most 6h, and subquery steps of at least 1s.
+    String literals are blanked first so regex classes like "[a-z0-9]+" aren't read as ranges."""
+    code = _STRING_LITERAL.sub('""', promql)
+    for match in _BRACKET_RE.finditer(code):
         range_part, _, step_part = match.group(1).partition(":")
         seconds = parse_duration(range_part)
         if seconds > MAX_RANGE_MINUTES * 60:

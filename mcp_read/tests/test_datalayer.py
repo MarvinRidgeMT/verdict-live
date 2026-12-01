@@ -378,3 +378,26 @@ def test_refreshing_reader_reloads_when_kubeconfig_changes(tmp_path, monkeypatch
     os.utime(cfg, (cfg.stat().st_mtime + 5, cfg.stat().st_mtime + 5))
     reader.get_object("Node", "n1", None)
     assert built == ["v1", "v2"]
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        'rate(x{pod=~"cartservice-[a-z0-9]+"}[5m])',
+        'x{instance=~"10.0.0.[0-9]+:8080"}',
+        "sum({job='kube-state-metrics'})",
+        "sum({job=`kube-state-metrics`})",
+    ],
+)
+def test_guard_ignores_brackets_inside_strings_and_accepts_all_quote_styles(query):
+    guard_promql(query, 30)
+
+
+def test_guard_still_checks_ranges_after_strings():
+    with pytest.raises(PromQLRejected):
+        guard_promql('rate(x{pod=~"a-[0-9]"}[7h])', 30)
+
+
+def test_check_ignore_handles_non_ascii_paths(backends):
+    (backends.git.repo_root / "platform" / "audit").mkdir(parents=True, exist_ok=True)
+    assert backends.git.ignored(["platform/audit/ünïcode.log"]) == {"platform/audit/ünïcode.log"}

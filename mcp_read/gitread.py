@@ -104,7 +104,16 @@ class GitReader:
         if not paths:
             return set()
         proc = subprocess.run(
-            ["git", "-C", str(self.repo_root), "check-ignore", "--no-index", "--stdin"],
+            [
+                "git",
+                "-C",
+                str(self.repo_root),
+                "-c",
+                "core.quotepath=off",
+                "check-ignore",
+                "--no-index",
+                "--stdin",
+            ],
             capture_output=True,
             text=True,
             timeout=GIT_TIMEOUT_S,
