@@ -128,16 +128,18 @@ def test_configmaps_are_copied_with_refs_rewritten_and_values_qualified(render_f
     assert ref == {"name": "currency-config-shadow", "key": "CURRENCY_SERVICE_ADDR"}
     cm = _by_kind(bundle, "ConfigMap", "frontend-config-shadow")
     assert cm["data"]["PRODUCT_CATALOG_SERVICE_ADDR"] == (
-        "productcatalogservice.boutique.svc.cluster.local:3550")
+        "productcatalogservice.boutique.svc.cluster.local:3550"
+    )
     currency = _by_kind(bundle, "ConfigMap", "currency-config-shadow")
     assert currency["data"]["CURRENCY_SERVICE_ADDR"] == (
-        "currencyservice.boutique.svc.cluster.local:7000")
+        "currencyservice.boutique.svc.cluster.local:7000"
+    )
 
 
 def test_patched_configmap_value_is_what_the_copy_gets(render_for):
     bundle, _, _ = render_for(
-        {CART: ('REDIS_ADDR: "redis-cart:6379"', 'REDIS_ADDR: "redis-cart:6380"')},
-        "configmap_typo")
+        {CART: ('REDIS_ADDR: "redis-cart:6379"', 'REDIS_ADDR: "redis-cart:6380"')}, "configmap_typo"
+    )
     cm = _by_kind(bundle, "ConfigMap", "cartservice-config-shadow")
     assert cm["data"]["REDIS_ADDR"] == "redis-cart-shadow:6380"
 
@@ -167,12 +169,19 @@ def test_services_without_redis_get_no_redis(render_for):
 
 
 def test_requests_never_exceed_the_original_while_limits_keep_the_patch(render_for):
-    bundle, _, _ = render_for({CATALOG: ("memory: 64Mi\n            limits:\n              cpu: 200m\n"
-                                         "              memory: 128Mi",
-                                         "memory: 512Mi\n            limits:\n              cpu: 200m\n"
-                                         "              memory: 768Mi")})
+    bundle, _, _ = render_for(
+        {
+            CATALOG: (
+                "memory: 64Mi\n            limits:\n              cpu: 200m\n"
+                "              memory: 128Mi",
+                "memory: 512Mi\n            limits:\n              cpu: 200m\n"
+                "              memory: 768Mi",
+            )
+        }
+    )
     resources = _container(_by_kind(bundle, "Deployment", "productcatalogservice-shadow"))[
-        "resources"]
+        "resources"
+    ]
     assert resources["requests"]["memory"] == "64Mi"
     assert resources["limits"]["memory"] == "768Mi"
 
@@ -180,7 +189,8 @@ def test_requests_never_exceed_the_original_while_limits_keep_the_patch(render_f
 def test_lowered_requests_are_kept(render_for):
     bundle, _, _ = render_for({CATALOG: ("cpu: 100m", "cpu: 50m")}, "stuck_rollout")
     resources = _container(_by_kind(bundle, "Deployment", "productcatalogservice-shadow"))[
-        "resources"]
+        "resources"
+    ]
     assert resources["requests"]["cpu"] == "50m"
 
 
@@ -204,16 +214,24 @@ def test_inputs_are_not_mutated(git_repo, diff_of):
     after = parse_objects(apply_patch(files, diff_of({CART: ("memory: 128Mi", "memory: 256Mi")})))
     snapshot = copy.deepcopy(after)
     decision = decide(before, after, "oom")
-    render_shadow(after[decision.target], before[decision.target],
-                  {k: after[k] for k in decision.configmaps}, after, FT_ID)
+    render_shadow(
+        after[decision.target],
+        before[decision.target],
+        {k: after[k] for k in decision.configmaps},
+        after,
+        FT_ID,
+    )
     assert after == snapshot
 
 
 def test_added_labels_and_names_carry_no_fault_words(render_for):
     bundle, _, _ = render_for({CART: ("memory: 128Mi", "memory: 256Mi")})
     for obj in bundle.objects:
-        added = [obj["metadata"]["name"], *obj["metadata"]["labels"], *map(
-            str, obj["metadata"]["labels"].values())]
+        added = [
+            obj["metadata"]["name"],
+            *obj["metadata"]["labels"],
+            *map(str, obj["metadata"]["labels"].values()),
+        ]
         for text in added:
             assert not any(w in text.lower() for w in FAULT_WORDS), text
 
@@ -227,14 +245,26 @@ def test_missing_redis_deployment_is_a_render_error(git_repo, diff_of):
     decision = decide(before, after, "oom")
     assert decision.testable, decision.reason
     with pytest.raises(ShadowRenderError, match="redis-cart"):
-        render_shadow(after[decision.target], before[decision.target],
-                      {k: after[k] for k in decision.configmaps}, after, FT_ID)
+        render_shadow(
+            after[decision.target],
+            before[decision.target],
+            {k: after[k] for k in decision.configmaps},
+            after,
+            FT_ID,
+        )
 
 
 @pytest.mark.parametrize(
     ("text", "value"),
-    [("100m", "0.1"), ("1", "1"), ("0.5", "0.5"), ("64Mi", str(64 * 2**20)),
-     ("1Gi", str(2**30)), ("128M", str(128 * 10**6)), ("2k", "2000")],
+    [
+        ("100m", "0.1"),
+        ("1", "1"),
+        ("0.5", "0.5"),
+        ("64Mi", str(64 * 2**20)),
+        ("1Gi", str(2**30)),
+        ("128M", str(128 * 10**6)),
+        ("2k", "2000"),
+    ],
 )
 def test_parse_quantity(text, value):
     from decimal import Decimal

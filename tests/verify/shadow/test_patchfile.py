@@ -35,10 +35,12 @@ def test_valid_git_diff_returns_paths(diff_of):
 
 
 def test_multi_file_diff_lists_every_path_once(diff_of):
-    diff = diff_of({
-        CART: ("memory: 128Mi", "memory: 256Mi"),
-        "platform/manifests/boutique/frontend.yaml": ('value: "8080"', 'value: "8081"'),
-    })
+    diff = diff_of(
+        {
+            CART: ("memory: 128Mi", "memory: 256Mi"),
+            "platform/manifests/boutique/frontend.yaml": ('value: "8080"', 'value: "8081"'),
+        }
+    )
     assert parse_patch(diff).paths == (
         CART,
         "platform/manifests/boutique/frontend.yaml",

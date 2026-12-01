@@ -17,9 +17,16 @@ from verify.shadow.manifests import DEFAULT_NAMESPACE, ObjKey
 
 NOT_TESTABLE = "not testable on a copy"
 
-TESTABLE_CONTRACTS = frozenset({
-    "oom", "crashloop_env", "bad_probe", "stuck_rollout", "latency", "configmap_typo",
-})
+TESTABLE_CONTRACTS = frozenset(
+    {
+        "oom",
+        "crashloop_env",
+        "bad_probe",
+        "stuck_rollout",
+        "latency",
+        "configmap_typo",
+    }
+)
 UNTESTABLE_CONTRACTS: dict[str, str] = {
     "netpol_cascade": "the netpol_cascade family is fixed through a NetworkPolicy",
     "wrong_selector": "the wrong_selector family is fixed through a Service selector",
@@ -28,12 +35,23 @@ UNTESTABLE_CONTRACTS: dict[str, str] = {
     "baseline_health": "baseline_health is not a fault family",
 }
 
-ALLOWED_CONTAINER_FIELDS = frozenset({
-    "resources", "env", "readinessProbe", "livenessProbe", "startupProbe", "image",
-})
+ALLOWED_CONTAINER_FIELDS = frozenset(
+    {
+        "resources",
+        "env",
+        "readinessProbe",
+        "livenessProbe",
+        "startupProbe",
+        "image",
+    }
+)
 ROLLOUT_FIELDS = (
-    "spec.replicas", "spec.strategy", "spec.minReadySeconds", "spec.progressDeadlineSeconds",
-    "spec.revisionHistoryLimit", "spec.paused",
+    "spec.replicas",
+    "spec.strategy",
+    "spec.minReadySeconds",
+    "spec.progressDeadlineSeconds",
+    "spec.revisionHistoryLimit",
+    "spec.paused",
 )
 PROBE_FIELDS = ("readinessProbe", "livenessProbe", "startupProbe")
 VERDICT_ANNOTATION_PREFIX = "verdict/"
@@ -139,13 +157,17 @@ def _check_container(name: str, before: dict[str, Any], after: dict[str, Any]) -
     for path in paths:
         top = path.split(".", 1)[0].split("[", 1)[0]
         if top not in ALLOWED_CONTAINER_FIELDS:
-            raise _Refuse(f"the fix changes containers[{name}].{path}; a copy only runs "
-                          "resource, env, probe and image-tag changes before approval")
+            raise _Refuse(
+                f"the fix changes containers[{name}].{path}; a copy only runs "
+                "resource, env, probe and image-tag changes before approval"
+            )
     if before.get("image") != after.get("image") and image_repository(
         str(before.get("image", ""))
     ) != image_repository(str(after.get("image", ""))):
-        raise _Refuse(f"the fix changes the image repository of container {name}; "
-                      "only a tag or digest change can run on a copy")
+        raise _Refuse(
+            f"the fix changes the image repository of container {name}; "
+            "only a tag or digest change can run on a copy"
+        )
     for probe in PROBE_FIELDS:
         if "exec" in (after.get(probe) or {}):
             raise _Refuse(f"container {name} would run an exec {probe}")
@@ -157,19 +179,25 @@ def _check_deployment(key: ObjKey, before: dict[str, Any], after: dict[str, Any]
     rollout = [p for p in outer if p.startswith(ROLLOUT_FIELDS)]
     other = [p for p in outer if p not in rollout]
     if other:
-        raise _Refuse(f"the fix changes {other[0]} on {key}; a copy only runs resource, env, "
-                      "probe and image-tag changes before approval")
+        raise _Refuse(
+            f"the fix changes {other[0]} on {key}; a copy only runs resource, env, "
+            "probe and image-tag changes before approval"
+        )
     containers_before = {c.get("name"): c for c in _containers(before)}
     containers_after = {c.get("name"): c for c in _containers(after)}
     if containers_before.keys() != containers_after.keys():
         raise _Refuse(f"the fix adds or removes a container on {key}")
     container_changed = any(
-        [_check_container(str(n), containers_before[n], containers_after[n])
-         for n in containers_before]
+        [
+            _check_container(str(n), containers_before[n], containers_after[n])
+            for n in containers_before
+        ]
     )
     if rollout and not container_changed:
-        raise _Refuse(f"the fix only changes rollout settings ({', '.join(rollout)}), which a "
-                      "fresh single-replica copy can't exercise")
+        raise _Refuse(
+            f"the fix only changes rollout settings ({', '.join(rollout)}), which a "
+            "fresh single-replica copy can't exercise"
+        )
     if _reads_secret(after):
         raise _Refuse(f"{key} reads a Secret, and copies never get Secrets")
 
@@ -190,15 +218,19 @@ def _check_kinds(changed: list[ObjKey], before: dict[ObjKey, Any], after: dict[O
         if key.kind not in ("Deployment", "ConfigMap"):
             raise _Refuse(f"the fix changes {key}, a kind copies don't cover")
         if key.kind == "ConfigMap":
-            outside = [p for p in changed_paths(before[key], after[key]) if p.split(".")[0]
-                       not in ("data",)]
+            outside = [
+                p
+                for p in changed_paths(before[key], after[key])
+                if p.split(".")[0] not in ("data",)
+            ]
             if outside:
                 raise _Refuse(f"the fix changes ConfigMap {key.name} outside data ({outside[0]})")
 
 
 def _consumers(cm: ObjKey, objects: dict[ObjKey, Any]) -> list[ObjKey]:
     return sorted(
-        k for k, obj in objects.items()
+        k
+        for k, obj in objects.items()
         if k.kind == "Deployment" and k.namespace == cm.namespace and cm.name in configmap_refs(obj)
     )
 
@@ -211,8 +243,10 @@ def _pick_target(changed: list[ObjKey], after: dict[ObjKey, Any]) -> ObjKey:
     for cm in (k for k in changed if k.kind == "ConfigMap"):
         users = _consumers(cm, after)
         if deployments and deployments[0] not in users:
-            raise _Refuse(f"ConfigMap {cm.namespace}/{cm.name} is not used by "
-                          f"{deployments[0]}, the Deployment the fix changes")
+            raise _Refuse(
+                f"ConfigMap {cm.namespace}/{cm.name} is not used by "
+                f"{deployments[0]}, the Deployment the fix changes"
+            )
         if not users:
             raise _Refuse(f"no Deployment uses ConfigMap {cm.namespace}/{cm.name}")
         if len(users) > 1:

@@ -49,7 +49,7 @@ def _strip_prefix(raw: str, prefix: str) -> str:
         return path
     if not path.startswith(prefix):
         raise PatchRejected(f"path {path!r} has no {prefix!r} prefix")
-    return path[len(prefix):]
+    return path[len(prefix) :]
 
 
 def _check_path(path: str) -> str:

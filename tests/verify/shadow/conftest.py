@@ -23,10 +23,18 @@ def git_repo(tmp_path: Path) -> Path:
     repo = tmp_path / "repo"
     shutil.copytree(FIXTURE_ROOT, repo)
     _git(repo, "init", "-q", "-b", "main")
-    _git(repo, "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid",
-         "add", "-A")
-    _git(repo, "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid",
-         "commit", "-q", "-m", "baseline manifests")
+    _git(repo, "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "add", "-A")
+    _git(
+        repo,
+        "-c",
+        "user.name=fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "-q",
+        "-m",
+        "baseline manifests",
+    )
     return repo
 
 

@@ -34,10 +34,19 @@ STATEFUL_SUBSTITUTES = {"redis-cart": "redis-cart-shadow"}
 _SHORT_ADDRESS = re.compile(r"^([a-z0-9](?:[-a-z0-9]*[a-z0-9])?):(\d{1,5})$")
 _QUANTITY = re.compile(r"^([+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(Ki|Mi|Gi|Ti|Pi|Ei|m|k|M|G|T|P|E)?$")
 _MULTIPLIERS = {
-    None: Decimal(1), "m": Decimal("0.001"), "k": Decimal(10) ** 3, "M": Decimal(10) ** 6,
-    "G": Decimal(10) ** 9, "T": Decimal(10) ** 12, "P": Decimal(10) ** 15,
-    "E": Decimal(10) ** 18, "Ki": Decimal(2) ** 10, "Mi": Decimal(2) ** 20,
-    "Gi": Decimal(2) ** 30, "Ti": Decimal(2) ** 40, "Pi": Decimal(2) ** 50,
+    None: Decimal(1),
+    "m": Decimal("0.001"),
+    "k": Decimal(10) ** 3,
+    "M": Decimal(10) ** 6,
+    "G": Decimal(10) ** 9,
+    "T": Decimal(10) ** 12,
+    "P": Decimal(10) ** 15,
+    "E": Decimal(10) ** 18,
+    "Ki": Decimal(2) ** 10,
+    "Mi": Decimal(2) ** 20,
+    "Gi": Decimal(2) ** 30,
+    "Ti": Decimal(2) ** 40,
+    "Pi": Decimal(2) ** 50,
     "Ei": Decimal(2) ** 60,
 }
 
@@ -82,8 +91,11 @@ class _Renderer:
         return {APP_LABEL: name, COPY_LABEL: self.fixtest_id}
 
     def metadata(self, name: str, labels: dict[str, str] | None = None) -> dict[str, Any]:
-        return {"name": name, "namespace": SHADOW_NAMESPACE,
-                "labels": labels or {COPY_LABEL: self.fixtest_id}}
+        return {
+            "name": name,
+            "namespace": SHADOW_NAMESPACE,
+            "labels": labels or {COPY_LABEL: self.fixtest_id},
+        }
 
     def address(self, value: str) -> str:
         match = _SHORT_ADDRESS.match(value)
@@ -114,8 +126,9 @@ class _Renderer:
         for source in out.get("envFrom") or []:
             if (source.get("configMapRef") or {}).get("name"):
                 source["configMapRef"]["name"] += SHADOW_SUFFIX
-        out["resources"] = _clamp_requests(out.get("resources") or {},
-                                           (before or {}).get("resources") or {})
+        out["resources"] = _clamp_requests(
+            out.get("resources") or {}, (before or {}).get("resources") or {}
+        )
         return out
 
     def configmap(self, cm: dict[str, Any]) -> dict[str, Any]:
@@ -124,8 +137,10 @@ class _Renderer:
             for k, v in (cm.get("data") or {}).items()
         }
         out: dict[str, Any] = {
-            "apiVersion": "v1", "kind": "ConfigMap",
-            "metadata": self.metadata(cm["metadata"]["name"] + SHADOW_SUFFIX), "data": data,
+            "apiVersion": "v1",
+            "kind": "ConfigMap",
+            "metadata": self.metadata(cm["metadata"]["name"] + SHADOW_SUFFIX),
+            "data": data,
         }
         if cm.get("binaryData"):
             out["binaryData"] = copy.deepcopy(cm["binaryData"])
@@ -172,14 +187,21 @@ def _deployment(r: _Renderer, after: dict[str, Any], before: dict[str, Any]) -> 
     name = after["metadata"]["name"] + SHADOW_SUFFIX
     labels = r.labels(name)
     template_meta = after["spec"]["template"].get("metadata") or {}
-    annotations = {k: v for k, v in (template_meta.get("annotations") or {}).items()
-                   if not str(k).startswith(VERDICT_ANNOTATION_PREFIX)}
-    template: dict[str, Any] = {"metadata": {"labels": dict(labels)},
-                                "spec": _pod_spec(r, after, before)}
+    annotations = {
+        k: v
+        for k, v in (template_meta.get("annotations") or {}).items()
+        if not str(k).startswith(VERDICT_ANNOTATION_PREFIX)
+    }
+    template: dict[str, Any] = {
+        "metadata": {"labels": dict(labels)},
+        "spec": _pod_spec(r, after, before),
+    }
     if annotations:
         template["metadata"]["annotations"] = annotations
     return {
-        "apiVersion": "apps/v1", "kind": "Deployment", "metadata": r.metadata(name, labels),
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": r.metadata(name, labels),
         "spec": {"replicas": 1, "selector": {"matchLabels": dict(labels)}, "template": template},
     }
 
@@ -187,13 +209,15 @@ def _deployment(r: _Renderer, after: dict[str, Any], before: dict[str, Any]) -> 
 def _stand_in(r: _Renderer, original: str, stand_in: str) -> list[dict[str, Any]]:
     source = r.all_after.get(ObjKey("Deployment", DEFAULT_NAMESPACE, original))
     if source is None:
-        raise ShadowRenderError(f"can't substitute {original}: no {original} Deployment in "
-                                "platform/manifests to copy the image from")
+        raise ShadowRenderError(
+            f"can't substitute {original}: no {original} Deployment in "
+            "platform/manifests to copy the image from"
+        )
     labels = r.labels(stand_in)
     pod = copy.deepcopy(source["spec"]["template"]["spec"])
     containers = [{k: v for k, v in c.items() if k != "volumeMounts"} for c in pod["containers"]]
     first = containers[0]
-    if (pod.get("volumes") or []):
+    if pod.get("volumes") or []:
         mount_name = pod["volumes"][0]["name"]
         first["volumeMounts"] = [{"name": mount_name, "mountPath": "/data"}]
         volumes = [{"name": mount_name, "emptyDir": {}}]
@@ -204,14 +228,24 @@ def _stand_in(r: _Renderer, original: str, stand_in: str) -> list[dict[str, Any]
     if volumes:
         spec["volumes"] = volumes
     deployment = {
-        "apiVersion": "apps/v1", "kind": "Deployment", "metadata": r.metadata(stand_in, labels),
-        "spec": {"replicas": 1, "selector": {"matchLabels": dict(labels)},
-                 "template": {"metadata": {"labels": dict(labels)}, "spec": spec}},
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": r.metadata(stand_in, labels),
+        "spec": {
+            "replicas": 1,
+            "selector": {"matchLabels": dict(labels)},
+            "template": {"metadata": {"labels": dict(labels)}, "spec": spec},
+        },
     }
     service = {
-        "apiVersion": "v1", "kind": "Service", "metadata": r.metadata(stand_in, labels),
-        "spec": {"type": "ClusterIP", "selector": dict(labels),
-                 "ports": [{"name": "tcp", "port": port, "targetPort": port}]},
+        "apiVersion": "v1",
+        "kind": "Service",
+        "metadata": r.metadata(stand_in, labels),
+        "spec": {
+            "type": "ClusterIP",
+            "selector": dict(labels),
+            "ports": [{"name": "tcp", "port": port, "targetPort": port}],
+        },
     }
     return [deployment, service]
 

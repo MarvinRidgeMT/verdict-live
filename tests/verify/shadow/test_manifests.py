@@ -35,8 +35,18 @@ def test_read_tree_skips_symlinks(git_repo):
     link.symlink_to("/etc/hosts")
     subprocess.run(["git", "-C", str(git_repo), "add", "-A"], check=True)
     subprocess.run(
-        ["git", "-C", str(git_repo), "-c", "user.name=f", "-c", "user.email=f@x.invalid",
-         "commit", "-qm", "link"],
+        [
+            "git",
+            "-C",
+            str(git_repo),
+            "-c",
+            "user.name=f",
+            "-c",
+            "user.email=f@x.invalid",
+            "commit",
+            "-qm",
+            "link",
+        ],
         check=True,
     )
     assert "platform/manifests/boutique/link.yaml" not in read_tree(git_repo)

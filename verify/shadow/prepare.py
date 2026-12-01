@@ -1,0 +1,77 @@
+"""Offline half of a fix test: patch text in, either a clear refusal or the copy's objects.
+
+    from verify.shadow.prepare import prepare_fixtest
+
+    prepared = prepare_fixtest(patch_text, "oom", repo=Path("."))
+    if not prepared.testable:
+        show(prepared.reason_if_not)   # "not testable on a copy: ..."
+
+Bad agent input never raises; it becomes `testable=False` with a reason.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+from verdict_common.ids import new_id
+from verify.shadow.manifests import ObjKey, apply_patch, parse_objects, read_tree
+from verify.shadow.patchfile import PatchRejected
+from verify.shadow.render import ShadowBundle, ShadowRenderError, render_shadow
+from verify.shadow.scope import NOT_TESTABLE, decide
+
+ID_PREFIX = "copy"
+
+
+@dataclass(frozen=True)
+class Prepared:
+    testable: bool
+    reason_if_not: str | None
+    fixtest_id: str
+    target: ObjKey | None = None
+    bundle: ShadowBundle | None = None
+
+
+def _refused(fixtest_id: str, detail: str) -> Prepared:
+    return Prepared(
+        testable=False, reason_if_not=f"{NOT_TESTABLE}: {detail}", fixtest_id=fixtest_id
+    )
+
+
+def prepare_fixtest(
+    patch: str,
+    contract: str,
+    repo: Path,
+    rev: str = "HEAD",
+    fixtest_id: str | None = None,
+) -> Prepared:
+    """Validate `patch` against `platform/manifests/` at `rev` in `repo` and render the copy."""
+    fixtest_id = fixtest_id or new_id(ID_PREFIX)
+    try:
+        files = read_tree(repo, rev)
+        before = parse_objects(files)
+        after = parse_objects(apply_patch(files, patch))
+    except PatchRejected as exc:
+        return _refused(fixtest_id, exc.reason)
+
+    decision = decide(before, after, contract)
+    if not decision.testable or decision.target is None:
+        return Prepared(testable=False, reason_if_not=decision.reason, fixtest_id=fixtest_id)
+
+    try:
+        bundle = render_shadow(
+            target_after=after[decision.target],
+            target_before=before[decision.target],
+            configmaps_after={k: after[k] for k in decision.configmaps},
+            all_after=after,
+            fixtest_id=fixtest_id,
+        )
+    except ShadowRenderError as exc:
+        return _refused(fixtest_id, str(exc))
+    return Prepared(
+        testable=True,
+        reason_if_not=None,
+        fixtest_id=fixtest_id,
+        target=decision.target,
+        bundle=bundle,
+    )
