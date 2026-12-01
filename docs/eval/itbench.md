@@ -58,6 +58,9 @@ No snapshot has an application topology file or a Git repository.
 - **The telemetry stops before the alerts do.** In 39 of 40 scenarios, metrics, logs, traces, events and objects end 5–47 minutes before the last alert file (Scenario-38: 47 minutes). Scenario-11 is the exception: its telemetry runs 8 minutes past its single alert file. The offline clock ("now" for the tools) is therefore the newest telemetry row, not the last alert file; otherwise the tools' default "last 15 minutes" windows come back empty. Alerts that fired after that are still in the incident, because ITBench gives its agent every alert file too. Some scenarios' traces end before the alert window even starts (Scenario-1 traces end 47 minutes before "now").
 - **The traces look capped.** Span counts are round numbers (10,000, 20,000, …, 180,000), so the dataset probably sampled the traces.
 - **The flat scenarios are thinner.** They have only 2–5 log lines, and their spans carry no pod name.
+- **The flat scenarios also lost metric labels.** Their metric files keep only `pod_name`/`namespace` (or `service_name`, …), so several series share one label set: same timestamp, different values. 41–47 of about 98 metric names per flat scenario are affected. The offline Prometheus refuses them with an explanation rather than return made-up numbers; this is a real handicap on those 5 tasks.
+- **The events files are watch streams.** One Event appears as ADDED, then MODIFIED (count bumped), then DELETED. The tools show each Event once, as its newest version, never a sum of its records. Deletions come in bursts. Clean-up before the incident window is honored (Scenario-7: 17:27–17:28, window opens 17:30). Teardown at the end of capture is ignored (Scenario-3: every Event deleted 21:38:07–21:38:33, seconds before capture ends at 21:38:47); otherwise the incident's own events would vanish.
+- Scenario-12 also contains `assertion.json` and `status.json` (harness status). They are not indexed and not visible through the tools.
 - Scenario-11's alert window is 2 minutes, from its single alert file.
 - Scenarios 20, 24, 102 and 105 have alert windows of about 2.7 hours.
 
@@ -90,13 +93,15 @@ Two scorer bugs were found by this check and fixed before any run:
 | Tool | Offline behaviour |
 |---|---|
 | `list_pods`, `get_resource` | objects present in the last pull round before "now"; a deleted object returns "not found (deleted; last seen …)". Secrets are refused. |
-| `get_events` | from the events file, in the shape the live tool reads |
+| `get_events` | from the events file: each Event once (newest version), in the shape the live tool reads |
 | `get_logs` | OpenTelemetry log records for the pod (`<time> <severity> <body>`, all containers mixed); `previous=True` explains that crashed-instance logs aren't captured |
-| `prom_query`, `prom_instant` | a stated PromQL subset over the raw samples: selectors (`=`, `!=`, `=~`, `!~`, regexes anchored), `rate`/`increase` (slope over the window, counter resets handled, no edge extrapolation), and `sum/avg/min/max/count` with `by`/`without`. Anything else is refused with that list, never answered approximately. |
+| `prom_query`, `prom_instant` | a stated PromQL subset over the raw samples: selectors (`=`, `!=`, `=~`, `!~`, regexes anchored), `rate`/`increase` (slope over the window, counter resets handled, no edge extrapolation), and `sum/avg/min/max/count` with `by`/`without`. Anything else is refused with that list, never answered approximately. So are metrics whose series got mixed (flat scenarios). |
 | `jaeger_search`, `jaeger_trace` | traces rebuilt from spans in Jaeger's JSON shape |
-| `git_log`, `git_show`, `git_diff_live` | "no GitOps history in ITBench snapshots" |
+| `git_log`, `git_show`, `git_diff_live` | "no GitOps history in this offline snapshot" |
 
-The incident (`incident --scenario …`) is built by P4's unchanged `incident.builder.build_incident` over the same backends. It never fakes the fields that can't exist offline, so the two schema gaps are always reported: `cluster.context` is `itbench-offline` (the contract pins `kind-verdict`), and `cluster.manifests_head` is null.
+Nothing an agent can see names the benchmark (a recall cue for a public dataset): the context, error messages and incident say "offline snapshot". The readers whose answers depend on "now" (`list_pods`, `get_events`, `jaeger_search`, Jaeger callers) refuse to run outside `frozen_clock(snap.end)`, so a caller that forgets the clock fails loudly instead of getting empty windows.
+
+The incident (`incident --scenario …`) is built by P4's unchanged `incident.builder.build_incident` over the same backends. It never fakes the fields that can't exist offline, so the two schema gaps are always reported: `cluster.context` is `offline-snapshot` (the contract pins `kind-verdict`), and `cluster.manifests_head` is null.
 
 ## Metric
 
@@ -126,4 +131,4 @@ Published ITBench-AA scores come from a different harness, so they are context o
 
 1. **Sid:** Verdict has to name entities (`<label>@namespace/Kind/name` or `namespace/Kind/name`) and take an incident plus a verdict-read server address. Requested in `docs/platform/requests.md`.
 2. **Baseline (PR #6):** an ITBench mode with the same offline tools (its `kubectl` tool needs an offline emulation over `SnapshotKube`) and the same model and budget.
-3. **Run and score:** 3 repeats on all 40 tasks (or a stated seeded subset of 10–20) with `MAX_USD` set, scored with `python -m verdict_eval.itbench score --outputs <dir>`. Report in `results/itbench.md` with intervals, cost per task, set sizes, coverage, every per-task result, the tier used and the caveats above.
+3. **Run and score:** 3 repeats on all 40 tasks (or a stated seeded subset of 10–20) with `MAX_USD` set, scored with `python -m verdict_eval.itbench score --outputs <dir> [--scenarios …] --repeats 3`. Every expected task × repeat is scored; a missing or unreadable output counts 0 and is listed. Write the `inc-… → Scenario-N` map to the run directory only; `incident` currently just prints it to stderr. Report in `results/itbench.md` with intervals, cost per task, set sizes, coverage, every per-task result, the tier used and the caveats above.
