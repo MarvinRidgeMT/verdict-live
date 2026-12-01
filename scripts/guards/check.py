@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""Run the repo guards (guardlib.py). Exit 0 clean, 1 findings, 2 usage/git error.
+
+  check.py files PATH...   pre-commit: the staged files (pre-commit has stashed unstaged edits).
+                           Reveal = marker file present AND VERDICT_REVEAL_HELDOUT=1.
+  check.py tree            every tracked file in the working tree (what `make ci` checks first).
+  check.py history [REV]   every file version added or changed by any commit reachable from REV
+                           (default HEAD). CI runs this: the repo goes public, so history counts.
+                           Reveal = that commit's tree has the marker file.
+
+VERDICT_GUARD_TODAY=YYYY-MM-DD overrides today's date (tests only; CI never sets it).
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from collections.abc import Iterator
+from datetime import UTC, date, datetime
+from pathlib import Path
+
+import guardlib
+from guardlib import FileEntry, Finding, Manifest
+
+_ZERO = "0" * 40
+
+
+def _git(*args: str, check: bool = True) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.run(["git", *args], capture_output=True, check=check)
+
+
+def _today() -> date:
+    override = os.environ.get("VERDICT_GUARD_TODAY")
+    return date.fromisoformat(override) if override else datetime.now(UTC).date()
+
+
+def _manifest_from_disk() -> Manifest:
+    path = Path(guardlib.MANIFEST_PATH)
+    return Manifest.parse(path.read_text(encoding="utf-8")) if path.is_file() else Manifest.empty()
+
+
+def _read_disk(paths: list[str]) -> list[FileEntry]:
+    entries = []
+    for rel in paths:
+        path = Path(rel)
+        if path.is_file() and not path.is_symlink():
+            entries.append(FileEntry(rel, path.read_bytes()))
+    return entries
+
+
+def _report(findings: list[Finding], suffixes: dict[Finding, str] | None = None) -> int:
+    for f in findings:
+        where = f.path + (suffixes or {}).get(f, "")
+        print(f"GUARD {f.guard} {where}: {f.message}")
+    if findings:
+        print(f"\n{len(findings)} guard finding(s). See docs/platform/ci.md#guards.")
+        return 1
+    return 0
+
+
+def run_files(paths: list[str]) -> int:
+    reveal = os.environ.get(guardlib.REVEAL_ENV) == "1" and Path(guardlib.REVEAL_MARKER).is_file()
+    entries = _read_disk(paths)
+    return _report(guardlib.check(entries, _manifest_from_disk(), reveal=reveal, today=_today()))
+
+
+def run_tree() -> int:
+    tracked = _git("ls-files", "-z").stdout.decode().split("\0")
+    tracked = [p for p in tracked if p]
+    reveal = guardlib.REVEAL_MARKER in tracked
+    entries = _read_disk(tracked)
+    return _report(guardlib.check(entries, _manifest_from_disk(), reveal=reveal, today=_today()))
+
+
+class _BlobReader:
+    """`git cat-file --batch` wrapper: one long-lived process for all blob reads."""
+
+    def __init__(self) -> None:
+        self._proc = subprocess.Popen(
+            ["git", "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE
+        )
+
+    def read(self, sha: str) -> bytes:
+        assert self._proc.stdin and self._proc.stdout
+        self._proc.stdin.write(f"{sha}\n".encode())
+        self._proc.stdin.flush()
+        header = self._proc.stdout.readline().split()
+        if len(header) != 3:
+            raise RuntimeError(f"git cat-file: unexpected header {header!r} for {sha}")
+        data = self._proc.stdout.read(int(header[2]))
+        self._proc.stdout.read(1)
+        return data
+
+    def close(self) -> None:
+        if self._proc.stdin:
+            self._proc.stdin.close()
+        self._proc.wait()
+
+
+def _changed_blobs(rev: str) -> Iterator[tuple[str, str, str]]:
+    """(commit, path, blob) for every file added/modified in any commit reachable from rev."""
+    log = _git(
+        "log", "--raw", "--no-abbrev", "--no-renames", "--root", "-m", "--format=commit %H", rev
+    ).stdout.decode("utf-8", errors="surrogateescape")
+    commit = ""
+    for line in log.splitlines():
+        if line.startswith("commit "):
+            commit = line.split()[1]
+        elif line.startswith(":"):
+            meta, _, path = line.partition("\t")
+            _, dst_mode, _, dst_blob, status = meta.split()[:5]
+            if status.startswith("D") or dst_blob == _ZERO or dst_mode == "160000":
+                continue
+            yield commit, path, dst_blob
+
+
+def run_history(rev: str) -> int:
+    shown = _git("show", f"{rev}:{guardlib.MANIFEST_PATH}", check=False)
+    manifest = Manifest.parse(shown.stdout.decode()) if shown.returncode == 0 else Manifest.empty()
+    today = _today()
+    reveal_cache: dict[str, bool] = {}
+    seen: set[tuple[str, str, bool]] = set()
+    findings: dict[Finding, str] = {}
+    reader = _BlobReader()
+    try:
+        for commit, path, blob in _changed_blobs(rev):
+            if commit not in reveal_cache:
+                probe = _git("cat-file", "-e", f"{commit}:{guardlib.REVEAL_MARKER}", check=False)
+                reveal_cache[commit] = probe.returncode == 0
+            reveal = reveal_cache[commit]
+            if (path, blob, reveal) in seen:
+                continue
+            seen.add((path, blob, reveal))
+            entry = FileEntry(path, reader.read(blob))
+            for finding in guardlib.check([entry], manifest, reveal=reveal, today=today):
+                findings.setdefault(finding, f"@{commit[:12]}")
+    finally:
+        reader.close()
+    return _report(list(findings), findings)
+
+
+def main(argv: list[str]) -> int:
+    if not argv or argv[0] not in {"files", "tree", "history"}:
+        print(__doc__, file=sys.stderr)
+        return 2
+    mode, rest = argv[0], argv[1:]
+    try:
+        if mode == "files":
+            return run_files(rest)
+        if mode == "tree":
+            return run_tree()
+        return run_history(rest[0] if rest else "HEAD")
+    except (subprocess.CalledProcessError, RuntimeError, ValueError) as exc:
+        detail = getattr(exc, "stderr", b"") or b""
+        print(f"guards: {exc} {detail.decode(errors='replace')}".strip(), file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
