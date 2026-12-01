@@ -17,10 +17,11 @@ Changing an allowlist here needs Anish's review (CODEOWNERS on scripts/guards/).
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import PurePosixPath
 
 MAX_FILE_BYTES = 5 * 1024 * 1024
@@ -28,6 +29,7 @@ REVEAL_NOT_BEFORE = date(2026, 12, 6)
 MANIFEST_PATH = "faults/heldout.sha256"
 REVEAL_MARKER = "faults/heldout/REVEALED"
 REVEAL_ENV = "VERDICT_REVEAL_HELDOUT"
+TODAY_ENV = "VERDICT_GUARD_TODAY"  # tests only; CI never sets it
 
 _EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
 _SHA_LINE = re.compile(r"^([0-9a-fA-F]{64})\s+\*?(.+)$")
@@ -110,6 +112,11 @@ class Manifest:
     @classmethod
     def empty(cls) -> Manifest:
         return cls({})
+
+
+def today() -> date:
+    override = os.environ.get(TODAY_ENV)
+    return date.fromisoformat(override) if override else datetime.now(UTC).date()
 
 
 def sha256(data: bytes) -> str:

@@ -17,7 +17,6 @@ import os
 import subprocess
 import sys
 from collections.abc import Iterator
-from datetime import UTC, date, datetime
 from pathlib import Path
 
 import guardlib
@@ -28,11 +27,6 @@ _ZERO = "0" * 40
 
 def _git(*args: str, check: bool = True) -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(["git", *args], capture_output=True, check=check)
-
-
-def _today() -> date:
-    override = os.environ.get("VERDICT_GUARD_TODAY")
-    return date.fromisoformat(override) if override else datetime.now(UTC).date()
 
 
 def _manifest_from_disk() -> Manifest:
@@ -59,10 +53,15 @@ def _report(findings: list[Finding], suffixes: dict[Finding, str] | None = None)
     return 0
 
 
+def _check_disk(entries: list[FileEntry], reveal: bool) -> int:
+    manifest = _manifest_from_disk()
+    return _report(guardlib.check(entries, manifest, reveal=reveal, today=guardlib.today()))
+
+
 def run_files(paths: list[str]) -> int:
     reveal = os.environ.get(guardlib.REVEAL_ENV) == "1" and Path(guardlib.REVEAL_MARKER).is_file()
     entries = _read_disk(paths)
-    return _report(guardlib.check(entries, _manifest_from_disk(), reveal=reveal, today=_today()))
+    return _check_disk(entries, reveal)
 
 
 def run_tree() -> int:
@@ -70,7 +69,7 @@ def run_tree() -> int:
     tracked = [p for p in tracked if p]
     reveal = guardlib.REVEAL_MARKER in tracked
     entries = _read_disk(tracked)
-    return _report(guardlib.check(entries, _manifest_from_disk(), reveal=reveal, today=_today()))
+    return _check_disk(entries, reveal)
 
 
 class _BlobReader:
@@ -118,7 +117,7 @@ def _changed_blobs(rev: str) -> Iterator[tuple[str, str, str]]:
 def run_history(rev: str) -> int:
     shown = _git("show", f"{rev}:{guardlib.MANIFEST_PATH}", check=False)
     manifest = Manifest.parse(shown.stdout.decode()) if shown.returncode == 0 else Manifest.empty()
-    today = _today()
+    today = guardlib.today()
     reveal_cache: dict[str, bool] = {}
     seen: set[tuple[str, str, bool]] = set()
     findings: dict[Finding, str] = {}
