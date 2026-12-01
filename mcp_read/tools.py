@@ -305,6 +305,8 @@ _STRICT_KEYS = {
     "valueFrom",
     "configMapKeyRef",
 }
+# Strict keys the API server fills in when Git omits them: only a non-default value is drift.
+_API_DEFAULTS = {"replicas": 1}
 _ALL_LIVE_CHILDREN = {"limits", "requests", "data", "binaryData", "matchLabels", "nodeSelector"}
 _IGNORED_ANNOTATION_PREFIXES = ("verdict/", "deployment.kubernetes.io/", "kubectl.kubernetes.io/")
 _ABSENT = "<absent in live object>"
@@ -316,7 +318,13 @@ def _project(git: Any, live: Any, strict: bool = False) -> Any:
         if not isinstance(live, dict):
             return _ABSENT if live is None else live
         keys = list(git)
-        keys += [kk for kk in live if kk not in git and (strict or kk in _STRICT_KEYS)]
+        keys += [
+            kk
+            for kk in live
+            if kk not in git
+            and (strict or kk in _STRICT_KEYS)
+            and not (kk in _API_DEFAULTS and live[kk] == _API_DEFAULTS[kk])
+        ]
         return {
             kk: (
                 _project(git[kk], live.get(kk), kk in _ALL_LIVE_CHILDREN) if kk in git else live[kk]

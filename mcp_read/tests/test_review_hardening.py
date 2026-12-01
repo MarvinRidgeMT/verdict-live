@@ -297,3 +297,16 @@ def test_tool_result_withheld_when_run_log_cannot_be_written(monkeypatch, isolat
     out = calllog.logged_call("list_pods", {}, "h", lambda: "SECRET RESULT", EXPECTED_ERRORS)
     assert out.startswith("error: ") and "run log" in out
     assert "SECRET RESULT" not in out and "evidence_id" not in out
+
+
+# -- git_diff_live: API-server defaults of strict keys are not drift (seen live) -----------------
+
+
+def test_default_replicas_is_not_drift_but_a_scale_down_is():
+    from mcp_read.tools import _project
+
+    git = {"spec": {"selector": {"matchLabels": {"app": "cart"}}}}
+    live = {"spec": {"replicas": 1, "selector": {"matchLabels": {"app": "cart"}}}}
+    assert _project(git, live) == git
+    scaled = {"spec": {"replicas": 0, "selector": {"matchLabels": {"app": "cart"}}}}
+    assert _project(git, scaled)["spec"]["replicas"] == 0
