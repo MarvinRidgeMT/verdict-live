@@ -209,13 +209,16 @@ class Snapshot:
         meta = dict(db.execute("SELECT key, value FROM meta").fetchall())
         # The application namespace: where most application logs come from (pods alone would
         # pick kube-system, which runs more pods than the demo app in these snapshots).
-        ns = db.execute(
-            "SELECT namespace, count(*) AS n FROM logs WHERE namespace != '' "
-            "GROUP BY namespace ORDER BY n DESC LIMIT 1"
-        ).fetchone() or db.execute(
-            "SELECT namespace, count(*) AS n FROM objects WHERE kind = 'Pod' "
-            "GROUP BY namespace ORDER BY n DESC LIMIT 1"
-        ).fetchone()
+        ns = (
+            db.execute(
+                "SELECT namespace, count(*) AS n FROM logs WHERE namespace != '' "
+                "GROUP BY namespace ORDER BY n DESC LIMIT 1"
+            ).fetchone()
+            or db.execute(
+                "SELECT namespace, count(*) AS n FROM objects WHERE kind = 'Pod' "
+                "GROUP BY namespace ORDER BY n DESC LIMIT 1"
+            ).fetchone()
+        )
         return cls(
             db_path=db_path,
             start=datetime.fromisoformat(meta["start"]),

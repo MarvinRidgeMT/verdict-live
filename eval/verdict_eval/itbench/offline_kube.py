@@ -1,0 +1,136 @@
+"""Offline stand-in for ``mcp_read.kube.KubeReader``, backed by an indexed ITBench snapshot.
+
+The snapshots' k8sobjectsreceiver pulled every object in rounds (every 5 minutes in the ones
+checked). An object is *current* if it appears in the last round at or before the snapshot's
+end; one that dropped out earlier was deleted (e.g. a pod replaced in a rollout), so reads of it
+fail the way the API server would, with a "last seen" hint.
+
+Differences from the live reader, by necessity:
+- pod logs come from OpenTelemetry log records, not the container runtime: each line is
+  ``<time> <severity> <body>``, all containers of the pod are mixed, and there are no logs from
+  a previous (crashed) instance.
+- Secrets are refused outright (verdict-read refuses them too).
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from typing import Any
+
+from mcp_read.timeutil import iso
+from verdict_eval.itbench.snapshot import Snapshot
+
+ROUND_SLACK_S = 90.0  # rows within this of a round's newest row belong to that round
+
+
+def _iso(ts: float) -> str:
+    return iso(datetime.fromtimestamp(ts, UTC))
+
+
+class SnapshotKube:
+    def __init__(self, snap: Snapshot) -> None:
+        self.snap = snap
+        self._until = snap.end.timestamp() + ROUND_SLACK_S
+
+    def _rows(self, kind: str, namespace: str | None, name: str | None = None) -> list[Any]:
+        if kind == "Secret":
+            raise PermissionError("Secrets are not available through verdict-read.")
+        sql = "SELECT name, ts, body FROM objects WHERE kind = ? AND ts <= ?"
+        params: list[Any] = [kind, self._until]
+        if namespace is not None:
+            sql += " AND namespace = ?"
+            params.append(namespace)
+        if name is not None:
+            sql += " AND name = ?"
+            params.append(name)
+        return self.snap.query(sql + " ORDER BY ts", tuple(params))
+
+    def _latest_round(self, kind: str, namespace: str | None) -> float | None:
+        sql = "SELECT max(ts) AS t FROM objects WHERE kind = ? AND ts <= ?"
+        params: tuple[Any, ...] = (kind, self._until)
+        if namespace is not None:
+            sql += " AND namespace = ?"
+            params = (*params, namespace)
+        return self.snap.query(sql, params)[0]["t"]
+
+    def list_objects(self, kind: str, namespace: str | None) -> list[dict[str, Any]]:
+        if kind == "Event":
+            return self._events(namespace)
+        latest: dict[str, Any] = {}
+        for row in self._rows(kind, namespace):
+            latest[row["name"]] = row
+        newest = max((r["ts"] for r in latest.values()), default=None)
+        if newest is None:
+            return []
+        return [
+            json.loads(r["body"])
+            for _, r in sorted(latest.items())
+            if r["ts"] >= newest - ROUND_SLACK_S
+        ]
+
+    def get_object(self, kind: str, name: str, namespace: str | None) -> dict[str, Any]:
+        rows = self._rows(kind, namespace, name)
+        where = f" in namespace {namespace}" if namespace else ""
+        if not rows:
+            raise LookupError(f"{kind} {name!r} not found{where}")
+        last = rows[-1]
+        newest = self._latest_round(kind, namespace)
+        if newest is not None and last["ts"] < newest - ROUND_SLACK_S:
+            raise LookupError(
+                f"{kind} {name!r} not found{where} (deleted; last seen {_iso(last['ts'])})"
+            )
+        return json.loads(last["body"])
+
+    def _events(self, namespace: str | None) -> list[dict[str, Any]]:
+        sql = "SELECT * FROM events WHERE ts <= ?"
+        params: tuple[Any, ...] = (self.snap.end.timestamp(),)
+        if namespace is not None:
+            sql += " AND namespace = ?"
+            params = (*params, namespace)
+        return [
+            {
+                "type": r["type"],
+                "reason": r["reason"],
+                "message": r["message"],
+                "count": r["count"] or 1,
+                "involvedObject": {
+                    "kind": r["object_kind"],
+                    "name": r["object_name"],
+                    "namespace": r["namespace"],
+                },
+                "firstTimestamp": r["first_ts"] or None,
+                "lastTimestamp": r["last_ts"] or _iso(r["ts"]),
+                "source": {"component": r["source"]},
+            }
+            for r in self.snap.query(sql + " ORDER BY ts", params)
+        ]
+
+    def pod_logs(
+        self,
+        namespace: str,
+        pod: str,
+        container: str | None,
+        since_s: int | None,
+        tail: int | None,
+        previous: bool,
+        limit_bytes: int,
+    ) -> str:
+        if previous:
+            raise RuntimeError(
+                "previous-instance logs are not in ITBench snapshots; read the current logs"
+            )
+        end = self.snap.end.timestamp()
+        start = end - since_s if since_s else float("-inf")
+        rows = self.snap.query(
+            "SELECT ts, severity, body FROM logs WHERE namespace = ? AND pod = ? "
+            "AND ts > ? AND ts <= ? ORDER BY ts",
+            (namespace, pod, start, end),
+        )
+        if tail is not None:
+            rows = rows[-int(tail) :] if tail > 0 else []
+        text = "\n".join(f"{_iso(r['ts'])} {r['severity'] or '-'} {r['body']}" for r in rows)
+        data = text.encode()
+        if len(data) > limit_bytes:
+            text = data[-limit_bytes:].decode("utf-8", errors="ignore")
+        return text
