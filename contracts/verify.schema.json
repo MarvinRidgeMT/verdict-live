@@ -33,6 +33,40 @@
           "detail": { "type": "string" }
         }
       }
+    },
+    "targets": {
+      "description": "Optional (P3): targets verify was asked to check, Kind/namespace/name or a deployment name.",
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "window_s": { "description": "Optional (P3): continuous window every check had to hold for.", "type": "number", "minimum": 0 },
+    "timeout_s": { "description": "Optional (P3).", "type": "number", "minimum": 0 },
+    "reason": { "description": "Optional (P3): why verify failed (timeout, setup error); null on pass.", "type": ["string", "null"] },
+    "history": {
+      "description": "Optional (P3): every poll's observations, so a failure is explainable.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ts", "checks"],
+        "properties": {
+          "ts": { "type": "string", "format": "date-time" },
+          "checks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "pass", "observed", "detail"],
+              "properties": {
+                "name": { "type": "string" },
+                "pass": { "type": "boolean" },
+                "observed": { "type": ["number", "string", "boolean", "null"] },
+                "detail": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

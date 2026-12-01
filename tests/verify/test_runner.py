@@ -1,0 +1,172 @@
+"""Runner window semantics on a fake clock, output schema, run-log line."""
+
+from __future__ import annotations
+
+import json
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+
+from verify import runner
+from verify.checks import REGISTRY, CheckResult
+from verify.contracts import CheckSpec, Contract
+from verify.fakes import (
+    INCIDENT,
+    T0,
+    FakeAlerts,
+    FakeDrift,
+    FakeFrontend,
+    healthy_kube,
+    healthy_prom,
+)
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = T0
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += timedelta(seconds=seconds)
+
+    def elapsed(self) -> float:
+        return (self.now - T0).total_seconds()
+
+
+def env(tmp_path: Path) -> runner.ClusterEnv:
+    return runner.ClusterEnv(
+        kube=healthy_kube(),
+        prom=healthy_prom(),
+        alerts=FakeAlerts(),
+        frontend=FakeFrontend(),
+        drift=FakeDrift(),
+        repo=tmp_path,
+        audit_dir=tmp_path,
+    )
+
+
+@pytest.fixture
+def scripted(monkeypatch, tmp_path):
+    """Install a contract of scripted checks: `script[label](elapsed_s) -> bool`."""
+    monkeypatch.setenv("VERDICT_RUNS_DIR", str(tmp_path / "runs"))
+
+    def install(script: dict[str, tuple[str, callable]]):
+        specs = []
+        for label, (mode, fn) in script.items():
+
+            def check(ctx, params, state, fn=fn, label=label):
+                ok = fn((ctx.now - T0).total_seconds())
+                return CheckResult(label, ok, int(ok), 1, "ok" if ok else "bad")
+
+            monkeypatch.setitem(REGISTRY, label, check)
+            specs.append(CheckSpec(label, {}, mode))
+        contract = Contract("scripted", "test", tuple(specs))
+        monkeypatch.setattr(runner, "get_contract", lambda _cid: contract)
+
+    return install
+
+
+def go(tmp_path, clock, **kw):
+    return runner.run(
+        "scripted",
+        INCIDENT,
+        (),
+        kw.pop("window_s", 30),
+        kw.pop("timeout_s", 120),
+        poll_s=10,
+        env=env(tmp_path),
+        clock=clock,
+        sleep=clock.sleep,
+        **kw,
+    )
+
+
+def test_passes_once_checks_hold_for_the_window(scripted, tmp_path):
+    scripted({"a": ("continuous", lambda t: True)})
+    clock = Clock()
+    result = go(tmp_path, clock)
+    assert result.passed and clock.elapsed() == 30
+    assert result.reason is None
+
+
+def test_a_flap_resets_the_window(scripted, tmp_path):
+    scripted({"a": ("continuous", lambda t: t != 20)})
+    clock = Clock()
+    result = go(tmp_path, clock)
+    assert result.passed and clock.elapsed() == 60  # streak restarts at t=30
+
+
+def test_fails_at_timeout_with_reason(scripted, tmp_path):
+    scripted({"a": ("continuous", lambda t: False)})
+    clock = Clock()
+    result = go(tmp_path, clock, timeout_s=60)
+    assert not result.passed and clock.elapsed() == 60
+    assert "failing at the end: a" in result.reason
+    assert len(result.history) == 7
+
+
+def test_end_mode_check_does_not_reset_the_window(scripted, tmp_path):
+    scripted(
+        {
+            "a": ("continuous", lambda t: True),
+            "alerts": ("end", lambda t: t >= 50),
+        }
+    )
+    clock = Clock()
+    result = go(tmp_path, clock)
+    assert result.passed and clock.elapsed() == 50
+
+
+def test_window_zero_passes_on_first_healthy_poll(scripted, tmp_path):
+    scripted({"a": ("continuous", lambda t: True)})
+    clock = Clock()
+    assert go(tmp_path, clock, window_s=0).passed and clock.elapsed() == 0
+
+
+def test_a_check_that_raises_fails_without_crashing(scripted, tmp_path, monkeypatch):
+    scripted({"a": ("continuous", lambda t: True)})
+
+    def boom(ctx, params, state):
+        raise RuntimeError("prometheus unreachable")
+
+    monkeypatch.setitem(REGISTRY, "a", boom)
+    result = go(tmp_path, Clock(), timeout_s=30)
+    assert not result.passed
+    assert result.checks[0]["detail"] == "error: prometheus unreachable"
+
+
+def test_writes_schema_valid_verify_json_and_runlog(scripted, tmp_path):
+    scripted({"a": ("continuous", lambda t: True)})
+    result = go(tmp_path, Clock())
+    path = tmp_path / "runs" / INCIDENT / "verify.json"
+    assert result.path == str(path)
+    doc = json.loads(path.read_text())
+    runner.validate_against(doc, runner.VERIFY_SCHEMA)
+    assert doc["pass"] is True and doc["history"]
+    line = json.loads((tmp_path / "runs" / INCIDENT / "runlog.jsonl").read_text())
+    assert line["component"] == "verify" and line["tool"] == "verify.run" and line["ok"]
+
+
+def test_rejects_non_opaque_incident_id(tmp_path):
+    with pytest.raises(ValueError, match="opaque"):
+        runner.run("oom", "oom-cart-a", env=env(tmp_path), out=False, runlog=False)
+
+
+def test_rejects_timeout_shorter_than_window(tmp_path):
+    with pytest.raises(ValueError, match="at least the window"):
+        runner.run("oom", INCIDENT, (), 120, 60, env=env(tmp_path), out=False, runlog=False)
+
+
+def test_cluster_unreachable_is_a_failed_verify(tmp_path, monkeypatch):
+    monkeypatch.setenv("VERDICT_RUNS_DIR", str(tmp_path / "runs"))
+
+    class DeadKube:
+        def get_json(self, args):
+            raise RuntimeError("connection refused")
+
+    dead = runner.ClusterEnv(**{**env(tmp_path).__dict__, "kube": DeadKube()})
+    result = runner.run("oom", INCIDENT, ("cartservice",), 0, 10, env=dead, runlog=False)
+    assert not result.passed and "connection refused" in result.reason

@@ -434,7 +434,13 @@ def alerts_resolved(ctx: CheckContext, params: dict, state: dict) -> CheckResult
         key = _alert_key(alert)
         if key in preexisting:
             continue
-        if not (key in incident_keys or (services and _related(alert, services))):
+        everything = params.get("scope") == "all"
+        in_namespace = alert.get("labels", {}).get("namespace") == APP_NAMESPACE
+        if not (
+            key in incident_keys
+            or (services and _related(alert, services))
+            or (everything and in_namespace)
+        ):
             continue
         labels = alert.get("labels", {})
         who = labels.get("service") or labels.get("deployment") or labels.get("pod", "")
