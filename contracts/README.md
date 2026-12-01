@@ -8,6 +8,7 @@ JSON Schemas (draft 2020-12) for the data passed between components, plus one re
 | `runlog.schema.json` | everyone → eval harness (`eval/`) | One JSON line per tool or model call that matters for evaluation: tokens, cost, latency, args digest, result summary, and an `evidence_id` that verdicts cite. Write it with `verdict_common.runlog.append_runlog`. |
 | `verdict.schema.json` | Sid (agent) → Anish (gate, verify, eval) | The agent's answer: a conformal cause set (labels from `faults/causes.yaml`) at a coverage level, a decision, an optional fix as a unified diff against `platform/manifests/`, approval state, and claims that each cite evidence IDs. |
 | `verify.schema.json` | Anish (`verify/`) → gate, undo, eval | Result of the independent health checks after a fix. `pass: false` means revert. |
+| `guard.schema.json` | Abhinav (`guard/`) → Sid (safety gate), eval | SIE policy-guard verdict for one proposed write: opir scores per label, which deterministic rules fired, `decision` allow / block / ask_human, `threshold_version`, `reason` (`policy_match`, `guard_unavailable` when it failed closed). Carried in the run-log line's `extra.guard_verdict`; that line's `evidence_id` equals the verdict's. |
 
 ## Conventions
 - IDs are opaque: `<prefix>-<12 hex>` from `verdict_common.ids.new_id`. Never derive them from fault names. The contracts fix the prefix per field so IDs can't be swapped by mistake: `incident_id` → `new_id("inc")`, `run_id` → `new_id("run")`, `evidence_id` / `evidence_ids` → `new_id("ev")`. Other IDs may use any 2–8 character prefix.
