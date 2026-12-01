@@ -96,7 +96,8 @@ OBJECTS = (
     + [(ROUND_2, o) for o in _STABLE]
 )
 # The events files are watch streams: one Event can appear as ADDED, MODIFIED (count bumped)
-# and DELETED (TTL expiry). Only its newest non-deleted version is real.
+# and DELETED. Real snapshots delete in bursts: clean-up before the incident window (honored)
+# and teardown at the very end of capture (ignored, or the incident's own events vanish).
 # (ts, type, reason, message, count, kind, name, first, last, source, watch, uid)
 EVENTS = [
     ("2026-03-12 21:36:00.0", "Warning", "BackOff", "Back-off restarting", 3, "Pod", CART_POD,
@@ -107,8 +108,10 @@ EVENTS = [
      "2026-03-12T21:10:00Z", "2026-03-12T21:10:00Z", "scheduler", "ADDED", "uid-sched"),
     ("2026-03-12 21:20:00.0", "Normal", "Killing", "stopping container", 1, "Pod", OLD_POD,
      "2026-03-12T21:20:00Z", "2026-03-12T21:20:00Z", "kubelet", "ADDED", "uid-kill"),
-    ("2026-03-12 21:30:00.0", "Normal", "Killing", "stopping container", 1, "Pod", OLD_POD,
+    ("2026-03-12 21:25:00.0", "Normal", "Killing", "stopping container", 1, "Pod", OLD_POD,
      "2026-03-12T21:20:00Z", "2026-03-12T21:20:00Z", "kubelet", "DELETED", "uid-kill"),
+    ("2026-03-12 21:38:50.0", "Warning", "BackOff", "Back-off restarting", 5, "Pod", CART_POD,
+     "2026-03-12T21:33:00Z", "2026-03-12T21:37:30Z", "kubelet", "DELETED", "uid-backoff"),
 ]  # fmt: skip
 # (ts, severity, service, body, pod)
 LOGS = [

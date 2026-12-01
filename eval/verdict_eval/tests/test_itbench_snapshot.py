@@ -12,7 +12,7 @@ def snap(itbench_scenario, tmp_path):
 
 
 def test_indexes_every_table(snap):
-    for table, n in {"objects": 21, "events": 5, "logs": 9, "spans": 4, "alerts": 3}.items():
+    for table, n in {"objects": 21, "events": 6, "logs": 9, "spans": 4, "alerts": 3}.items():
         assert snap.query(f"SELECT count(*) AS n FROM {table}")[0]["n"] == n
     assert snap.query("SELECT count(*) AS n FROM metrics")[0]["n"] == 30
 

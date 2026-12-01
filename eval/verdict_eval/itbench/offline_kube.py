@@ -84,15 +84,20 @@ class SnapshotKube:
 
     def _events(self, namespace: str | None) -> list[dict[str, Any]]:
         """Each Event once, as its newest version at or before "now". The events files are watch
-        streams (ADDED, MODIFIED with a bumped count, DELETED on expiry); summing the records
-        would inflate every count, and a deleted Event is gone from the live API too."""
+        streams (ADDED, MODIFIED with a bumped count, DELETED); summing the records would inflate
+        every count. Deletions come in bursts: clean-up before the incident window (honored, the
+        Event is gone) and teardown at the end of capture (ignored: in Scenario-3 it deletes
+        every Event seconds before the capture ends, which would hide the incident's own)."""
         sql = "SELECT * FROM events WHERE ts <= ?"
         params: tuple[Any, ...] = (self.snap.end.timestamp(),)
         if namespace is not None:
             sql += " AND namespace = ?"
             params = (*params, namespace)
+        window_start = self.snap.start.timestamp()
         latest: dict[Any, Any] = {}
         for r in self.snap.query(sql + " ORDER BY ts", params):
+            if r["watch_type"] == "DELETED" and r["ts"] >= window_start:
+                continue
             key = r["uid"] or (
                 r["namespace"], r["object_kind"], r["object_name"], r["reason"], r["type"],
                 r["source"], r["message"],

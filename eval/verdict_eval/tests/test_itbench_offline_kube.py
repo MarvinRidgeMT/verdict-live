@@ -67,7 +67,9 @@ def test_events_shape_feeds_normalize_events(kube):
     assert backoff[0]["ts"] == "2026-03-12T21:37:30.000Z"
 
 
-def test_deleted_events_are_gone(kube):
+def test_events_deleted_before_the_window_are_gone_teardown_is_ignored(kube):
+    # Killing was deleted at 21:25, before the window opened (21:30): gone. BackOff was
+    # deleted at 21:38:50 in the end-of-capture teardown: still shown, as during the incident.
     events = k.normalize_events(kube.list_objects("Event", NS))
     assert [e["reason"] for e in events] == ["Scheduled", "BackOff"]
 
