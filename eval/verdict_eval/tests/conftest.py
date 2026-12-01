@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from itbench_fixtures import write_scenario  # noqa: E402
 
 
-@pytest.fixture
-def itbench_scenario(tmp_path: Path) -> Path:
-    return write_scenario(tmp_path / "snapshots")
+@pytest.fixture(params=["flat", "otel"])
+def itbench_scenario(request: pytest.FixtureRequest, tmp_path: Path) -> Path:
+    """The same small incident in each ITBench snapshot format."""
+    return write_scenario(tmp_path / "snapshots", fmt=request.param)

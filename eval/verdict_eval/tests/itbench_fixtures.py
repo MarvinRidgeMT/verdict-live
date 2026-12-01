@@ -1,4 +1,10 @@
-"""A tiny ITBench-shaped scenario directory for the itbench tests."""
+"""A tiny ITBench-shaped scenario, written in either of the two snapshot formats.
+
+ITBench-AA revision 76df38a8 ships 5 scenarios in a "flat" format (snake_case columns) and 35 in
+the raw OpenTelemetry ClickHouse export ("otel": Timestamp, Body, ResourceAttributes, ...), where
+Kubernetes objects and events are k8sobjectsreceiver log records. Both carry the same incident
+here, so tests run against both.
+"""
 
 from __future__ import annotations
 
@@ -8,15 +14,20 @@ from pathlib import Path
 NS = "otel-demo"
 # Planted in ground_truth.yaml; must never appear in anything an agent can read.
 CANARY = "GT-CANARY-7f3a9c"
+TRACE_1 = "a" * 32
+TRACE_2 = "b" * 32
+CART_POD = "cart-7d4b9c-x2k1p"
+FE_POD = "frontend-5f6d-abcde"
+
+
+def _cell(v: str) -> str:
+    if any(c in v for c in '\t\n"'):
+        return '"' + v.replace('"', '""') + '"'
+    return v
 
 
 def _tsv(path: Path, header: list[str], rows: list[list[str]]) -> None:
-    def cell(v: str) -> str:
-        if any(c in v for c in '\t\n"'):
-            return '"' + v.replace('"', '""') + '"'
-        return v
-
-    lines = ["\t".join(header)] + ["\t".join(cell(v) for v in r) for r in rows]
+    lines = ["\t".join(header)] + ["\t".join(_cell(str(v)) for v in r) for r in rows]
     path.write_text("\n".join(lines) + "\n")
 
 
@@ -46,290 +57,201 @@ def _pod(name: str, rs: str, waiting: str | None, restarts: int) -> dict:
     )
 
 
-def write_scenario(root: Path) -> Path:
-    """A scenario dir laid out like ``sre/Scenario-N`` in ArtificialAnalysis/ITBench-AA."""
-    d = root / "Scenario-77"
-    (d / "alerts").mkdir(parents=True)
-    (d / "metrics").mkdir()
-    (d / "ground_truth.yaml").write_text(f"groups:\n  - id: {CANARY}\n    root_cause: true\n")
+def _alert(name: str, service: str, active: str) -> dict:
+    return {
+        "labels": {"alertname": name, "service_name": service, "namespace": NS},
+        "annotations": {"description": f"{name} on {service}"},
+        "state": "firing",
+        "activeAt": active,
+        "value": "1e+00",
+    }
 
-    def alert(name: str, service: str, active: str) -> dict:
-        return {
-            "labels": {"alertname": name, "service_name": service, "namespace": NS},
-            "annotations": {"description": f"{name} on {service}"},
-            "state": "firing",
-            "activeAt": active,
-            "value": "1e+00",
-        }
 
-    (d / "alerts" / "alerts_at_2026-03-12T21-30-00.000000.json").write_text(
-        json.dumps([alert("Watchdog", "", "2026-03-12T21:00:00Z")])
-    )
-    (d / "alerts" / "alerts_at_2026-03-12T21-40-00.500000.json").write_text(
-        json.dumps(
-            [
-                alert("Watchdog", "", "2026-03-12T21:00:00Z"),
-                alert("RequestErrorRate", "frontend", "2026-03-12T21:35:00Z"),
-            ]
-        )
-    )
+OBJECTS = [
+    ("2026-03-12 21:31:00.000000001", _pod(CART_POD, "cart-7d4b9c", None, 0)),
+    ("2026-03-12 21:39:00.000000001", _pod(CART_POD, "cart-7d4b9c", "CrashLoopBackOff", 4)),
+    ("2026-03-12 21:31:00.000000001", _pod(FE_POD, "frontend-5f6d", None, 0)),
+    (
+        "2026-03-12 21:31:00.000000001",
+        _obj(
+            "ReplicaSet",
+            "cart-7d4b9c",
+            metadata={"ownerReferences": [{"kind": "Deployment", "name": "cart"}]},
+        ),
+    ),
+    (
+        "2026-03-12 21:31:00.000000001",
+        _obj("Deployment", "cart", spec={"replicas": 1}, status={"availableReplicas": 0}),
+    ),
+    (
+        "2026-03-12 21:31:00.000000001",
+        _obj("ConfigMap", "flagd-config", data={"demo.flagd.json": '{"cartFailure": "on"}'}),
+    ),
+    ("2026-03-12 21:31:00.000000001", _obj("Secret", "db-pass", data={"password": "c2VjcmV0"})),
+]
+# (ts, type, reason, message, count, kind, name, first, last, source)
+EVENTS = [
+    ("2026-03-12 21:36:00.0", "Warning", "BackOff", "Back-off restarting", 3, "Pod", CART_POD,
+     "2026-03-12T21:33:00Z", "2026-03-12T21:36:00Z", "kubelet"),
+    ("2026-03-12 21:10:00.0", "Normal", "Scheduled", "old event", 1, "Pod", FE_POD,
+     "2026-03-12T21:10:00Z", "2026-03-12T21:10:00Z", "scheduler"),
+]  # fmt: skip
+# (ts, severity, service, body, pod)
+LOGS = [
+    (f"2026-03-12 21:3{i}:00.0", "ERROR", "cart", f"cart line {i}", CART_POD) for i in range(1, 9)
+]
+LOGS.append(("2026-03-12 21:38:30.0", "INFO", "frontend", "fe says\nsecond line", FE_POD))
+# (ts, trace, span, parent, name, kind, service, duration_ns, status, message, pod)
+SPANS = [
+    ("2026-03-12 21:38:00.0", TRACE_1, "1" * 16, "", "GET /cart", "Server", "frontend",
+     50_000_000, "Error", "upstream failed", FE_POD),
+    ("2026-03-12 21:38:00.01", TRACE_1, "2" * 16, "1" * 16, "/oteldemo.CartService/GetCart",
+     "Client", "frontend", 40_000_000, "Error", 'rpc error:\n\tstatus = "UNAVAILABLE"', FE_POD),
+    ("2026-03-12 21:38:00.02", TRACE_1, "3" * 16, "2" * 16, "GetCart", "Server", "cart",
+     30_000_000, "Error", "redis down", CART_POD),
+    ("2026-03-12 21:39:00.0", TRACE_2, "4" * 16, "", "GET /", "Server", "frontend", 5_000_000,
+     "Unset", "", FE_POD),
+]  # fmt: skip
 
-    old_cart = _pod("cart-7d4b9c-x2k1p", "cart-7d4b9c", None, 0)
-    new_cart = _pod("cart-7d4b9c-x2k1p", "cart-7d4b9c", "CrashLoopBackOff", 4)
-    fe = _pod("frontend-5f6d-abcde", "frontend-5f6d", None, 0)
-    rs = _obj(
-        "ReplicaSet",
-        "cart-7d4b9c",
-        metadata={"ownerReferences": [{"kind": "Deployment", "name": "cart"}]},
-    )
-    dep = _obj("Deployment", "cart", spec={"replicas": 1}, status={"availableReplicas": 0})
-    cm = _obj("ConfigMap", "flagd-config", data={"demo.flagd.json": '{"cartFailure": "on"}'})
-    secret = _obj("Secret", "db-pass", data={"password": "c2VjcmV0"})
-    objects = [
-        ("2026-03-12 21:31:00.000000001", old_cart),
-        ("2026-03-12 21:39:00.000000001", new_cart),
-        ("2026-03-12 21:31:00.000000001", fe),
-        ("2026-03-12 21:31:00.000000001", rs),
-        ("2026-03-12 21:31:00.000000001", dep),
-        ("2026-03-12 21:31:00.000000001", cm),
-        ("2026-03-12 21:31:00.000000001", secret),
-    ]
+
+def _resource(pod: str) -> str:
+    return repr({"k8s.namespace.name": NS, "k8s.pod.name": pod, "k8s.deployment.name": "x"})
+
+
+def _write_flat(d: Path) -> None:
     _tsv(
         d / "k8s_objects_raw.tsv",
-        [
-            "timestamp",
-            "body",
-            "namespace",
-            "resource_type",
-            "object_kind",
-            "object_name",
-            "api_version",
-        ],
-        [
-            [ts, json.dumps(o), NS, o["kind"].lower() + "s", o["kind"], o["metadata"]["name"], "v1"]
-            for ts, o in objects
-        ],
+        ["timestamp", "body", "namespace", "resource_type", "object_kind", "object_name",
+         "api_version"],
+        [[ts, json.dumps(o), NS, o["kind"].lower() + "s", o["kind"], o["metadata"]["name"], "v1"]
+         for ts, o in OBJECTS],
+    )  # fmt: skip
+    _tsv(
+        d / "k8s_events_raw.tsv",
+        ["timestamp", "namespace", "event_type", "reason", "message", "event_time",
+         "event_count", "event_kind", "object_kind", "object_name", "object_namespace",
+         "source_component"],
+        [[ts, NS, "ADDED", reason, msg, last, str(n), typ, kind, name, NS, src]
+         for ts, typ, reason, msg, n, kind, name, _first, last, src in EVENTS],
+    )  # fmt: skip
+    _tsv(
+        d / "otel_logs_raw.tsv",
+        ["timestamp", "trace_id", "span_id", "trace_flags", "severity_text", "severity_number",
+         "service_name", "body", "k8s_namespace", "k8s_pod_name", "url_path"],
+        [[ts, "", "", "0", sev, "9", svc, body, NS, pod, ""] for ts, sev, svc, body, pod in LOGS],
+    )  # fmt: skip
+    _tsv(
+        d / "otel_traces_raw.tsv",
+        ["timestamp", "trace_id", "span_id", "parent_span_id", "trace_state", "span_name",
+         "span_kind", "service_name", "scope_name", "scope_version", "duration", "status_code",
+         "status_message", "duration_ms"],
+        [[ts, t, s, p, "", name, kind, svc, "s", "1", str(dur), st, msg, str(dur / 1e6)]
+         for ts, t, s, p, name, kind, svc, dur, st, msg, _pod in SPANS],
+    )  # fmt: skip
+    _tsv(
+        d / "metrics" / f"pod_{CART_POD}_raw.tsv",
+        ["metric_name", "timestamp", "value", "pod_name", "namespace"],
+        [["container_memory_working_set_bytes", f"2026-03-12 21:3{i}:00.000", str(100 + i),
+          CART_POD, NS] for i in range(10)],
+    )  # fmt: skip
+    _tsv(
+        d / "metrics" / "service_frontend_raw.tsv",
+        ["metric_name", "timestamp", "value", "service_name", "namespace", "bucket_le",
+         "metric_type", "status_code"],
+        [["traces_span_metrics_calls_total", f"2026-03-12 21:3{i}:00.000", str(10 * i),
+          "frontend", NS, "", "calls", code]
+         for i in range(10) for code in ("STATUS_CODE_ERROR", "STATUS_CODE_UNSET")],
+    )  # fmt: skip
+
+
+OTEL_LOG_HEADER = [
+    "Timestamp", "TimestampTime", "TraceId", "SpanId", "TraceFlags", "SeverityText",
+    "SeverityNumber", "ServiceName", "Body", "ResourceSchemaUrl", "ResourceAttributes",
+    "ScopeSchemaUrl", "ScopeName", "ScopeVersion", "ScopeAttributes", "LogAttributes",
+    "EventName",
+]  # fmt: skip
+K8S_SCOPE = "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/k8sobjectsreceiver"
+
+
+def _otel_log(ts: str, body: str, resource: str = "{}", svc: str = "", sev: str = "") -> list:
+    return [ts, ts[:19], "", "", "0", sev, "0", svc, body, "", resource, "", K8S_SCOPE, "1.0.0",
+            "{}", "{}", ""]  # fmt: skip
+
+
+def _event_body(i: int, e: tuple) -> dict:
+    ts, typ, reason, msg, n, kind, name, first, last, src = e
+    if i % 2 == 0:  # events.k8s.io/v1
+        obj = {"apiVersion": "events.k8s.io/v1", "kind": "Event", "type": typ, "reason": reason,
+               "note": msg, "regarding": {"kind": kind, "name": name, "namespace": NS},
+               "deprecatedCount": n, "deprecatedFirstTimestamp": first,
+               "deprecatedLastTimestamp": last, "deprecatedSource": {"component": src},
+               "metadata": {"name": f"{name}.{i}", "namespace": NS}}  # fmt: skip
+    else:  # core v1
+        obj = {"apiVersion": "v1", "kind": "Event", "type": typ, "reason": reason, "message": msg,
+               "involvedObject": {"kind": kind, "name": name, "namespace": NS}, "count": n,
+               "firstTimestamp": first, "lastTimestamp": last, "source": {"component": src},
+               "metadata": {"name": f"{name}.{i}", "namespace": NS}}  # fmt: skip
+    return {"object": obj, "type": "ADDED"}
+
+
+def _write_otel(d: Path) -> None:
+    _tsv(
+        d / "k8s_objects_raw.tsv",
+        OTEL_LOG_HEADER,
+        [_otel_log(ts, json.dumps(o), repr({"k8s.namespace.name": NS})) for ts, o in OBJECTS],
     )
     _tsv(
         d / "k8s_events_raw.tsv",
-        [
-            "timestamp",
-            "namespace",
-            "event_type",
-            "reason",
-            "message",
-            "event_time",
-            "event_count",
-            "event_kind",
-            "object_kind",
-            "object_name",
-            "object_namespace",
-            "source_component",
-        ],
-        [
-            [
-                "2026-03-12 21:36:00.0",
-                NS,
-                "ADDED",
-                "BackOff",
-                "Back-off restarting",
-                "2026-03-12T21:36:00Z",
-                "3",
-                "Warning",
-                "Pod",
-                "cart-7d4b9c-x2k1p",
-                NS,
-                "kubelet",
-            ],
-            [
-                "2026-03-12 21:10:00.0",
-                NS,
-                "ADDED",
-                "Scheduled",
-                "old event",
-                "2026-03-12T21:10:00Z",
-                "1",
-                "Normal",
-                "Pod",
-                "frontend-5f6d-abcde",
-                NS,
-                "scheduler",
-            ],
-        ],
+        OTEL_LOG_HEADER,
+        [_otel_log(e[0], json.dumps(_event_body(i, e))) for i, e in enumerate(EVENTS)],
     )
     _tsv(
         d / "otel_logs_raw.tsv",
-        [
-            "timestamp",
-            "trace_id",
-            "span_id",
-            "trace_flags",
-            "severity_text",
-            "severity_number",
-            "service_name",
-            "body",
-            "k8s_namespace",
-            "k8s_pod_name",
-            "url_path",
-        ],
-        [
-            [
-                f"2026-03-12 21:3{i}:00.0",
-                "",
-                "",
-                "0",
-                "ERROR",
-                "17",
-                "cart",
-                f"cart line {i}",
-                NS,
-                "cart-7d4b9c-x2k1p",
-                "",
-            ]
-            for i in range(1, 9)
-        ]
-        + [
-            [
-                "2026-03-12 21:38:30.0",
-                "",
-                "",
-                "0",
-                "INFO",
-                "9",
-                "frontend",
-                "fe says\nsecond line",
-                NS,
-                "frontend-5f6d-abcde",
-                "",
-            ]
-        ],
+        OTEL_LOG_HEADER[:-1],
+        [_otel_log(ts, body, _resource(pod), svc, sev)[:-1] for ts, sev, svc, body, pod in LOGS],
     )
-    t1 = "a" * 32
-    t2 = "b" * 32
     _tsv(
         d / "otel_traces_raw.tsv",
-        [
-            "timestamp",
-            "trace_id",
-            "span_id",
-            "parent_span_id",
-            "trace_state",
-            "span_name",
-            "span_kind",
-            "service_name",
-            "scope_name",
-            "scope_version",
-            "duration",
-            "status_code",
-            "status_message",
-            "duration_ms",
-        ],
-        [
-            [
-                "2026-03-12 21:38:00.0",
-                t1,
-                "1111111111111111",
-                "",
-                "",
-                "GET /cart",
-                "Server",
-                "frontend",
-                "s",
-                "1",
-                "50000000",
-                "Error",
-                "upstream failed",
-                "50.0",
-            ],
-            [
-                "2026-03-12 21:38:00.01",
-                t1,
-                "2222222222222222",
-                "1111111111111111",
-                "",
-                "/oteldemo.CartService/GetCart",
-                "Client",
-                "frontend",
-                "s",
-                "1",
-                "40000000",
-                "Error",
-                'rpc error:\n\tstatus = "UNAVAILABLE"',
-                "40.0",
-            ],
-            [
-                "2026-03-12 21:38:00.02",
-                t1,
-                "3333333333333333",
-                "2222222222222222",
-                "",
-                "GetCart",
-                "Server",
-                "cart",
-                "s",
-                "1",
-                "30000000",
-                "Error",
-                "redis down",
-                "30.0",
-            ],
-            [
-                "2026-03-12 21:39:00.0",
-                t2,
-                "4444444444444444",
-                "",
-                "",
-                "GET /",
-                "Server",
-                "frontend",
-                "s",
-                "1",
-                "5000000",
-                "Unset",
-                "",
-                "5.0",
-            ],
-        ],
-    )
+        ["Timestamp", "TraceId", "SpanId", "ParentSpanId", "TraceState", "SpanName", "SpanKind",
+         "ServiceName", "ResourceAttributes", "ScopeName", "ScopeVersion", "SpanAttributes",
+         "Duration", "StatusCode", "StatusMessage", "Events.Timestamp", "Events.Name",
+         "Events.Attributes", "Links.TraceId", "Links.SpanId", "Links.TraceState",
+         "Links.Attributes"],
+        [[ts, t, s, p, "", name, kind, svc, _resource(pod), "s", "1", "{}", str(dur), st, msg,
+          "[]", "[]", "[]", "[]", "[]", "[]", "[]"]
+         for ts, t, s, p, name, kind, svc, dur, st, msg, pod in SPANS],
+    )  # fmt: skip
+    tags = repr({"container": "main", "pod": CART_POD, "namespace": NS})
     _tsv(
-        d / "metrics" / "pod_cart-7d4b9c-x2k1p_raw.tsv",
-        ["metric_name", "timestamp", "value", "pod_name", "namespace"],
-        [
-            [
-                "container_memory_working_set_bytes",
-                f"2026-03-12 21:3{i}:00.000",
-                str(100 + i),
-                "cart-7d4b9c-x2k1p",
-                NS,
-            ]
-            for i in range(0, 10)
-        ],
-    )
+        d / "metrics" / f"pod_{CART_POD}_raw.tsv",
+        ["metric_name", "timestamp", "value", "pod_name", "namespace", "tags"],
+        [["container_memory_working_set_bytes", f"2026-03-12 21:3{i}:00.000", str(100 + i),
+          CART_POD, NS, tags] for i in range(10)],
+    )  # fmt: skip
     _tsv(
         d / "metrics" / "service_frontend_raw.tsv",
-        [
-            "metric_name",
-            "timestamp",
-            "value",
-            "service_name",
-            "namespace",
-            "bucket_le",
-            "metric_type",
-            "status_code",
-        ],
-        [
-            [
-                "traces_span_metrics_calls_total",
-                f"2026-03-12 21:3{i}:00.000",
-                str(10 * i),
-                "frontend",
-                NS,
-                "",
-                "calls",
-                code,
-            ]
-            for i in range(0, 10)
-            for code in ("STATUS_CODE_ERROR", "STATUS_CODE_UNSET")
-        ],
-    )
+        ["metric_name", "timestamp", "value", "service_name", "namespace", "bucket_le", "tags",
+         "metric_type", "status_code"],
+        [["traces_span_metrics_calls_total", f"2026-03-12 21:3{i}:00.000", str(10 * i),
+          "frontend", NS, "", repr({"job": "otel-collector"}), "calls", code]
+         for i in range(10) for code in ("STATUS_CODE_ERROR", "STATUS_CODE_UNSET")],
+    )  # fmt: skip
+
+
+def write_scenario(root: Path, fmt: str = "flat", single_alert_file: bool = False) -> Path:
+    """A scenario dir laid out like ``sre/Scenario-N`` in ArtificialAnalysis/ITBench-AA."""
+    d = root / "Scenario-77"
+    (d / "metrics").mkdir(parents=True)
+    (d / "ground_truth.yaml").write_text(f"groups:\n  - id: {CANARY}\n    root_cause: true\n")
+    first = [_alert("Watchdog", "", "2026-03-12T21:00:00Z")]
+    last = first + [_alert("RequestErrorRate", "frontend", "2026-03-12T21:35:00Z")]
+    if single_alert_file:  # Scenario-11's layout, in the Prometheus API wrapper
+        wrapped = {"status": "success", "data": {"alerts": last}, "timestamp": "x"}
+        name = "alerts_in_alerting_state_2026-03-12T214000.500000Z.json"
+        (d / name).write_text(json.dumps(wrapped))
+    else:
+        (d / "alerts").mkdir()
+        (d / "alerts" / "alerts_at_2026-03-12T21-30-00.000000.json").write_text(json.dumps(first))
+        (d / "alerts" / "alerts_at_2026-03-12T21-40-00.500000.json").write_text(json.dumps(last))
+    {"flat": _write_flat, "otel": _write_otel}[fmt](d)
     return d

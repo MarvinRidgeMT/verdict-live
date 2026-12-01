@@ -2,7 +2,7 @@ import json
 from datetime import UTC, datetime
 
 import pytest
-from itbench_fixtures import CANARY
+from itbench_fixtures import CANARY, CART_POD, FE_POD, write_scenario
 from verdict_eval.itbench.snapshot import Snapshot
 
 
@@ -23,9 +23,49 @@ def test_window_from_alert_filenames(snap):
     assert snap.namespace == "otel-demo"
 
 
-def test_timestamps_are_epoch_seconds(snap):
-    row = snap.query("SELECT ts FROM events WHERE reason = 'BackOff'")[0]
+def test_single_alert_file_layout(tmp_path):
+    d = write_scenario(tmp_path / "s", fmt="otel", single_alert_file=True)
+    snap = Snapshot.open(d, tmp_path / "cache")
+    assert snap.end == datetime(2026, 3, 12, 21, 40, 0, 500000, tzinfo=UTC)
+    # One file: the window starts at the earliest activeAt among non-Watchdog alerts.
+    assert snap.start == datetime(2026, 3, 12, 21, 35, tzinfo=UTC)
+    assert snap.query("SELECT count(*) AS n FROM alerts")[0]["n"] == 2
+
+
+def test_objects_are_normalized(snap):
+    rows = snap.query(
+        "SELECT kind, namespace, name, body FROM objects WHERE name = ? ORDER BY ts", (CART_POD,)
+    )
+    assert [(r["kind"], r["namespace"]) for r in rows] == [("Pod", "otel-demo")] * 2
+    assert json.loads(rows[-1]["body"])["status"]["containerStatuses"][0]["restartCount"] == 4
+
+
+def test_events_are_normalized(snap):
+    row = snap.query("SELECT * FROM events WHERE reason = 'BackOff'")[0]
     assert row["ts"] == datetime(2026, 3, 12, 21, 36, tzinfo=UTC).timestamp()
+    assert (row["type"], row["message"], row["count"]) == ("Warning", "Back-off restarting", 3)
+    assert (row["object_kind"], row["object_name"]) == ("Pod", CART_POD)
+    assert row["namespace"] == "otel-demo"
+    assert row["last_ts"] == "2026-03-12T21:36:00Z"
+    assert row["source"] == "kubelet"
+
+
+def test_logs_carry_pod(snap):
+    log = snap.query("SELECT * FROM logs WHERE service_name = 'frontend'")[0]
+    assert (log["pod"], log["namespace"], log["severity"]) == (FE_POD, "otel-demo", "INFO")
+
+
+def test_spans_are_normalized(snap):
+    span = snap.query("SELECT * FROM spans WHERE span_name = 'GetCart'")[0]
+    assert (span["duration_ns"], span["status_code"]) == (30_000_000, "Error")
+    assert span["parent_span_id"] == "2" * 16
+    assert span["service_name"] == "cart"
+
+
+def test_otel_spans_carry_pod_flat_spans_do_not(tmp_path):
+    for fmt, pod in (("otel", CART_POD), ("flat", "")):
+        snap = Snapshot.open(write_scenario(tmp_path / fmt, fmt=fmt), tmp_path / "cache")
+        assert snap.query("SELECT pod FROM spans WHERE span_name = 'GetCart'")[0]["pod"] == pod
 
 
 def test_multiline_quoted_field(snap):
@@ -44,9 +84,19 @@ def test_metric_labels_from_extra_columns(snap):
     assert labels["service_name"] == "frontend"
     assert labels["status_code"] in ("STATUS_CODE_ERROR", "STATUS_CODE_UNSET")
     assert "bucket_le" not in labels  # empty cells are dropped
+    assert "tags" not in labels  # the tags dict is merged, not kept as one string
     pod = snap.query("SELECT labels FROM metrics WHERE metric_name LIKE 'container_%' LIMIT 1")
-    expected = {"pod_name": "cart-7d4b9c-x2k1p", "namespace": "otel-demo"}
-    assert json.loads(pod[0]["labels"]) == expected
+    labels = json.loads(pod[0]["labels"])
+    assert labels["pod_name"] == CART_POD
+    assert labels["namespace"] == "otel-demo"
+
+
+def test_metric_tags_merged(tmp_path):
+    d = write_scenario(tmp_path / "s", fmt="otel")
+    sql = "SELECT labels FROM metrics WHERE metric_name LIKE 'container_%' LIMIT 1"
+    labels = json.loads(Snapshot.open(d, tmp_path / "cache").query(sql)[0]["labels"])
+    assert labels["container"] == "main"
+    assert labels["pod"] == CART_POD
 
 
 def test_index_reused_second_open(itbench_scenario, tmp_path):
