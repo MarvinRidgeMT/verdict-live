@@ -17,9 +17,9 @@ step "python env"
 if command -v uv >/dev/null; then
   (cd "$ROOT" && uv sync -q) || die "uv sync failed"
 else
-  log "uv not found; using system python3"
-  python3 -c 'import yaml, jsonschema' 2>/dev/null \
-    || die "python3 lacks PyYAML/jsonschema: install uv (https://docs.astral.sh/uv/) or: python3 -m pip install pyyaml jsonschema"
+  log "uv not found; using $PY"
+  "$PY" -c 'import yaml, jsonschema' 2>/dev/null \
+    || die "$PY lacks PyYAML/jsonschema: install uv (https://docs.astral.sh/uv/) or: $PY -m pip install pyyaml jsonschema"
 fi
 
 step "kind cluster"

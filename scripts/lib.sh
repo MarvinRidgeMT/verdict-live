@@ -63,21 +63,37 @@ PY="python3"
 # option once verdict_common offers one (requested in docs/platform/requests.md).
 with_lock_no_context() {
   PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}" "$PY" - "$@" <<'PYEOF'
-import os, shlex, subprocess, sys
+import os, shlex, sys
 from verdict_common import cluster as c
-path = c.lock_path()
-if os.environ.get(c.LOCK_HELD_ENV) == path:  # already held by a parent
-    sys.exit(subprocess.run(sys.argv[1:], check=False).returncode)
-fd = c._open_lock_file(path)
+
+def run() -> int:
+    # Same child runner and exit codes as scripts/with-cluster-lock: SIGTERM/SIGHUP are
+    # forwarded to the command, which inherits the lock fd and keeps it until it exits.
+    command = sys.argv[1:]
+    path = c.lock_path()
+    if os.environ.get(c.LOCK_HELD_ENV) == path:  # already held by a parent
+        return c._run_child(command, None)
+    timeout = c.default_timeout_s()
+    fd = c._open_lock_file(path)
+    try:
+        c._acquire(fd, path, timeout, c._report_wait)
+        os.ftruncate(fd, 0)
+        os.pwrite(fd, f"pid={os.getpid()} {shlex.join(command)}\n".encode(), 0)
+        os.environ[c.LOCK_HELD_ENV] = path  # nested lock calls re-enter
+        try:
+            return c._run_child(command, fd)
+        finally:
+            os.ftruncate(fd, 0)
+    finally:
+        os.close(fd)
+
 try:
-    c._acquire(fd, path, c.default_timeout_s(), c._report_wait)
-    os.ftruncate(fd, 0)
-    os.pwrite(fd, f"pid={os.getpid()} {shlex.join(sys.argv[1:])}\n".encode(), 0)
-    env = {**os.environ, c.LOCK_HELD_ENV: path}
-    rc = subprocess.run(sys.argv[1:], check=False, env=env, pass_fds=(fd,)).returncode
-    os.ftruncate(fd, 0)
-finally:
-    os.close(fd)
-sys.exit(rc)
+    sys.exit(run())
+except c.ClusterLockTimeout as exc:
+    print(f"[cluster-lock] {exc}", file=sys.stderr); sys.exit(c.EXIT_LOCK_TIMEOUT)
+except ValueError as exc:
+    print(f"[cluster-lock] {exc}", file=sys.stderr); sys.exit(c.EXIT_USAGE)
+except c.ClusterLockError as exc:
+    print(f"[cluster-lock] {exc}", file=sys.stderr); sys.exit(c.EXIT_ERROR)
 PYEOF
 }

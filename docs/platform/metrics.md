@@ -32,7 +32,7 @@ Labels on every series:
 Buckets (ms): 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2000, 5000, 10000.
 
 Untraced services (cartservice, shippingservice, adservice) appear only as **client**
-spans of their callers: filter `span_kind="SPAN_KIND_CLIENT", span_name=~"hipstershop.CartService/.*"`.
+spans of their callers: filter `span_kind="SPAN_KIND_CLIENT", span_name=~"hipstershop[.]CartService/.*"`.
 Ignore `span_name="opentelemetry.proto.collector.trace.v1.TraceService/Export"` (the
 SDKs' own exporter calls).
 
@@ -47,7 +47,7 @@ sum by (service_name) (rate(traces_span_metrics_calls_total{span_kind="SPAN_KIND
 histogram_quantile(0.95, sum by (service_name, le) (rate(traces_span_metrics_duration_milliseconds_bucket{span_kind="SPAN_KIND_SERVER"}[2m])))
 
 # errors calling an untraced service, seen from its callers
-sum by (service_name, span_name) (rate(traces_span_metrics_calls_total{span_kind="SPAN_KIND_CLIENT",status_code="STATUS_CODE_ERROR",span_name=~"hipstershop.(Cart|Shipping|Ad)Service/.*"}[2m]))
+sum by (service_name, span_name) (rate(traces_span_metrics_calls_total{span_kind="SPAN_KIND_CLIENT",status_code="STATUS_CODE_ERROR",span_name=~"hipstershop[.](Cart|Shipping|Ad)Service/.*"}[2m]))
 ```
 
 ## kube-state-metrics v2.20.0 (job `kube-state-metrics`)
@@ -121,7 +121,7 @@ Re-measure with `make measure` after changing resources, load or images.
 
 ## Verification (2026-12-01)
 
-- On the healthy cluster: no alert pending or firing; all 8 rules `health=ok`.
+- On the healthy cluster: no alert pending or firing; all 9 rules `health=ok`.
 - In a throwaway namespace (crash-looping pod, missing image tag, a pod over its memory
   limit, a pod whose readiness probe always fails): ContainerOOMKilled, ImagePullFailing
   (with `reason`), PodNotReady, PodCrashLooping and DeploymentRolloutStuck went pending

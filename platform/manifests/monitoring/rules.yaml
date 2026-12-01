@@ -160,7 +160,7 @@ spec:
           expr: |
             sum by (service) (
               label_replace(label_replace(label_replace(
-                rate(traces_span_metrics_calls_total{span_kind="SPAN_KIND_CLIENT", status_code="STATUS_CODE_ERROR", span_name=~"hipstershop.(Cart|Shipping|Ad)Service/.*"}[2m]),
+                rate(traces_span_metrics_calls_total{span_kind="SPAN_KIND_CLIENT", status_code="STATUS_CODE_ERROR", span_name=~"hipstershop[.](Cart|Shipping|Ad)Service/.*"}[2m]),
                 "service", "cartservice", "span_name", "hipstershop[.]CartService/.*"),
                 "service", "shippingservice", "span_name", "hipstershop[.]ShippingService/.*"),
                 "service", "adservice", "span_name", "hipstershop[.]AdService/.*")
@@ -168,7 +168,7 @@ spec:
             /
             sum by (service) (
               label_replace(label_replace(label_replace(
-                rate(traces_span_metrics_calls_total{span_kind="SPAN_KIND_CLIENT", span_name=~"hipstershop.(Cart|Shipping|Ad)Service/.*"}[2m]),
+                rate(traces_span_metrics_calls_total{span_kind="SPAN_KIND_CLIENT", span_name=~"hipstershop[.](Cart|Shipping|Ad)Service/.*"}[2m]),
                 "service", "cartservice", "span_name", "hipstershop[.]CartService/.*"),
                 "service", "shippingservice", "span_name", "hipstershop[.]ShippingService/.*"),
                 "service", "adservice", "span_name", "hipstershop[.]AdService/.*")

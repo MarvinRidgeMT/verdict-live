@@ -271,7 +271,8 @@ def test_all_alert_rules_present_with_required_labels(objects: list[dict]) -> No
 def test_dependency_error_rate_watches_untraced_services(objects: list[dict]) -> None:
     rule = _rules(objects)["DependencyErrorRate"]
     assert 'span_kind="SPAN_KIND_CLIENT"' in rule["expr"]
-    assert "hipstershop.(Cart|Shipping|Ad)Service" in rule["expr"]
+    assert "hipstershop[.](Cart|Shipping|Ad)Service" in rule["expr"]
+    assert "hipstershop.(" not in rule["expr"]  # "." would match any character
     assert "> 0.05" in rule["expr"]
     assert rule["for"] == "2m"
     assert rule["labels"]["severity"] == "warning"

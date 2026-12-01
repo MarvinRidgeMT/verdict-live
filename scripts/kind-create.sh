@@ -41,6 +41,7 @@ jg=$(pick_port 16686)
 
 mkdir -p "$AUDIT_DIR"
 cp "$ROOT/platform/audit/policy.yaml" "$AUDIT_DIR/.policy-in-use.yaml"
+rm -f "$AUDIT_DIR/.policy-restart-pending"  # a new API server starts with this policy
 
 rendered="$(mktemp -t verdict-kind.XXXXXX)"
 trap 'rm -f "$rendered"' EXIT
