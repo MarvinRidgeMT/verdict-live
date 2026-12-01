@@ -284,6 +284,8 @@ def create_app(
         return {
             "ok": True,
             "settle_s": settings.settle_s,
+            # Absolute, so `make e2e` can tell a receiver started from another checkout.
+            "runs_dir": str(Path(settings.runs_dir).resolve()),
             "reader_kubeconfig": Path(settings.reader_kubeconfig).is_file(),
             "subscribers": len(settings.subscribers),
             "incidents": len(tracker.registry.recent()),

@@ -11,7 +11,7 @@ P1's echo receiver on the same port: the Alertmanager webhook URL doesn't change
 | Endpoint | What |
 |---|---|
 | `POST /alerts` | Alertmanager webhook v4. 422 if not a webhook (status must be `firing`/`resolved`, `startsAt`/`endsAt` RFC3339), 413 over 1 MiB or 200 alerts, 401 without the bearer token when `INCIDENT_WEBHOOK_TOKEN` is set |
-| `GET /healthz` | `{ok, settle_s, reader_kubeconfig, subscribers, incidents}` |
+| `GET /healthz` | `{ok, settle_s, runs_dir (absolute), reader_kubeconfig, subscribers, incidents}` |
 | `GET /incidents` | recent incidents with status (`settling`, `building`, `built`, `invalid`, `failed`) and alerts |
 
 **Lifecycle.** Alerts with the same `groupKey` within the settle window (default 30 s) form one

@@ -228,3 +228,15 @@ def test_trace_deadline_keeps_partial_pointers(sources, monkeypatch):
     )
     assert partial and isinstance(pointers, list) and dropped == 0
     del alert
+
+
+# -- requests.md (P11): /healthz says where this receiver writes ---------------------------------
+
+
+def test_healthz_reports_absolute_runs_dir(isolated_runs, sources):
+    from pathlib import Path
+
+    app = create_app(settings(isolated_runs), sources_factory=lambda: sources)
+    with TestClient(app) as client:
+        runs = client.get("/healthz").json()["runs_dir"]
+    assert Path(runs).is_absolute() and Path(runs) == isolated_runs.resolve()
