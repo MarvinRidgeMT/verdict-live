@@ -46,6 +46,8 @@ class Settings:
     namespace: str = "boutique"
     webhook_token: str | None = None
     max_alerts: int = 200
+    max_body_bytes: int = 1_048_576  # Alertmanager batches are a few KB; refuse anything huge
+    max_concurrent_builds: int = 2
     poll_s: float = 0.5
     notify_timeout_s: float = 2.0
 

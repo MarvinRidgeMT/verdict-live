@@ -1,33 +1,46 @@
-# Handoff: anish/incident (P4), updated 2026-12-01
+# Handoff: anish/incident (P4), updated 2026-12-01 (afternoon)
 
 Plan: `docs/plans/anish-incident.md`. Spec: `docs/specs/P4-incident-and-mcp-read.md`.
-Reference for the team: `docs/platform/incident-and-mcp-read.md`.
+Reference for the team: `docs/platform/incident-and-mcp-read.md`. PR: MarvinRidgeMT/verdict-live#12 (draft).
 
 ## State
-- Built and merged with `origin/main` (P0 setup, test layout, lock fixes). `make test`: 289
-  passed, 3 live skipped. `make lint` clean.
-- Independent review: all Important and Minor findings fixed and re-verified. The Codex review
-  did not run (Codex usage limit); re-run `/codex-review:code` when it resets.
-- Live checks done against kind-verdict (read-only, except one synthetic Alertmanager alert under
-  `scripts/with-cluster-lock`):
-  - Alertmanager reaches the receiver on 127.0.0.1:9095 (Docker Desktop).
-  - Incident built 39 s after the alert (30 s group_wait + 5 s settle); resolved notification
-    recorded.
-  - Valid against the contract; leak scan clean; 140 ms build (no reader kubeconfig yet).
-  - Jaeger v3, Prometheus spanmetrics and the can-i self-check (refuses admin) confirmed live.
+- Merged with `origin/main` (includes P9 audit, PR #4). `make test`: all P4 tests pass (533 in
+  `mcp_read` + `incident`); the only failure in a full run is P0's timing-sensitive
+  `test_child_keeps_lock_if_wrapper_is_killed`, which passes alone. `make lint` clean.
+- Reviews:
+  - Opus reviewer (round 0): all findings fixed and re-verified.
+  - Codex round 1: REVISE with 3 critical, 6 warnings, 1 suggestion. All fixed in 25a979c,
+    789cc98, f12aded and 07e70d2.
+  - Codex round 2 did not run (usage limit until 12:49 PM). An independent reviewer
+    subagent re-checked the fixes instead: 5 closed, 2 closed with caveats, 3 partial, plus
+    9 follow-ups. All fixed in 6e0748b and 1e9f745.
+- Run Codex round 2 when it resets: `codex exec resume 01a231c1-ca97-7031-a089-6d705ebcd9ad`.
+- P9's L1.2 adversarial payloads are pinned in `mcp_read/tests/test_audit_l12.py`.
+- Live, read-only, against the rebuilt kind-verdict (07:27), with a reader kubeconfig minted
+  after the rebuild:
+  - verdict-read starts. The new `can-i --list` rules review passes for `verdict-reader`
+    (startup is about 5 s).
+  - All 11 tools answer, and Secrets, `__name__` regexes and `platform/../faults/` are refused.
+  - The receiver's reader passes the same self-check.
+  - Median build latency is 192 ms (144 to 280 ms over 7 builds, synthetic alert on
+    cartservice). Every build was valid against the contract with all sections populated.
+  - The example incident.json was kept out of the repo because it captured another session's
+    live fault.
+- Earlier live check: Alertmanager → receiver → incident in 39 s, 140 ms build.
 
 ## Blocked / next
-1. **P3 reader kubeconfig** (`.secrets/reader.kubeconfig`): needed for pods/events in incidents
-   and for verdict-read to start at all.
-2. **P2 faults** merged into this branch: then run
-   `RUN_LIVE=1 uv run pytest -m live incident/tests` (OOM round trip, every MCP tool, leak scan),
-   record the example incident.json and the median build latency, and run the leak scan for one
-   variant per available family.
-3. Point the P1 webhook at this receiver (it already uses :9095) and stop the echo receiver.
+1. **Live OOM round trip** (`RUN_LIVE=1 uv run pytest -m live incident/tests`): needs P2's
+   `faults` on this branch and the receiver running with Alertmanager pointed at it. It also
+   needs `.secrets/reader.kubeconfig` in this checkout. P3's own worktree copy is stale since
+   the 07:27 rebuild, so re-run `make kubeconfigs` (P3) after any cluster recreate.
+2. Leak scan for one variant per family (needs P2).
+3. Point the P1 webhook at this receiver (already :9095) and stop the echo receiver.
 
 ## Open questions for Anish
 - Leak vocabulary exempts P2's family name `latency` (also a symptom word in P1's alert text).
 - Commit messages are withheld when a manifests commit also touches files outside `platform/`
-  (conservative: docs/ may name families). Narrow it to denied paths only if that's too noisy.
-- P0's `verdict_common/tests/test_cluster_lock.py::test_child_keeps_lock_if_wrapper_is_killed`
-  failed intermittently here; not touched by this branch.
+  (conservative: docs/ may name families). Narrow to denied paths only if that's too noisy.
+- The scrubber drops label keys naming fault/variant/family/chaos/inject/ground truth/held out/
+  scenario. If a fault ever legitimately needs such a label on a workload, the agent won't see it.
+- groupKeys that differ only in a scrubbed label value collapse into one group (by design:
+  hashing the value would let a variant id be brute-forced from a short list).

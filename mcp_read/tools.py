@@ -20,6 +20,7 @@ from mcp_read import kube as k
 from mcp_read.gitread import GitReader
 from mcp_read.jaeger import JaegerClient, is_telemetry_noise, now_s, span_tree, trace_summary
 from mcp_read.prom import PromClient, summarize_instant, summarize_range
+from mcp_read.sanitize import scrub
 from mcp_read.timeutil import now_utc
 
 MAX_SINCE_MINUTES = 360
@@ -89,7 +90,7 @@ def strip_object(obj: dict[str, Any]) -> dict[str, Any]:
             ann.pop(key, None)
         if not ann:
             meta.pop("annotations", None)
-    return out
+    return scrub(out)
 
 
 def get_resource(b: Backends, kind: str, name: str, namespace: str) -> str:
@@ -304,6 +305,8 @@ _STRICT_KEYS = {
     "valueFrom",
     "configMapKeyRef",
 }
+# Strict keys the API server fills in when Git omits them: only a non-default value is drift.
+_API_DEFAULTS = {"replicas": 1}
 _ALL_LIVE_CHILDREN = {"limits", "requests", "data", "binaryData", "matchLabels", "nodeSelector"}
 _IGNORED_ANNOTATION_PREFIXES = ("verdict/", "deployment.kubernetes.io/", "kubectl.kubernetes.io/")
 _ABSENT = "<absent in live object>"
@@ -315,7 +318,13 @@ def _project(git: Any, live: Any, strict: bool = False) -> Any:
         if not isinstance(live, dict):
             return _ABSENT if live is None else live
         keys = list(git)
-        keys += [kk for kk in live if kk not in git and (strict or kk in _STRICT_KEYS)]
+        keys += [
+            kk
+            for kk in live
+            if kk not in git
+            and (strict or kk in _STRICT_KEYS)
+            and not (kk in _API_DEFAULTS and live[kk] == _API_DEFAULTS[kk])
+        ]
         return {
             kk: (
                 _project(git[kk], live.get(kk), kk in _ALL_LIVE_CHILDREN) if kk in git else live[kk]
@@ -350,7 +359,7 @@ def _clean_meta(obj: dict[str, Any]) -> dict[str, Any]:
         if not keep["annotations"]:
             keep.pop("annotations")
     out["metadata"] = keep
-    return out
+    return scrub(out)
 
 
 def git_diff_live(b: Backends, kind: str, name: str, namespace: str) -> str:

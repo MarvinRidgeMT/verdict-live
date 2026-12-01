@@ -12,7 +12,9 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
+from mcp_read.httpread import bounded_get
 from mcp_read.kube import HttpSession
+from mcp_read.sanitize import scrub_map
 
 MAX_RANGE_MINUTES = 360  # 6h
 QUERY_TIMEOUT_S = 10.0
@@ -92,9 +94,7 @@ class PromClient:
 
     def _call(self, path: str, params: dict[str, Any]) -> dict[str, Any]:
         params = {**params, "timeout": f"{int(self.timeout_s)}s"}
-        resp = self.http.get(
-            self.base_url.rstrip("/") + path, params=params, timeout=self.timeout_s
-        )
+        resp = bounded_get(self.http, self.base_url.rstrip("/") + path, params, self.timeout_s)
         try:
             body = resp.json()
         except Exception as exc:  # noqa: BLE001
@@ -132,6 +132,7 @@ def _fmt(value: float) -> str:
 
 
 def _labels(metric: dict[str, str]) -> str:
+    metric = scrub_map(metric)  # e.g. ALERTS or kube_pod_labels carrying a fault label
     name = metric.get("__name__", "")
     rest = ",".join(f'{k}="{v}"' for k, v in sorted(metric.items()) if k != "__name__")
     return f"{name}{{{rest}}}"

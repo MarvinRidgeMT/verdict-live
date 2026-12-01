@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from mcp_read.httpread import bounded_get
 from mcp_read.kube import HttpSession
 from mcp_read.timeutil import iso, now_utc
 
@@ -59,9 +60,7 @@ class JaegerClient:
     api: str = "auto"
 
     def _raw(self, path: str, params: dict[str, Any] | None = None) -> Any:
-        resp = self.http.get(
-            self.base_url.rstrip("/") + path, params=params, timeout=self.timeout_s
-        )
+        resp = bounded_get(self.http, self.base_url.rstrip("/") + path, params, self.timeout_s)
         if resp.status_code == 404:
             raise LookupError("not found")
         if resp.status_code >= 400:

@@ -10,14 +10,18 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Protocol
 
+from mcp_read.sanitize import scrub_group_key, scrub_map
 from mcp_read.timeutil import iso, now_utc, parse_ts
-from verdict_common.ids import new_id
+from verdict_common.ids import is_valid_id, new_id
+
+log = logging.getLogger("incident")
 
 SETTLING, BUILDING, BUILT, INVALID, FAILED = "settling", "building", "built", "invalid", "failed"
 RETENTION = timedelta(hours=6)
@@ -44,8 +48,8 @@ def instance_key(alert: dict[str, Any]) -> str:
 def normalize_alert(raw: dict[str, Any]) -> dict[str, Any]:
     """Alertmanager webhook v4 alert -> incident.json alert. The raw severity label stays in
     ``labels``; ``severity`` is mapped onto the contract's enum (unknown -> "none")."""
-    labels = {str(k): str(v) for k, v in (raw.get("labels") or {}).items()}
-    annotations = {str(k): str(v) for k, v in (raw.get("annotations") or {}).items()}
+    labels = scrub_map({str(k): str(v) for k, v in (raw.get("labels") or {}).items()})
+    annotations = scrub_map({str(k): str(v) for k, v in (raw.get("annotations") or {}).items()})
     status = "resolved" if raw.get("status") == "resolved" else "firing"
     starts = parse_ts(raw.get("startsAt")) or now_utc()
     ends = parse_ts(raw.get("endsAt")) if status == "resolved" else None
@@ -164,8 +168,14 @@ def get_strategy() -> GroupingStrategy:
 def assign(
     alert: dict[str, Any], registry: Registry | None = None, now: datetime | None = None
 ) -> str:
-    """The grouping hook: map one normalized alert (with ``group_key``) to an incident id."""
-    return _strategy.assign(alert, registry or _default_registry, now or now_utc())
+    """The grouping hook: map one normalized alert (with ``group_key``) to an incident id.
+
+    Whatever the strategy, the answer must be an opaque ``inc-<12 hex>`` id: it becomes a
+    folder name under runs/, so anything else is refused here."""
+    iid = _strategy.assign(alert, registry or _default_registry, now or now_utc())
+    if not (isinstance(iid, str) and iid.startswith("inc-") and is_valid_id(iid)):
+        raise ValueError(f"grouping strategy returned an invalid incident id: {iid!r}")
+    return iid
 
 
 @dataclass
@@ -185,7 +195,7 @@ class IncidentTracker:
 
     def ingest(self, payload: dict[str, Any], now: datetime | None = None) -> list[Change]:
         now = now or now_utc()
-        group_key = str(payload.get("groupKey") or "")
+        group_key = scrub_group_key(str(payload.get("groupKey") or ""))
         changes: list[Change] = []
         with self._lock:
             self.registry.prune(now)
@@ -208,7 +218,11 @@ class IncidentTracker:
             return Change(
                 owner.incident_id, "merged" if owner.status == SETTLING else "resolved", alert
             )
-        iid = assign({**alert, "group_key": group_key}, self.registry, now)
+        try:
+            iid = assign({**alert, "group_key": group_key}, self.registry, now)
+        except ValueError:
+            log.exception("grouping strategy failed for alert %s; ignoring it", alert["name"])
+            return Change("", "ignored", alert)
         state = self.registry.get(iid)
         if state is None:
             state = IncidentState(iid, group_key, now, now + self.settle, last_seen=now)

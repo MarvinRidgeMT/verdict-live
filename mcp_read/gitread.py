@@ -11,6 +11,8 @@ import os
 import posixpath
 import re
 import subprocess
+import tempfile
+import threading
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -37,9 +39,10 @@ DENIED_PREFIXES = (
 )
 MANIFESTS_DIR = "platform/manifests"
 GIT_TIMEOUT_S = 15
+GIT_MAX_BYTES = 4 * 1024 * 1024
 _SHA_RE = re.compile(r"^[0-9a-fA-F]{4,40}$")
 WITHHELD = "[message withheld: this commit also touches restricted paths]"
-_REC, _FLD = "\x1e", "\x1f"
+_REC = "\x1e"
 
 
 class PathDenied(ValueError):
@@ -57,7 +60,7 @@ def normalize_path(path: str) -> str:
     raw = path.strip().replace("\\", "/")
     if raw in ("", ".", "./"):
         return "."
-    if raw.startswith(("/", ":", "~")) or any(ch in raw for ch in "*?[]\x00\n"):
+    if raw.startswith(("/", ":", "~")) or any(ch in raw for ch in "*?[]%\x00\n"):
         raise PathDenied(f"path not allowed: {path!r}")
     norm = posixpath.normpath(raw)
     if norm == ".." or norm.startswith("../"):
@@ -65,14 +68,51 @@ def normalize_path(path: str) -> str:
     return norm
 
 
-def _under(norm: str, prefixes: tuple[str, ...]) -> bool:
-    low = norm.lower()
-    return any(low == p or low.startswith(p + "/") for p in prefixes)
+def _under(path: str, prefixes: tuple[str, ...]) -> bool:
+    return any(path == p or path.startswith(p + "/") for p in prefixes)
 
 
 def _denied_prefix(norm: str) -> bool:
-    """True unless the path is inside the allowlist and outside the denylist."""
-    return not _under(norm, ALLOWED_PREFIXES) or _under(norm, DENIED_PREFIXES)
+    """True unless the path is inside the allowlist (exact case, as Git stores it) and outside
+    the denylist (any case, so FAULTS/ on a case-insensitive filesystem is still refused)."""
+    return not _under(norm, ALLOWED_PREFIXES) or _under(norm.lower(), DENIED_PREFIXES)
+
+
+def _run_bounded(cmd: list[str], env: dict[str, str]) -> tuple[int, str, str]:
+    """Run git with a time limit and a stdout byte budget (a huge diff is refused, not read)."""
+    timed_out = threading.Event()
+    with tempfile.TemporaryFile() as err:
+        proc = subprocess.Popen(
+            cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err, env=env
+        )
+        stdout = proc.stdout
+        assert stdout is not None
+
+        def on_timeout() -> None:
+            timed_out.set()
+            proc.kill()
+
+        timer = threading.Timer(GIT_TIMEOUT_S, on_timeout)
+        timer.start()
+        out = bytearray()
+        try:
+            while chunk := stdout.read(65536):
+                out.extend(chunk)
+                if len(out) > GIT_MAX_BYTES:
+                    raise GitError(
+                        f"git output exceeds {GIT_MAX_BYTES} bytes; narrow the query (pass a path)"
+                    )
+            rc = proc.wait()
+        finally:
+            timer.cancel()
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait()
+            stdout.close()
+        if timed_out.is_set():
+            raise subprocess.TimeoutExpired(cmd, GIT_TIMEOUT_S)
+        err.seek(0)
+        return rc, out.decode("utf-8", errors="replace"), err.read(4096).decode(errors="replace")
 
 
 @dataclass
@@ -80,24 +120,20 @@ class GitReader:
     repo_root: Path
     ref_override: str | None = None
 
-    def _git(self, *args: str, input_text: str | None = None, check: bool = True) -> str:
+    def _git(self, *args: str, check: bool = True) -> str:
         env = {
             **os.environ,
             "GIT_PAGER": "cat",
             "GIT_OPTIONAL_LOCKS": "0",
             "GIT_CONFIG_NOSYSTEM": "1",
+            # File names from commits are passed back as pathspecs: never as globs or magic.
+            "GIT_LITERAL_PATHSPECS": "1",
         }
-        proc = subprocess.run(
-            ["git", "-C", str(self.repo_root), "-c", "core.quotepath=off", "--no-pager", *args],
-            capture_output=True,
-            text=True,
-            timeout=GIT_TIMEOUT_S,
-            input=input_text,
-            env=env,
-        )
-        if check and proc.returncode != 0:
-            raise GitError(proc.stderr.strip()[:300] or f"git {args[0]} failed")
-        return proc.stdout
+        cmd = ["git", "-C", str(self.repo_root), "-c", "core.quotepath=off", "--no-pager", *args]
+        rc, out, err = _run_bounded(cmd, env)
+        if check and rc != 0:
+            raise GitError(err.strip()[:300] or f"git {args[0]} failed")
+        return out
 
     # -- policy ------------------------------------------------------------------------------
     def ignored(self, paths: list[str]) -> set[str]:
@@ -113,16 +149,17 @@ class GitReader:
                 "check-ignore",
                 "--no-index",
                 "--stdin",
+                "-z",  # NUL-delimited both ways: no C-quoting of odd names
             ],
             capture_output=True,
             text=True,
             timeout=GIT_TIMEOUT_S,
-            input="\n".join(paths),
+            input="\0".join(paths) + "\0",
             env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"},
         )
         if proc.returncode not in (0, 1):  # 0: some ignored, 1: none; anything else: fail closed
             raise GitError(f"git check-ignore failed: {proc.stderr.strip()[:200]}")
-        return {line.strip() for line in proc.stdout.splitlines() if line.strip()}
+        return {name for name in proc.stdout.split("\0") if name}
 
     def check_path(self, path: str) -> str:
         """Return the normalized path or raise PathDenied."""
@@ -134,7 +171,14 @@ class GitReader:
         return norm
 
     def allowed_files(self, files: list[str]) -> list[str]:
-        candidates = [f for f in files if not _denied_prefix(normalize_path(f))]
+        """The subset of ``files`` the tools may show; anything odd is dropped, never raised."""
+        candidates = []
+        for f in files:
+            try:
+                if not _denied_prefix(normalize_path(f)):
+                    candidates.append(f)
+            except PathDenied:
+                continue
         ignored = self.ignored(candidates)
         return [f for f in candidates if f not in ignored]
 
@@ -180,16 +224,27 @@ class GitReader:
             f"--max-count={max(1, int(limit))}",
             "--full-diff",
             "--name-only",
+            "-z",  # file names NUL-separated and unquoted
             "--diff-merges=first-parent",
-            f"--format={_REC}%H{_FLD}%cI{_FLD}%an{_FLD}%B{_FLD}",
+            f"--format={_REC}%H",  # only the sha here; messages may contain any byte but NUL
         ]
         if since is not None:
             args.append(f"--since={iso(since)}")
         out = self._git(*args, "--", norm)
+        order: list[str] = []
+        files_of: dict[str, list[str]] = {}
+        for token in out.split("\0"):
+            token = token.lstrip("\n")
+            if token.startswith(_REC) and _SHA_RE.match(token[1:]):
+                order.append(token[1:])
+                files_of[order[-1]] = []
+            elif token and order:
+                files_of[order[-1]].append(token)
+        meta = self._commit_meta(order)
         commits = []
-        for record in out.split(_REC)[1:]:
-            sha, ts, author, message, files_blob = record.split(_FLD, 4)
-            files = [f for f in files_blob.splitlines() if f.strip()]
+        for sha in order:
+            ts, author, message = meta[sha]
+            files = files_of[sha]
             allowed = self.allowed_files(files)
             commits.append(
                 {
@@ -202,6 +257,18 @@ class GitReader:
             )
         return commits
 
+    def _commit_meta(self, shas: list[str]) -> dict[str, tuple[str, str, str]]:
+        """sha -> (committer time, author, message), NUL-delimited so no byte in a message
+        can break the parse."""
+        if not shas:
+            return {}
+        out = self._git("log", "--no-walk=unsorted", "--format=%H%x00%cI%x00%an%x00%B%x00", *shas)
+        parts = [p.lstrip("\n") for p in out.split("\0")]
+        return {
+            parts[i]: (parts[i + 1], parts[i + 2], parts[i + 3])
+            for i in range(0, len(parts) - 3, 4)
+        }
+
     def show(self, sha: str, path: str | None = None) -> str | None:
         """Header + diff restricted to allowed files, or None if nothing is available."""
         if not _SHA_RE.match(sha or "") or not self.commit_exists(sha):
@@ -209,9 +276,9 @@ class GitReader:
         files = [
             f
             for f in self._git(
-                "show", "--diff-merges=first-parent", "--name-only", "--format=", sha
-            ).splitlines()
-            if f.strip()
+                "show", "--diff-merges=first-parent", "--name-only", "-z", "--format=", sha
+            ).split("\0")
+            if f.strip("\n")
         ]
         allowed = self.allowed_files(files)
         if path is not None:
@@ -241,8 +308,8 @@ class GitReader:
         names = [
             n
             for n in self._git(
-                "ls-tree", "-r", "--name-only", ref, "--", MANIFESTS_DIR
-            ).splitlines()
+                "ls-tree", "-r", "-z", "--name-only", ref, "--", MANIFESTS_DIR
+            ).split("\0")
             if n.endswith((".yaml", ".yml")) and not n.endswith("kustomization.yaml")
         ]
         objects = []

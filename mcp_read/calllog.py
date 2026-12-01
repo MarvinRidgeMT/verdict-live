@@ -106,6 +106,10 @@ def logged_call(
             evidence_id=evidence_id,
             **({} if run_id else {"extra": {"adhoc": True}}),
         )
-    except Exception:  # noqa: BLE001 - logging must not break the tool
+    except Exception:  # noqa: BLE001 - fail closed: no evidence id for an unrecorded call
         log.exception("could not write run-log line for %s", tool)
+        return (
+            f"error: {tool} ran but could not be recorded in the run log, so its result is "
+            "withheld (an evidence id would not be citable); check the server log and retry"
+        )
     return f"evidence_id: {evidence_id}\n{text}"

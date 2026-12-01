@@ -38,6 +38,10 @@ SLOW_SEARCH_DEPTH = 100
 MAX_PODS = 60
 MAX_EVENTS = 300
 MAX_COMMITS = 50
+# Bounds so a noisy alert batch can't turn one build into thousands of backend calls.
+MAX_NAMESPACES = 5
+MAX_TRACE_SERVICES = 10
+BUILD_DEADLINE_S = 60.0
 # Alert labels that name a workload (deployment, service, pod ...) rather than a scrape target.
 WORKLOAD_LABELS = (
     "deployment",
@@ -83,7 +87,10 @@ def _namespaces(alerts: list[dict[str, Any]], default: str) -> list[str]:
             found.add(k.validate_namespace(ns)) if ns else None
         except ValueError:
             log.warning("ignoring invalid namespace label %r", ns)
-    return sorted(found) or [default]
+    ordered = sorted(found, key=lambda ns: (ns != default, ns)) or [default]
+    if len(ordered) > MAX_NAMESPACES:
+        log.warning("alerts name %d namespaces; using the first %d", len(ordered), MAX_NAMESPACES)
+    return ordered[:MAX_NAMESPACES]
 
 
 def _named_workloads(alerts: list[dict[str, Any]]) -> set[str]:
@@ -185,8 +192,13 @@ def _collect_events(
 
 
 def _collect_traces(
-    jaeger: JaegerClient, services: set[str], start: datetime, end: datetime
-) -> tuple[list[dict[str, Any]], int]:
+    jaeger: JaegerClient,
+    services: set[str],
+    start: datetime,
+    end: datetime,
+    out_of_time: Callable[[], bool] = lambda: False,
+) -> tuple[list[dict[str, Any]], int, bool]:
+    """``(pointers, dropped, partial)``; ``partial`` means the build deadline cut it short."""
     """Error and slowest traces for the affected services and their direct callers.
 
     Callers are resolved for every affected service, including ones that emit no traces of
@@ -194,8 +206,11 @@ def _collect_traces(
     known = set(jaeger.services())
     lookback = (end - start).total_seconds()
     targets = services & known
-    for svc in sorted(services):
+    for svc in sorted(services)[:MAX_TRACE_SERVICES]:
         targets.update(c for c in jaeger.callers(svc, end.timestamp(), lookback) if c in known)
+    if len(targets) > MAX_TRACE_SERVICES:
+        log.warning("%d trace services; keeping %d", len(targets), MAX_TRACE_SERVICES)
+        targets = set(sorted(targets)[:MAX_TRACE_SERVICES])
     pointers: dict[str, dict[str, Any]] = {}
     dropped = 0
 
@@ -219,7 +234,11 @@ def _collect_traces(
         found = jaeger.search(svc, start.timestamp(), end.timestamp(), limit, errors_only)
         return [s for s in map(trace_summary, found) if not is_telemetry_noise(s)]
 
+    partial = False
     for svc in sorted(targets):
+        if out_of_time():
+            partial = True  # keep what was gathered
+            break
         for s in summaries(svc, MAX_ERROR_TRACES * 2, errors_only=True)[:MAX_ERROR_TRACES]:
             add(svc, s, True)
         recent = summaries(svc, SLOW_SEARCH_DEPTH)
@@ -227,7 +246,7 @@ def _collect_traces(
             :SLOWEST_TRACES
         ]:
             add(svc, s, s.get("error_spans", 0) > 0)
-    return list(pointers.values()), dropped
+    return list(pointers.values()), dropped, partial
 
 
 def build_incident(
@@ -242,7 +261,14 @@ def build_incident(
     namespaces = _namespaces(alerts, sources.default_namespace)
     named = _named_workloads(alerts)
 
+    def out_of_time() -> bool:
+        return time.monotonic() - started >= BUILD_DEADLINE_S
+
     def section(name: str, fn: Callable[[], Any], default: Any) -> Any:
+        if out_of_time():
+            errors[name] = f"skipped: build deadline of {BUILD_DEADLINE_S:.0f}s reached"
+            log.error("incident %s: %s %s", incident_id, name, errors[name])
+            return default
         try:
             return fn()
         except Exception as exc:  # noqa: BLE001 - one backend must not sink the incident
@@ -263,11 +289,15 @@ def build_incident(
     events = section(
         "events", lambda: _collect_events(need(sources.kube, "kube"), namespaces, start), []
     )
-    traces, dropped_traces = section(
+    traces, dropped_traces, partial_traces = section(
         "trace_pointers",
-        lambda: _collect_traces(need(sources.jaeger, "jaeger"), named | unhealthy, start, now),
-        ([], 0),
+        lambda: _collect_traces(
+            need(sources.jaeger, "jaeger"), named | unhealthy, start, now, out_of_time
+        ),
+        ([], 0, False),
     )
+    if partial_traces:
+        errors["trace_pointers"] = f"partial: build deadline of {BUILD_DEADLINE_S:.0f}s reached"
     deployed = section(
         "deployed_sha", lambda: k.deployed_commit(need(sources.kube, "kube"), namespaces), None
     )
