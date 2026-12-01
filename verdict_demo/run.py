@@ -54,6 +54,7 @@ class Demo:
         self.log_dir = self.repo / config.DEMO_WORK_DIR / "logs"
         self.services_dir = self.repo / config.SERVICES_DIR
         self.keys: frozenset = frozenset()
+        self.aborted_at: str | None = None
 
     # -------------------------------------------------------------- step plumbing
 
@@ -236,17 +237,31 @@ class Demo:
 
     # -------------------------------------------------------------- steps 6-7
 
+    def not_run_outcomes(self) -> list[ScenarioOutcome]:
+        """Selected scenarios the demo never reached, so the summary lists them as not run."""
+        if self.aborted_at is None:
+            return []
+        try:
+            selected = self.selected_scenarios()
+        except StepError:
+            selected = list(config.SCENARIOS)
+        done = {o.scenario.id for o in self.outcomes}
+        note = f"demo stopped at step {self.aborted_at}"
+        return [ScenarioOutcome(s, "skip", note, (), 0.0) for s in selected if s.id not in done]
+
     def do_summary(self) -> tuple[str, str]:
         meta = {
-            "generated_at": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
+            "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
             "git_sha": sh.run(
                 ("git", "rev-parse", "--short", "HEAD"), cwd=str(self.repo)
             ).out.strip(),
             "approval_policy": self.opts.approval_policy,
             "total_seconds": self.clock.elapsed(),
             "fresh": self.opts.fresh,
+            "aborted_at": self.aborted_at,
         }
-        path = write(self.repo / config.DEMO_SUMMARY_DIR, self.outcomes, self.timings, meta)
+        outcomes = [*self.outcomes, *self.not_run_outcomes()]
+        path = write(self.repo / config.DEMO_SUMMARY_DIR, outcomes, self.timings, meta)
         return "ok", str(path.relative_to(self.repo))
 
     def do_stop_services(self) -> tuple[str, str]:
@@ -263,19 +278,18 @@ class Demo:
             ("4", "status all green", self.do_status),
             ("5", "demo scenarios", self.do_scenarios),
         ]
-        aborted_at: str | None = None
         try:
             for number, name, body in pipeline:
                 if self.step(number, name, body) == "fail":
-                    aborted_at = number
+                    self.aborted_at = number
                     break
         except KeyboardInterrupt:
-            aborted_at = "interrupted"
+            self.aborted_at = "interrupted"
             ui.line(ui.yellow("\ninterrupted; cleaning up"))
         finally:
             self.step("6", "write results/demo/summary.md", self.do_summary)
             self.step("7", "stop background services", self.do_stop_services)
-        return self.exit_code(aborted_at)
+        return self.exit_code(self.aborted_at)
 
     def exit_code(self, aborted_at: str | None) -> int:
         ui.line(f"{self.clock.stamp()} total {ui.fmt_duration(self.clock.elapsed())}")

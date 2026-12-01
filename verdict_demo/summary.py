@@ -130,9 +130,20 @@ def render(
     links_root: str = "../../runs",
 ) -> str:
     total = totals(outcomes)
+    aborted_at = meta.get("aborted_at")
+    banner = (
+        [
+            f"> **INCOMPLETE:** the demo stopped at step {aborted_at}; rows marked "
+            '"not run" never ran. Fix the step\'s error and rerun `make demo`.',
+            "",
+        ]
+        if aborted_at
+        else []
+    )
     lines = [
         "# `make demo` summary",
         "",
+        *banner,
         f"- Generated: {meta.get('generated_at', '?')} · commit `{meta.get('git_sha', '?')}`",
         f"- Approval policy: `{meta.get('approval_policy', '?')}`",
         f"- Total time: {ui.fmt_duration(float(meta.get('total_seconds', 0)))} · "
