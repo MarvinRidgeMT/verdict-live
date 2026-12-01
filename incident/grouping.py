@@ -18,7 +18,7 @@ from typing import Any, Protocol
 
 from mcp_read.sanitize import scrub_group_key, scrub_map
 from mcp_read.timeutil import iso, now_utc, parse_ts
-from verdict_common.ids import new_id
+from verdict_common.ids import is_valid_id, new_id
 
 SETTLING, BUILDING, BUILT, INVALID, FAILED = "settling", "building", "built", "invalid", "failed"
 RETENTION = timedelta(hours=6)
@@ -165,8 +165,14 @@ def get_strategy() -> GroupingStrategy:
 def assign(
     alert: dict[str, Any], registry: Registry | None = None, now: datetime | None = None
 ) -> str:
-    """The grouping hook: map one normalized alert (with ``group_key``) to an incident id."""
-    return _strategy.assign(alert, registry or _default_registry, now or now_utc())
+    """The grouping hook: map one normalized alert (with ``group_key``) to an incident id.
+
+    Whatever the strategy, the answer must be an opaque ``inc-<12 hex>`` id: it becomes a
+    folder name under runs/, so anything else is refused here."""
+    iid = _strategy.assign(alert, registry or _default_registry, now or now_utc())
+    if not (isinstance(iid, str) and iid.startswith("inc-") and is_valid_id(iid)):
+        raise ValueError(f"grouping strategy returned an invalid incident id: {iid!r}")
+    return iid
 
 
 @dataclass

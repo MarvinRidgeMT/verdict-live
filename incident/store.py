@@ -13,13 +13,22 @@ from typing import Any
 from incident.builder import validate_incident
 from mcp_read.sanitize import scrub
 from mcp_read.timeutil import iso
+from verdict_common.ids import is_valid_id
 
 log = logging.getLogger("incident")
 _LOCK = threading.Lock()
 
 
 def incident_dir(runs: Path, incident_id: str) -> Path:
-    return runs / incident_id
+    """runs/<incident_id>, only for opaque ``inc-<12 hex>`` ids (they are path components)."""
+    if not (
+        isinstance(incident_id, str) and incident_id.startswith("inc-") and is_valid_id(incident_id)
+    ):
+        raise ValueError(f"not an incident id: {incident_id!r}")
+    folder = runs / incident_id
+    if folder.resolve().parent != runs.resolve():
+        raise ValueError(f"incident folder escapes runs/: {incident_id!r}")
+    return folder
 
 
 def _atomic_write(path: Path, text: str) -> None:

@@ -7,16 +7,18 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import json
 import logging
 import time
 from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import requests
 from fastapi import FastAPI, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
 from incident import store
 from incident.builder import Sources, build_incident
@@ -37,21 +39,39 @@ from mcp_read.calllog import ADHOC_RUN_ID
 from mcp_read.gitread import GitReader
 from mcp_read.jaeger import JaegerClient
 from mcp_read.kube import reader_from_kubeconfig
-from mcp_read.timeutil import now_utc
+from mcp_read.timeutil import now_utc, parse_ts
 from verdict_common.ids import new_id
 from verdict_common.runlog import append_runlog, args_digest
 
 log = logging.getLogger("incident")
 
 
+def _rfc3339(value: str | None) -> str | None:
+    if value is not None:
+        parse_ts(value)  # raises ValueError on anything that isn't a timestamp
+    return value
+
+
 class WebhookAlert(BaseModel):
     model_config = ConfigDict(extra="allow")
-    status: str
+    status: Literal["firing", "resolved"]
     labels: dict[str, str]
     annotations: dict[str, str] = {}
     startsAt: str  # noqa: N815 - Alertmanager field name
     endsAt: str | None = None  # noqa: N815
     fingerprint: str | None = None
+
+    @field_validator("startsAt")
+    @classmethod
+    def _starts(cls, v: str) -> str:
+        if parse_ts(v) is None:
+            raise ValueError("startsAt is required")
+        return v
+
+    @field_validator("endsAt")
+    @classmethod
+    def _ends(cls, v: str | None) -> str | None:
+        return _rfc3339(v)
 
 
 class WebhookPayload(BaseModel):
@@ -164,12 +184,21 @@ def create_app(
         set_strategy(GroupKeyStrategy(update_window_s=settings.update_window_s))
     factory = sources_factory or default_sources_factory(settings)
 
+    # A small, dedicated pool: builds never pile onto the event loop's default executor.
+    pool = ThreadPoolExecutor(
+        max_workers=settings.max_concurrent_builds, thread_name_prefix="incident-build"
+    )
+
+    def _report(future: Future) -> None:
+        if (exc := future.exception()) is not None:
+            log.error("incident build crashed outside process(): %r", exc)
+
     async def builder_loop() -> None:
         while True:
             try:
                 for state in tracker.due():
-                    asyncio.get_running_loop().run_in_executor(
-                        None, process, state, tracker, settings, factory
+                    pool.submit(process, state, tracker, settings, factory).add_done_callback(
+                        _report
                     )
             except Exception:  # noqa: BLE001 - the loop must outlive any one bad tick
                 log.exception("incident builder loop tick failed; continuing")
@@ -190,17 +219,30 @@ def create_app(
             task.cancel()
             with suppress(asyncio.CancelledError):
                 await task
+            pool.shutdown(wait=False, cancel_futures=False)
 
     app = FastAPI(title="verdict incident receiver", lifespan=lifespan)
 
     @app.post("/alerts")
     async def alerts(request: Request) -> dict[str, Any]:
         _check_token(request, settings.webhook_token)
+        too_big = HTTPException(
+            status_code=413, detail=f"body over {settings.max_body_bytes} bytes"
+        )
+        declared = request.headers.get("content-length", "")
+        if declared.isdigit() and int(declared) > settings.max_body_bytes:
+            raise too_big
+        data = bytearray()
+        async for chunk in request.stream():
+            data.extend(chunk)
+            if len(data) > settings.max_body_bytes:
+                raise too_big
         try:
-            body = await request.json()
+            body = json.loads(data)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail="body is not JSON") from exc
-        if isinstance(body, dict) and len(body.get("alerts") or []) > settings.max_alerts:
+        alerts_in = body.get("alerts") if isinstance(body, dict) else None
+        if isinstance(alerts_in, list) and len(alerts_in) > settings.max_alerts:
             raise HTTPException(status_code=413, detail=f"more than {settings.max_alerts} alerts")
         try:
             payload = WebhookPayload.model_validate(body)
@@ -210,7 +252,7 @@ def create_app(
         changes = tracker.ingest(raw)
         touched: dict[str, None] = {}
         for change in changes:
-            if change.action == "ignored":
+            if change.action in ("ignored", "duplicate"):  # re-sends: nothing new to keep
                 continue
             touched[change.incident_id] = None
             if change.action in ("update", "resolved"):
@@ -222,7 +264,7 @@ def create_app(
             state = tracker.registry.get(iid)
             if state is not None and state.status != SETTLING:
                 store.write_alert_status(settings.runs_dir, iid, dict(state.alerts))
-        if not touched:
+        if not touched and any(c.action == "ignored" for c in changes):
             store.save_unmatched(settings.runs_dir, raw)
         return {"ok": True, "incidents": list(touched), "actions": [c.action for c in changes]}
 
