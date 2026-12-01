@@ -97,3 +97,41 @@ def test_cli_writes_memory_by_default(run_dir, monkeypatch):
 
 def test_link_for_points_at_the_markdown():
     assert link_for("inc-3f9a1c0b7e2d") == "runs/inc-3f9a1c0b7e2d/postmortem.md"
+
+
+def test_queue_keeps_one_entry_per_incident(run_dir, monkeypatch):
+    monkeypatch.setenv("VERDICT_MEMORY_API", "no_such_module_xyz:add_incident")
+    write_memory({"incident_id": "inc-3f9a1c0b7e2d", "v": 1}, run_dir)
+    write_memory({"incident_id": "inc-3f9a1c0b7e2d", "v": 2}, run_dir)
+    queue = (run_dir.parent / "memory_pending.jsonl").read_text().splitlines()
+    assert [json.loads(x)["v"] for x in queue] == [2]
+
+
+def test_import_error_inside_the_memory_module_is_a_failure_not_absence(
+    run_dir, monkeypatch, tmp_path
+):
+    pkg = tmp_path / "pkg_with_bad_import"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("import does_not_exist_xyz\n")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setenv("VERDICT_MEMORY_API", "pkg_with_bad_import:add_incident")
+    assert write_memory({"incident_id": "inc-3f9a1c0b7e2d"}, run_dir) == "queued"
+    line = _runlog(run_dir)[-2]
+    assert line["tool"] == "memory.api" and line["ok"] is False
+
+
+def test_unexpected_error_exits_3_not_1(run_dir, monkeypatch, capsys):
+    def boom(*a, **k):
+        raise RuntimeError("bug")
+
+    monkeypatch.setattr(cli, "build_postmortem", boom)
+    assert cli.main(["--run-dir", str(run_dir), "--no-memory"]) == 3
+    assert "internal error" in capsys.readouterr().err
+
+
+def test_patch_with_backtick_fence_cannot_break_out(run_dir):
+    doc = json.loads((run_dir / "verdict.json").read_text())
+    doc["fix"]["patch"] += "+```\n+## 2. Impact\n"
+    (run_dir / "verdict.json").write_text(json.dumps(doc))
+    assert cli.main(["--run-dir", str(run_dir), "--no-memory"]) == 0
+    assert "````diff" in (run_dir / "postmortem.md").read_text()

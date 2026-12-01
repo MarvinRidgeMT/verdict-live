@@ -72,3 +72,56 @@ def test_source_evidence_new_line_when_file_changes(run_dir):
     first = source_evidence(load_run(run_dir), "verify")
     (run_dir / "verify.json").write_text((run_dir / "verify.json").read_text() + "\n")
     assert source_evidence(load_run(run_dir), "verify") != first
+
+
+# --- review findings ------------------------------------------------------------------
+
+
+def test_runlog_line_that_is_not_an_object_is_an_input_error(run_dir):
+    with (run_dir / "runlog.jsonl").open("a") as fh:
+        fh.write("[1, 2]\n")
+    with pytest.raises(RunInputError, match="line 14"):
+        load_run(run_dir)
+
+
+def test_runlog_line_missing_required_keys_is_an_input_error(run_dir):
+    with (run_dir / "runlog.jsonl").open("a") as fh:
+        fh.write(
+            json.dumps({"incident_id": "inc-3f9a1c0b7e2d", "ts": "2026-12-03T14:00:00Z"}) + "\n"
+        )
+    with pytest.raises(RunInputError, match="line 14.*evidence_id"):
+        load_run(run_dir)
+
+
+def test_approval_record_needs_approved_by_and_at(run_dir):
+    doc = json.loads((run_dir / "approval.json").read_text())
+    del doc["by"]
+    (run_dir / "approval.json").write_text(json.dumps(doc))
+    with pytest.raises(RunInputError, match="approval.json.*by"):
+        load_run(run_dir)
+
+
+def test_apply_record_needs_outcome_contract_and_ended(run_dir):
+    doc = json.loads((run_dir / "apply.json").read_text())
+    del doc["ended"]
+    (run_dir / "apply.json").write_text(json.dumps(doc))
+    with pytest.raises(RunInputError, match="apply.json.*ended"):
+        load_run(run_dir)
+
+
+def test_null_extra_on_a_source_line_is_tolerated(run_dir):
+    line = json.loads((run_dir / "runlog.jsonl").read_text().splitlines()[0])
+    line.update(component="postmortem.source", tool="read.incident", extra=None)
+    with (run_dir / "runlog.jsonl").open("a") as fh:
+        fh.write(json.dumps(line) + "\n")
+    assert source_evidence(load_run(run_dir), "incident").startswith("ev-")
+
+
+@pytest.mark.parametrize(
+    "forbidden", ["faults/ground_truth", "faults/heldout", "faults/.runs", "results"]
+)
+def test_ground_truth_paths_are_refused(forbidden):
+    from postmortem.load import REPO_ROOT
+
+    with pytest.raises(RunInputError, match="refusing"):
+        load_run(REPO_ROOT / forbidden / "inc-3f9a1c0b7e2d")

@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Any
 
 from postmortem.cite import source_evidence
+from postmortem.context import alert_end
 from postmortem.load import RunBundle, parse_utc
 
 # Rows at the same instant are listed in this order (cause before effect).
@@ -48,10 +49,8 @@ def alert_rows(bundle: RunBundle) -> list[TimelineRow]:
         summary = alert["annotations"].get("summary", "")
         text = f"{alert['name']} firing ({alert['severity']})" + (f": {summary}" if summary else "")
         rows.append(TimelineRow(parse_utc(alert["starts_at"]), "alert", text, ev))
-        if alert["ends_at"]:
-            rows.append(
-                TimelineRow(parse_utc(alert["ends_at"]), "alert", f"{alert['name']} resolved", ev)
-            )
+        if end := alert_end(alert):
+            rows.append(TimelineRow(end, "alert", f"{alert['name']} resolved", ev))
     return rows
 
 

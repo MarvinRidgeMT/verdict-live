@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from postmortem.load import iso
@@ -14,16 +15,17 @@ HEADER = (
 )
 
 
-def _cite(fact: Fact) -> str:
+def cite(fact: Fact) -> str:
     """Put the citation before the closing period so each sentence carries its own ids."""
+    text = " ".join(fact.text.split())  # one line: no newline can start a heading or table
     if not fact.evidence_ids:
-        return fact.text
-    body = fact.text[:-1] if fact.text.endswith(".") else fact.text
+        return text
+    body = text[:-1] if text.endswith(".") else text
     return f"{body} [{', '.join(fact.evidence_ids)}]."
 
 
 def _bullets(facts: tuple[Fact, ...], empty: str) -> list[str]:
-    return [f"- {_cite(f)}" for f in facts] if facts else [f"- {empty}"]
+    return [f"- {cite(f)}" for f in facts] if facts else [f"- {empty}"]
 
 
 def _cell(text: str) -> str:
@@ -60,7 +62,7 @@ def to_markdown(pm: Postmortem) -> str:
         "",
         "## 1. Summary",
         "",
-        " ".join(_cite(f) for f in pm.summary),
+        " ".join(cite(f) for f in pm.summary),
         "",
         "## 2. Impact",
         "",
@@ -79,7 +81,9 @@ def to_markdown(pm: Postmortem) -> str:
         *_bullets(pm.resolution, "Resolution: unknown."),
     ]
     if pm.diff:
-        out += ["", "```diff", pm.diff.rstrip("\n"), "```"]
+        longest = max((len(m) for m in re.findall(r"`+", pm.diff)), default=0)
+        fence = "`" * max(4, longest + 1)  # longer than any backtick run in the patch
+        out += ["", f"{fence}diff", pm.diff.rstrip("\n"), fence]
     out += [
         "",
         "## 6. What went well and what didn't",

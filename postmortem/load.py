@@ -16,7 +16,12 @@ from typing import Any
 
 from jsonschema import Draft202012Validator, FormatChecker
 
-CONTRACTS = Path(__file__).resolve().parents[1] / "contracts"
+REPO_ROOT = Path(__file__).resolve().parents[1]
+CONTRACTS = REPO_ROOT / "contracts"
+# Never read from here (CLAUDE.md: ground truth must not be reachable by agent or tool code).
+FORBIDDEN = tuple(
+    REPO_ROOT / p for p in ("faults/ground_truth", "faults/heldout", "faults/.runs", "results")
+)
 
 # doc name -> file name. The doc name is also the `read.<doc>` tool in postmortem.source lines.
 FILES = {
@@ -30,6 +35,27 @@ FILES = {
 }
 REQUIRED = ("incident", "verdict")
 VALIDATED = {"incident": "incident", "verdict": "verdict", "verify": "verify"}  # contracts on main
+# Documents without a contract on main yet: the keys this package reads, with their types.
+REQUIRED_KEYS: dict[str, dict[str, type | tuple[type, ...]]] = {
+    "apply": {"outcome": str, "contract": str, "ended": str},
+    "approval": {"approved": bool, "by": str, "at": str},
+    "evidence": {"facts": list},
+    "human": {"timeline": list, "claims": list},
+}
+RUNLOG_KEYS: dict[str, type | tuple[type, ...]] = {
+    "ts": str,
+    "run_id": str,
+    "component": str,
+    "tier": str,
+    "ok": bool,
+    "result_summary": str,
+    "evidence_id": str,
+    "tokens_in": int,
+    "tokens_out": int,
+    "cost_usd": (int, float),
+    "tool": (str, type(None)),
+    "model": (str, type(None)),
+}
 
 
 class RunInputError(ValueError):
@@ -83,6 +109,9 @@ def _read_json(path: Path, doc: str) -> dict[str, Any]:
         raise RunInputError(f"{path.name}: {exc}") from exc
     if not isinstance(data, dict):
         raise RunInputError(f"{path.name}: expected a JSON object")
+    for key, kind in REQUIRED_KEYS.get(doc, {}).items():
+        if not isinstance(data.get(key), kind) or isinstance(data.get(key), bool) != (kind is bool):
+            raise RunInputError(f"{path.name}: missing or invalid {key!r}")
     if doc in VALIDATED:
         errors = list(_validator(VALIDATED[doc]).iter_errors(data))
         if errors:
@@ -104,13 +133,27 @@ def read_runlog(path: Path, incident_id: str) -> tuple[dict[str, Any], ...]:
             line = json.loads(raw)
         except json.JSONDecodeError as exc:
             raise RunInputError(f"{path.name} line {n}: {exc}") from exc
-        if line.get("incident_id") == incident_id:
-            lines.append({**line, "line_no": n})
+        if not isinstance(line, dict):
+            raise RunInputError(f"{path.name} line {n}: not a JSON object")
+        if line.get("incident_id") != incident_id:
+            continue
+        bad = [k for k, kind in RUNLOG_KEYS.items() if not isinstance(line.get(k), kind)]
+        if bad:
+            raise RunInputError(f"{path.name} line {n}: missing or invalid {', '.join(bad)}")
+        lines.append({**line, "line_no": n})
     return tuple(lines)
+
+
+def _refuse_forbidden(run_dir: Path) -> None:
+    resolved = run_dir.resolve()
+    for root in FORBIDDEN:
+        if resolved == root or root in resolved.parents:
+            raise RunInputError(f"refusing to read {run_dir}: under {root.relative_to(REPO_ROOT)}")
 
 
 def load_run(run_dir: Path | str) -> RunBundle:
     run_dir = Path(run_dir)
+    _refuse_forbidden(run_dir)
     docs: dict[str, dict[str, Any] | None] = {}
     for doc, name in FILES.items():
         path = run_dir / name

@@ -65,3 +65,33 @@ def test_quoted_text_is_one_unit():
 
 def test_decimals_do_not_split_sentences():
     assert check(_doc(4, "- Score 0.81 at coverage 0.9 [ev-0a7e4c19d58f]."), KNOWN) == []
+
+
+# --- bypasses found in review -------------------------------------------------------
+
+
+def test_unknown_inside_a_factual_sentence_is_not_exempt():
+    assert len(check(_doc(2, "- Bob broke the unknown cart at 14:00."), KNOWN)) == 1
+
+
+def test_unknown_inside_quotes_is_not_an_exemption():
+    assert len(check(_doc(2, "- Alert said “unknown error”."), KNOWN)) == 1
+
+
+def test_unknown_with_numbers_in_the_parenthesis_is_not_exempt():
+    assert len(check(_doc(2, "- End: unknown (alert resolved at 14:05)."), KNOWN)) == 1
+
+
+def test_an_id_inside_quoted_text_does_not_count_as_a_citation():
+    body = "- The agent said “see ev-0a7e4c19d58f” and the cart was fine."
+    assert len(check(_doc(4, body), KNOWN)) == 1
+
+
+def test_an_id_inside_backticks_does_not_count_as_a_citation():
+    assert len(check(_doc(4, "- Cause `ev-0a7e4c19d58f` was bad."), KNOWN)) == 1
+
+
+def test_longer_code_fence_with_backticks_inside_stays_skipped():
+    body = "````diff\n```\n+ x\n````\n- Uncited claim."
+    problems = check(_doc(5, body), KNOWN)
+    assert len(problems) == 1 and "Uncited claim" in problems[0]

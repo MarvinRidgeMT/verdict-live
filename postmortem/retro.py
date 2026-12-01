@@ -91,12 +91,21 @@ def went_badly(ctx: Ctx) -> list[Fact]:
         )
     apply = ctx.bundle.apply
     if apply and apply.get("reverted"):
-        failed = ", ".join(apply["verify"].get("failed_checks") or []) or "no checks named"
+        named = (apply.get("verify") or {}).get("failed_checks") or []
+        failed = ", ".join(named) or "no checks named"
         facts.append(
             Fact(f"The fix was reverted after verify failed ({failed}).", (ctx.apply_ev(),))
         )
     elif not ctx.verified:
         facts.append(Fact("No fix was verified for this incident.", (ctx.doc_ev("verdict"),)))
+    if ctx.verify_disagrees:
+        facts.append(
+            Fact(
+                "apply.json and verify.json disagree on whether verify passed, so treat the "
+                "outcome with care.",
+                (ctx.doc_ev("apply"), ctx.doc_ev("verify")),
+            )
+        )
     contradicted = _human_checks(ctx, "contradicted")
     if contradicted:
         quotes = ", ".join(quote(c["quote"]) for c in contradicted)
@@ -118,7 +127,8 @@ def _drift_seen(ctx: Ctx) -> bool:
     if any(c["name"].startswith("drift") and not c["pass"] for c in verify.get("checks", [])):
         return True
     apply = ctx.bundle.apply or {}
-    notes = [*apply.get("refusals", []), *(apply.get("verify") or {}).get("failed_checks", [])]
+    failed = (apply.get("verify") or {}).get("failed_checks") or []
+    notes = [*(apply.get("refusals") or []), *failed]
     return any("drift" in str(n).lower() for n in notes)
 
 

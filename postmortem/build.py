@@ -9,10 +9,11 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 
-from postmortem.citations import sentences
+from postmortem.citations import check, sentences
 from postmortem.context import Ctx
 from postmortem.load import RunBundle, iso, read_runlog
 from postmortem.model import EvidenceRef, Fact, Postmortem
+from postmortem.render import cite
 from postmortem.retro import follow_ups, went_badly, went_well
 from postmortem.sections import impact, resolution, root_cause
 from postmortem.timeline import TimelineRow, build_timeline
@@ -35,13 +36,18 @@ def template_summary(ctx: Ctx) -> list[Fact]:
     if cause:
         n, level = len(v["cause_set"]), f"{v['coverage_level']:.0%}"
         decided = ctx.approval()
-        picked = f", and {decided.by} confirmed it" if decided.choice == cause["cause"] else ""
+        confirmed = ctx.confirmed_choice() == cause["cause"]
+        picked = f", and {decided.by} confirmed it" if confirmed else ""
         ids = tuple(cause["evidence_ids"]) or (ctx.doc_ev("verdict"),)
-        if picked:
+        if confirmed:
             ids += (decided.evidence_id,)
+        if cause is v["cause_set"][0]:
+            lead = "The most likely cause was"
+        else:
+            lead, picked = f"{decided.by} picked and approved the cause", ""
         facts.append(
             Fact(
-                f"The most likely cause was `{cause['cause']}` (score {cause['score']:.2f}, "
+                f"{lead} `{cause['cause']}` (score {cause['score']:.2f}, "
                 f"one of {n} in a {level} coverage set){picked}.",
                 ids,
             )
@@ -66,6 +72,7 @@ def template_summary(ctx: Ctx) -> list[Fact]:
 
 
 def _valid_summary(written: Sequence[Fact], allowed: set[str]) -> bool:
+    """Accept model text only if it renders to cited single sentences the real check passes."""
     if not 1 <= len(written) <= MAX_SUMMARY_SENTENCES:
         return False
     for fact in written:
@@ -73,7 +80,10 @@ def _valid_summary(written: Sequence[Fact], allowed: set[str]) -> bool:
             return False
         if not set(fact.evidence_ids) <= allowed or len(sentences(fact.text)) != 1:
             return False
-    return True
+        if any(ch in fact.text for ch in "\n\r|#`\u201c\u201d"):
+            return False
+    rendered = "## 1. Summary\n\n" + " ".join(cite(f) for f in written)
+    return check(rendered, allowed) == []
 
 
 def _evidence_index(

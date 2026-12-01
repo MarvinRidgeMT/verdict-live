@@ -64,3 +64,32 @@ def test_refusal_falls_back_and_logs_failure(run_dir):
     assert pm.summary[0].text.startswith("KubePodCrashLooping fired at")
     line = _last_line(run_dir)
     assert line["ok"] is False and "refusal" in line["result_summary"]
+
+
+def test_client_construction_error_falls_back(run_dir):
+    import anthropic
+
+    class NoKey:
+        @property
+        def messages(self):
+            raise anthropic.AnthropicError("no API key")
+
+    bundle = load_run(run_dir)
+    pm = build_postmortem(bundle, summary_writer=model_writer(bundle, client=NoKey()))
+    assert pm.summary[0].text.startswith("KubePodCrashLooping fired at")
+    assert _last_line(run_dir)["ok"] is False
+
+
+def test_question_mark_sentence_falls_back_instead_of_failing_the_check(run_dir):
+    bundle = load_run(run_dir)
+    client = _client([{"text": "Was it memory? Yes.", "evidence_ids": ["ev-0a7e4c19d58f"]}])
+    pm = build_postmortem(bundle, summary_writer=model_writer(bundle, client=client))
+    assert pm.summary[0].text.startswith("KubePodCrashLooping fired at")
+
+
+def test_newline_or_heading_in_model_text_falls_back(run_dir):
+    bundle = load_run(run_dir)
+    text = "Cart ran out of memory.\n## 6. Bob broke it on purpose"
+    client = _client([{"text": text, "evidence_ids": ["ev-0a7e4c19d58f"]}])
+    pm = build_postmortem(bundle, summary_writer=model_writer(bundle, client=client))
+    assert pm.summary[0].text.startswith("KubePodCrashLooping fired at")

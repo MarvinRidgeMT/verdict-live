@@ -90,11 +90,15 @@ def model_writer(
     """A summary writer for build_postmortem; returns [] (template wins) on any failure."""
 
     def write(facts: Sequence[Fact]) -> list[Fact]:
-        import anthropic
-
-        api = client or anthropic.Anthropic()
         t0 = time.perf_counter()
         try:
+            import anthropic
+            from pydantic import ValidationError
+        except ImportError as exc:
+            _log(bundle, model, None, False, f"not available: {exc}", t0)
+            return []
+        try:
+            api = client or anthropic.Anthropic()
             response = api.messages.parse(
                 model=model,
                 max_tokens=MAX_TOKENS,
@@ -103,8 +107,9 @@ def model_writer(
                 messages=[{"role": "user", "content": _prompt(facts)}],
                 output_format=Summary,
             )
-        except anthropic.APIError as exc:
-            _log(bundle, model, None, False, f"API error: {type(exc).__name__}", t0)
+        except (anthropic.AnthropicError, ValidationError) as exc:
+            # AnthropicError covers API errors and a missing key; ValidationError a bad parse.
+            _log(bundle, model, None, False, f"failed: {type(exc).__name__}", t0)
             return []
         if response.stop_reason != "end_turn" or response.parsed_output is None:
             _log(bundle, model, response.usage, False, f"stop {response.stop_reason}", t0)

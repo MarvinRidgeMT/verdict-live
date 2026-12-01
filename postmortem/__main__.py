@@ -1,6 +1,8 @@
 """CLI: python -m postmortem --run-dir runs/<incident_id> [--no-memory] [--llm-summary]
 
-Exit codes: 0 written, 1 citation check failed (nothing written), 2 bad or missing input.
+Exit codes: 0 written; 1 citation check failed (postmortem.md/.json not written; the
+postmortem.source run-log lines for files it read stay, since those reads happened);
+2 bad or missing input; 3 internal error (a bug: please report the traceback).
 """
 
 from __future__ import annotations
@@ -9,6 +11,7 @@ import argparse
 import json
 import os
 import sys
+import traceback
 from pathlib import Path
 
 from postmortem.build import build_postmortem
@@ -25,6 +28,15 @@ def _write_atomic(path: Path, text: str) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    try:
+        return _main(argv)
+    except Exception:  # keep exit 1 meaning "citation check failed" only
+        print("postmortem: internal error:", file=sys.stderr)
+        traceback.print_exc()
+        return 3
+
+
+def _main(argv: list[str] | None) -> int:
     parser = argparse.ArgumentParser(prog="python -m postmortem", description=__doc__)
     parser.add_argument("--run-dir", required=True, type=Path, help="runs/<incident_id>")
     parser.add_argument("--no-memory", action="store_true", help="don't write incident memory")
@@ -54,8 +66,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {problem}", file=sys.stderr)
         return 1
     doc = to_json(pm)
-    _write_atomic(args.run_dir / "postmortem.md", markdown)
     _write_atomic(args.run_dir / "postmortem.json", json.dumps(doc, indent=2) + "\n")
+    _write_atomic(args.run_dir / "postmortem.md", markdown)
     print(f"wrote {args.run_dir / 'postmortem.md'} and postmortem.json")
     if not args.no_memory:
         print(f"incident memory: {write_memory(doc, args.run_dir)}")

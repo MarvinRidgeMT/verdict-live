@@ -185,3 +185,97 @@ def test_summary_writer_with_uncited_sentence_falls_back_to_template(run_dir):
     pm = build_postmortem(load_run(run_dir), now=NOW, summary_writer=writer)
     assert pm.summary[0].text != "Made up claim."
     assert all(f.evidence_ids for f in pm.summary)
+
+
+# --- review findings ------------------------------------------------------------------
+
+
+def _edit(run_dir, name, **changes):
+    doc = json.loads((run_dir / name).read_text())
+    doc.update(changes)
+    (run_dir / name).write_text(json.dumps(doc))
+    return doc
+
+
+def test_rejected_choice_is_not_called_confirmed(run_dir):
+    _edit(run_dir, "approval.json", approved=False)
+    pm = _pm(run_dir)
+    assert "confirmed" not in _texts(pm.summary)
+    assert "rejected the fix" in _texts(pm.root_cause)
+
+
+def test_reverted_apply_with_null_verify_does_not_crash(run_dir):
+    _edit(run_dir, "apply.json", outcome="reverted", verified=False, reverted=True, verify=None)
+    pm = _pm(run_dir)
+    assert "no checks named" in _texts(pm.went_badly)
+
+
+def test_null_failed_checks_does_not_crash(run_dir):
+    doc = json.loads((run_dir / "apply.json").read_text())
+    doc["verify"]["failed_checks"] = None
+    (run_dir / "apply.json").write_text(json.dumps(doc))
+    _pm(run_dir)
+
+
+def test_alertmanager_zero_ends_at_is_not_an_end_time(run_dir):
+    (run_dir / "apply.json").unlink()
+    doc = json.loads((run_dir / "incident.json").read_text())
+    for alert in doc["alerts"]:
+        alert["ends_at"] = "0001-01-01T00:00:00Z"
+    (run_dir / "incident.json").write_text(json.dumps(doc))
+    pm = _pm(run_dir)
+    assert "unknown" in _fact(pm.impact, "End").text
+    assert not any(r.ts.year == 1 for r in pm.timeline)
+
+
+def test_resolved_alerts_do_not_end_an_incident_whose_fix_was_reverted(run_dir):
+    _edit(run_dir, "apply.json", outcome="reverted", verified=False, reverted=True)
+    doc = json.loads((run_dir / "incident.json").read_text())
+    for alert in doc["alerts"]:
+        alert["ends_at"] = "2026-12-03T14:30:00Z"
+    (run_dir / "incident.json").write_text(json.dumps(doc))
+    assert "unknown" in _fact(_pm(run_dir).impact, "End").text
+
+
+def test_postmortem_model_calls_are_not_incident_usage(run_dir):
+    lines = [json.loads(x) for x in (run_dir / "runlog.jsonl").read_text().splitlines()]
+    kept = [x for x in lines if x["component"] != "tier1"]
+    own = dict(
+        kept[0],
+        component="postmortem.write",
+        tier="1",
+        model="claude-opus-5-5",
+        tokens_in=900,
+        evidence_id="ev-aaaaaaaaaaa1",
+    )
+    (run_dir / "runlog.jsonl").write_text("".join(json.dumps(x) + "\n" for x in [*kept, own]))
+    _edit(run_dir, "verdict.json", tier="0")
+    pm = _pm(run_dir)
+    assert "zero frontier-model tokens" in _texts(pm.went_well)
+    assert "Tier 1 used" not in _texts(pm.went_badly)
+
+
+def test_plain_number_metrics_are_not_guessed(run_dir):
+    doc = json.loads((run_dir / "evidence.json").read_text())
+    doc["facts"][1]["value"] = 0.184
+    doc["facts"][2]["value"] = 5.012
+    (run_dir / "evidence.json").write_text(json.dumps(doc))
+    impact = _pm(run_dir).impact
+    assert "unknown" in _fact(impact, "Peak error rate").text
+    assert "unknown" in _fact(impact, "Peak p95 latency").text
+
+
+def test_verify_json_disagreeing_with_apply_is_reported(run_dir):
+    doc = json.loads((run_dir / "verify.json").read_text())
+    doc["pass"] = False
+    doc["checks"][0]["pass"] = False
+    (run_dir / "verify.json").write_text(json.dumps(doc))
+    pm = _pm(run_dir)
+    assert "disagree" in _texts(pm.went_badly)
+
+
+def test_service_names_come_from_pod_owner_not_name_splitting(run_dir):
+    doc = json.loads((run_dir / "incident.json").read_text())
+    doc["alerts"][0]["labels"]["pod"] = "rabbit-mq-0"
+    (run_dir / "incident.json").write_text(json.dumps(doc))
+    assert "rabbit-mq-0" in _fact(_pm(run_dir).impact, "Affected services").text

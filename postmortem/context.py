@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
@@ -27,15 +28,37 @@ def plural(n: int, word: str) -> str:
 
 def fmt_duration(delta: timedelta) -> str:
     total = int(delta.total_seconds())
+    if total < 0:
+        raise ValueError(f"negative duration {delta}")
     hours, rest = divmod(total, 3600)
     minutes, seconds = divmod(rest, 60)
     parts = ([f"{hours} h"] if hours else []) + [f"{minutes} min", f"{seconds} s"]
     return " ".join(parts) if hours or minutes else f"{seconds} s"
 
 
-def _service_of_pod(pod_name: str) -> str:
-    parts = pod_name.rsplit("-", 2)  # <deployment>-<replicaset hash>-<pod hash>
-    return parts[0] if len(parts) == 3 else pod_name
+# <deployment>-<pod-template-hash>-<5 char suffix>, the names a Deployment's pods get.
+_DEPLOYMENT_POD = re.compile(r"^(?P<name>.+)-[a-z0-9]{6,10}-[a-z0-9]{5}$")
+
+
+def alert_end(alert: dict[str, Any]) -> datetime | None:
+    """When the alert resolved, or None. Alertmanager sends 0001-01-01 for firing alerts."""
+    if not alert.get("ends_at"):
+        return None
+    end = parse_utc(alert["ends_at"])
+    return end if end >= parse_utc(alert["starts_at"]) else None
+
+
+def _service_of_pod(pod_name: str, pods: list[dict[str, Any]]) -> str:
+    pod = next((p for p in pods if p["name"] == pod_name), None)
+    owner = (pod or {}).get("owner") or {}
+    if owner.get("kind") == "Deployment":
+        return owner["name"]
+    if owner.get("kind") == "ReplicaSet" and (
+        m := re.match(r"^(.+)-[a-z0-9]{6,10}$", owner["name"])
+    ):
+        return m.group(1)
+    match = _DEPLOYMENT_POD.match(pod_name)
+    return match.group("name") if match and not owner else pod_name
 
 
 @dataclass
@@ -76,16 +99,24 @@ class Ctx:
     def verify_ev(self) -> str:
         return self.tool_ev("verify.run") or self.doc_ev("verify")
 
+    @property
+    def verify_disagrees(self) -> bool:
+        """apply.json says verified but verify.json says fail (or the reverse)."""
+        verify = self.bundle.verify
+        return bool(self.bundle.apply and verify) and bool(verify["pass"]) != self.verified
+
     def end(self) -> tuple[datetime, str, tuple[str, ...]] | None:
         """(end time, how we know, evidence ids) or None when unknown."""
         if self.verified:
-            if self.bundle.verify and self.bundle.verify.get("pass"):
+            if self.bundle.verify and self.bundle.verify["pass"]:
                 return parse_utc(self.bundle.verify["ended"]), "verify passed", (self.verify_ev(),)
-            return parse_utc(self.bundle.apply["ended"]), "verify passed", (self.apply_ev(),)
-        alerts = self.bundle.incident["alerts"]
-        if all(a["ends_at"] for a in alerts):
-            last = max(parse_utc(a["ends_at"]) for a in alerts)
-            return last, "last alert resolved", (self.doc_ev("incident"),)
+            how = "apply-and-check reported verified"
+            return parse_utc(self.bundle.apply["ended"]), how, (self.apply_ev(),)
+        if self.bundle.apply:
+            return None  # a fix was tried and not verified: the incident is still open
+        ends = [alert_end(a) for a in self.bundle.incident["alerts"]]
+        if all(ends):
+            return max(ends), "last alert resolved", (self.doc_ev("incident"),)
         return None
 
     # --- services -----------------------------------------------------------------
@@ -95,7 +126,7 @@ class Ctx:
             labels = alert["labels"]
             name = labels.get("service") or labels.get("deployment")
             if not name and labels.get("pod"):
-                name = _service_of_pod(labels["pod"])
+                name = _service_of_pod(labels["pod"], self.bundle.incident["pods"])
             if name:
                 names.add(name)
         fix = self.verdict.get("fix")
@@ -124,12 +155,22 @@ class Ctx:
         at = parse_utc(inline["at"]) if inline.get("at") else None
         return Approval(state, inline.get("by"), at, None, self.doc_ev("verdict"))
 
+    def confirmed_choice(self) -> str | None:
+        """The cause a named person picked and approved; None if rejected, pending or anonymous."""
+        a = self.approval()
+        return a.choice if a.state == "approved" and a.by else None
+
     def chosen_cause(self) -> dict[str, Any] | None:
         causes = self.verdict["cause_set"]
-        choice = self.approval().choice
+        choice = self.confirmed_choice()
         picked = [c for c in causes if c["cause"] == choice]
         return picked[0] if picked else (causes[0] if causes else None)
 
     # --- model use ----------------------------------------------------------------
     def frontier_lines(self) -> list[dict[str, Any]]:
-        return [x for x in self.bundle.runlog if x["tier"] == "1" and x["model"]]
+        """Frontier-model calls made while handling the incident (not writing its postmortem)."""
+        return [
+            x
+            for x in self.bundle.runlog
+            if x["tier"] == "1" and x.get("model") and not x["component"].startswith("postmortem")
+        ]

@@ -19,12 +19,15 @@ def quote(text: str) -> str:
 # --- 2. Impact ------------------------------------------------------------------------
 
 
+# Pinned units (docs/platform/requests.md): value.peak is a ratio in [0, 1], value.peak_ms
+# is milliseconds. A bare number has no unit, so it is not used: we never guess units.
 def _peak(value: Any, key: str) -> float | None:
-    if isinstance(value, int | float) and not isinstance(value, bool):
-        return float(value)
-    if isinstance(value, dict) and isinstance(value.get(key), int | float):
-        return float(value[key])
-    return None
+    raw = value.get(key) if isinstance(value, dict) else None
+    if isinstance(raw, bool) or not isinstance(raw, int | float) or raw < 0:
+        return None
+    if key == "peak" and raw > 1:
+        return None  # not a ratio
+    return float(raw)
 
 
 def _metric_fact(ctx: Ctx, kind: str, key: str) -> tuple[float, dict[str, Any]] | None:
@@ -60,7 +63,7 @@ def impact(ctx: Ctx) -> list[Fact]:
         facts.append(Fact(f"End: {iso(when)} ({how}).", ids))
         facts.append(Fact(f"Duration: {fmt_duration(when - ctx.start)}.", (inc, *ids)))
     else:
-        facts.append(Fact("End: unknown (no verified fix, and an alert is still firing)."))
+        facts.append(Fact("End: unknown (no verified fix or resolved alerts in the evidence)."))
         facts.append(Fact("Duration: unknown."))
     err = _metric_fact(ctx, "metric.error_rate", "peak")
     facts.append(
@@ -156,7 +159,7 @@ def _apply_facts(ctx: Ctx) -> list[Fact]:
             (ev,),
         )
     ]
-    failed = apply["verify"].get("failed_checks") if apply.get("verify") else []
+    failed = (apply.get("verify") or {}).get("failed_checks") or []
     if failed:
         facts.append(Fact(f"Failed checks: {', '.join(failed)}.", (ev,)))
     if apply.get("reverted"):

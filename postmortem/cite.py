@@ -39,7 +39,7 @@ def source_evidence(bundle: RunBundle, doc: str) -> str:
         if (
             line["component"] == COMPONENT
             and line["tool"] == tool
-            and line.get("extra", {}).get("sha256") == digest
+            and (line.get("extra") or {}).get("sha256") == digest
         ):
             return line["evidence_id"]
     evidence_id = new_id("ev")
