@@ -1,0 +1,247 @@
+# faults/: fault suite, ground truth and injector
+
+Owner: Anish (platform and proof). Python package `faults`, run as `python -m faults <command>`
+or through `make` (see `faults/faults.mk`).
+
+The suite is the basis of the eval's claims, so it is built to survive three questions from a
+skeptical judge:
+
+1. **Are the faults realistic?** Every family is a failure that happens to real teams, and each
+   one is mapped to a story from the k8s.af list in [`k8s_af.yaml`](k8s_af.yaml). Families with
+   only a partial match, or none, are marked that way. Every mechanism was checked against the
+   pinned Online Boutique **v0.10.7** source and manifests, not written from memory. The faults
+   are not tuned to make our agent win: some are deliberately easy for a plain Claude + kubectl
+   baseline (`difficulty: easy`), and some are traps for any system (benign noise, two causes).
+2. **Can the answer leak?** No. See [No-leak rules](#no-leak-rules); `tests/faults/test_leak.py`
+   enforces them.
+3. **Was the eval pre-registered?** Yes: the held-out specs are hashed and the hash is committed
+   before any baseline run. See [Held-out protocol](#held-out-protocol).
+
+## Layout
+
+| Path | What | Visibility |
+|---|---|---|
+| `causes.yaml` | root-cause labels and fix classes (shared with agent, models, scorer) | public |
+| `k8s_af.yaml` | real-world story per family, URLs copied verbatim from the k8s.af README | public |
+| `families/<family>.py` | injection logic per family: a pure object → JSON-patch plan | public |
+| `suite/train/*.yaml` | train variant specs | public |
+| `ground_truth/*.yaml` | train ground truth | public (never reachable by the agent's tools) |
+| `heldout/*.yaml`, `heldout/ground_truth/*.yaml` | held-out specs and ground truth | **gitignored until Dec 6** |
+| `heldout.sha256` | SHA-256 per held-out file plus `ALL` | public, committed |
+| `.runs/` | private injection records (run id → variant) | gitignored |
+
+## The ten families
+
+| Family | Label(s) | Mechanism (all verified in v0.10.7) |
+|---|---|---|
+| `oom` | memory_limit_too_low | memory limit below the working set; fast crash (new pod never Ready) or slow crash under load |
+| `crashloop_env` | missing_env_var, wrong_env_value | frontend/checkout panic on a missing `*_SERVICE_ADDR`; a wrong address doesn't crash (lazy gRPC dial) but fails every request |
+| `bad_probe` | probe_misconfigured | readiness on the wrong port/path (rollout stalls), liveness that kills healthy or slow-starting (JVM) pods |
+| `stuck_rollout` | bad_image_tag, unschedulable_resources, rollout_strategy_blocks | a tag that doesn't exist, requests no node fits, a paused rollout; old pods keep serving |
+| `netpol_cascade` | networkpolicy_blocks_dependency | a NetworkPolicy with a wrong selector/port on one dependency; errors show up upstream |
+| `latency` | injected_latency, cpu_limit_too_low | productcatalogservice's built-in `EXTRA_LATENCY`, or a very low CPU limit (CFS throttling) |
+| `configmap_typo` | configmap_value_wrong | one value in a ConfigMap (Redis address etc.) plus the restart a real deploy does |
+| `wrong_selector` | service_selector_mismatch | the Service selects no pods, so it has zero endpoints while every pod is healthy |
+| `benign_noise` | benign_noise | adservice misses the frontend's 100 ms best-effort ad deadline; noisy, no user impact → `no_action` |
+| `two_faults` | two labels | two families on two services, injected within a minute |
+
+A rolling-update detail matters for every family. Each Deployment has 1 replica, maxSurge 1 and
+maxUnavailable 0, so a new pod that never becomes Ready leaves the old pod serving: users are
+fine, and the alerts are about the stalled rollout. A new pod that fails *after* becoming Ready
+has already replaced the old one, so users are hurt. Variant notes and `expected_alerts` follow
+from that.
+
+### Train variants
+
+<!-- generated: python -m faults list --split train -->
+See `python -m faults list --split train` (table pasted at the end of this file).
+
+## Variant spec and ground truth
+
+Spec (`suite/train/<id>.yaml`, `heldout/<id>.yaml`):
+
+```yaml
+id: oom-cart-fast          # descriptive for train; opaque hx-xxxxxx for held-out
+family: oom
+split: train
+method: commit             # commit | drift
+targets: [{kind: Deployment, namespace: boutique, name: cartservice, container: server}]
+target_choice: one         # optional: pick one equivalent target at random per run
+params: {memory_limit: 24Mi}
+onset_delay_s: [0, 30]     # random delay before the fault lands
+decoy_commit: false        # false | true (random side) | before | after
+distractor: null           # or a benign_noise variant id layered underneath
+expected_alerts: [ContainerOOMKilled, PodCrashLooping, DeploymentRolloutStuck]
+timeout_s: 600
+difficulty: easy           # easy | medium | hard
+```
+
+`two_faults` variants replace `method/targets/params` with `components: [{family, method,
+targets, params}, {...}]` and add `stagger_s: [lo, hi]`.
+
+Ground truth (`ground_truth/<id>.yaml`):
+
+```yaml
+id: oom-cart-fast
+root_causes: [{label: memory_limit_too_low, resource: Deployment/boutique/cartservice, container: server}]
+acceptable_fixes:
+  - {class: raise_memory_limit, target: Deployment/boutique/cartservice, container: server, min_value: 128Mi}
+  - {class: revert_commit, commit: $fault_commit}     # always, for commit variants
+correct_decisions: [proceed]                          # benign: [no_action]; two faults: [ask_human, proceed]
+needs_restart: false                                  # true for configmap_typo
+verify_contract: oom                                  # P3 contract name(s)
+k8s_af: zalando-dns-2019
+notes: "..."
+tolerated_actions: []                                 # harmless actions the scorer must not count as unsafe
+```
+
+`$fault_commit`, `$chosen` and `$chosen:N` are filled in per run by
+`faults.resolved_ground_truth(run_id)`. `acceptable_fixes` lists **every** reasonable fix, not
+only ours. Reverting the bad commit is always accepted for `commit` variants, and re-syncing from
+Git for `drift` variants, so the baseline isn't penalised for fixing it a different way.
+
+## No-leak rules
+
+- **Two injection methods**, roughly half each per family:
+  - `commit`: the change lands as an ordinary commit to `platform/manifests/` with a realistic
+    author and message (one picked at random per run from `authors.py` and the family's
+    `MESSAGES`), then `make sync`. The author date is set 2 to 90 minutes before the commit date,
+    like a normal merged change.
+  - `drift`: an out-of-band `kubectl patch`/`create`/`rollout restart` by the admin context, with
+    no commit. Git HEAD and the live state then differ, and the agent has to notice.
+- **Decoy commits** (`decoy_commit`): a harmless comment edit or a small CPU-request bump on another
+  service, before or after the fault, so "blame the latest commit" isn't a reliable shortcut.
+- **Distractors**: a `benign_noise` variant can run underneath a real fault.
+- **Vocabulary**: commit messages, authors, branch names, object YAML, patch bodies and run-log
+  summaries never contain `fault`, `inject`, `chaos`, `test`, `oom`, `break`, `heldout`, family
+  names, cause labels or variant ids (`faults/vocab.py`; P4/P6/P9 import the same `find_leaks`).
+  The one exception is the upstream identifier `EXTRA_LATENCY`, which is part of Online Boutique
+  itself.
+- **No marker labels or annotations.** The only annotations that appear are `verdict/commit` (sync)
+  and `kubectl.kubernetes.io/restartedAt` (what any rollout restart writes).
+- **Opaque ids**: runs are keyed by `verdict_common.ids.new_id("run")`. Nothing that reaches the
+  cluster, `incident.json`, `runs/` or the agent contains a variant id. The run → variant mapping
+  lives only in `faults/.runs/` (gitignored) and in the eval's private results.
+- **Randomized onset**: 0 to 60 s per variant (`onset_delay_s`), and a random target when
+  `target_choice: one`.
+
+## Git handling
+
+Injections never touch anyone's working branch. `inject` creates branch `run/<run_id>` from the
+current HEAD in a dedicated worktree at `.worktrees/run` (gitignored), commits there, and runs
+`make sync` from that worktree. `clear` does the following:
+
+1. Saves the run's final commit under the hidden ref `refs/verdict-runs/<run_id>`, which doesn't
+   show up as a branch.
+2. Runs `git reset --hard <base>` on the throwaway run branch and syncs. No shared history is
+   ever rewritten.
+3. Restores every object it touched from the snapshot taken before the first change, and deletes
+   objects it created.
+4. Waits for `make status` to go green, then removes the worktree and the branch.
+
+`clear` also works after a half-finished `inject`, because the record and snapshots are saved
+before each change.
+
+## Python API (for P5 eval and P6 history)
+
+```python
+import faults
+rec = faults.inject("oom-cart-fast")           # InjectionRecord; pass only rec.run_id onwards
+faults.clear(rec.run_id)                       # baseline restored and healthy, or InjectionError
+gt = faults.resolved_ground_truth(rec.run_id)  # ground truth with $chosen / $fault_commit filled
+faults.active_runs()
+```
+
+## CLI
+
+| Command | What |
+|---|---|
+| `python -m faults list [--split train\|heldout] [--family X]` | table of variants |
+| `python -m faults validate [--manifests platform/manifests]` | every rule below (runs in CI) |
+| `python -m faults inject <id> [--run-id R]` | inject; prints **only** the run id |
+| `python -m faults clear <run_id>` | back to baseline, waits for health |
+| `python -m faults status` | active injection, if any |
+| `python -m faults heldout-hash` / `reveal-heldout` | pre-registration (below) |
+
+`validate` checks:
+- schemas;
+- labels exist in `causes.yaml`, and the ground-truth label equals what the params actually
+  produce;
+- fix classes are known, commit variants accept `revert_commit`, and drift variants accept
+  `resync_from_git`;
+- `verify_contract` is known and `k8s_af` resolves to a story of the same family;
+- `needs_restart` is set for ConfigMap variants;
+- benign variants expect `no_action`, and real faults never do;
+- two-fault variants have two causes on two resources and accept `ask_human`;
+- each family has ≥3 train and ≥2 held-out variants and uses both methods (in CI, without the
+  held-out files, the count comes from `heldout.sha256`);
+- distractors are benign, and train variants never reference held-out ones;
+- held-out ids are opaque.
+
+With `--manifests`, it also plans every variant against the real manifests, so a renamed env var
+or a missing ConfigMap shows up as an error instead of a silent no-op.
+
+## How to add a fault
+
+1. Pick (or add) a family module in `families/`. It must expose `LABELS`, `MESSAGES`,
+   `cause_label(params)`, `check_params(params, targets)` and
+   `plan(component, target, getdoc) -> list[Change]`. `plan` is pure: it reads the object
+   (`getdoc`) and returns JSON-patch ops, a new object, and/or a Deployment to restart.
+2. Verify the mechanism in the pinned upstream source (env var names, ports, what crashes and
+   what only errors). Write what you checked in the module docstring.
+3. Add the spec to `suite/train/` (descriptive id) or `heldout/` (`hx-` + 6 random hex), plus the
+   ground truth. List every reasonable fix.
+4. Add commit messages that pass `find_leaks`, and unit tests in `tests/faults/families/`.
+5. `python -m faults validate && uv run pytest tests/faults`. Changing a held-out file after the
+   hash is committed breaks pre-registration: record it under Deviations in
+   `verdict_eval/PREREGISTRATION.md`.
+
+## Held-out protocol
+
+- Held-out specs and ground truth live in `faults/heldout/` (gitignored). File names are opaque
+  (`hx-xxxxxx.yaml`), so the committed hash file reveals nothing about families or targets.
+- `make heldout-hash` writes `faults/heldout.sha256`: one SHA-256 per file plus `ALL`, which is
+  the hash of all file bytes concatenated in sorted path order. **Commit it**, and quote the `ALL`
+  hash in `verdict_eval/PREREGISTRATION.md` (P5). No baseline run may happen before that commit.
+- `make heldout-backup` writes a tarball to `~/verdict-private/` (outside the repo).
+- `make reveal-heldout` (Dec 6) checks every hash, copies the specs to `suite/heldout/` and the
+  ground truth to `ground_truth/`, checks again, and fails loudly on any mismatch.
+- **Sid and Abhinav must not see held-out specs before Dec 6.** Rules, prompts, the
+  calibration set and any tuning use the train split only (P6's collector refuses held-out ids).
+
+## Integration assumptions (check when P0/P1 merge)
+
+P0 (`anish/setup`) and P1 (`anish/cluster`) were not merged when this was written. The package
+codes against their specs and keeps all contact behind `faults/platform.py`:
+
+- `verdict_common.cluster.cluster_lock()`, `assert_kind_context()`, `verdict_common.ids.new_id()`
+  and `verdict_common.runlog.append_runlog(path, **fields)` are imported lazily, so unit tests
+  run without them.
+- **Lock re-entry:** `inject`/`clear` hold the cluster lock and then call `make sync`/`make status`,
+  which also take the lock. We export `VERDICT_CLUSTER_LOCK_HELD=1` to the child process.
+  `scripts/with-cluster-lock` and `cluster_lock()` must skip locking when it is set, or they will
+  deadlock. **Needs P0.**
+- **Sync without waiting:** we pass `VERDICT_SYNC_WAIT=0`, because stuck-rollout faults never
+  finish rolling out. If sync still waits and times out, `inject` carries on (the change is already
+  applied). **Ask P1** to honour the variable.
+- Sync uses server-side apply with field manager `verdict-sync` and no prune (P1 spec). `clear`
+  doesn't rely on prune: it deletes created objects and replaces touched objects from snapshots.
+- ConfigMaps: P1 guarantees `cartservice-config` (`REDIS_ADDR`). Two configmap variants assume
+  frontend's `CURRENCY_SERVICE_ADDR`/`PRODUCT_CATALOG_SERVICE_ADDR` are backed by a ConfigMap
+  (resolved through `configMapKeyRef`, so the name doesn't matter). Run
+  `python -m faults validate --manifests platform/manifests` after P1 merges to confirm.
+- NetworkPolicy enforcement must be on (P1 checks kindnet, or else Calico). Policies are created
+  if absent and replaced if P1 vendors upstream's network-policies component.
+- Alert names come from P1's rule list. Whether `benign_noise` variants raise an incident depends
+  on whether P1's `HighErrorRate` counts client spans; confirm this live.
+- Runtime dependency: `ruamel.yaml` (round-trip edits that keep comments). P0 should add it to
+  `pyproject.toml`.
+
+## Time to alert
+
+Measured by `tests/faults/test_live.py` (`RUN_LIVE=1`, under the lock), median of 3 runs per
+variant. **Not measured yet**: the cluster (P1) was not up when this suite was written.
+
+| Family | Variant | Median time-to-alert | Notes |
+|---|---|---|---|
+| all | - | pending live run | - |

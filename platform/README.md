@@ -1,0 +1,3 @@
+# platform/ (owner: Anish)
+
+Everything needed to stand up and operate the system under test: the kind cluster config, the Online Boutique and observability manifests (`platform/manifests/`, the GitOps source of truth that `make sync` applies), monitoring (Prometheus, Alertmanager, kube-state-metrics, OpenTelemetry Collector, Jaeger), RBAC for `verdict-reader`, `verdict-patcher` and `baseline-patcher`, the sync script and the API-server audit policy. Pinned upstream versions are recorded in `VERSIONS.md`. Make targets for this directory live in `platform.mk`. Do not add an `__init__.py` here: a `platform` package would shadow Python's stdlib `platform` module.
