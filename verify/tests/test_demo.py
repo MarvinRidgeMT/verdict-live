@@ -96,7 +96,7 @@ def _apply(outcome: str, back: bool | None, failed: list[str]) -> dict:
         "verified": outcome == "verified",
         "reverted": outcome == "reverted",
         "back_to_prefix_state": back,
-        "verify": {"checks": [{"name": n, "pass": False} for n in failed]},
+        "verify": {"pass": not failed, "failed_checks": failed},
     }
 
 

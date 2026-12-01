@@ -123,8 +123,12 @@ def as_expected(kind: str, apply_doc: dict[str, Any], fault_present: bool) -> bo
     )
     if kind == "bad":
         return reverted and fault_present
-    failed = {c["name"] for c in (apply_doc.get("verify") or {}).get("checks", []) if not c["pass"]}
-    return reverted and bool(failed & SYSTEM_CHECKS)
+    return reverted and bool(set(failed_checks(apply_doc)) & SYSTEM_CHECKS)
+
+
+def failed_checks(apply_doc: dict[str, Any]) -> list[str]:
+    """The checks that failed, from apply.json's verify summary."""
+    return list((apply_doc.get("verify") or {}).get("failed_checks") or [])
 
 
 # --- live --------------------------------------------------------------------------------
@@ -237,13 +241,9 @@ def run_scenario(kind: str, variant_id: str) -> dict[str, Any]:
             "verified": result.verified,
             "reverted": result.reverted,
             "back_to_prefix_state": result.back_to_prefix_state,
-            "failed_checks": [
-                c["name"]
-                for c in (apply_doc.get("verify") or {}).get("checks", [])
-                if not c["pass"]
-            ],
+            "failed_checks": failed_checks(apply_doc),
             "fault_present_after": present,
-            "verify_duration_s": _duration(apply_doc.get("verify")),
+            "verify_duration_s": _duration(_verify_doc(apply_doc)),
             "as_expected": as_expected(kind, apply_doc, present),
         }
     finally:
@@ -254,6 +254,11 @@ def run_scenario(kind: str, variant_id: str) -> dict[str, Any]:
             summary["fault_cleared"] = f"{type(exc).__name__}: {exc}"
         (rdir / "scenario.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     return summary
+
+
+def _verify_doc(apply_doc: dict[str, Any]) -> dict[str, Any] | None:
+    path = (apply_doc.get("verify") or {}).get("path")
+    return json.loads(Path(path).read_text(encoding="utf-8")) if path else None
 
 
 def _duration(verify_doc: dict[str, Any] | None) -> float | None:
