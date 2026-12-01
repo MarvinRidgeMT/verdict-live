@@ -1,0 +1,157 @@
+"""llm.py through FakeLlm: recorded stream-json transcripts, real parser and logger."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from agent.config import TokenUsage, cost_usd
+from agent.llm import (
+    RETRY_MARK,
+    USAGE_LIMIT_MARK,
+    FakeLlm,
+    UsageLimitError,
+    build_command,
+    child_env,
+)
+from verdict_common.runlog import validate_runlog_line
+
+
+def _lines(run_log) -> list[dict]:
+    return [json.loads(ln) for ln in run_log.path.read_text().splitlines()]
+
+
+def _call(llm, run_log, **kw):
+    return llm.run_claude("prompt", "system", component="tier1.investigate", run_log=run_log, **kw)
+
+
+def test_structured_output_tokens_and_cost(cfg, run_log) -> None:
+    res = _call(FakeLlm(cfg, ["ok_structured.jsonl"]), run_log, json_schema={"type": "object"})
+    assert res.ok and res.error is None
+    assert res.json == {"ok": True, "word": "pong"}
+    # modelUsage totals: 1240 in, 200 out, 4200 cache read, 3000 cache write
+    assert (res.input_tokens, res.output_tokens) == (1240, 200)
+    assert (res.cache_read_tokens, res.cache_write_tokens) == (4200, 3000)
+    expected = cost_usd(cfg, "claude-opus-5-5", TokenUsage(1240, 200, 4200, 3000))
+    assert res.cost_usd_list_equiv == pytest.approx(expected)
+    assert res.num_turns == 2 and res.session_id
+    assert res.frontier_tokens == 1240 + 200 + 4200 + 3000
+
+
+def test_one_line_per_response_plus_reconciliation(cfg, run_log) -> None:
+    res = _call(FakeLlm(cfg, ["ok_structured.jsonl"]), run_log)
+    lines = _lines(run_log)
+    for line in lines:
+        validate_runlog_line(line)
+    calls = [ln for ln in lines if not ln.get("extra", {}).get("reconciliation")]
+    recon = [ln for ln in lines if ln.get("extra", {}).get("reconciliation")]
+    assert len(calls) == 2  # msg_01A (two events, deduped by id) + msg_01B
+    assert [ln["tokens_out"] for ln in calls] == [150, 20]  # largest usage per message id
+    assert [ln["tokens_out"] for ln in recon] == [30]  # 200 total - 170 logged
+    assert all(ln["extra"]["route"] == "claude_code" for ln in lines)
+    assert all("cache_read_tokens" in ln["extra"] for ln in lines)
+    assert sum(ln["cost_usd"] for ln in lines) == pytest.approx(res.cost_usd_list_equiv)
+    assert set(res.evidence_ids) == {ln["evidence_id"] for ln in lines}
+
+
+def test_usage_limit_retries_then_succeeds_without_usage_limit_line(cfg, run_log) -> None:
+    llm = FakeLlm(cfg, ["usage_limit.jsonl", "usage_limit.jsonl", "ok_structured.jsonl"])
+    res = _call(llm, run_log)
+    assert res.ok
+    assert llm.sleeps == [5, 20]
+    summaries = [ln["result_summary"] for ln in _lines(run_log)]
+    assert sum(s.startswith(RETRY_MARK) for s in summaries) == 2
+    assert not any(s.startswith(USAGE_LIMIT_MARK) for s in summaries)
+
+
+def test_usage_limit_on_every_attempt_raises(cfg, run_log) -> None:
+    llm = FakeLlm(cfg, ["usage_limit.jsonl"] * 4)
+    with pytest.raises(UsageLimitError, match="session limit"):
+        _call(llm, run_log)
+    assert llm.sleeps == [5, 20, 60]
+    assert not any(ln["result_summary"].startswith(USAGE_LIMIT_MARK) for ln in _lines(run_log))
+
+
+def test_auth_failure_is_not_ok_and_not_retried(cfg, run_log) -> None:
+    llm = FakeLlm(cfg, ["not_logged_in.jsonl"])
+    res = _call(llm, run_log)
+    assert not res.ok and res.error.startswith("auth:")
+    assert llm.sleeps == []
+    assert _lines(run_log)[-1]["ok"] is False
+
+
+def test_api_key_source_is_refused(cfg, run_log) -> None:
+    res = _call(FakeLlm(cfg, ["api_key_source.jsonl"]), run_log)
+    assert not res.ok and res.error.startswith("api_key:")
+
+
+def test_max_turns_is_a_model_outcome_not_an_infra_error(cfg, run_log) -> None:
+    res = _call(FakeLlm(cfg, ["max_turns.jsonl"]), run_log)
+    assert not res.ok and res.error.startswith("max_turns:")
+
+
+def test_budget_cap_stops_the_run(cfg, run_log) -> None:
+    res = _call(FakeLlm(cfg, ["ok_structured.jsonl"]), run_log, budget_usd=0.001)
+    assert not res.ok and res.error.startswith("budget:")
+
+
+def test_command_isolates_claude(cfg) -> None:
+    cmd = build_command(
+        cfg,
+        system="S",
+        allowed_tools=["mcp__verdict-read__get_pods"],
+        mcp_config=Path("/abs/.mcp.json"),
+        max_turns=12,
+        json_schema={"type": "object"},
+        max_budget_usd=1.5,
+    )
+    joined = " ".join(cmd)
+    assert cmd[cmd.index("--tools") + 1] == ""
+    assert cmd[cmd.index("--setting-sources") + 1] == ""
+    for flag in (
+        "--restricted",
+        "--strict-mcp-config",
+        "--no-session-persistence",
+        "--disable-slash-commands",
+    ):
+        assert flag in cmd
+    assert "--bare" not in cmd
+    assert cmd[cmd.index("--model") + 1] == "claude-opus-5-5"
+    assert cmd[cmd.index("--effort") + 1] == "high"
+    assert cmd[cmd.index("--allowedTools") + 1] == "mcp__verdict-read__get_pods"
+    assert "--max-budget-usd 1.5000" in joined
+
+
+def test_child_env_strips_api_keys_and_patcher_kubeconfig(cfg, tmp_path) -> None:
+    base = {
+        "PATH": "/usr/bin",
+        "ANTHROPIC_API_KEY": "x",
+        "ANTHROPIC_AUTH_TOKEN": "y",
+        "KUBECONFIG": ".secrets/patcher.kubeconfig",
+        "CLAUDE_CODE_OAUTH_TOKEN": "tok",
+    }
+    env = child_env(base, {**cfg, "paths": {"reader_kubeconfig": str(tmp_path / "none")}}, tmp_path)
+    assert "ANTHROPIC_API_KEY" not in env and "ANTHROPIC_AUTH_TOKEN" not in env
+    assert "KUBECONFIG" not in env  # no reader kubeconfig present -> none at all
+    assert env["CLAUDE_CONFIG_DIR"] == str(tmp_path)
+    assert env["CLAUDE_CODE_OAUTH_TOKEN"] == "tok"
+    reader = tmp_path / "reader.kubeconfig"
+    reader.write_text("x")
+    env = child_env(base, {**cfg, "paths": {"reader_kubeconfig": str(reader)}}, None)
+    assert env["KUBECONFIG"] == str(reader)
+    assert "CLAUDE_CONFIG_DIR" not in env
+
+
+def test_child_runs_from_an_empty_dir_and_prompt_goes_on_stdin(cfg, run_log) -> None:
+    llm = FakeLlm(cfg, ["ok_structured.jsonl"])
+    _call(llm, run_log)
+    [call] = llm.calls
+    assert call["stdin"] == "prompt"
+    assert call["cwd"].name == "work" and "verdict-claude-" in str(call["cwd"])
+
+
+def test_missing_mcp_config_fails_before_any_call(cfg, run_log) -> None:
+    llm = FakeLlm(cfg, ["ok_structured.jsonl"])
+    with pytest.raises(FileNotFoundError):
+        _call(llm, run_log, mcp_config="does/not/exist.json")
+    assert llm.calls == []

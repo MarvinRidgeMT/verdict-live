@@ -10,7 +10,7 @@ One run-log line per API response (deduplicated by message id), plus one
 `extra.reconciliation` line per model for whatever the result's `modelUsage` holds beyond
 them (Claude Code's side calls). Costs are API list-price equivalents from
 agent/config.yaml, never Claude Code's own `total_cost_usd`. Command, environment, stream
-parsing and failure classes follow P5's reference route (eval/verdict_eval/claude_route.py
+parsing and failure classes follow P5's reference route (claude_route.py
 on anish/eval; docs/eval/sut-contract.md §2), so Verdict and the baseline call Claude the
 same way. Flags: https://code.claude.com/docs/en/headless and `claude --help` (2.1.331).
 
