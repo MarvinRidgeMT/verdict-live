@@ -1,0 +1,233 @@
+"""Read-only Git access to the manifests history, with a path denylist.
+
+Ground truth, injector records, eval data and run folders must never be reachable, so every path
+and every file in a commit goes through ``is_allowed``. Revisions are restricted to hex SHAs so
+``<rev>:<path>`` syntax can't be used to read arbitrary files.
+"""
+
+from __future__ import annotations
+
+import os
+import posixpath
+import re
+import subprocess
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from mcp_read.timeutil import iso, parse_ts
+
+DENIED_PREFIXES = (
+    "faults",
+    ".secrets",
+    "verdict_eval",
+    "data",
+    "runs",
+    "results",
+    ".worktrees",
+    ".git",
+)
+MANIFESTS_DIR = "platform/manifests"
+GIT_TIMEOUT_S = 15
+_SHA_RE = re.compile(r"^[0-9a-fA-F]{4,40}$")
+WITHHELD = "[message withheld: this commit also touches restricted paths]"
+_REC, _FLD = "\x1e", "\x1f"
+
+
+class PathDenied(ValueError):
+    """The path is outside what the read tools may show."""
+
+
+class GitError(RuntimeError):
+    pass
+
+
+def normalize_path(path: str) -> str:
+    """Normalize a repo-relative path, rejecting traversal, pathspec magic and globs."""
+    if not isinstance(path, str):
+        raise PathDenied("path must be a string")
+    raw = path.strip().replace("\\", "/")
+    if raw in ("", ".", "./"):
+        return "."
+    if raw.startswith(("/", ":", "~")) or any(ch in raw for ch in "*?[]\x00\n"):
+        raise PathDenied(f"path not allowed: {path!r}")
+    norm = posixpath.normpath(raw)
+    if norm == ".." or norm.startswith("../"):
+        raise PathDenied(f"path escapes the repository: {path!r}")
+    return norm
+
+
+def _denied_prefix(norm: str) -> bool:
+    low = norm.lower()
+    return any(low == p or low.startswith(p + "/") for p in DENIED_PREFIXES)
+
+
+@dataclass
+class GitReader:
+    repo_root: Path
+    ref_override: str | None = None
+
+    def _git(self, *args: str, input_text: str | None = None, check: bool = True) -> str:
+        env = {
+            **os.environ,
+            "GIT_PAGER": "cat",
+            "GIT_OPTIONAL_LOCKS": "0",
+            "GIT_CONFIG_NOSYSTEM": "1",
+        }
+        proc = subprocess.run(
+            ["git", "-C", str(self.repo_root), "-c", "core.quotepath=off", "--no-pager", *args],
+            capture_output=True,
+            text=True,
+            timeout=GIT_TIMEOUT_S,
+            input=input_text,
+            env=env,
+        )
+        if check and proc.returncode != 0:
+            raise GitError(proc.stderr.strip()[:300] or f"git {args[0]} failed")
+        return proc.stdout
+
+    # -- policy ------------------------------------------------------------------------------
+    def ignored(self, paths: list[str]) -> set[str]:
+        if not paths:
+            return set()
+        out = self._git(
+            "check-ignore", "--no-index", "--stdin", input_text="\n".join(paths), check=False
+        )
+        return {line.strip() for line in out.splitlines() if line.strip()}
+
+    def check_path(self, path: str) -> str:
+        """Return the normalized path or raise PathDenied."""
+        norm = normalize_path(path)
+        if norm == ".":
+            raise PathDenied("the repository root is too broad; use platform/manifests")
+        if _denied_prefix(norm) or self.ignored([norm]):
+            raise PathDenied(f"path not available: {path!r}")
+        return norm
+
+    def allowed_files(self, files: list[str]) -> list[str]:
+        candidates = [f for f in files if not _denied_prefix(normalize_path(f))]
+        ignored = self.ignored(candidates)
+        return [f for f in candidates if f not in ignored]
+
+    # -- refs --------------------------------------------------------------------------------
+    def commit_exists(self, sha: str) -> bool:
+        if not _SHA_RE.match(sha or ""):
+            return False
+        out = self._git("rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}", check=False)
+        return bool(out.strip())
+
+    def resolve_ref(self, deployed_sha: str | None = None) -> str:
+        """The commit the cluster runs: explicit override, the deployed sha stamped by sync,
+        the run worktree's HEAD (P2's ``.worktrees/run``), then HEAD."""
+        override = self.ref_override or os.environ.get("VERDICT_MANIFESTS_REF")
+        if override:
+            return self._git("rev-parse", "--verify", f"{override}^{{commit}}").strip()
+        if deployed_sha and self.commit_exists(deployed_sha):
+            return self._git("rev-parse", f"{deployed_sha}^{{commit}}").strip()
+        run_wt = self.repo_root / ".worktrees" / "run"
+        if (run_wt / ".git").exists():
+            proc = subprocess.run(
+                ["git", "-C", str(run_wt), "rev-parse", "HEAD"],
+                capture_output=True,
+                text=True,
+                timeout=GIT_TIMEOUT_S,
+            )
+            if proc.returncode == 0 and proc.stdout.strip():
+                return proc.stdout.strip()
+        return self._git("rev-parse", "HEAD").strip()
+
+    # -- queries -----------------------------------------------------------------------------
+    def log(
+        self,
+        path: str = MANIFESTS_DIR,
+        since: datetime | None = None,
+        limit: int = 20,
+        ref: str | None = None,
+    ) -> list[dict[str, Any]]:
+        norm = self.check_path(path)
+        args = [
+            "log",
+            ref or self.resolve_ref(),
+            f"--max-count={max(1, int(limit))}",
+            "--full-diff",
+            "--name-only",
+            "--diff-merges=first-parent",
+            f"--format={_REC}%H{_FLD}%cI{_FLD}%an{_FLD}%B{_FLD}",
+        ]
+        if since is not None:
+            args.append(f"--since={iso(since)}")
+        out = self._git(*args, "--", norm)
+        commits = []
+        for record in out.split(_REC)[1:]:
+            sha, ts, author, message, files_blob = record.split(_FLD, 4)
+            files = [f for f in files_blob.splitlines() if f.strip()]
+            allowed = self.allowed_files(files)
+            commits.append(
+                {
+                    "sha": sha,
+                    "ts": iso(parse_ts(ts)),
+                    "author": author,
+                    "message": message.strip() if len(allowed) == len(files) else WITHHELD,
+                    "files": allowed,
+                }
+            )
+        return commits
+
+    def show(self, sha: str, path: str | None = None) -> str | None:
+        """Header + diff restricted to allowed files, or None if nothing is available."""
+        if not _SHA_RE.match(sha or "") or not self.commit_exists(sha):
+            raise ValueError(f"unknown commit: {sha!r} (pass a hex SHA from git_log)")
+        files = [
+            f
+            for f in self._git(
+                "show", "--diff-merges=first-parent", "--name-only", "--format=", sha
+            ).splitlines()
+            if f.strip()
+        ]
+        allowed = self.allowed_files(files)
+        if path is not None:
+            norm = self.check_path(path)
+            allowed = [f for f in allowed if f == norm or f.startswith(norm + "/")]
+        if not allowed:
+            return None
+        header = self._git("show", "-s", "--format=commit %H%nAuthor: %an%nDate:   %cI%n%n%B", sha)
+        if len(self.allowed_files(files)) != len(files):
+            head_lines = header.split("\n\n", 1)[0]
+            header = f"{head_lines}\n\n    {WITHHELD}\n"
+        diff = self._git(
+            "show",
+            "--diff-merges=first-parent",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--format=",
+            sha,
+            "--",
+            *allowed,
+        )
+        return header.rstrip() + "\n\n" + diff
+
+    def manifest_objects(self, ref: str | None = None) -> list[dict[str, Any]]:
+        """Kubernetes objects declared under platform/manifests at ``ref``."""
+        ref = ref or self.resolve_ref()
+        names = [
+            n
+            for n in self._git(
+                "ls-tree", "-r", "--name-only", ref, "--", MANIFESTS_DIR
+            ).splitlines()
+            if n.endswith((".yaml", ".yml")) and not n.endswith("kustomization.yaml")
+        ]
+        objects = []
+        for name in self.allowed_files(names):
+            try:
+                docs = yaml.safe_load_all(self._git("show", f"{ref}:{name}"))
+                for doc in docs:
+                    if isinstance(doc, dict) and doc.get("kind") and doc.get("metadata"):
+                        objects.append({**doc, "_file": name})
+                    elif isinstance(doc, dict) and doc.get("kind") == "List":
+                        objects.extend({**i, "_file": name} for i in doc.get("items") or [])
+            except yaml.YAMLError:
+                continue
+        return objects
