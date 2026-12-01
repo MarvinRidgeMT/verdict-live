@@ -9,7 +9,7 @@ targets:
   container: server
 params:
   mode: cpu_limit
-  cpu_limit: 120m
+  cpu_limit: 200m
 onset_delay_s:
 - 0
 - 30

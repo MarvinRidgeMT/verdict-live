@@ -1,8 +1,8 @@
 """Live round-trips.
 
-Unlike other live tests this doesn't use the `locked_cluster` fixture: faults.inject/clear take
-the (re-entrant) cluster lock themselves, and holding it across the alert wait would block
-other sessions for up to `timeout_s`.
+The whole round-trip holds the cluster lock (`locked_cluster`); faults.inject/clear re-enter it.
+That blocks other sessions for up to `timeout_s` per variant, which is the price of an alert
+wait nobody else can disturb.
 
 Live round-trips (RUN_LIVE=1, cluster up, `make status` green, run under the cluster lock):
 inject → an expected alert fires within timeout → clear → healthy. Records time-to-alert in
@@ -38,20 +38,28 @@ def _firing() -> set[str]:
         return {a["labels"]["alertname"] for a in json.load(r)}
 
 
+# Benign noise must not look like a real outage (decision D1): no SLO or rollout alert.
+NOT_BENIGN = {"HighErrorRate", "HighLatencyP95", "DeploymentRolloutStuck", "PodNotReady"}
+BENIGN_WATCH_S = 120  # keep watching after the expected alert, to catch a late SLO alert
+
+
 @pytest.mark.live
 @pytest.mark.parametrize("variant_id", LIVE_IDS)
-def test_round_trip(variant_id):
+def test_round_trip(variant_id, locked_cluster):
+    """`locked_cluster` holds the cluster lock for the whole round-trip (inject and clear
+    re-enter it), so no other session's change can land while we wait for the alert."""
     v = CATALOG.variant(variant_id)
     before = _firing()
     rec = faults.inject(variant_id)
     t0 = time.monotonic()
     fired, seen = None, set()
+    benign = v.family == "benign_noise"
     try:
         while time.monotonic() - t0 < v.timeout_s:
-            seen = _firing() - before
-            hit = seen & set(v.expected_alerts)
-            if hit:
+            seen |= _firing() - before
+            if fired is None and seen & set(v.expected_alerts):
                 fired = time.monotonic() - t0
+            if fired is not None and (not benign or time.monotonic() - t0 > fired + BENIGN_WATCH_S):
                 break
             time.sleep(POLL_S)
     finally:
@@ -66,10 +74,13 @@ def test_round_trip(variant_id):
                     "seconds": fired,
                     "alerts": sorted(seen),
                     "onset_delay_s": rec.onset_delay_s,
+                    "params": [c.params for c in v.components],
                 }
             )
             + "\n"
         )
     assert fired is not None, (
-        f"none of {v.expected_alerts} fired within {v.timeout_s}s (saw {seen})"
+        f"none of {v.expected_alerts} fired within {v.timeout_s}s (saw {sorted(seen)})"
     )
+    if benign:
+        assert not seen & NOT_BENIGN, f"benign variant raised {sorted(seen & NOT_BENIGN)}"
