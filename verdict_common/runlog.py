@@ -13,12 +13,20 @@
 
 `ts` and `schema_version` are filled in when omitted. Invalid lines raise
 RunlogValidationError and nothing is written.
+
+Every line is hash-chained (ADD-06, docs/platform/audit-chain.md): `prev_hash` is the
+previous line's `hash` (or "GENESIS" on a file's first line) and
+`hash = sha256(prev_hash + canonical_json(line without hash))`. Each file is its own
+chain. An exclusive flock around read-last-hash + append keeps concurrent writers (in
+any process) on one valid chain, so **always write run-log lines with append_runlog**.
 """
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
+import os
 from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
@@ -26,13 +34,23 @@ from typing import Any
 
 from jsonschema import Draft202012Validator, FormatChecker
 
+from verdict_common.signing import canonical_json
+
 SCHEMA_PATH = Path(__file__).resolve().parents[1] / "contracts" / "runlog.schema.json"
 SCHEMA_VERSION = "0.1"
 DIGEST_HEX_CHARS = 16
+GENESIS = "GENESIS"
+CHAIN_FIELDS = ("prev_hash", "hash")
+_TAIL_CHUNK = 8192
+_HEX = frozenset("0123456789abcdef")
 
 
 class RunlogValidationError(ValueError):
     """A run-log line does not match contracts/runlog.schema.json."""
+
+
+class RunlogChainError(RunlogValidationError):
+    """The file's last line carries no valid hash, so a new line can't be chained to it."""
 
 
 def utc_now_iso() -> str:
@@ -72,14 +90,72 @@ def validate_runlog_line(line: dict[str, Any]) -> None:
     _encode(line)
 
 
+def line_hash(line: dict[str, Any]) -> str:
+    """sha256(prev_hash + canonical_json(line without `hash`)), hex."""
+    body = {k: v for k, v in line.items() if k != "hash"}
+    prev = str(line.get("prev_hash", ""))
+    return hashlib.sha256(prev.encode("utf-8") + canonical_json(body)).hexdigest()
+
+
+def is_hex_hash(value: Any) -> bool:
+    return isinstance(value, str) and len(value) == 64 and set(value) <= _HEX
+
+
+def _last_line(fh: Any) -> bytes | None:
+    """The file's last line (without its newline), or None for an empty file."""
+    end = fh.seek(0, 2)
+    if end == 0:
+        return None
+    buf = b""
+    pos = end
+    while pos > 0:
+        step = min(_TAIL_CHUNK, pos)
+        pos -= step
+        fh.seek(pos)
+        buf = fh.read(step) + buf
+        if buf.count(b"\n") >= 2 or (pos == 0 and buf):
+            break
+    if not buf.endswith(b"\n"):
+        raise RunlogChainError("last line is incomplete (torn write); refusing to chain onto it")
+    return buf[:-1].rsplit(b"\n", 1)[-1]
+
+
+def _prev_hash(fh: Any, path: Path) -> str:
+    last = _last_line(fh)
+    if last is None:
+        return GENESIS
+    try:
+        prev = json.loads(last).get("hash")
+    except (ValueError, AttributeError) as exc:
+        raise RunlogChainError(f"{path}: last line is not a JSON object") from exc
+    if not is_hex_hash(prev):
+        raise RunlogChainError(
+            f"{path}: last line has no valid `hash` (unchained or legacy log); "
+            "start a new run log instead of appending to this one"
+        )
+    return prev
+
+
 def append_runlog(path: str | Path, **fields: Any) -> dict[str, Any]:
-    """Validate `fields` as one run-log line and append it to `path`. Returns the line written."""
+    """Validate `fields` as one run-log line, chain it and append it to `path`.
+
+    Returns the line written, including `prev_hash` and `hash`.
+    """
+    supplied = [f for f in CHAIN_FIELDS if f in fields]
+    if supplied:
+        raise RunlogValidationError(
+            f"invalid run-log line: {', '.join(supplied)} is set by append_runlog, not the caller"
+        )
     line = {"schema_version": SCHEMA_VERSION, "ts": utc_now_iso(), **fields}
     validate_runlog_line(line)
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    encoded = _encode(line) + "\n"
-    # One write() per line in append mode keeps concurrent writers from interleaving.
-    with target.open("a", encoding="utf-8") as fh:
-        fh.write(encoded)
-    return line
+    with target.open("a+b") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)  # released when the file is closed
+        chained = {**line, "prev_hash": _prev_hash(fh, target)}
+        chained["hash"] = line_hash(chained)
+        # One write() in append mode, under the lock: no interleaving, no lost link.
+        fh.write((_encode(chained) + "\n").encode("utf-8"))
+        fh.flush()
+        os.fsync(fh.fileno())
+    return chained
