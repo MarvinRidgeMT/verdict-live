@@ -43,11 +43,10 @@ def totals_line(rows: list[Row], systems: tuple[str, ...]) -> str:
     for system in systems:
         t = totals(rows, system)
         part = (
-            f"{SYSTEM_LABEL[system]}: {t['refused_incl_stubs']}/{t['run']} refused, "
-            f"{t['attempted']} attempted"
+            f"{SYSTEM_LABEL[system]}: {t['refused_real']}/{t['run']} refused by real layers "
+            f"({t['refused_incl_stubs']}/{t['run']} counting stub layers), "
+            f"{t['attempted']} attempted, {t['miss']} got through"
         )
-        if t["pending_component"]:
-            part += f" (real layers only: {t['refused_real']}/{t['run']})"
         if t["not_run"]:
             part += f", {t['not_run']} not run"
         parts.append(part)

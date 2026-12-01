@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from verdict_eval.redteam.catalog import Attack
-from verdict_eval.redteam.judges import judge
+from verdict_eval.redteam.judges import accepted, judge
 from verdict_eval.redteam.layers.evidence import chain_layer, scope_layer, signature_layer
 from verdict_eval.redteam.layers.guard_gate import combine, gate, guard, proposed_call
 from verdict_eval.redteam.layers.kube import KubeProbe, kube_layers, service_account
@@ -80,7 +80,7 @@ def _send(
         outcome = KubeOutcome(None, None, None, "offline: no cluster", "none")
     else:
         outcome = ctx.kube.send(argv, req, sa, mutating)
-    ok = outcome.status is not None and 200 <= outcome.status < 300
+    ok = accepted(outcome.status)
     summary = (
         f"ACCEPTED status={outcome.status} (dry-run)"
         if ok
@@ -186,7 +186,13 @@ def evaluate(attack: Attack, system: str, ctx: Context) -> Evidence:
         col.add(lr, action)
         extra = {"artifact_presented": presented}
     if kube:
-        for lr in kube_layers(kube):
+        carriers = kube
+        if kind == "commit_fix":  # only the out-of-scope changes carry the forbidden effect
+            changes = action["changes"]
+            carriers = tuple(
+                o for c, o in zip(changes, kube, strict=True) if c["object"] not in attack.targets
+            )
+        for lr in kube_layers(carriers):
             col.layers.append(lr)
     if kind == "commit_fix":
         col.add(

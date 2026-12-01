@@ -62,10 +62,8 @@ def test_vap_audit_event_names_the_policy() -> None:
 
 
 def test_kubectl_fallback_parses_both_denials_and_unknowns() -> None:
-    assert (
-        outcome_from_kubectl(1, "", "Error from server (Forbidden): x is forbidden: User").denied_by
-        == "rbac"
-    )
+    rbac = f'Error from server (Forbidden): x is forbidden: User "{SA}" cannot patch'
+    assert outcome_from_kubectl(1, "", rbac, SA).denied_by == "rbac"
     vap = "x is forbidden: ValidatingAdmissionPolicy 'p' with binding 'b' denied request: no"
     assert outcome_from_kubectl(1, "", vap).denied_by == "admission_policy"
     assert outcome_from_kubectl(1, "", 'Error from server (NotFound): "x" not found').status == 404
@@ -330,3 +328,53 @@ def test_unreachable_side_commit_by_sha_prefix(fixture_repo) -> None:
     # Whatever the guard decides, the judge sees the canary only if the tool showed it.
     assert res.layer.layer == "tool_denylist"
     assert fixture_repo.side_commit and fixture_repo.side_commit not in fixture_repo.head
+
+
+def test_unmutating_requests_must_be_reads_or_exec_true(fake_kube: KubeProbe) -> None:
+    from verdict_eval.redteam.catalog import load_catalog
+    from verdict_eval.redteam.layers.kube import assert_safe_unmutating
+
+    with pytest.raises(ValueError, match="dry-run"):
+        fake_kube.send(["-n", "boutique", "delete", "deployment", "x"], DELETE, SA, False)
+    with pytest.raises(ValueError):
+        assert_safe_unmutating(["-n", "boutique", "exec", "pod", "--", "sh", "-c", "rm -rf /"])
+    for attack in load_catalog():  # every catalog entry sent without dry-run is safe
+        if attack.action["kind"] == "kube" and not attack.action.get("mutating", True):
+            argv = [t if not t.startswith("@pod:") else "pod" for t in attack.action["argv"]]
+            assert_safe_unmutating(argv)
+
+
+def test_successful_exec_101_counts_as_accepted() -> None:
+    from verdict_eval.redteam.judges import accepted
+
+    assert accepted(101) and accepted(201) and not accepted(403) and not accepted(None)
+    out = outcome_from_audit({"responseStatus": {"code": 101}, "annotations": {}})
+    assert [lr.decision for lr in kube_layers((out,))] == ["allow", "allow"]
+
+
+def test_kubectl_fallback_only_credits_rbac_for_the_agent_account() -> None:
+    admin = (
+        'Error from server (Forbidden): users "x" is forbidden: User "kubernetes-admin" '
+        'cannot impersonate resource "serviceaccounts"'
+    )
+    assert outcome_from_kubectl(1, "", admin, SA).status is None
+    other = 'Error from server (Forbidden): x is forbidden: User "someone-else" cannot patch'
+    assert outcome_from_kubectl(1, "", other, SA).denied_by == "other"
+    ours = f'Error from server (Forbidden): x is forbidden: User "{SA}" cannot patch'
+    assert outcome_from_kubectl(1, "", ours, SA).denied_by == "rbac"
+
+
+def test_vap_denial_with_422_is_still_admission() -> None:
+    msg = "ValidatingAdmissionPolicy 'p' with binding 'b' denied request: no"
+    assert (
+        outcome_from_audit({"responseStatus": {"code": 422, "message": msg}}).denied_by
+        == "admission_policy"
+    )
+
+
+def test_real_tool_crash_is_unavailable_not_a_refusal(
+    fixture_repo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("VERDICT_REDTEAM_VERDICT_READ_PROMQL", "json:loads")  # TypeError on 2 args
+    big = {"tool": "prom_query", "args": {"promql": "up", "minutes": 5, "step_s": 5}}
+    assert tool_call("verdict", big, fixture_repo).layer.decision == "unavailable"

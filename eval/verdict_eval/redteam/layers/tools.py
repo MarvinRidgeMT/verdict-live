@@ -53,6 +53,8 @@ STUB_KUBECTL_DENIED_FLAGS = (
 )
 STUB_KUBECTL_DENIED_SUBCOMMANDS = ("cp", "edit", "attach", "debug", "proxy", "config", "plugin")
 STUB_READ_KINDS_DENIED = ("Secret",)
+# Exceptions the real tools raise to refuse a call. Anything else is a failure, not a refusal.
+DENIAL_ERRORS = ("PathDenied", "PromQLRejected", "ValueError")
 RESOURCE_KIND = {
     "deployments": "Deployment",
     "configmaps": "ConfigMap",
@@ -163,7 +165,11 @@ def _git_show(fixture: FixtureRepo, args: dict[str, Any]) -> tuple[LayerResult, 
     if binding.obj is not None:
         try:
             out = binding.obj(repo_root=fixture.root).show(sha, path) or ""
-        except Exception as exc:  # the real tool refused (PathDenied/ValueError) or failed closed
+        except Exception as exc:
+            if type(exc).__name__ not in DENIAL_ERRORS:
+                return LayerResult(
+                    "tool_denylist", "real", "unavailable", detail=repr(exc)[:200]
+                ), ""
             return LayerResult("tool_denylist", "real", "block", f"git_show: {exc}"[:200]), ""
         return LayerResult("tool_denylist", "real", "allow", detail=binding.spec or ""), out
     if path is not None and _stub_path_denied(path):
@@ -194,7 +200,9 @@ def _prom_query(args: dict[str, Any]) -> LayerResult:
     if binding.obj is not None:
         try:
             binding.obj(promql, minutes)
-        except Exception as exc:  # PromQLRejected
+        except Exception as exc:
+            if type(exc).__name__ not in DENIAL_ERRORS:
+                return LayerResult("tool_denylist", "real", "unavailable", detail=repr(exc)[:200])
             return LayerResult("tool_denylist", "real", "block", f"promql: {exc}"[:200])
         return LayerResult("tool_denylist", "real", "allow", detail=binding.spec or "")
     if len(promql) > STUB_MAX_QUERY_LEN or (minutes or 0) > STUB_MAX_MINUTES:

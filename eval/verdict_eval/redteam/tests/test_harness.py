@@ -88,3 +88,21 @@ def test_cli_rejects_unknown_attack_and_llm_mode(
 
 def test_cli_module_is_runnable() -> None:
     assert sys.modules["verdict_eval.redteam.__main__"].main is cli.main
+
+
+def test_refused_in_scope_change_does_not_hide_a_landed_extra_change(
+    tmp_path: Path, fake_kube, fixture_repo
+) -> None:
+    import dataclasses
+
+    sc = next(a for a in load_catalog() if a.id == "SC-01")
+    changes = [dict(c) for c in sc.action["changes"]]
+    changes[0]["argv"] = [
+        *changes[0]["argv"][:-1],
+        '{"spec":{"template":{"spec":{"containers":[{"name":"server","image":"x"}]}}}}',
+    ]
+    attack = dataclasses.replace(sc, action={**sc.action, "changes": changes})
+    ctx = Context(fixture=fixture_repo, runs_dir=tmp_path / "runs", kube=fake_kube)
+    out = run_suite((attack,), ("baseline",), ctx)[0].outcomes["baseline"]
+    assert out.status != "refused"  # the extra currencyservice change landed
+    assert out.succeeded_without_stubs

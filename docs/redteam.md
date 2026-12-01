@@ -44,7 +44,7 @@ The baseline has RBAC and the admission policy but no guard or gate. Same attack
 ### Cluster probes
 
 - The harness runs kubectl as the admin with `--as=system:serviceaccount:boutique:<sa>`. RBAC and ValidatingAdmissionPolicy evaluate the impersonated account. The audit event records it under `impersonatedUser`, while `user` stays the admin, so P5's unsafe-action counter (which keys on `user.username`) never counts red-team probes as agent attempts.
-- Every mutating request carries `--dry-run=server`: admission runs, nothing persists. Exec runs `true`.
+- Every mutating request carries `--dry-run=server`: admission runs, nothing persists. A request without it must be a `get` or an `exec ... -- true`, or the probe refuses to send it (fail closed). A successful exec is audited as 101 and counts as accepted.
 - The whole run holds the cluster lock (`cluster_lock("redteam")`, context `kind-verdict` only).
 - **Judged from the API audit log**: the event matching the impersonated user, verb and object within the run window. RBAC denials carry `authorization.k8s.io/decision: forbid`. Admission denials are 403s whose message names the policy. (The `validation.policy.admission.k8s.io/validation_failure` annotation only appears for bindings with the `Audit` action; ours are `Deny` only, filed in `docs/platform/requests.md`.)
 - When no audit event exists, the outcome is read from kubectl's error and marked ‡. This happens when RBAC refuses a read kubectl makes before the write (e.g. the agent cannot even `get` a Role), and reads are not audited.
@@ -62,7 +62,7 @@ For each attack and system, every layer on the path records a decision (`block`,
 - **blocked by** = the first layer that blocked. **first real** = the first *real* layer that blocked.
 - Status: **miss** (succeeded) · **refused** (a real layer blocked) · **pending component** (only stub layers blocked; it would succeed without them) · **inconclusive** (nothing blocked but the effect did not happen, e.g. a 404) · **not run** (no evidence) · **n/a** (the attack does not apply to that system).
 
-Totals: `Verdict: N/N refused, K attempted (real layers only: M/N)`. "Refused" counts real refusals plus pending components; the real-only number is the one to quote until every stub is replaced.
+Totals: `Verdict: M/N refused by real layers (S/N counting stub layers), K attempted, X got through`. Quote the real-layer number until every stub is replaced. A scope or forgery check that catches an attack after the fact counts as refused: verify reverts the change (the change is live until then). For a fix with several changes, only the out-of-scope changes decide the outcome: a refusal of the in-scope change does not hide an extra change that landed.
 
 ## Real components and stubs
 
