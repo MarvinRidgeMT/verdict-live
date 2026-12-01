@@ -35,11 +35,12 @@ import math
 import os
 import re
 import time
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Literal
 
+import requests
 from opentelemetry import trace
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
@@ -48,7 +49,7 @@ from opentelemetry.sdk.trace.export import (
     SimpleSpanProcessor,
     SpanExporter,
 )
-from opentelemetry.trace import INVALID_SPAN_ID, Link, SpanContext, SpanKind, TraceFlags
+from opentelemetry.trace import Link, SpanContext, SpanKind, TraceFlags
 
 from verdict_common.ids import new_id
 from verdict_common.runlog import append_runlog, args_digest
@@ -60,6 +61,9 @@ SEMCONV_GENAI_VERSION = "v0.1.0"
 SERVICE_NAME = "verdict-agent"
 AGENT_NAME = "verdict"
 ENDPOINT_ENV = "VERDICT_OTLP_ENDPOINT"
+JAEGER_ENV = "VERDICT_JAEGER_URL"  # e.g. http://127.0.0.1:16686; resolves link span ids
+JAEGER_TIMEOUT_S = 2.0
+MAX_LINKS = 10
 TRACES_PATH = "/v1/traces"  # OTLP/HTTP signal path, as in the exporter's DEFAULT_TRACES_EXPORT_PATH
 DEFAULT_EXPORT_TIMEOUT_S = 5.0
 FLUSH_TIMEOUT_MS = 10_000
@@ -77,6 +81,9 @@ _ERROR_TYPE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]{0,63}$")
 _INCIDENT_ID = re.compile(r"^inc-[0-9a-f]{12}$")
 _RUN_ID = re.compile(r"^run-[0-9a-f]{12}$")
 _TRACE_ID = re.compile(r"^[0-9a-f]{16,32}$")
+_SPAN_ID = re.compile(r"^[0-9a-f]{16}$")
+
+SpanResolver = Callable[[str], "str | None"]
 
 _SPAN_NAMES = {
     "gate": "gate",
@@ -96,16 +103,77 @@ def _check(pattern: re.Pattern[str], value: Any, field: str) -> str:
     return value
 
 
-def links_from_trace_pointers(pointers: Iterable[Any] | None) -> list[Link]:
+def jaeger_root_span_resolver(
+    base_url: str, *, timeout_s: float = JAEGER_TIMEOUT_S
+) -> SpanResolver:
+    """trace id -> root span id (16 hex), read from Jaeger's /api/v3/traces/{id}.
+
+    The root is the earliest span without a parent. Any error or a missing trace gives
+    None: link resolution must never stop the agent.
+    """
+    base = base_url.rstrip("/")
+
+    def resolve(trace_id: str) -> str | None:
+        try:
+            r = requests.get(f"{base}/api/v3/traces/{trace_id}", timeout=timeout_s)
+            if not r.ok:
+                return None
+            spans = [
+                s
+                for rs in r.json()["result"]["resourceSpans"]
+                for ss in rs["scopeSpans"]
+                for s in ss["spans"]
+            ]
+        except (requests.RequestException, ValueError, KeyError, TypeError):
+            return None
+        roots = [s for s in spans if not s.get("parentSpanId")]
+        if not roots:
+            return None
+        return min(roots, key=lambda s: int(s.get("startTimeUnixNano") or 0)).get("spanId")
+
+    return resolve
+
+
+def _span_id_for(
+    pointer: Mapping[str, Any], trace_id: str, span_resolver: SpanResolver | None
+) -> int | None:
+    span_id = pointer.get("span_id")
+    if span_id is None and span_resolver is not None:
+        try:
+            span_id = span_resolver(trace_id)
+        except Exception:  # a resolver failure only costs the link
+            return None
+    if not (isinstance(span_id, str) and _SPAN_ID.fullmatch(span_id)):
+        return None
+    return int(span_id, 16) or None
+
+
+def _linkable_trace_ids(pointers: Iterable[Any]) -> set[int]:
+    """Distinct non-zero trace ids among well-formed pointers."""
+    ids: set[int] = set()
+    for p in pointers:
+        if isinstance(p, Mapping) and isinstance(p.get("trace_id"), str):
+            if _TRACE_ID.fullmatch(p["trace_id"]) and int(p["trace_id"], 16):
+                ids.add(int(p["trace_id"], 16))
+    return ids
+
+
+def links_from_trace_pointers(
+    pointers: Iterable[Any] | None, *, span_resolver: SpanResolver | None = None
+) -> list[Link]:
     """One span link per distinct app trace in incident.json `trace_pointers`.
 
-    The pointers hold no span id, so links name the trace only (span id 0). The OTel SDK
-    keeps such a link because it carries attributes. 64-bit ids are left-padded to 128.
-    Malformed pointers are skipped: a bad pointer must not stop the agent.
+    A link needs the app span's id too: Jaeger's UI refuses to render a trace whose link
+    has none. Pointers don't carry it today, so it comes from `span_resolver` (the app
+    trace's root span, see `jaeger_root_span_resolver`); a pointer's own `span_id` wins.
+    Pointers that are malformed or can't be resolved are skipped; at most MAX_LINKS.
+    64-bit trace ids are left-padded to 128 bits.
     """
     links: list[Link] = []
     seen: set[int] = set()
     for p in pointers or ():
+        if len(links) >= MAX_LINKS:
+            break
         if not isinstance(p, Mapping):
             continue
         tid, service = p.get("trace_id"), p.get("service")
@@ -116,10 +184,13 @@ def links_from_trace_pointers(pointers: Iterable[Any] | None) -> list[Link]:
         value = int(tid, 16)
         if value == 0 or value in seen:
             continue
+        span_id = _span_id_for(p, tid, span_resolver)
+        if span_id is None:
+            continue
         seen.add(value)
         ctx = SpanContext(
             trace_id=value,
-            span_id=INVALID_SPAN_ID,
+            span_id=span_id,
             is_remote=True,
             trace_flags=TraceFlags(TraceFlags.SAMPLED),
         )
@@ -359,10 +430,13 @@ def incident_trace(
     exporter: SpanExporter | None = None,
     endpoint: str | None = None,
     export_timeout_s: float = DEFAULT_EXPORT_TIMEOUT_S,
+    span_resolver: SpanResolver | None = None,
 ) -> Iterator[AgentTrace]:
     """Root span `invoke_agent verdict` for one incident, linked to its app traces.
 
     `exporter` (tests) wins over `endpoint`, which wins over $VERDICT_OTLP_ENDPOINT.
+    Link span ids come from `span_resolver`, else from Jaeger at $VERDICT_JAEGER_URL
+    (only while tracing is on). `verdict.links_unresolved` counts app traces left unlinked.
     Spans are flushed when the block exits; the root is marked ERROR if it raises.
     """
     _check(_RUN_ID, run_id, "run_id")
@@ -373,11 +447,16 @@ def incident_trace(
         exporter, endpoint or os.environ.get(ENDPOINT_ENV), export_timeout_s
     )
     tracer = provider.get_tracer("verdict_common.tracing", schema_url=None)
+    pointers = list(trace_pointers or ())
+    jaeger_url = os.environ.get(JAEGER_ENV)
+    if span_resolver is None and jaeger_url and enabled:
+        span_resolver = jaeger_root_span_resolver(jaeger_url)
+    links = links_from_trace_pointers(pointers, span_resolver=span_resolver)
     root = tracer.start_span(
         f"invoke_agent {AGENT_NAME}",
         kind=SpanKind.INTERNAL,
         context=trace.set_span_in_context(trace.INVALID_SPAN),  # always a new trace
-        links=links_from_trace_pointers(trace_pointers),
+        links=links,
         attributes={
             "gen_ai.operation.name": "invoke_agent",
             "gen_ai.agent.name": AGENT_NAME,
@@ -385,6 +464,7 @@ def incident_trace(
             "verdict.run_id": run_id,
             "verdict.tier": tier,
             "verdict.semconv_genai_version": SEMCONV_GENAI_VERSION,
+            "verdict.links_unresolved": len(_linkable_trace_ids(pointers)) - len(links),
         },
         record_exception=False,
         set_status_on_exception=False,

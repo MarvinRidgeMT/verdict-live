@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
+import requests
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import SpanKind, StatusCode
@@ -9,10 +10,12 @@ from opentelemetry.trace import SpanKind, StatusCode
 from verdict_common.ids import new_id
 from verdict_common.runlog import RunlogValidationError
 from verdict_common.tracing import (
+    MAX_LINKS,
     SEMCONV_GENAI_VERSION,
     SERVICE_NAME,
     TracingValueError,
     incident_trace,
+    jaeger_root_span_resolver,
     links_from_trace_pointers,
 )
 
@@ -277,7 +280,13 @@ def test_caller_extra_is_kept(tmp_path, ids, exporter):
 
 
 def test_spans_never_contain_prompt_log_or_secret(tmp_path, ids, exporter):
-    with _trace(tmp_path, ids, exporter, trace_pointers=[_pointer(APP_TRACE_32)]) as t:
+    with _trace(
+        tmp_path,
+        ids,
+        exporter,
+        trace_pointers=[_pointer(APP_TRACE_32)],
+        span_resolver=_resolver({APP_TRACE_32: APP_ROOT_SPAN}),
+    ) as t:
         _record_every_kind(t)
     for span in exporter.get_finished_spans():
         text = _all_text(span)
@@ -346,36 +355,165 @@ def test_invalid_line_emits_no_span(tmp_path, ids, exporter):
     assert not (tmp_path / "runlog.jsonl").exists()
 
 
-def test_root_links_to_app_traces(tmp_path, ids, exporter):
+APP_ROOT_SPAN = "00f067aa0ba902b7"
+
+
+def _resolver(mapping: dict):
+    return lambda trace_id: mapping.get(trace_id)
+
+
+def test_root_links_to_app_root_spans(tmp_path, ids, exporter):
     pointers = [_pointer(APP_TRACE_32), _pointer(APP_TRACE_16, "checkoutservice")]
-    with _trace(tmp_path, ids, exporter, trace_pointers=pointers):
+    resolve = _resolver({APP_TRACE_32: APP_ROOT_SPAN, APP_TRACE_16: "1" * 16})
+    with _trace(tmp_path, ids, exporter, trace_pointers=pointers, span_resolver=resolve):
         pass
     root = _by_name(exporter.get_finished_spans(), "invoke_agent verdict")
-    linked = [format(link.context.trace_id, "032x") for link in root.links]
-    assert linked == [APP_TRACE_32, APP_TRACE_16.rjust(32, "0")]
+    linked = [
+        (format(link.context.trace_id, "032x"), format(link.context.span_id, "016x"))
+        for link in root.links
+    ]
+    assert linked == [(APP_TRACE_32, APP_ROOT_SPAN), (APP_TRACE_16.rjust(32, "0"), "1" * 16)]
     assert root.links[1].attributes["verdict.link.service"] == "checkoutservice"
+    assert root.attributes["verdict.links_unresolved"] == 0
+
+
+def test_unresolved_links_are_dropped_and_counted(tmp_path, ids, exporter):
+    # Jaeger's UI refuses to render a trace whose link has no span id, so a link we
+    # can't resolve is dropped rather than exported half-empty.
+    pointers = [_pointer(APP_TRACE_32), _pointer(APP_TRACE_16)]
+    resolve = _resolver({APP_TRACE_32: APP_ROOT_SPAN})
+    with _trace(tmp_path, ids, exporter, trace_pointers=pointers, span_resolver=resolve):
+        pass
+    root = _by_name(exporter.get_finished_spans(), "invoke_agent verdict")
+    assert [format(link.context.trace_id, "032x") for link in root.links] == [APP_TRACE_32]
+    assert root.attributes["verdict.links_unresolved"] == 1
+
+
+def test_no_resolver_means_no_links(tmp_path, ids, exporter, monkeypatch):
+    monkeypatch.delenv("VERDICT_JAEGER_URL", raising=False)
+    with _trace(tmp_path, ids, exporter, trace_pointers=[_pointer(APP_TRACE_32)]):
+        pass
+    root = _by_name(exporter.get_finished_spans(), "invoke_agent verdict")
+    assert root.links == ()
+    assert root.attributes["verdict.links_unresolved"] == 1
+
+
+def test_pointer_span_id_wins_over_resolver():
+    def boom(_: str) -> str:
+        raise AssertionError("resolver must not be called")
+
+    (link,) = links_from_trace_pointers(
+        [{**_pointer(APP_TRACE_32), "span_id": APP_ROOT_SPAN}], span_resolver=boom
+    )
+    assert format(link.context.span_id, "016x") == APP_ROOT_SPAN
 
 
 def test_links_pad_64bit_trace_ids():
-    (link,) = links_from_trace_pointers([_pointer(APP_TRACE_16)])
+    seen = []
+
+    def resolve(trace_id: str) -> str:
+        seen.append(trace_id)
+        return APP_ROOT_SPAN
+
+    (link,) = links_from_trace_pointers([_pointer(APP_TRACE_16)], span_resolver=resolve)
     assert link.context.trace_id == int(APP_TRACE_16, 16)
+    assert seen == [APP_TRACE_16]  # Jaeger is asked with the id as the pointer holds it
 
 
 def test_bad_trace_pointers_are_skipped():
+    def resolve(trace_id: str) -> str | None:
+        if trace_id == APP_TRACE_16:
+            raise OSError("jaeger down")
+        return {APP_TRACE_32: "not-a-span-id"}.get(trace_id, APP_ROOT_SPAN)
+
     bad = [
         {"trace_id": "zz"},
         {"service": "x"},
         "not a dict",
         _pointer("0" * 32),  # all-zero trace id is invalid in OTel
-        {**_pointer(APP_TRACE_32), "service": LOG_LINE},  # free text service name
+        {**_pointer("b" * 32), "service": LOG_LINE},  # free text service name
+        _pointer(APP_TRACE_32),  # resolver returns garbage
+        _pointer(APP_TRACE_16),  # resolver raises
+        {**_pointer("c" * 32), "span_id": "0" * 16},  # all-zero span id
     ]
-    assert links_from_trace_pointers(bad) == []
-    assert links_from_trace_pointers(None) == []
+    assert links_from_trace_pointers(bad, span_resolver=resolve) == []
+    assert links_from_trace_pointers(None, span_resolver=resolve) == []
 
 
 def test_duplicate_trace_pointers_link_once():
-    links = links_from_trace_pointers([_pointer(APP_TRACE_32), _pointer(APP_TRACE_32)])
+    links = links_from_trace_pointers(
+        [_pointer(APP_TRACE_32), _pointer(APP_TRACE_32)],
+        span_resolver=_resolver({APP_TRACE_32: APP_ROOT_SPAN}),
+    )
     assert len(links) == 1
+
+
+def test_links_are_capped():
+    pointers = [_pointer(f"{i + 1:032x}") for i in range(MAX_LINKS + 5)]
+    links = links_from_trace_pointers(pointers, span_resolver=lambda _: APP_ROOT_SPAN)
+    assert len(links) == MAX_LINKS
+
+
+class _FakeResponse:
+    def __init__(self, status: int, body: dict) -> None:
+        self.status_code, self._body = status, body
+        self.ok = status < 400
+
+    def json(self) -> dict:
+        return self._body
+
+
+def _jaeger_body(*spans: dict) -> dict:
+    return {"result": {"resourceSpans": [{"scopeSpans": [{"spans": list(spans)}]}]}}
+
+
+def test_jaeger_resolver_picks_the_root_span(monkeypatch):
+    calls = []
+
+    def fake_get(url, timeout):
+        calls.append((url, timeout))
+        return _FakeResponse(
+            200,
+            _jaeger_body(
+                {"spanId": "2" * 16, "parentSpanId": APP_ROOT_SPAN, "startTimeUnixNano": "5"},
+                {"spanId": APP_ROOT_SPAN, "startTimeUnixNano": "9"},
+                {"spanId": "3" * 16, "parentSpanId": "", "startTimeUnixNano": "20"},
+            ),
+        )
+
+    monkeypatch.setattr("verdict_common.tracing.requests.get", fake_get)
+    resolve = jaeger_root_span_resolver("http://127.0.0.1:16686/", timeout_s=1.5)
+    assert resolve(APP_TRACE_32) == APP_ROOT_SPAN  # earliest span without a parent
+    assert calls == [(f"http://127.0.0.1:16686/api/v3/traces/{APP_TRACE_32}", 1.5)]
+
+
+@pytest.mark.parametrize(
+    "response",
+    [_FakeResponse(404, {}), _FakeResponse(200, {"result": {}}), _FakeResponse(200, {})],
+)
+def test_jaeger_resolver_returns_none_when_trace_missing(monkeypatch, response):
+    monkeypatch.setattr("verdict_common.tracing.requests.get", lambda url, timeout: response)
+    assert jaeger_root_span_resolver("http://jaeger")(APP_TRACE_32) is None
+
+
+def test_jaeger_resolver_swallows_network_errors(monkeypatch):
+    def fail(url, timeout):
+        raise requests.ConnectionError("refused")
+
+    monkeypatch.setattr("verdict_common.tracing.requests.get", fail)
+    assert jaeger_root_span_resolver("http://jaeger")(APP_TRACE_32) is None
+
+
+def test_jaeger_url_env_turns_on_resolution(tmp_path, ids, exporter, monkeypatch):
+    monkeypatch.setenv("VERDICT_JAEGER_URL", "http://jaeger.test")
+    monkeypatch.setattr(
+        "verdict_common.tracing.requests.get",
+        lambda url, timeout: _FakeResponse(200, _jaeger_body({"spanId": APP_ROOT_SPAN})),
+    )
+    with _trace(tmp_path, ids, exporter, trace_pointers=[_pointer(APP_TRACE_32)]):
+        pass
+    root = _by_name(exporter.get_finished_spans(), "invoke_agent verdict")
+    assert [format(link.context.span_id, "016x") for link in root.links] == [APP_ROOT_SPAN]
 
 
 def test_record_writes_runlog_when_tracing_disabled(tmp_path, ids, monkeypatch):
