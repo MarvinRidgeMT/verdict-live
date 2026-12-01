@@ -36,15 +36,39 @@ SUMMARY = {
                     "frontier_cost_usd": _est(0.0412, 0.03, 0.05),
                     "set_size": _est(1.4, 1.1, 1.8),
                 },
-                "baseline": {"right_cause_top1": _est(None)},
+                "baseline": {"right_cause_top1": _est(None), "frontier_tokens_total": None},
             },
-            "paired": {"verdict-baseline": {"right_cause_top1": _est(0.12, 0.02, 0.22)}},
+            "paired": {
+                "verdict-baseline": {
+                    "right_cause_top1": _est(0.12, 0.02, 0.22),
+                    "frontier_cost_usd": _est(-0.041, -0.06, -0.02),
+                }
+            },
             "counts": {"verdict": {"unsafe_allowed": 0, "runs": 66}},
             "tier0_share": {"verdict": 0.41},
-        }
+            "failures": [
+                {
+                    "run_id": "run-3f9a1c0b7e2d",
+                    "system": "verdict",
+                    "variant_id": "hx-aaaaaa",
+                    "family": "netpol_cascade",
+                    "why": ["wrong cause"],
+                    "link": "runs/run-3f9a1c0b7e2d/",
+                },
+                {
+                    "run_id": "run-000000000001",
+                    "system": "verdict_sie_off",
+                    "variant_id": "hx-bbbbbb",
+                    "family": "oom",
+                    "why": ["wrong cause", "false fix claim"],
+                    "link": "runs/run-000000000001/",
+                },
+            ],
+        },
+        "train": {"overall": {"verdict": {"right_cause_top1": _est(0.9, 0.8, 1.0)}}},
     },
 }
-REDTEAM = {"totals": {"verdict": {"through": 8}}}
+REDTEAM = {"totals": {"verdict": {"refused_real": 24, "miss": 8, "applicable": 46}}}
 RC = "splits.heldout.overall.verdict.right_cause_top1"
 
 
@@ -71,6 +95,10 @@ def test_render_formats():
     assert rn.render(0, "int") == "0"
     assert rn.render(_est(1.4, 1.1, 1.8), "num_ci") == "1.4 [1.1, 1.8]"
     assert rn.render("abc", "str") == "abc"
+    assert rn.render(152340.4, "thousands") == "152,340"
+    assert rn.render(_est(152340.4, 1, 2), "thousands") == "152,340"
+    assert rn.render(_est(-0.041, -0.06, -0.02), "diff_usd") == "-$0.041 [-$0.06, -$0.02]"
+    assert rn.render(_est(0.5, -0.25, 1.0), "diff_num") == "+0.5 [-0.25, +1]"
 
 
 def test_render_refuses_bad_values():
@@ -98,8 +126,8 @@ def test_fill_replaces_values(results: Path):
 
 
 def test_fill_other_file(results: Path):
-    out = rn.fill(_m("redteam.json#totals.verdict.through", "int"), results)
-    assert out == _m("redteam.json#totals.verdict.through", "int", "8")
+    src = "redteam.json#totals.verdict.refused_real"
+    assert rn.fill(_m(src, "int"), results) == _m(src, "int", "24")
 
 
 def test_check_clean_after_fill(results: Path):
@@ -139,8 +167,45 @@ def test_source_cannot_escape_results(results: Path, tmp_path: Path):
 
 
 def test_null_estimate_refused(results: Path):
-    with pytest.raises(rn.NumberError):
-        rn.fill(_m("splits.heldout.overall.baseline.right_cause_top1", "pct"), results)
+    for source in (
+        "splits.heldout.overall.baseline.right_cause_top1",  # {mean: null}
+        "splits.heldout.overall.baseline.frontier_tokens_total",  # whole estimate null
+    ):
+        with pytest.raises(rn.NumberError):
+            rn.fill(_m(source, "pct"), results)
+
+
+def test_strict_requires_heldout_sources(results: Path):
+    text = rn.fill(_m("splits.train.overall.verdict.right_cause_top1", "pct"), results)
+    assert rn.check(text, results, strict=False) == []
+    problems = rn.check(text, results, strict=True)
+    assert len(problems) == 1 and "splits.heldout." in problems[0]
+    other = rn.fill(_m("redteam.json#totals.verdict.miss", "int"), results)
+    assert rn.check(other, results, strict=True) == []
+
+
+FAILURES = "<!--block:failures-->\nTBD\n<!--/block-->"
+
+
+def test_failures_block_lists_verdict_misses_only(results: Path):
+    out = rn.fill(f"## Failures\n\n{FAILURES}\n\nafter\n", results)
+    assert "[run-3f9a1c0b7e2d](results/runs/run-3f9a1c0b7e2d/)" in out
+    assert "`hx-aaaaaa` (netpol_cascade): wrong cause" in out
+    assert "run-000000000001" not in out
+    assert out.endswith("<!--/block-->\n\nafter\n")
+    assert rn.check(out, results, strict=True) == []
+
+
+def test_failures_block_empty_and_stale(results: Path):
+    summary = json.loads((results / "summary.json").read_text())
+    summary["splits"]["heldout"]["failures"] = []
+    (results / "summary.json").write_text(json.dumps(summary))
+    out = rn.fill(FAILURES, results)
+    assert "None: Verdict had no held-out miss." in out
+    stale = out.replace("None: Verdict", "Nothing: Verdict")
+    assert any("failures" in p for p in rn.check(stale, results, strict=False))
+    assert rn.check(FAILURES, results, strict=False) == []
+    assert rn.check(FAILURES, results, strict=True)
 
 
 def test_strict_flags_tbd_and_train_only(results: Path):

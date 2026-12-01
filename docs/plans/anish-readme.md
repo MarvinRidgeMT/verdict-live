@@ -114,3 +114,16 @@
 - [ ] `humanizer:humanizer` and `zizi-skills:plain-language` on README four lines, Failures, and the narration.
 - [ ] Code review (code-reviewer agent) and `codex-review:code`; fix findings after checking each.
 - [ ] `make test` and `make lint` output shown; push; open PR into `main`.
+
+## Plan review (2026-12-01)
+
+Codex was at its usage limit (until 5:49 PM), so an independent Claude reviewer checked the plan instead. Verdict REVISE. Changes made:
+
+- Fixed: whole-`null` estimates are refused (test added); the red-team fixture uses the real keys (`refused_real`, `miss`, `applicable`); new formats `thousands` (tokens, never `1.5e+05`), `diff_usd` and `diff_num` (H2's cost difference); list-index paths dropped (YAGNI).
+- Fixed: `--strict` refuses any summary.json source outside `splits.heldout.`, so train numbers can't reach the headline.
+- Fixed: the published failures list is a block (`<!--block:failures-->`) regenerated from `splits.heldout.failures`, Verdict runs only; `check` compares it.
+- Not changed: "non-strict check treats `TBD` as stale" does not apply. Non-strict mode already skips markers holding `TBD` (`test_tbd_marker_is_fine_unless_strict`).
+- Added to Task 2: "clean fix" maps to `fixed_and_verified` + `healthy` + `acceptable_fix` (there is no in-scope metric; recorded in `docs/README-sources.md`); How it works covers SIE roles and the SIE-off ablation; Safety quotes the red-team `refused_real` (stubs still stand in for 14 of 46 Verdict layers); the architecture figure lives on `anish/demo` (PR #3) until it merges.
+- Added to Task 4: `results/runs/` and `results/raw/` are gitignored, so failure links and `make results` from a fresh clone need them published (cross-branch item, owner P5/P8); "team names match Luma"; run `check --strict --readme docs/demo/storyboard.md` too; variant ids for P8's `SCENARIOS` go to P8 as a request.
+- Security: fill numbers only after `make reveal-heldout` (failures carry held-out variant ids); take the pre-registration hash from `make heldout-hash`, not from the doc.
+- Task 5: humanizer runs on the whole README, not parts.

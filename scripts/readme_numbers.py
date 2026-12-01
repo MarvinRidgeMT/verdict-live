@@ -10,11 +10,19 @@ SOURCE is a dotted path into results/summary.json (for example
 under results/ (`redteam.json#...`). FORMAT is one of FORMATS below; the rate formats match
 eval/verdict_eval/report.py so the README reads like results/summary.md.
 
+The published failures list is a block, regenerated from summary.json's held-out
+`failures` (Verdict runs only):
+
+    <!--block:failures-->
+    TBD
+    <!--/block-->
+
     python scripts/readme_numbers.py fill   [--readme README.md] [--results results]
     python scripts/readme_numbers.py check  [--readme README.md] [--results results] [--strict]
 
 `check` exits 1 if any marked value differs from what its source gives. `--strict` (for the
-final README) also fails on any `TBD` and unless summary.json's headline split is held-out.
+final README) also fails on any `TBD`, on any summary.json source outside `splits.heldout.`,
+and unless summary.json's headline split is held-out.
 Exit 2 is a usage error. Stdlib only.
 """
 
@@ -28,10 +36,15 @@ from pathlib import Path
 from typing import Any
 
 MARKER_RE = re.compile(r"<!--n:([^|>\n]+)\|([a-z_]+)-->([^\n]*?)<!--/n-->")
-OPEN_TAG = "<!--n:"
+FAILURES_RE = re.compile(r"<!--block:failures-->\n(.*?)\n<!--/block-->", re.DOTALL)
+OPEN_TAGS = ("<!--n:", "<!--block:")
 PLACEHOLDER = "TBD"
 DEFAULT_FILE = "summary.json"
 HEADLINE_SPLIT = "heldout"
+HEADLINE_PREFIX = f"splits.{HEADLINE_SPLIT}."
+FAILURES_SOURCE = f"{HEADLINE_PREFIX}failures"
+FAILURE_SYSTEM = "verdict"
+NO_FAILURES = "None: Verdict had no held-out miss."
 
 
 class NumberError(ValueError):
@@ -73,6 +86,24 @@ def _usd(v: Any) -> str:
     return f"${_field(v, 'mean'):.3g}"
 
 
+def _signed_usd(x: float) -> str:
+    sign = "-" if x < 0 else "+"
+    return f"{sign}${abs(x):.3g}"
+
+
+def _diff_usd(v: Any) -> str:
+    lo, hi = _signed_usd(_field(v, "lo")), _signed_usd(_field(v, "hi"))
+    return f"{_signed_usd(_field(v, 'mean'))} [{lo}, {hi}]"
+
+
+def _diff_num(v: Any) -> str:
+    return f"{_field(v, 'mean'):+.3g} [{_field(v, 'lo'):+.3g}, {_field(v, 'hi'):+.3g}]"
+
+
+def _thousands(v: Any) -> str:
+    return f"{round(_field(v, 'mean')):,}"
+
+
 def _int(v: Any) -> str:
     x = _field(v, "mean")
     if not x.is_integer():
@@ -90,8 +121,11 @@ FORMATS = {
     "pct": _pct,
     "pct_ci": _pct_ci,
     "diff_ci": _diff_ci,
+    "diff_num": _diff_num,
+    "diff_usd": _diff_usd,
     "num": _num,
     "num_ci": _num_ci,
+    "thousands": _thousands,
     "usd": _usd,
     "int": _int,
     "str": _str,
@@ -124,13 +158,27 @@ def resolve(source: str, results_dir: Path, cache: dict[Path, Any] | None = None
         raise NumberError(f"{source}: file is outside {results_dir}")
     node = _load_json(file, cache)
     for key in path.split("."):
-        if isinstance(node, list) and key.isdigit() and int(key) < len(node):
-            node = node[int(key)]
-        elif isinstance(node, dict) and key in node:
-            node = node[key]
-        else:
+        if not isinstance(node, dict) or key not in node:
             raise NumberError(f"{source}: no key {key!r} in {file.name}")
+        node = node[key]
     return node
+
+
+def render_failures(failures: Any) -> str:
+    """The published list of Verdict's held-out misses, one linked line per run."""
+    if not isinstance(failures, list):
+        raise NumberError(f"{FAILURES_SOURCE} is {type(failures).__name__}, not a list")
+    lines = [
+        f"- [{f['run_id']}](results/{f['link']}) on `{f['variant_id']}` "
+        f"({f['family']}): {', '.join(f['why'])}"
+        for f in failures
+        if f.get("system") == FAILURE_SYSTEM
+    ]
+    return "\n".join(lines) if lines else NO_FAILURES
+
+
+def _block(body: str) -> str:
+    return f"<!--block:failures-->\n{body}\n<!--/block-->"
 
 
 def fill(text: str, results_dir: Path) -> str:
@@ -145,7 +193,11 @@ def fill(text: str, results_dir: Path) -> str:
             raise NumberError(f"{source}|{fmt}: {exc}") from exc
         return f"<!--n:{source}|{fmt}-->{value}<!--/n-->"
 
-    return MARKER_RE.sub(repl, text)
+    text = MARKER_RE.sub(repl, text)
+    if FAILURES_RE.search(text):
+        body = render_failures(resolve(FAILURES_SOURCE, results_dir, cache))
+        text = FAILURES_RE.sub(lambda _: _block(body), text)
+    return text
 
 
 def _line_of(text: str, pos: int) -> int:
@@ -163,6 +215,27 @@ def _headline_problem(results_dir: Path) -> str | None:
             "these are development results, not the pre-registered held-out evaluation"
         )
     return None
+
+
+def _check_failures(
+    text: str, results_dir: Path, cache: dict[Path, Any], strict: bool, covered: set[int]
+) -> list[str]:
+    problems: list[str] = []
+    for m in FAILURES_RE.finditer(text):
+        covered.add(m.start())
+        where = f"line {_line_of(text, m.start())}: failures block"
+        if m.group(1).strip() == PLACEHOLDER:
+            if strict:
+                problems.append(f"{where}: still {PLACEHOLDER}")
+            continue
+        try:
+            expected = render_failures(resolve(FAILURES_SOURCE, results_dir, cache))
+        except NumberError as exc:
+            problems.append(f"{where}: {exc}")
+            continue
+        if m.group(1) != expected:
+            problems.append(f"{where} differs from {FAILURES_SOURCE}; run fill")
+    return problems
 
 
 def check(text: str, results_dir: Path, strict: bool) -> list[str]:
@@ -187,11 +260,16 @@ def check(text: str, results_dir: Path, strict: bool) -> list[str]:
             continue
         if value != expected:
             problems.append(f"{where}: README says {value!r}, results give {expected!r}")
-    for m in re.finditer(re.escape(OPEN_TAG), text):
-        if m.start() not in covered:
-            problems.append(f"line {_line_of(text, m.start())}: malformed or unclosed marker")
+        if strict and "#" not in source and not source.startswith(HEADLINE_PREFIX):
+            problems.append(f"{where}: headline numbers must come from {HEADLINE_PREFIX}*")
+    problems += _check_failures(text, results_dir, cache, strict, covered)
+    for tag in OPEN_TAGS:
+        for m in re.finditer(re.escape(tag), text):
+            if m.start() not in covered:
+                line = _line_of(text, m.start())
+                problems.append(f"line {line}: malformed or unclosed marker")
     if strict:
-        outside = MARKER_RE.sub("", text)
+        outside = FAILURES_RE.sub("", MARKER_RE.sub("", text))
         if PLACEHOLDER in outside:
             problems.append(f"{PLACEHOLDER} left outside markers")
         headline = _headline_problem(results_dir)
