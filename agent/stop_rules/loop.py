@@ -23,7 +23,7 @@ from agent.stop_rules.clock import Clock, render_turn_header
 from agent.stop_rules.gate import GateState, SignatureCheck, StopRuleGate, VerifyRecord
 from agent.stop_rules.gatelog import GateLog
 from agent.stop_rules.reasons import Reason
-from agent.stop_rules.verdict_guard import VerdictValidationError, finalize_verdict
+from agent.stop_rules.verdict_guard import escalation_verdict, finalize_verdict
 
 STOP_RULES_PROMPT = (Path(__file__).parent / "PROMPT.md").read_text(encoding="utf-8")
 RESULT_MAX_CHARS = 4000  # per tool result shown to the model
@@ -108,25 +108,66 @@ def run_tier1(
     while True:
         snap = run.clock.snapshot(run.gate.last_verify)
         if snap.exhausted:
-            return _never_declare(run, config)
+            return _escalate(run, config, Reason.BUDGET_EXHAUSTED_NO_DECISION, "budget ran out")
         user = _user_prompt(render_turn_header(snap, run.gate.state.value), feedback)
-        turn = model.turn(system, user)
-        run.clock.tick_turn()
-        _log_model_turn(run, turn)
+        turn = _call_model(run, model, system, user)
+        if turn is None:
+            return _escalate(run, config, Reason.MODEL_ERROR_NO_DECISION, "model call failed")
         if turn.cause_set is not None:
             run.cause_set = turn.cause_set
-        feedback = [_run_tool(run, call, wrap_up=snap.wrap_up) for call in turn.tool_calls]
+        feedback = [_run_tool(run, call) for call in turn.tool_calls]
         if run.gate.state is GateState.AWAITING_VERIFY:
             feedback.append(_run_verify(run))  # rule 3: wait for recovery before declaring
         if turn.declare is None:
             continue
-        if run.gate.state is GateState.AWAITING_VERIFY:
-            feedback.append({"declare_rejected": "verify has not returned yet; declare again"})
-            continue
-        try:
-            return finalize_verdict(turn.declare, gate=run.gate, log=run.log)
-        except (ValueError, VerdictValidationError) as exc:
-            feedback.append({"declare_rejected": str(exc)[:RESULT_MAX_CHARS]})
+        verdict, rejection = _try_declare(run, turn.declare)
+        if verdict is not None:
+            return verdict
+        feedback.append({"declare_rejected": rejection})
+
+
+def _call_model(run: _Run, model: Model, system: str, user: str) -> ModelTurn | None:
+    """One model turn, logged. None if the call failed (the loop then hands off, rule 6)."""
+    run.clock.tick_turn()
+    try:
+        turn = model.turn(system, user)
+        if not isinstance(turn, ModelTurn):
+            raise TypeError(f"model returned {type(turn).__name__}, not ModelTurn")
+    except Exception as exc:  # noqa: BLE001 - any model failure ends in an ask_human hand-off
+        run.log.event(
+            "tier1.model",
+            tool=None,
+            args={"turn": run.clock.turns_used},
+            ok=False,
+            summary=f"model error: {type(exc).__name__}",
+        )
+        return None
+    _log_model_turn(run, turn)
+    return turn
+
+
+def _try_declare(run: _Run, draft: Any) -> tuple[dict[str, Any] | None, str]:
+    """(verdict, "") if accepted, else (None, why) to hand back to the model."""
+    awaiting = run.gate.state is GateState.AWAITING_VERIFY
+    is_hand_off = isinstance(draft, Mapping) and draft.get("decision") == "ask_human"
+    if awaiting and not is_hand_off:
+        # Verify is unavailable; only an ask_human hand-off (status unverified) may go out.
+        return None, "verify has not returned yet; declare again, or declare ask_human"
+    try:
+        return finalize_verdict(draft, gate=run.gate, log=run.log), ""
+    except Exception as exc:  # noqa: BLE001 - malformed model output goes back to the model
+        return None, str(exc)[:RESULT_MAX_CHARS]
+
+
+def _escalate(run: _Run, config: LoopConfig, reason: Reason, detail: str) -> dict[str, Any]:
+    return escalation_verdict(
+        gate=run.gate,
+        log=run.log,
+        reason=reason,
+        cause_set=run.cause_set,
+        coverage_level=config.coverage_level,
+        detail=detail,
+    )
 
 
 def _user_prompt(header: str, feedback: list[dict[str, Any]]) -> str:
@@ -154,7 +195,9 @@ def _log_model_turn(run: _Run, turn: ModelTurn) -> None:
     )
 
 
-def _run_tool(run: _Run, call: ToolCall, *, wrap_up: bool) -> dict[str, Any]:
+def _run_tool(run: _Run, call: ToolCall) -> dict[str, Any]:
+    # Recomputed per call: a slow model turn can cross the 80% line mid-turn.
+    wrap_up = run.clock.snapshot(run.gate.last_verify).wrap_up
     decision = run.gate.check(call.name, call.args, wrap_up=wrap_up)
     if not decision.allowed:
         return {"tool": call.name, **decision.as_tool_result()}
@@ -208,6 +251,7 @@ def _run_verify(run: _Run) -> dict[str, Any]:
         evidence_id="ev-000000000000",  # replaced by this call's run-log id below
         captured_at=run.clock.now(),
         signature_ok=run.signature_ok,
+        not_before=run.gate.last_write_at,
     )
     contract = result.get("contract", "") if isinstance(result, Mapping) else ""
     ev = run.log.event(
@@ -235,35 +279,3 @@ def _failing_checks(result: Any) -> list[str]:
     if not isinstance(checks, list):
         return ["<malformed verify result>"]
     return [str(c.get("name")) for c in checks if isinstance(c, Mapping) and not c.get("pass")]
-
-
-def _never_declare(run: _Run, config: LoopConfig) -> dict[str, Any]:
-    """Rule 6: the budget ran out without a declaration. Hand off, don't time out silently."""
-    ev = run.log.refusal(
-        Reason.BUDGET_EXHAUSTED_NO_DECISION,
-        tool=None,
-        args={"turns_used": run.clock.turns_used},
-        summary="budget exhausted before a declaration; emitting ask_human",
-    )
-    draft: dict[str, Any] = {
-        "schema_version": "0.1",
-        "incident_id": run.gate.incident_id,
-        "tier": "1",
-        "cause_set": run.cause_set,
-        "coverage_level": config.coverage_level,
-        "decision": "ask_human",
-        "fix": None,
-        "approval": None,
-        "claims": [
-            {
-                "text": "Time or turn budget ran out before a decision; escalating to a human "
-                "with the current cause set.",
-                "evidence_ids": [ev],
-            }
-        ],
-    }
-    try:
-        return finalize_verdict(draft, gate=run.gate, log=run.log)
-    except VerdictValidationError:
-        # The model's last cause set was malformed; a valid hand-off beats none.
-        return finalize_verdict({**draft, "cause_set": []}, gate=run.gate, log=run.log)

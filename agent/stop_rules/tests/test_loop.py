@@ -275,3 +275,67 @@ def test_every_runlog_line_validates(h: Harness) -> None:
     for line in h.lines():
         validate_runlog_line(line)
     assert {"tier1.model", "tier1.tool", "tier1.verify", "gate"} <= components
+
+
+class BrokenModel:
+    def __init__(self) -> None:
+        self.prompts = 0
+
+    def turn(self, system: str, user: str) -> ModelTurn:
+        self.prompts += 1
+        raise TimeoutError("model API timed out")
+
+
+def test_model_error_hands_off_to_a_human_instead_of_crashing(h: Harness) -> None:
+    verdict = h.run(BrokenModel(), FakeVerify())  # type: ignore[arg-type]
+
+    assert verdict["decision"] == "ask_human"
+    assert h.refusals() == ["model_error_no_decision"]
+    validate_verdict(verdict)
+
+
+def test_budget_runs_out_after_verify_passed(tmp_path: Path) -> None:
+    h = Harness(tmp_path, turn_budget=2)
+    model = ScriptedModel([ModelTurn([PATCH], cause_set=CAUSES)])
+
+    verdict = h.run(model, FakeVerify(True))
+
+    assert verdict["status"] == "fixed"
+    assert verdict["decision"] == "ask_human"
+    assert "verify passed" in verdict["claims"][0]["text"].lower()
+    assert verdict["cause_set"] == CAUSES
+
+
+def test_ask_human_is_accepted_while_verify_is_unavailable(h: Harness) -> None:
+    hand_off = {**draft(), "decision": "ask_human"}
+    model = ScriptedModel([ModelTurn([PATCH]), ModelTurn(declare=hand_off)])
+    verify = FakeVerify(RuntimeError("down"), RuntimeError("down"))
+
+    verdict = h.run(model, verify)
+
+    assert len(model.prompts) == 2, "accepted on the turn it was declared, not at budget end"
+    assert verdict["decision"] == "ask_human"
+    assert verdict["status"] == "fix_applied_unverified"
+    assert h.refusals() == []
+
+
+def test_malformed_declaration_is_fed_back_not_raised(h: Harness) -> None:
+    model = ScriptedModel(
+        [ModelTurn(declare={**draft(), "claims": None}), ModelTurn(declare=draft())]
+    )
+
+    verdict = h.run(model, FakeVerify())
+
+    assert "declare_rejected" in model.prompts[1][1]
+    assert verdict["status"] == "no_fix_applied"
+
+
+def test_empty_tool_name_does_not_crash_the_run_log(h: Harness) -> None:
+    model = ScriptedModel(
+        [ModelTurn([PATCH, ToolCall("", {})], model=""), ModelTurn(declare=draft())]
+    )
+
+    h.run(model, FakeVerify(True))
+
+    for line in h.lines():
+        validate_runlog_line(line)

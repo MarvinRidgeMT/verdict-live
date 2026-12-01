@@ -142,3 +142,28 @@ def test_signature_hook_can_veto_a_pass() -> None:
     )
 
     assert not rec.passed
+
+
+def test_verify_that_started_before_the_write_is_not_passed(gate_log) -> None:
+    gate = _gate(gate_log)
+    stale = make_verify(True, started="2026-01-01T00:00:00.000Z", ended="2026-01-01T00:05:00.000Z")
+    gate.check("patch_deployment", {})
+    gate.record_write()
+
+    rec = VerifyRecord.from_result(
+        stale, INCIDENT_ID, evidence_id="ev-00000000000a", not_before=gate.last_write_at
+    )
+
+    assert not rec.passed
+
+
+def test_verify_that_started_after_the_write_is_passed(gate_log) -> None:
+    gate = _gate(gate_log)
+    gate.check("patch_deployment", {})
+    gate.record_write()
+
+    rec = VerifyRecord.from_result(
+        make_verify(True), INCIDENT_ID, evidence_id="ev-00000000000a", not_before=gate.last_write_at
+    )
+
+    assert rec.passed

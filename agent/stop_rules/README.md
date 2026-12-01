@@ -4,12 +4,12 @@ In Incident-Arena (Oct 2026), the largest failure class was agents declaring "do
 
 | # | Rule | Where it's enforced | Reason code (`extra.reason`, component `gate`) |
 |---|---|---|---|
-| 1 | `fixed` is a verify result, not a model opinion | `verdict_guard.finalize_verdict`: computes `status`, drops "fixed" claims that don't cite the passing verify | `fixed_status_without_verify`, `fixed_claim_without_verify` |
+| 1 | `fixed` is a verify result, not a model opinion | `verdict_guard.finalize_verdict`: computes `status`, drops claims that assert recovery (fixed, resolved, recovered, healthy again, back to normal, ...) without citing the passing verify | `fixed_status_without_verify`, `fixed_claim_without_verify` |
 | 2 | Freeze after success | `gate.StopRuleGate.check`: writes refused once verify passed; reads allowed | `incident_resolved` |
-| 3 | Wait for recovery before declaring | `loop.run_tier1`: runs verify itself after a write, before accepting a declaration; writes blocked meanwhile | `one_change_per_verify_cycle` |
+| 3 | Wait for recovery before declaring | `loop.run_tier1`: runs verify itself after a write, before accepting a declaration; writes blocked meanwhile. If verify is down, only an `ask_human` declaration is accepted | `one_change_per_verify_cycle` |
 | 4 | One change at a time | `gate.StopRuleGate.check`: one write per verify cycle | `one_change_per_verify_cycle` |
 | 5 | A clock in the prompt | `clock.render_turn_header` in every turn, plus `WRAP UP` at 80% of time or turns; gate refuses new changes then | `wrap_up_no_new_change` |
-| 6 | Never-declare guard | `loop._never_declare`: `decision: ask_human` with the last cause set | `budget_exhausted_no_decision` |
+| 6 | Never-declare guard | `verdict_guard.escalation_verdict` (called by the loop): `decision: ask_human` with the last cause set when the budget runs out or the model call fails | `budget_exhausted_no_decision`, `model_error_no_decision` |
 | 7 | Log every refusal | `gatelog.GateLog.refusal`: one validated run-log line each, `ok: false`, `extra: {reason, rule}` | (all of the above) |
 
 The reason strings are a contract for the eval scorer and the red-team table. Add new ones; never rename existing ones.
@@ -27,7 +27,7 @@ jq -r 'select(.component=="gate" and .ok==false) | .extra.reason' runs/<run_id>.
 - `status`: `fixed` | `fix_applied_unverified` | `no_fix_applied`, always set by `finalize_verdict`.
 - `verify_evidence_id`: the run-log id of the passing verify behind `fixed`, otherwise `null`.
 
-A verify result counts as passed only if it validates against `contracts/verify.schema.json`, names this incident, has `pass: true`, has `durable: true` when that field exists (ADD-02), and passes the `signature_ok` hook (ADD-06; `None` until signing lands, so unsigned results count). Anything malformed counts as **not** passed.
+A verify result counts as passed only if it validates against `contracts/verify.schema.json`, names this incident, `started` no earlier than the write it follows (so a stale verify.json can't count), has `pass: true`, has `durable: true` when that field exists (ADD-02), and passes the `signature_ok` hook (ADD-06; `None` until signing lands, so unsigned results count). Anything malformed counts as **not** passed.
 
 When ADD-02 adds `durable` to `verify.schema.json`, no code change is needed here. Until then, a result carrying `durable` fails schema validation and counts as not passed (fail closed).
 
@@ -50,9 +50,9 @@ verdict = run_tier1(
 ```
 
 Option B: keep your own loop and call the pieces:
-1. At the start of each turn, put `render_turn_header(clock.snapshot(gate.last_verify), gate.state)` at the top of the user message. If `snapshot.exhausted`, emit ask_human as `_never_declare` does.
+1. At the start of each turn, put `render_turn_header(clock.snapshot(gate.last_verify), gate.state)` at the top of the user message. If `snapshot.exhausted` (or the model call fails), return `escalation_verdict(gate=..., log=..., reason=Reason.BUDGET_EXHAUSTED_NO_DECISION, cause_set=..., coverage_level=..., detail=...)`.
 2. Pass every tool call through `gate.check(name, args, wrap_up=snap.wrap_up)`. On a refusal, return `decision.as_tool_result()` to the model instead of running the tool. After a write runs, call `gate.record_write()`.
-3. If `gate.state == "awaiting_verify"`, run verify (blocking) before the next model turn and before any declaration, then call `gate.record_verify(VerifyRecord.from_result(...))`.
+3. If `gate.state == "awaiting_verify"`, run verify (blocking) before the next model turn and before any declaration, then call `gate.record_verify(VerifyRecord.from_result(..., not_before=gate.last_write_at))`. Re-check `wrap_up` per tool call, not once per turn.
 4. Build `verdict.json` only through `finalize_verdict(draft, gate=gate, log=log)`.
 
 List every read tool in `read_tools`. Any tool not listed there is treated as a write, so a new or renamed tool fails closed.

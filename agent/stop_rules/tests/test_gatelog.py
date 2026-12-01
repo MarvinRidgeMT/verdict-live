@@ -58,3 +58,16 @@ def test_long_summary_is_truncated_to_schema_limit(tmp_path: Path) -> None:
 
     (line,) = _lines(tmp_path / "run.jsonl")
     assert len(line["result_summary"]) <= 300
+
+
+def test_empty_tool_and_model_names_are_normalised(tmp_path: Path) -> None:
+    log = GateLog(tmp_path / "run.jsonl", RUN_ID, INCIDENT_ID)
+
+    log.refusal(Reason.INCIDENT_RESOLVED, tool="", args={}, summary="x")
+    log.event("tier1.model", tool=None, args={}, ok=True, summary="x", model="")
+
+    first, second = _lines(tmp_path / "run.jsonl")
+    validate_runlog_line(first)
+    validate_runlog_line(second)
+    assert first["tool"] == "<empty>"
+    assert second["model"] is None

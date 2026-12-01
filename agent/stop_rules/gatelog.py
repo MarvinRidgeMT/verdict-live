@@ -41,6 +41,9 @@ class GateLog:
     ) -> str:
         """Append one run-log line; return its evidence_id."""
         evidence_id = new_id("ev")
+        # The schema needs non-empty strings or null; model output can be anything.
+        tool = None if tool is None else (str(tool) or "<empty>")
+        model = str(model) if model else None
         fields: dict[str, Any] = {
             "run_id": self.run_id,
             "incident_id": self.incident_id,

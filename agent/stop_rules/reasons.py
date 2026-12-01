@@ -22,6 +22,8 @@ class Reason(StrEnum):
     FIXED_CLAIM_WITHOUT_VERIFY = "fixed_claim_without_verify"
     # Rule 6: the budget ran out before the model declared; loop emitted ask_human.
     BUDGET_EXHAUSTED_NO_DECISION = "budget_exhausted_no_decision"
+    # Rule 6: the model call failed before a declaration; loop emitted ask_human.
+    MODEL_ERROR_NO_DECISION = "model_error_no_decision"
 
 
 RULE_OF: dict[Reason, int] = {
@@ -31,4 +33,5 @@ RULE_OF: dict[Reason, int] = {
     Reason.FIXED_STATUS_WITHOUT_VERIFY: 1,
     Reason.FIXED_CLAIM_WITHOUT_VERIFY: 1,
     Reason.BUDGET_EXHAUSTED_NO_DECISION: 6,
+    Reason.MODEL_ERROR_NO_DECISION: 6,
 }

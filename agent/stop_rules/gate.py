@@ -15,6 +15,7 @@ import json
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from functools import cache
 from pathlib import Path
@@ -28,6 +29,13 @@ from agent.stop_rules.reasons import Reason
 VERIFY_SCHEMA_PATH = Path(__file__).resolve().parents[2] / "contracts" / "verify.schema.json"
 
 SignatureCheck = Callable[[Mapping[str, Any]], bool]
+WallClock = Callable[[], datetime]
+# A verify must start after the write it checks. Allow for sub-second clock jitter only.
+VERIFY_CLOCK_SKEW = timedelta(seconds=1)
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
 
 
 @cache
@@ -37,10 +45,15 @@ def _verify_validator() -> Draft202012Validator:
 
 
 def verify_passed(
-    result: Mapping[str, Any], incident_id: str, signature_ok: SignatureCheck | None = None
+    result: Mapping[str, Any],
+    incident_id: str,
+    signature_ok: SignatureCheck | None = None,
+    not_before: datetime | None = None,
 ) -> bool:
     """True only for a schema-valid, passing verify result for this incident.
 
+    - `started` must not be earlier than `not_before` (the write it verifies), so a stale
+      verify.json from an earlier cycle or run can't count.
     - `durable` (ADD-02) must be true once the field is present.
     - `signature_ok` (ADD-06) can veto; until signing lands, unsigned results count.
     Anything malformed counts as not passed: `fixed` must never come from bad data.
@@ -53,7 +66,14 @@ def verify_passed(
         return False
     if any(True for _ in _verify_validator().iter_errors(dict(result))):
         return False
+    if not_before is not None and _started(result) < not_before - VERIFY_CLOCK_SKEW:
+        return False
     return signature_ok is None or bool(signature_ok(result))
+
+
+def _started(result: Mapping[str, Any]) -> datetime:
+    started = datetime.fromisoformat(str(result["started"]))
+    return started if started.tzinfo else started.replace(tzinfo=UTC)
 
 
 @dataclass(frozen=True)
@@ -74,12 +94,13 @@ class VerifyRecord:
         evidence_id: str,
         captured_at: float | None = None,
         signature_ok: SignatureCheck | None = None,
+        not_before: datetime | None = None,
     ) -> VerifyRecord:
         return cls(
             result=result,
             evidence_id=evidence_id,
             captured_at=time.monotonic() if captured_at is None else captured_at,
-            passed=verify_passed(result, incident_id, signature_ok),
+            passed=verify_passed(result, incident_id, signature_ok, not_before),
         )
 
 
@@ -112,6 +133,7 @@ class StopRuleGate:
         write_tools: frozenset[str],
         read_tools: frozenset[str],
         log: GateLog,
+        wall_now: WallClock = _utc_now,
     ) -> None:
         overlap = write_tools & read_tools
         if overlap:
@@ -123,6 +145,8 @@ class StopRuleGate:
         self._state = GateState.INVESTIGATING
         self._writes_applied = 0
         self._last_verify: VerifyRecord | None = None
+        self._last_write_at: datetime | None = None
+        self._wall_now = wall_now
 
     @property
     def state(self) -> GateState:
@@ -135,6 +159,11 @@ class StopRuleGate:
     @property
     def last_verify(self) -> VerifyRecord | None:
         return self._last_verify
+
+    @property
+    def last_write_at(self) -> datetime | None:
+        """Wall-clock time of the latest write; a verify must start after it."""
+        return self._last_write_at
 
     def is_write(self, tool: str) -> bool:
         return tool not in self.read_tools
@@ -163,6 +192,7 @@ class StopRuleGate:
         if self._state is not GateState.INVESTIGATING:
             raise RuntimeError(f"write recorded in state {self._state}; check() must allow it")
         self._writes_applied += 1
+        self._last_write_at = self._wall_now()
         self._state = GateState.AWAITING_VERIFY
 
     def record_verify(self, record: VerifyRecord) -> None:

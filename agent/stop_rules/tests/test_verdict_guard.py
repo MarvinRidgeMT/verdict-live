@@ -6,7 +6,12 @@ import pytest
 
 from agent.stop_rules.gate import StopRuleGate, VerifyRecord
 from agent.stop_rules.tests.factories import INCIDENT_ID, make_verify
-from agent.stop_rules.verdict_guard import finalize_verdict, validate_verdict
+from agent.stop_rules.verdict_guard import (
+    VerdictValidationError,
+    finalize_verdict,
+    says_fixed,
+    validate_verdict,
+)
 
 PASS_EV = "ev-0000000000aa"
 FAIL_EV = "ev-0000000000bb"
@@ -104,6 +109,11 @@ def test_fixed_claim_citing_a_failed_verify_is_dropped(gate, refusals) -> None:
         "Not yet resolved: errors continue.",
         "The bug remains unresolved.",
         "Memory limit was lowered in the last commit.",
+        "It is not fully fixed.",
+        "It hasn\u2019t been fixed.",
+        "This was never resolved.",
+        "Cannot be resolved without a rollback.",
+        "No longer recovered after the second restart.",
     ],
 )
 def test_claims_that_do_not_say_fixed_are_kept(gate, refusals, text) -> None:
@@ -127,3 +137,31 @@ def test_draft_is_not_mutated(gate) -> None:
 def test_draft_for_another_incident_is_rejected(gate) -> None:
     with pytest.raises(ValueError, match="incident"):
         finalize_verdict(_draft(incident_id="inc-fedcba987654"), gate=gate, log=gate.log)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The incident is fixed.",
+        "Service is healthy again.",
+        "Mitigated; checkout is back to normal.",
+        "The issue is solved.",
+        "Errors stopped and the frontend recovered.",
+        "Checkout is working again.",
+        "No restarts since the patch, traffic restored.",
+    ],
+)
+def test_says_fixed_catches_recovery_wording(text) -> None:
+    assert says_fixed(text)
+
+
+@pytest.mark.parametrize(
+    "claims",
+    [None, ["not a dict"], [{"text": "Fixed.", "evidence_ids": None}]],
+)
+def test_malformed_claims_raise_validation_error_not_a_crash(gate, claims) -> None:
+    _apply_write(gate)
+    _verify(gate, True)
+
+    with pytest.raises(VerdictValidationError):
+        finalize_verdict(_draft(claims=claims), gate=gate, log=gate.log)
