@@ -68,7 +68,9 @@ def test_manifest_roundtrip_keeps_files_byte_identical(tmp_path):
     tree = ManifestTree(root)
     # loadgenerator holds a long folded string that ruamel re-wraps; the injector never edits it
     # (engine.DECOY_EXCLUDE) and no variant targets it.
-    files = [p for p in tree.files() if p.name != "loadgenerator.yaml"]
+    files = [
+        p for p in tree.files() if p.parent.name == "boutique" and p.name != "loadgenerator.yaml"
+    ]
     before = {p: p.read_text() for p in files}
     for path in files:
         target_doc = next(iter(__import__("yaml").safe_load_all(path.read_text())))
@@ -104,3 +106,15 @@ def test_manifest_edit_is_a_small_diff(tmp_path):
             "+            memory: 48Mi",
         ]
     )
+
+
+def test_lookups_use_the_namespace_kustomize_assigns():
+    """P1's tree holds monitoring too; a same-named object there must never be picked."""
+    tree = ManifestTree(FIXTURE_MANIFESTS)
+    boutique = tree.names("Deployment", "boutique")
+    assert "jaeger" not in boutique and "frontend" in boutique
+    assert "jaeger" in tree.names("Deployment", "monitoring")
+    path, _ = tree.find(Target("Deployment", "boutique", "frontend"))
+    assert path.parent.name == "boutique"
+    path, _ = tree.find(Target("Deployment", "monitoring", "frontend"))
+    assert path.parent.name == "monitoring"

@@ -56,12 +56,34 @@ class ManifestTree:
             for doc in yaml.load_all(path.read_text(), Loader=loader):
                 meta = (doc or {}).get("metadata") or {} if isinstance(doc, dict) else {}
                 kind = doc.get("kind") if isinstance(doc, dict) else None
-                keys.append((kind, meta.get("namespace"), meta.get("name")))
+                ns = meta.get("namespace") or self._kustomize_namespace(path.parent)
+                keys.append((kind, ns, meta.get("name")))
             self._index[path] = (stamp, keys)
         return self._index[path][1]
 
-    def names(self, kind: str) -> list[str]:
-        return sorted(n for p in self.files() for k, _, n in self._keys(p) if k == kind and n)
+    def _kustomize_namespace(self, directory: Path) -> str | None:
+        """The `namespace:` a kustomization.yaml sets for this directory (nearest one up to the
+        root wins), i.e. the namespace a document without one ends up in."""
+        loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+        current = directory
+        while True:
+            kust = current / "kustomization.yaml"
+            if kust.exists():
+                ns = (yaml.load(kust.read_text(), Loader=loader) or {}).get("namespace")
+                if ns:
+                    return ns
+            if current == self.root or self.root not in current.parents:
+                return None
+            current = current.parent
+
+    def names(self, kind: str, namespace: str | None = None) -> list[str]:
+        """Names of every `kind` object, in `namespace` only when one is given."""
+        return sorted(
+            n
+            for p in self.files()
+            for k, ns, n in self._keys(p)
+            if k == kind and n and (namespace is None or ns in (None, namespace))
+        )
 
     def files(self) -> list[Path]:
         return sorted(

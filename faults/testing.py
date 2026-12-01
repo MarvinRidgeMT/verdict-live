@@ -25,6 +25,7 @@ import yaml
 
 from faults.catalog import Catalog, load_catalog
 from faults.gitrepo import Git
+from faults.manifests import ManifestTree
 from faults.model import Target, Variant, parse_variant
 from faults.ops import apply_ops
 
@@ -148,13 +149,15 @@ class FakePlatform:
             return False
         sha = self.git.head(cwd=worktree)
         merged: dict[str, dict[str, Any]] = {}
+        tree = ManifestTree(worktree / "platform" / "manifests")
         for path in sorted((worktree / "platform" / "manifests").rglob("*.yaml")):
             if path.name == "kustomization.yaml":
                 continue
             for doc in yaml.safe_load_all(path.read_text()):
                 if not doc:
                     continue
-                doc.setdefault("metadata", {}).setdefault("namespace", "boutique")
+                ns = tree._kustomize_namespace(path.parent) or "boutique"  # as kustomize sets it
+                doc.setdefault("metadata", {}).setdefault("namespace", ns)
                 doc["metadata"].setdefault("annotations", {})["verdict/commit"] = sha
                 ref = _ref(doc["kind"], doc["metadata"]["namespace"], doc["metadata"]["name"])
                 live = self.kube.objects.get(ref)

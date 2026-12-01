@@ -406,3 +406,15 @@ def test_inject_rejects_malformed_run_ids(platform, runs_dir, bad):
     v = variant(method="drift")
     with pytest.raises(InjectionError, match="run id"):
         inject(v.id, bad, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
+
+
+def test_background_and_decoys_stay_in_the_fault_namespace(platform, runs_dir):
+    """Regression (P11): picking a monitoring Deployment crashed inject with a None lookup."""
+    platform.background_commits = (15, 15)
+    for seed in range(4):
+        platform.rng.seed(seed)
+        v = variant(id=f"v-ns-{seed}", decoy_commit="before")
+        rec = inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
+        touched = platform.git.run("diff", "--name-only", rec.base_sha, rec.branch).split()
+        assert touched and all("/monitoring/" not in f for f in touched)
+        clear(rec.run_id, platform=platform, runs_dir=runs_dir)

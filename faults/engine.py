@@ -355,7 +355,7 @@ def _decoy(
     candidates = [
         Target("Deployment", s.target.namespace, n)
         for s in steps[:1]
-        for n in _deployment_names(tree)
+        for n in _deployment_names(tree, s.target.namespace)
         if n not in touched and n not in DECOY_EXCLUDE
     ]
     if not candidates:
@@ -428,7 +428,7 @@ def _background_history(
     tree = ManifestTree(Path(rec.worktree) / paths.MANIFESTS_REL)
     ns = steps[0].target.namespace
     touched = {s.target.name for s in steps}
-    names = [n for n in _deployment_names(tree) if n not in DECOY_EXCLUDE and n not in touched]
+    names = [n for n in _deployment_names(tree, ns) if n not in DECOY_EXCLUDE and n not in touched]
     if not names:
         return rec
     now = platform.now()
@@ -455,8 +455,9 @@ def _background_history(
     return rec.evolve(commits=rec.commits + tuple(entries))
 
 
-def _deployment_names(tree: ManifestTree) -> list[str]:
-    return tree.names("Deployment")
+def _deployment_names(tree: ManifestTree, namespace: str) -> list[str]:
+    # The tree also holds other namespaces (P1's monitoring stack); never pick those.
+    return tree.names("Deployment", namespace)
 
 
 def _nudge_cpu_request(tree: ManifestTree, target: Target, rng: random.Random) -> bool:
