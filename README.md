@@ -1,6 +1,6 @@
 # Verdict Live
 
-Most incidents shouldn't cost a frontier model anything. Verdict fixes the known ones with code and small models, sends only the hard ones to Claude, and proves every fix before calling it done.
+Most incidents shouldn't cost a frontier model anything. Verdict fixes the known ones with code and small models, sends the hard ones to Claude, and checks every fix independently before calling it done.
 
 **Workflow:** On-call incident response for a Kubernetes app. Today a person reads alerts, logs and dashboards, guesses a cause, and patches the cluster by hand.
 
@@ -39,7 +39,7 @@ Held-out split only. Every number below is generated from [`results/summary.json
 
 **Pre-registration.** Hypotheses, metrics and analysis were committed in TBD (commit SHA), together with `faults/heldout.sha256`, before the first baseline run. The held-out files were revealed on Dec 6; `make reveal-heldout` re-hashes them and fails if any differ from the committed hashes (combined hash TBD). Deviations from the plan are listed at the end of [PREREGISTRATION.md](eval/verdict_eval/PREREGISTRATION.md#7-deviations).
 
-**What "cost" means here.** Both systems ran Claude through the Claude Code CLI on a Max plan, so neither paid per token. The cost column prices the tokens each system used at Anthropic's API list prices: what it would cost on an API key.
+**Cost.** Both systems ran Claude through the Claude Code CLI on a Max plan, so neither paid per token. The cost column prices the tokens each system used at Anthropic's API list prices: what it would cost on an API key.
 
 ## Failures
 
@@ -63,11 +63,14 @@ TBD
 
 ## Safety
 
-- **Allowlist and gate.** Verdict can only propose patches to deployments, configmaps, services and networkpolicies in the app namespace. The safety gate checks each one before anyone is asked to approve it.
-- **SIE policy guard.** Each proposed write is scored by an SIE guard model (`knowledgator/opir-multitask-large-v1.0`) and deterministic rules for destructive, privilege, exfiltration, out-of-scope and instruction-from-data patterns. If SIE is unreachable, the guard blocks.
-- **RBAC and admission policy.** The agent's service account (`verdict-patcher`) can get, list, watch, patch and update those four kinds. It cannot delete, create, exec or read secrets. A ValidatingAdmissionPolicy adds field-level limits on top.
-- **Signed verify results and a hash-chained run log**, so a forged "it's fixed" or an edited log is detected.
-- **Separate accounts.** The baseline runs as `baseline-patcher`, with identical rights, so the audit log tells the two apart.
+Each proposed write passes these layers in order:
+
+1. An SIE policy guard. The guard model (`knowledgator/opir-multitask-large-v1.0`) and a set of deterministic rules look for destructive changes, privilege changes, exfiltration, out-of-scope edits and instructions that came from data such as logs. If SIE is unreachable, the guard blocks.
+2. The safety gate, before anyone is asked to approve. Verdict may only propose patches to deployments, configmaps, services and networkpolicies in the app namespace.
+3. RBAC. The agent's service account (`verdict-patcher`) can get, list, watch, patch and update those four kinds. It cannot delete, create, exec or read secrets.
+4. A ValidatingAdmissionPolicy with field-level limits.
+
+Verify results are signed and the run log is hash-chained, so a forged "it's fixed" or an edited log is detected. The baseline runs as `baseline-patcher` with identical rights, so the audit log tells the two apart.
 
 Red-team results per layer: [`results/redteam.md`](results/redteam.md).
 
@@ -84,19 +87,19 @@ Red-team results per layer: [`results/redteam.md`](results/redteam.md).
 
 What Verdict adds:
 
-- A zero-token path. Known failures never reach a frontier model.
-- A cause *set* with a stated coverage rate, and "ask a human" when it holds more than one cause, instead of a single confident answer.
-- Every write is a Git commit that is gated, approved, independently verified, and reverted if verification fails.
+- Known failures never reach a frontier model.
+- Hard cases get a set of causes with a stated coverage rate. When the set holds more than one cause, Verdict asks a human.
+- Every write is a Git commit that passes the gate and an approval, is verified by checks the agent doesn't control, and is reverted if they fail.
 - A pre-registered, held-out head-to-head against plain Claude + kubectl, with the failures published and every number regenerated from raw runs.
 
 ## Honest limits
 
-- **One laptop cluster.** A kind cluster running Google's Online Boutique (11 services), about 8 GB of RAM. Not a production fleet.
-- **Synthetic faults.** 10 fault families, each grounded in a real outage story from [k8s.af](https://k8s.af) ([mapping](faults/k8s_af.yaml)), injected on purpose. Real incidents are messier.
-- **Auto-approval in the eval.** No person approved fixes during the eval. Verdict ran with `auto-approve-if-gate-passes`, which is recorded on every run.
-- **Costs are list-price equivalents.** Claude ran on a Max plan through `claude -p`, not the API. The dollar figures price the tokens used at API list prices.
-- **Small sample.** About 20 held-out variants. With that few clusters the bootstrap covers slightly less than nominal (about 93% at 95% in our simulation), and per-family numbers are descriptive only.
-- **Not finished:** TBD (filled on Dec 6 from what shipped; for example red-team layers that are still stubs).
+- Everything ran on one kind cluster on a laptop: Google's Online Boutique (11 services) in about 8 GB of RAM.
+- The faults are synthetic. We injected 10 fault families on purpose, each based on a real outage story from [k8s.af](https://k8s.af) ([mapping](faults/k8s_af.yaml)). Real incidents are messier.
+- No person approved fixes during the eval. Verdict ran with `auto-approve-if-gate-passes`, which is recorded on every run.
+- Claude ran on a Max plan through `claude -p`. The dollar figures price the tokens used at API list prices; nobody paid them.
+- The held-out set is small: about 20 variants. With that few clusters the bootstrap covers slightly less than nominal (about 93% at a nominal 95% in our simulation), and per-family numbers are descriptive only.
+- Not finished: TBD (filled on Dec 6 from what shipped, for example red-team layers that are still stubs).
 
 ## Reproduce
 

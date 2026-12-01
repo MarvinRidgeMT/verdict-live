@@ -1,4 +1,4 @@
-# Submission checklist (tick on Dec 6–7)
+# Submission checklist (tick on Dec 6 and 7)
 
 Each item names the command or place that proves it. Tick it only after running that command
 and reading its output. Owner is who does it; "all" means the whole team checks.
