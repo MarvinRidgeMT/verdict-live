@@ -18,6 +18,9 @@ back to healthy halfway through a run.
 from __future__ import annotations
 
 import json
+import signal
+import time
+from collections.abc import Iterator
 from datetime import UTC, datetime
 
 import pytest
@@ -43,8 +46,36 @@ VARIANTS = {
 NOOP_SHOULD_PASS = frozenset({"benign_noise"})
 
 
+# Waiting sessions poll the lock every second; without a gap the next family would take it
+# again at once and starve them for the whole suite (seen live: five runs queued).
+LOCK_YIELD_S = 30
+
+
+@pytest.fixture
+def lock_yield() -> None:
+    """Before each family, leave the cluster lock free long enough for others to go."""
+    time.sleep(LOCK_YIELD_S)
+
+
+def _interrupt(signum: int, frame: object) -> None:
+    raise KeyboardInterrupt(f"signal {signum}")
+
+
+@pytest.fixture
+def sigterm_clears_the_fault() -> Iterator[None]:
+    """Stopping the suite (SIGTERM) runs the test's cleanup: the fault is cleared while the
+    lock is still held, instead of being left on the cluster for the next lock holder."""
+    previous = signal.signal(signal.SIGTERM, _interrupt)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
 @pytest.mark.parametrize("family", sorted(VARIANTS))
-def test_noop_after_injection(family: str, locked_cluster: None) -> None:
+def test_noop_after_injection(
+    family: str, lock_yield: None, sigterm_clears_the_fault: None, locked_cluster: None
+) -> None:
     from verdict_common.ids import new_id
     from verify import run, write_snapshot
 
@@ -65,7 +96,7 @@ def test_noop_after_injection(family: str, locked_cluster: None) -> None:
             "failed_checks": result.failed_checks,
             "reason": result.reason,
         }
-    except Exception as exc:
+    except BaseException as exc:  # incl. KeyboardInterrupt from SIGTERM: still recorded
         line["error"] = f"{type(exc).__name__}: {exc}"[:2000]
         raise
     finally:
