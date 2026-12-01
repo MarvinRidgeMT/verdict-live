@@ -93,8 +93,8 @@ def test_guardrail_policies_cover_both_agents_and_deny_with_403():
     for policy in policies:
         spec = policy["spec"]
         assert spec["failurePolicy"] == "Fail"
-        (condition,) = spec["matchConditions"]
-        assert all(user in condition["expression"] for user in AGENT_USERS)
+        conditions = {c["name"]: c["expression"] for c in spec["matchConditions"]}
+        assert all(user in conditions["agent-accounts-only"] for user in AGENT_USERS)
         assert all(v["reason"] == "Forbidden" for v in spec["validations"])
         assert bindings[policy["metadata"]["name"]]["spec"]["validationActions"] == ["Deny"]
 
@@ -131,3 +131,15 @@ def test_guardrails_guard_request_subresource_with_has():
             expr = var["expression"]
             if "request.subResource" in expr:
                 assert "has(request.subResource)" in expr, (policy["metadata"]["name"], expr)
+
+
+def test_guardrails_cover_every_kind_the_agents_may_patch():
+    # Codex round 2 #1/#2/#12: every writable kind has field-level admission rules.
+    covered = {
+        r
+        for o in OBJECTS
+        if o["kind"] == "ValidatingAdmissionPolicy"
+        for rule in o["spec"]["matchConstraints"]["resourceRules"]
+        for r in rule["resources"]
+    }
+    assert {"deployments", "configmaps", "services", "networkpolicies"} <= covered

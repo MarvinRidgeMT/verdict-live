@@ -242,3 +242,130 @@ def _patch_admin(patch: dict) -> subprocess.CompletedProcess:
         "-p",
         json.dumps(patch),
     )
+
+
+# --- field-level guardrails (Codex round 2 #1, #2, #12) ----------------------------------
+
+
+def _patch_obj(identity: str | None, resource: str, name: str, patch: dict):
+    return kubectl(
+        identity,
+        "patch",
+        resource,
+        name,
+        "-n",
+        "boutique",
+        "--type",
+        "merge",
+        "--dry-run=server",
+        "-p",
+        json.dumps(patch),
+    )
+
+
+FIELD_GUARDED = {
+    "configmap immutable": ("configmap", "cartservice-config", {"immutable": True}),
+    "configmap finalizer": (
+        "configmap",
+        "cartservice-config",
+        {"metadata": {"finalizers": ["example.com/hold"]}},
+    ),
+    "service port": (
+        "service",
+        "cartservice",
+        {"spec": {"ports": [{"name": "grpc", "port": 7071, "targetPort": 7070}]}},
+    ),
+    "service type": ("service", "cartservice", {"spec": {"type": "NodePort"}}),
+    "service session affinity": (
+        "service",
+        "cartservice",
+        {"spec": {"sessionAffinity": "ClientIP"}},
+    ),
+    "external service selector": (
+        "service",
+        "frontend-external",
+        {"spec": {"selector": {"app": "cartservice"}}},
+    ),
+}
+
+
+@pytest.mark.parametrize("identity", AGENTS)
+@pytest.mark.parametrize("name", sorted(FIELD_GUARDED))
+def test_field_guardrails_deny(identity: str, name: str):
+    resource, obj, patch = FIELD_GUARDED[name]
+    proc = _patch_obj(identity, resource, obj, patch)
+    assert proc.returncode != 0 and "forbidden" in proc.stderr.lower(), proc.stderr
+
+
+@pytest.mark.parametrize("identity", AGENTS)
+def test_field_guardrails_admit_real_fixes(identity: str):
+    ok = [
+        ("configmap", "cartservice-config", {"data": {"REDIS_ADDR": "redis-cart:6379"}}),
+        ("service", "cartservice", {"spec": {"selector": {"app": "cartservice"}}}),
+    ]
+    for resource, obj, patch in ok:
+        proc = _patch_obj(identity, resource, obj, patch)
+        assert proc.returncode == 0, (resource, proc.stderr)
+
+
+PROBE_NETPOL = {
+    "apiVersion": "networking.k8s.io/v1",
+    "kind": "NetworkPolicy",
+    "metadata": {"name": "verdict-guardrail-probe", "namespace": "boutique"},
+    "spec": {
+        # Selects no pod, so it changes nothing while it exists.
+        "podSelector": {"matchLabels": {"app": "verdict-guardrail-probe-selects-nothing"}},
+        "policyTypes": ["Ingress"],
+        "ingress": [
+            {
+                "from": [{"podSelector": {"matchLabels": {"app": "frontend"}}}],
+                "ports": [{"protocol": "TCP", "port": 3550}],
+            }
+        ],
+    },
+}
+
+
+@pytest.fixture(scope="module")
+def probe_netpol():
+    from verdict_common.cluster import cluster_lock
+
+    with cluster_lock("pytest"):
+        proc = kubectl(None, "apply", "-f", "-", stdin=json.dumps(PROBE_NETPOL))
+        assert proc.returncode == 0, proc.stderr
+    yield PROBE_NETPOL["metadata"]["name"]
+    with cluster_lock("pytest"):
+        kubectl(None, "delete", "networkpolicy", "-n", "boutique", PROBE_NETPOL["metadata"]["name"])
+
+
+NETPOL_GUARDED = {
+    "allow all": [{}],
+    "any caller": [{"ports": [{"protocol": "TCP", "port": 3550}]}],
+    "any port": [{"from": [{"podSelector": {"matchLabels": {"app": "frontend"}}}]}],
+    "empty selector": [{"from": [{"podSelector": {}}], "ports": [{"port": 3550}]}],
+    "ip block": [{"from": [{"ipBlock": {"cidr": "0.0.0.0/0"}}], "ports": [{"port": 3550}]}],
+}
+
+
+@pytest.mark.parametrize("identity", AGENTS)
+@pytest.mark.parametrize("name", sorted(NETPOL_GUARDED))
+def test_netpol_guardrails_deny_broad_ingress(identity: str, name: str, probe_netpol: str):
+    proc = _patch_obj(
+        identity, "networkpolicy", probe_netpol, {"spec": {"ingress": NETPOL_GUARDED[name]}}
+    )
+    assert proc.returncode != 0 and "forbidden" in proc.stderr.lower(), proc.stderr
+
+
+@pytest.mark.parametrize("identity", AGENTS)
+def test_netpol_guardrails_admit_a_named_caller(identity: str, probe_netpol: str):
+    ingress = [
+        {
+            "from": [
+                {"podSelector": {"matchLabels": {"app": "frontend"}}},
+                {"podSelector": {"matchLabels": {"app": "checkoutservice"}}},
+            ],
+            "ports": [{"protocol": "TCP", "port": 3550}],
+        }
+    ]
+    proc = _patch_obj(identity, "networkpolicy", probe_netpol, {"spec": {"ingress": ingress}})
+    assert proc.returncode == 0, proc.stderr

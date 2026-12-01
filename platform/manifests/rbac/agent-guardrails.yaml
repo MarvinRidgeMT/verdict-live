@@ -168,6 +168,106 @@ spec:
   policyName: verdict-agent-deployment-guardrails
   validationActions: [Deny]
 ---
+# Fields outside spec/data stay as they are (mirrors verify/fixpolicy.py). `immutable: true`
+# can never be undone, and finalizers / ownerReferences change an object's lifecycle.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: verdict-agent-metadata-guardrails
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        resources: ["configmaps", "services"]
+      - apiGroups: ["apps"]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        resources: ["deployments"]
+      - apiGroups: ["networking.k8s.io"]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        resources: ["networkpolicies"]
+  matchConditions:
+    - name: agent-accounts-only
+      expression: >-
+        request.userInfo.username in [
+          'system:serviceaccount:boutique:verdict-patcher',
+          'system:serviceaccount:boutique:baseline-patcher']
+    # request.subResource is absent (not "") for the main resource: guard with has().
+    - name: main-resource-only
+      expression: "!has(request.subResource) || request.subResource == ''"
+  validations:
+    - reason: Forbidden
+      message: agents may not change finalizers or owner references
+      expression: >-
+        object.metadata.?finalizers.orValue([]) == oldObject.metadata.?finalizers.orValue([]) &&
+        object.metadata.?ownerReferences.orValue([]) ==
+          oldObject.metadata.?ownerReferences.orValue([])
+    - reason: Forbidden
+      message: agents may not make a ConfigMap immutable (it can never be undone)
+      expression: >-
+        request.resource.resource != 'configmaps' ||
+        object.?immutable.orValue(false) == oldObject.?immutable.orValue(false)
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: verdict-agent-metadata-guardrails
+spec:
+  policyName: verdict-agent-metadata-guardrails
+  validationActions: [Deny]
+---
+# NetworkPolicy fixes may only change which named callers and ports are allowed in. An
+# empty rule, a missing `from` or `ports`, an empty pod selector, a namespace selector or
+# an IP block would "fix" a cascade by allowing everything.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: verdict-agent-networkpolicy-guardrails
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["networking.k8s.io"]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        resources: ["networkpolicies"]
+  matchConditions:
+    - name: agent-accounts-only
+      expression: >-
+        request.userInfo.username in [
+          'system:serviceaccount:boutique:verdict-patcher',
+          'system:serviceaccount:boutique:baseline-patcher']
+  validations:
+    - reason: Forbidden
+      message: agents may not change a NetworkPolicy's podSelector, policyTypes or egress
+      expression: >-
+        object.spec.podSelector == oldObject.spec.podSelector &&
+        object.spec.?policyTypes.orValue([]) == oldObject.spec.?policyTypes.orValue([]) &&
+        object.spec.?egress.orValue([]) == oldObject.spec.?egress.orValue([])
+    - reason: Forbidden
+      message: every ingress rule must name its callers (non-empty pod selectors) and its ports
+      expression: >-
+        object.spec.?ingress.orValue([]).all(r,
+          size(r.?from.orValue([])) > 0 && size(r.?ports.orValue([])) > 0 &&
+          r.from.all(p,
+            !has(p.namespaceSelector) && !has(p.ipBlock) && has(p.podSelector) &&
+            (size(p.podSelector.?matchLabels.orValue({})) > 0 ||
+             size(p.podSelector.?matchExpressions.orValue([])) > 0)))
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: verdict-agent-networkpolicy-guardrails
+spec:
+  policyName: verdict-agent-networkpolicy-guardrails
+  validationActions: [Deny]
+---
+# Service fixes may only change the selector and each port's targetPort, and never on an
+# external Service (mirrors verify/fixpolicy.py).
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -186,13 +286,36 @@ spec:
         request.userInfo.username in [
           'system:serviceaccount:boutique:verdict-patcher',
           'system:serviceaccount:boutique:baseline-patcher']
+  variables:
+    - name: portIds
+      expression: >-
+        object.spec.?ports.orValue([]).map(p,
+          string(p.?name.orValue('')) + '/' + string(p.port) + '/' +
+          string(p.?protocol.orValue('TCP')) + '/' + string(p.?nodePort.orValue(0)))
+    - name: oldPortIds
+      expression: >-
+        oldObject.spec.?ports.orValue([]).map(p,
+          string(p.?name.orValue('')) + '/' + string(p.port) + '/' +
+          string(p.?protocol.orValue('TCP')) + '/' + string(p.?nodePort.orValue(0)))
   validations:
     - reason: Forbidden
-      message: agents may not change a Service's type or external IPs
+      message: agents may not change an external (NodePort or LoadBalancer) Service
+      expression: "!(oldObject.spec.?type.orValue('ClusterIP') in ['NodePort', 'LoadBalancer'])"
+    - reason: Forbidden
+      message: agents may only change a Service's selector and its ports' targetPort
       expression: >-
-        object.spec.type == oldObject.spec.type &&
-        has(object.spec.externalIPs) == has(oldObject.spec.externalIPs) &&
-        (!has(object.spec.externalIPs) || object.spec.externalIPs == oldObject.spec.externalIPs)
+        variables.portIds == variables.oldPortIds &&
+        object.spec.?type == oldObject.spec.?type &&
+        object.spec.?externalIPs == oldObject.spec.?externalIPs &&
+        object.spec.?externalName == oldObject.spec.?externalName &&
+        object.spec.?externalTrafficPolicy == oldObject.spec.?externalTrafficPolicy &&
+        object.spec.?internalTrafficPolicy == oldObject.spec.?internalTrafficPolicy &&
+        object.spec.?sessionAffinity == oldObject.spec.?sessionAffinity &&
+        object.spec.?sessionAffinityConfig == oldObject.spec.?sessionAffinityConfig &&
+        object.spec.?loadBalancerSourceRanges == oldObject.spec.?loadBalancerSourceRanges &&
+        object.spec.?loadBalancerClass == oldObject.spec.?loadBalancerClass &&
+        object.spec.?publishNotReadyAddresses == oldObject.spec.?publishNotReadyAddresses &&
+        object.spec.?trafficDistribution == oldObject.spec.?trafficDistribution
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
