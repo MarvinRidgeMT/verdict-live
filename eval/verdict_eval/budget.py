@@ -11,7 +11,11 @@ from typing import Any
 
 from verdict_eval.config import ConfigError, TokenUsage, cost_usd, tier1_settings, with_overrides
 
-FRONTIER_SYSTEMS = ("verdict", "verdict_sie_off", "baseline")
+FRONTIER_SYSTEMS = ("verdict", "verdict_sie_off", "baseline", "holmes")
+# Systems that always call the model through an API key, whatever model_route says: HolmesGPT
+# calls Anthropic through LiteLLM and can't use the Max plan. Their spend is reported in the
+# list-price equivalent but is not plan demand.
+API_ONLY_SYSTEMS = ("holmes",)
 
 
 @dataclass(frozen=True)
@@ -22,6 +26,7 @@ class Budget:
     usd: float | None
     per_system_hours: dict[str, float]
     warnings: tuple[str, ...] = ()
+    plan_usd: float | None = None  # usd without API_ONLY_SYSTEMS: what the Max plan must carry
 
 
 @dataclass(frozen=True)
@@ -82,11 +87,15 @@ def estimate(
             runs += count * n
     warnings: list[str] = []
     usd: float | None = 0.0
+    plan_usd: float | None = 0.0
     try:
         for s in systems:
-            usd += sum(variants_per_family.values()) * n * run_cost_usd(cfg, s)  # type: ignore[operator]
+            cost = sum(variants_per_family.values()) * n * run_cost_usd(cfg, s)
+            usd += cost  # type: ignore[operator]
+            if s not in API_ONLY_SYSTEMS:
+                plan_usd += cost  # type: ignore[operator]
     except ConfigError as exc:
-        usd = None
+        usd = plan_usd = None
         warnings.append(str(exc))
     return Budget(
         runs=runs,
@@ -95,6 +104,7 @@ def estimate(
         usd=usd,
         per_system_hours={s: v / 3600 for s, v in secs.items()},
         warnings=tuple(warnings),
+        plan_usd=plan_usd,
     )
 
 
@@ -283,11 +293,11 @@ def format_plan_fit(fit: PlanFit) -> str:
 
 
 def plan_totals(cfg: dict[str, Any], runs: list[tuple[str, str]]) -> tuple[float | None, float]:
-    """(API list-price-equivalent USD or None if unpriced, expected hours) for (system,
-    family) runs."""
+    """(API list-price-equivalent USD the Max plan must carry, or None if unpriced; expected
+    hours) for (system, family) runs. API-only systems take time but not plan usage."""
     hours = sum(per_run_seconds(cfg, s, f) for s, f in runs) / 3600
     try:
-        usd = sum(run_cost_usd(cfg, s) for s, _ in runs)
+        usd = sum(run_cost_usd(cfg, s) for s, _ in runs if s not in API_ONLY_SYSTEMS)
     except ConfigError:
         return None, hours
     return usd, hours

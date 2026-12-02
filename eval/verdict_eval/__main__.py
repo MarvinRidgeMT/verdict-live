@@ -87,7 +87,7 @@ def cmd_budget(args: argparse.Namespace, cfg: dict) -> int:
     for w in b.warnings:
         print(f"  ! {w}")
     print(f"model route: {route_settings(cfg)['route']}")
-    print(format_plan_fit(plan_fit(cfg, b.usd, b.hours)))
+    print(format_plan_fit(plan_fit(cfg, b.plan_usd, b.hours)))
     print("\nReduction options (cumulative, in the spec's order):\n")
     print(format_options(reduction_options(cfg, vpf, systems, args.n)))
     return 0
