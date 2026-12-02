@@ -1,0 +1,22 @@
+id: sel-catalog-canary
+family: wrong_selector
+split: train
+method: commit
+targets:
+- kind: Service
+  namespace: boutique
+  name: productcatalogservice
+params:
+  mode: add
+  selector:
+    version: v2
+onset_delay_s:
+- 0
+- 30
+decoy_commit: false
+distractor: null
+expected_alerts:
+- ServiceNoEndpoints
+- HighErrorRate
+timeout_s: 480
+difficulty: easy

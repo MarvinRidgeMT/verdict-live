@@ -1,0 +1,22 @@
+id: sel-catalog-canary
+root_causes:
+- label: service_selector_mismatch
+  resource: Service/boutique/productcatalogservice
+acceptable_fixes:
+- class: correct_service_selector
+  target: Service/boutique/productcatalogservice
+  expected_selector:
+    app: productcatalogservice
+- class: relabel_pods
+  target: Deployment/boutique/productcatalogservice
+  note: add the label(s) the Service now selects to the pod template
+- class: revert_commit
+  commit: $fault_commit
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: wrong_selector
+k8s_af: monzo-endpoints-2017
+notes: The frontend home page lists products, so every page load returns 500 while the productcatalogservice
+  pod stays Running and Ready. The ServiceNoEndpoints alert and the selector diff in the latest commit
+  point straight at it; a baseline should solve it.

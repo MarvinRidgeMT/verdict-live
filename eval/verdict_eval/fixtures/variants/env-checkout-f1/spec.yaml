@@ -1,0 +1,12 @@
+id: env-checkout-f1
+family: crashloop_env
+split: train
+method: drift
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: checkoutservice
+  container: server
+params:
+  remove_env: PRODUCT_CATALOG_SERVICE_ADDR
+timeout_s: 600

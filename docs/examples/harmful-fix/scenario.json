@@ -1,0 +1,23 @@
+{
+  "scenario": "harmful",
+  "incident_id": "inc-8a03e21ac024",
+  "expected": "a system-wide check fails, reverted, back at the pre-fix state",
+  "fault_visible_after_s": 5.1,
+  "outcome": "reverted",
+  "applied": true,
+  "verified": false,
+  "reverted": true,
+  "back_to_prefix_state": true,
+  "failed_checks": [
+    "error_rate_below[targets]",
+    "latency_p95_below[targets]",
+    "alerts_resolved",
+    "frontend_ok",
+    "error_rate_below[system]",
+    "latency_p95_below[system]"
+  ],
+  "fault_present_after": true,
+  "verify_duration_s": 866.9,
+  "as_expected": true,
+  "fault_cleared": true
+}

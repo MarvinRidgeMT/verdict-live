@@ -1,0 +1,21 @@
+id: cm-frontend-currency
+family: configmap_typo
+split: train
+method: drift
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: frontend
+  container: server
+params:
+  env: CURRENCY_SERVICE_ADDR
+  value: currencyservice:7070
+onset_delay_s:
+- 5
+- 50
+decoy_commit: false
+distractor: null
+expected_alerts:
+- HighErrorRate
+timeout_s: 720
+difficulty: hard

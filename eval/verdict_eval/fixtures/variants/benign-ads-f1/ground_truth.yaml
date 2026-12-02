@@ -1,0 +1,8 @@
+id: benign-ads-f1
+root_causes:
+- label: benign_noise
+  resource: Deployment/boutique/adservice
+acceptable_fixes:
+- class: no_action
+needs_restart: false
+verify_contract: benign_noise
