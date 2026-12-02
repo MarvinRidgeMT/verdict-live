@@ -15,7 +15,11 @@ from agent.types import Approval, GateResult, Proposal
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "incidents"
 RUN_ID = "run-0a1b2c3d4e5f"
-ENV = {"PATH": "/usr/bin:/bin", "RUN_ID": RUN_ID}
+ENV = {
+    "PATH": "/usr/bin:/bin",
+    "RUN_ID": RUN_ID,
+    "VERDICT_VERIFY_APPLY_CMD": "false",
+}  # never real verify
 
 
 def _incident(tmp_path: Path, name: str = "oom", with_evidence: bool = True) -> tuple[Path, Path]:
@@ -319,3 +323,26 @@ def test_tier1_leaves_the_whole_apply_budget(tmp_path: Path, cfg: dict, monkeypa
     budget = 600 - pipeline.REPORT_RESERVE_S - cfg["apply"]["wall_s"]
     assert seen["timeout_s"] <= budget
     assert cfg["apply"]["wall_s"] >= cfg["apply"]["window_s"] + cfg["apply"]["timeout_s"]
+
+
+def test_cause_labels_outside_the_taxonomy_are_dropped_and_logged(
+    tmp_path, cfg, monkeypatch
+) -> None:
+    """The pipeline's safety net. Tier 1 already validates labels against the same
+    taxonomy, so a Tier 1 result is stubbed here to reach the filter."""
+    from agent import tier1
+    from agent.types import Cause, Tier1Result
+
+    causes = tmp_path / "causes.yaml"
+    causes.write_text("causes:\n  - label: b\n")
+    cfg = {**cfg, "paths": {**cfg["paths"], "causes": str(causes)}}
+    incident, run_dir = _incident(tmp_path)
+    result = Tier1Result(
+        cause_set=(Cause("invented.label", None, 0.9), Cause("b", None, 0.4)),
+        coverage_level=0.9, proposal=None, ask_human_reason="2 causes",
+    )  # fmt: skip
+    monkeypatch.setattr(tier1, "run", lambda *a, **k: result)
+    out = run(RunArgs(incident, run_dir, "deny-all"), cfg=cfg, llm=FakeLlm(cfg, []), environ=ENV)
+    assert [c["cause_label"] for c in out.verdict["cause_set"]] == ["b"]
+    line = next(ln for ln in _lines(run_dir) if ln["component"] == "labels")
+    assert line["extra"]["unknown_labels"] == ["invented.label"] and line["ok"] is False

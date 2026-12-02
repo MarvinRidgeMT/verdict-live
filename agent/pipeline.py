@@ -20,12 +20,13 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
+import yaml
 from jsonschema import Draft202012Validator, FormatChecker
 
 from agent import gate as gate_mod
 from agent import report, route, tier0, tier1
 from agent.apply import apply_and_check
-from agent.config import REPO_ROOT
+from agent.config import REPO_ROOT, repo_path
 from agent.evidence import EvidenceError, load_evidence
 from agent.llm import USAGE_LIMIT_MARK, LlmClient, UsageLimitError
 from agent.runlog import RunLogger
@@ -171,6 +172,7 @@ def run(
         )  # fmt: skip
         st.claims = _fact_claims(evidence)
         _investigate(st, incident, evidence, cfg, log, llm, environ, sie_on, deadline)
+        _keep_known_labels(st, cfg, log)
         if st.proposal is not None:
             _act(st, incident, args, cfg, log, environ, sie_on, ask, interactive, deadline)
     except EvidenceError as exc:
@@ -269,6 +271,37 @@ def _act(
         tier=st.tier, environ=environ, wall_s=wall,
     )  # fmt: skip
     incident_guard.record_apply(args.incident.parent, incident["incident_id"], st.applied)
+
+
+def known_labels(cfg: Mapping[str, Any]) -> set[str] | None:
+    """Labels from faults/causes.yaml (the public taxonomy); None when the file is absent."""
+    path = repo_path((cfg.get("paths") or {}).get("causes") or "faults/causes.yaml")
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return None
+    items = data.get("causes", []) if isinstance(data, dict) else data
+    return {str(i["label"]) if isinstance(i, dict) else str(i) for i in items or []}
+
+
+def _keep_known_labels(st: _State, cfg: Mapping[str, Any], log: RunLogger) -> None:
+    """Drop causes whose label isn't in the taxonomy (the eval can't score them) and say so."""
+    labels = known_labels(cfg)
+    if labels is None or not st.causes:
+        return
+    unknown = sorted({c.cause_label for c in st.causes if c.cause_label not in labels})
+    if not unknown:
+        return
+    st.causes = tuple(c for c in st.causes if c.cause_label in labels)
+    log.log(
+        component="labels",
+        tier=st.tier,
+        ok=False,
+        tool="labels.check",
+        args={"unknown": unknown},
+        result_summary=f"dropped cause labels not in faults/causes.yaml: {', '.join(unknown)}",
+        extra={"unknown_labels": unknown},
+    )
 
 
 def _decide(st: _State) -> str:

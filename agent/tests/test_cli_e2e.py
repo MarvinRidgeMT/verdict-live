@@ -46,10 +46,16 @@ def _setup(tmp_path: Path, name: str) -> tuple[Path, Path]:
     return inc_dir / "incident.json", tmp_path / "runs" / RUN_ID
 
 
+# Never let a unit test reach the real `verify apply-and-check` (it commits and touches the
+# cluster). Every test gets a harmless stand-in unless it passes its own.
+NO_REAL_APPLY = f"{sys.executable} -c 'raise SystemExit(1)'"
+
+
 def _env(**extra: str) -> dict[str, str]:
     keep = {k: v for k, v in os.environ.items() if not k.startswith(("VERDICT_", "RUN_ID"))}
     keep.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
-    return {**keep, **extra}
+    keep.pop("KUBECONFIG", None)
+    return {**keep, "VERDICT_VERIFY_APPLY_CMD": NO_REAL_APPLY, **extra}
 
 
 def _agent(incident: Path, run_dir: Path, config: Path, policy: str = AUTO, env=None):
@@ -84,7 +90,7 @@ def _check_outputs(run_dir: Path) -> tuple[dict, list[dict]]:
     return verdict, lines
 
 
-def test_oom_with_stub_apply_asks_a_human(tmp_path: Path, fake_config: Path) -> None:
+def test_oom_with_failing_apply_asks_a_human(tmp_path: Path, fake_config: Path) -> None:
     incident, run_dir = _setup(tmp_path, "oom")
     proc = _agent(incident, run_dir, fake_config)
     assert proc.returncode == 2, proc.stderr
