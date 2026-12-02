@@ -1,0 +1,4 @@
+# verdict_demo runs on the system python3 (3.9+, before uv exists), so lint it for 3.9:
+# this stops ruff from "upgrading" code to 3.10+/3.11+ runtime APIs such as datetime.UTC.
+extend = "../pyproject.toml"
+target-version = "py39"

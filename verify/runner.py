@@ -317,12 +317,22 @@ def _timeout_reason(last, held: float, window_s: float, timeout_s: float) -> str
 
 
 def write_result(result: VerifyResult, path: Path) -> None:
-    doc = result.to_json()
-    validate_against(doc, VERIFY_SCHEMA)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
-    tmp.replace(path)
+    write_signed(result.to_json(), path, VERIFY_SCHEMA)
+
+
+def write_signed(doc: dict[str, Any], path: Path, schema: Path) -> dict[str, Any]:
+    """Sign with the platform key (ADD-06), validate the signed document, write atomically.
+
+    Every document verify/ writes goes through here, so the scorer and the approval page
+    can refuse anything the agent wrote itself (docs/platform/audit-chain.md).
+    """
+    from verdict_common.signing import sign, write_json_atomic
+
+    doc_type = schema.name.removesuffix(".schema.json")  # verify, undo, apply, resync
+    signed = sign(doc, doc_type=doc_type)
+    validate_against(signed, schema)
+    write_json_atomic(path, signed)
+    return signed
 
 
 def validate_against(doc: dict[str, Any], schema_path: Path) -> None:
