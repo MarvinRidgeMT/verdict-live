@@ -77,3 +77,11 @@ def test_missing_truth_counts_as_uncovered():
     assert conformal.nonconformity({"a": 0.9}, ["zzz"], "aps") == 1.0
     with pytest.raises(ValueError):
         conformal.nonconformity({"a": 1.0}, [], "lac")
+
+
+def test_hook_ignores_a_calibration_on_evidence_scores(tmp_path):
+    path = tmp_path / "conformal.json"
+    ex = [conformal.Example({"a": 0.9, "b": 0.1}, frozenset({"a"}))] * 40
+    conformal.save(conformal.fit(ex, alpha=0.1, score_source="evidence"), path)
+    assert conformal.load(path).calibrated_on_tier1 is False
+    assert conformal.agent_hook(path) is None  # wrong score source: the agent keeps its stub

@@ -41,17 +41,24 @@ Calls: `encode`, `score`, `extract`, `decide` (= `SIEClient.system_one`), `gener
 - `evidence/cause_scores.py`: hand-set prior (`PRIOR`) until a model is fit; the fit pulls
   toward the prior (L2), so a small history refines it.
 - `evidence/conformal.py`: split conformal, LAC (default) or APS; two faults = max over true
-  keys; empty or > 3 members = unknown (escalate). `save()` freezes
-  `evidence/calibration/conformal.json` + `.sha256`; `load()` refuses an edited file.
-- Agent hook: `evidence.conformal.agent_hook()` returns `conformal_set(dict) -> set[str]` with
-  `calibrated_on_tier1`, or `None` before calibration (the agent keeps its labelled stub).
+  keys; empty or > 3 members = unknown (escalate). `save()` freezes a calibration + `.sha256`;
+  `load()` refuses an edited file. Two files, one per score source:
+  - `evidence/calibration/conformal.json`: calibrated on **Tier 1 probabilities** from train runs
+    (`make evidence-calibrate-tier1`). The agent uses this one; the pre-registration cites its hash.
+  - `evidence/calibration/conformal-evidence.json`: calibrated on the evidence package's own cause
+    scores (`make evidence-calibrate`). Reported, never used by the agent (different scores).
+- Agent hook: `agent/evidence.py` sets `conformal_set = evidence.conformal.agent_hook()` when
+  `conformal.json` holds a Tier 1 calibration (`calibrated_on_tier1` true); otherwise the agent
+  keeps its labelled stub. Every Tier 1 run writes `tier1_probs.json` (the probabilities it
+  handed the conformal step); `tier1_gate` copies it with the run.
 
 ## Calibration (offline, train only)
 
 ```
 make history                      # Anish, P6 (live) -> data/history
 make evidence-calibrate           # verdict_eval.cause_truth export, then LOVO fit + conformal + memory
-make evidence-calibrate-tier1     # after S2 train runs dump tier1_probs.json
+make evidence-calibrate-tier1 EV_RUNS=runs EV_LABELS=<tier1 train labels json>
+                                  # Tier 1 train runs (e.g. tier1_gate) -> conformal.json
 ```
 
 True causes reach this package only through `cause_truth.jsonl`, exported by

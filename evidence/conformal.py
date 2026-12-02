@@ -14,9 +14,9 @@ incident is exchangeable with the calibration ones (same score source, same faul
     save(cal)                       # evidence/calibration/conformal.json + .sha256 (frozen)
     predict(scores, cal).members    # tuple of keys, best first
 
-Agent hook (agreed interface, docs/agent/tier1.md): conformal_set(dict) -> set[str] with the
-function attribute `calibrated_on_tier1`. Without a calibration file it raises
-CalibrationMissing; agent_hook() returns None then, so the agent keeps its labelled stub.
+Agent hook (agreed interface, docs/agent/tier1.md): agent/evidence.py re-exports agent_hook()
+as `conformal_set(dict) -> set[str]` (attribute `calibrated_on_tier1`). agent_hook() returns None
+until conformal.json holds a Tier 1 calibration, so the agent keeps its labelled stub until then.
 """
 
 from __future__ import annotations
@@ -32,7 +32,11 @@ from typing import Any
 
 from evidence import config
 
+# The agent's Tier 1 cause sets use conformal.json, calibrated on Tier 1 probabilities from train
+# runs (the file the pre-registration cites). conformal-evidence.json is calibrated on the evidence
+# package's own cause scores: a different score source, so the agent never uses it.
 CALIBRATION_PATH = config.PACKAGE_DIR / "calibration" / "conformal.json"
+EVIDENCE_CALIBRATION_PATH = config.PACKAGE_DIR / "calibration" / "conformal-evidence.json"
 MAX_SET = 3
 METHODS = ("lac", "aps")
 
@@ -235,10 +239,13 @@ conformal_set.calibrated_on_tier1 = False  # type: ignore[attr-defined]
 
 
 def agent_hook(path: Path = CALIBRATION_PATH) -> Callable[[dict[str, float]], set[str]] | None:
-    """What agent/evidence.py re-exports as `conformal_set`: None until a calibration exists."""
+    """What agent/evidence.py re-exports as `conformal_set`: None until a frozen calibration on
+    Tier 1 probabilities exists (a q_hat fit on another score source would void the guarantee)."""
     try:
         cal = load(path)
     except CalibrationMissing:
+        return None
+    if not cal.calibrated_on_tier1:
         return None
 
     def hook(scores: dict[str, float]) -> set[str]:

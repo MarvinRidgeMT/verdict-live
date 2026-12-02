@@ -30,9 +30,9 @@ evidence-calibrate-report: ## Evidence: same as calibrate but writes nothing
 	uv run python -m evidence.calibrate report --history $(EV_HISTORY)
 
 EV_RUNS ?= runs
-EV_RUN_INDEX ?= results/raw/train_runs.jsonl
-evidence-calibrate-tier1: ## Evidence: conformal on Tier 1 probs (EV_RUNS/**/tier1_probs.json, EV_RUN_INDEX)
-	uv run python -m verdict_eval.cause_truth runs --runs $(EV_RUNS) --map $(EV_RUN_INDEX)
+EV_LABELS ?= docs/examples/tier1-gate-labels.json
+evidence-calibrate-tier1: ## Evidence: conformal on Tier 1 probs (EV_RUNS/<run>/tier1_probs.json + EV_LABELS)
+	uv run python -m verdict_eval.cause_truth runs --runs $(EV_RUNS) --labels $(EV_LABELS)
 	uv run python -m evidence.calibrate fit-tier1 --runs $(EV_RUNS)
 
 evidence-test: ## Evidence: unit tests
