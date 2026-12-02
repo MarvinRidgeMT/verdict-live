@@ -138,6 +138,7 @@ def run_variant(
     wait_incident: Callable[[Path, float, float], Path] = wait_for_incident,
     run_agent: Callable[[Path, Path, str], int] = agent_subprocess,
     timeout_s: float = 900,
+    watch: Path | None = None,
 ) -> GateRun:
     started = time.time()
     rec = inject(variant)
@@ -147,7 +148,7 @@ def run_variant(
     try:
         if callable(truth):  # resolved while the injection record is current
             truth = truth(run_id)
-        incident = wait_incident(runs, started, timeout_s)
+        incident = wait_incident(watch or runs, started, timeout_s)
         incident_id = incident.parent.name
         run_dir = runs / f"tier1-gate-{run_id}"
         exit_code = run_agent(incident, run_dir, run_id)
@@ -209,6 +210,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--repeat", type=int, default=1)
     ap.add_argument("--runs", type=Path, default=REPO / "runs")
     ap.add_argument("--out", type=Path, default=REPO / "docs" / "examples")
+    ap.add_argument(
+        "--watch",
+        type=Path,
+        default=None,
+        help="runs dir of the live incident receiver (default: --runs)",
+    )
     args = ap.parse_args(argv)
     import faults  # P2; only on integration worktrees
 
@@ -223,6 +230,7 @@ def main(argv: list[str] | None = None) -> int:
                     args.runs,
                     inject=faults.inject,
                     clear=faults.clear,
+                    watch=args.watch,
                 )
             )
             print(json.dumps({k: v for k, v in asdict(results[-1]).items() if k != "variant"}))

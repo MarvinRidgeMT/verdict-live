@@ -224,3 +224,23 @@ def test_saved_labels_feed_the_weight_fit_directly(tmp_path):
             "causes": [{"cause_label": NETPOL["label"], "target": NETPOL["resource"]}],
         }
     }
+
+
+def test_incidents_are_watched_in_the_receivers_runs_dir(tmp_path):
+    seen = []
+
+    def wait(where, _since, _timeout):
+        seen.append(where)
+        raise TimeoutError("none")
+
+    run_variant(
+        "v",
+        [NETPOL],
+        tmp_path / "mine",
+        inject=lambda v: type("R", (), {"run_id": "run-1"})(),
+        clear=lambda r: None,
+        wait_incident=wait,
+        timeout_s=1,
+        watch=tmp_path / "receiver",
+    )
+    assert seen == [tmp_path / "receiver"]
