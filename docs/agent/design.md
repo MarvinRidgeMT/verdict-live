@@ -104,7 +104,10 @@ Superlinked's rule: use the agent only for what varies. Every row that can be de
     - It reads `runs/<incident>/resync.json` (an earlier one is moved aside first) and binds it: same incident, identity `patcher`, exactly the approved target, the requested contract.
     - A passing resync is `fixed`; a re-applied target that fails verify is `fix_applied_unverified`. Nothing is committed and nothing can be reverted.
     - `revert` is still not wired.
-    - **Adoption** (a live-only object added to Git) needs a wider gate floor (S3) and a P3 change, so both were requested from their owners. The floor still refuses new files.
+    - **`adopt` (Anish approved, P3 PR #43, S3 PR #33)** adds a live-only object to Git.
+        - It's applied by apply-and-check as a patch, never a create.
+        - The floor allows exactly one new `platform/manifests/<ns>/<kind>-<name>.yaml` plus an edit of that dir's `kustomization.yaml`. S3's gate and P3 judge the content against the live object.
+        - The receipt's `adopted_objects` must be exactly `[Kind/ns/name]` of the target, and a plain `patch` must adopt nothing.
 
 ## Live check (`claude -p` on the Max plan)
 
