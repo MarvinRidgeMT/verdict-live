@@ -18,6 +18,7 @@ import yaml
 from verify.config import COMMIT_ANNOTATION, FIELD_MANAGER
 from verify.gitops import ObjKey, render
 from verify.kube import Kube, get_object
+from verify.smp import _merge_key
 
 # Diff lines that change on every sync or every write and say nothing about drift.
 _NOISE = ("generation:", "resourceVersion:", "managedFields", COMMIT_ANNOTATION, "uid:")
@@ -45,6 +46,33 @@ def _meaningful(diff_text: str) -> list[str]:
             continue
         lines.append(line)
     return lines
+
+
+def extra_list_items(desired: Any, live: Any, path: str = "") -> list[str]:
+    """Items of keyed lists (containers, env, volumes, ports ...) that live has and Git
+    doesn't, on the paths Git defines. `kubectl diff --server-side` misses these when
+    another field manager co-owns the item: applying Git would leave it in place."""
+    out: list[str] = []
+    if isinstance(desired, dict) and isinstance(live, dict):
+        for key, want in desired.items():
+            if key in live:
+                out += extra_list_items(want, live[key], f"{path}.{key}" if path else key)
+        return out
+    if not (isinstance(desired, list) and isinstance(live, list)):
+        return out
+    field = path.rsplit(".", 1)[-1].split("[", 1)[0]
+    mk = _merge_key(field, desired + live)
+    if mk is None:
+        return out
+    wanted = {item[mk]: item for item in desired}
+    for item in live:
+        name = item.get(mk)
+        here = f"{path}[{name}]"
+        if name not in wanted:
+            out.append(f"{here}: live only")
+        else:
+            out += extra_list_items(wanted[name], item, here)
+    return out
 
 
 def _with_live_stamp(desired: dict[str, Any], live: dict[str, Any] | None) -> dict[str, Any]:
@@ -87,5 +115,6 @@ def check_drift(keys: Iterable[ObjKey], repo: Path, kube: Kube | None = None) ->
         if out.returncode > 1:
             raise RuntimeError(f"kubectl diff for {key}: {out.stderr.strip()}")
         lines = _meaningful(out.stdout) if out.returncode == 1 else []
+        lines += extra_list_items(desired, live)
         reports.append(DriftReport(key, True, bool(lines), tuple(lines[:40])))
     return reports
