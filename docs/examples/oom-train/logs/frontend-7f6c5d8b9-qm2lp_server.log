@@ -1,0 +1,2 @@
+{"http.req.method":"GET","http.req.path":"/cart","message":"request started","severity":"debug"}
+{"error":"failed to get user cart during checkout: rpc error: code = Unavailable desc = connection refused","message":"request error","severity":"error"}

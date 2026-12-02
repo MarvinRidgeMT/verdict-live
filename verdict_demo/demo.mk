@@ -1,0 +1,31 @@
+# Reproduction targets (P8, owner Anish). Included from the top-level Makefile.
+# Runs on the system python3 (stdlib only) so `make doctor` works before uv is installed.
+
+SYS_PY ?= python3
+DEMO := $(SYS_PY) -m verdict_demo
+
+.PHONY: doctor demo demo-down results results-check eval-full scrub-check scrub
+
+doctor: ## Check tools, Docker memory, ports, API keys and disk; print how to fix anything missing
+	@$(DEMO) doctor
+
+demo: ## Run the whole demo unattended (FRESH=1 rebuilds the cluster, INTERACTIVE=1 pauses at approvals, SCENARIOS=a,b runs a subset)
+	@$(DEMO) run --fresh "$(FRESH)" --interactive "$(INTERACTIVE)" --only "$(SCENARIOS)" --verbose "$(VERBOSE)"
+
+demo-down: ## Stop the demo's background services and delete the kind cluster
+	@$(DEMO) down
+
+results: ## Rebuild every table and figure from results/raw/ offline (no cluster, no API keys)
+	@$(DEMO) results
+
+results-check: ## Like `results`, then fail unless the rebuilt tables match the committed ones
+	@$(DEMO) results --check
+
+eval-full: ## Rerun the pre-registered held-out eval (prints time/cost estimate and asks; YES=1 skips the question)
+	@$(DEMO) eval-full --yes "$(YES)"
+
+scrub-check: ## Fail if any tracked file or results/raw/ contains an API key or token
+	@$(DEMO) scrub-check
+
+scrub: ## Redact API keys and tokens in results/raw/ in place
+	@$(DEMO) scrub

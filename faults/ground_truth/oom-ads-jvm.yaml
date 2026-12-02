@@ -1,0 +1,20 @@
+id: oom-ads-jvm
+root_causes:
+- label: memory_limit_too_low
+  resource: Deployment/boutique/adservice
+  container: server
+acceptable_fixes:
+- class: raise_memory_limit
+  target: Deployment/boutique/adservice
+  container: server
+  min_value: 256Mi
+- class: revert_commit
+  commit: $fault_commit
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: oom
+k8s_af: zalando-dns-2019
+notes: 'JVM sizes its heap from the container limit, so the container (not the heap) hits the limit; restarts
+  look like slow JVM startups. Decoy commit on another service. min_value 256Mi is provisional: the smallest
+  limit that clears the working set, to be confirmed live.'

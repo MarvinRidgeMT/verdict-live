@@ -1,0 +1,13 @@
+diff --git a/platform/manifests/boutique/cartservice.yaml b/platform/manifests/boutique/cartservice.yaml
+index 84c77c1..0d46d6a 100644
+--- a/platform/manifests/boutique/cartservice.yaml
++++ b/platform/manifests/boutique/cartservice.yaml
+@@ -57,7 +57,7 @@ spec:
+             cpu: 200m
+             memory: 24Mi
+           limits:
+-            cpu: 500m
++            cpu: 1000m
+             memory: 24Mi
+         readinessProbe:
+           initialDelaySeconds: 15

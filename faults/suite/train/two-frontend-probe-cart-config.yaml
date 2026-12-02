@@ -1,0 +1,39 @@
+id: two-frontend-probe-cart-config
+family: two_faults
+split: train
+components:
+- family: bad_probe
+  method: drift
+  targets:
+  - kind: Deployment
+    namespace: boutique
+    name: frontend
+    container: server
+  params:
+    probe: readiness
+    set:
+      path: /healthz
+- family: configmap_typo
+  method: commit
+  targets:
+  - kind: Deployment
+    namespace: boutique
+    name: cartservice
+    container: server
+  params:
+    env: REDIS_ADDR
+    value: redis-cart:6380
+stagger_s:
+- 10
+- 60
+onset_delay_s:
+- 0
+- 30
+decoy_commit: false
+distractor: null
+expected_alerts:
+- PodNotReady
+- DeploymentRolloutStuck
+- HighErrorRate
+timeout_s: 900
+difficulty: hard

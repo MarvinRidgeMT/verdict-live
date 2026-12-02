@@ -1,0 +1,9 @@
+id: selector-currency-f1
+family: wrong_selector
+split: train
+method: commit
+targets:
+- kind: Service
+  namespace: boutique
+  name: currencyservice
+timeout_s: 600

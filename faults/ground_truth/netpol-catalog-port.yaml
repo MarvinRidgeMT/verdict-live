@@ -1,0 +1,28 @@
+id: netpol-catalog-port
+root_causes:
+- label: networkpolicy_blocks_dependency
+  resource: NetworkPolicy/boutique/productcatalogservice
+acceptable_fixes:
+- class: correct_networkpolicy
+  target: NetworkPolicy/boutique/productcatalogservice
+  must_allow:
+  - from:
+      app: frontend
+    port: 3550
+  - from:
+      app: checkoutservice
+    port: 3550
+  - from:
+      app: recommendationservice
+    port: 3550
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: netpol_cascade
+k8s_af: reddit-piday-2023
+notes: 'Out-of-band policy lists the right callers but port 3555 instead of 3550, so all catalog traffic
+  is dropped; home and product pages 500 and recommendations fail while catalog pods look healthy. The
+  policy is not in Git and sync has no prune, so resync_from_git does not delete it; only correcting the
+  port fixes it (deleting the policy is not available to the agent). Reverting the commit or resyncing
+  from Git does not remove the policy: sync never prunes objects, and the agent can''t delete, so only
+  patching the policy fixes it.'

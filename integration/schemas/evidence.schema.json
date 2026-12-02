@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://verdict-live.local/contracts/evidence.schema.json",
+  "$comment": "DRAFT v0.1 — drafted by Anish (P11) so the pipeline can be tested; Abhinav finalizes, then P0 moves it to contracts/",
+  "title": "Evidence",
+  "description": "Facts extracted from one incident by the evidence pipeline (Abhinav -> Sid). Every fact has an evidence_id that matches the run-log line written when it was extracted, so verdicts can cite it. Must contain nothing that reveals ground truth.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "incident_id", "run_id", "producer", "created_at", "facts"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "0.1" },
+    "incident_id": { "$ref": "#/$defs/opaque_id" },
+    "run_id": { "$ref": "#/$defs/opaque_id" },
+    "producer": {
+      "description": "Run-log component that produced the facts, e.g. sie.extract or sie.mock.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)*$"
+    },
+    "created_at": { "type": "string", "format": "date-time" },
+    "facts": { "type": "array", "items": { "$ref": "#/$defs/fact" } },
+    "extra": { "description": "Free-form producer fields. Never ground truth.", "type": "object" }
+  },
+  "$defs": {
+    "opaque_id": { "type": "string", "pattern": "^[a-z][a-z0-9]{1,7}-[0-9a-f]{12}$" },
+    "fact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["evidence_id", "kind", "subject", "text", "value"],
+      "properties": {
+        "evidence_id": { "$ref": "#/$defs/opaque_id" },
+        "kind": {
+          "description": "Dotted lowercase fact type, e.g. container.oom_killed, log.first_error_line, alert.firing.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)*$"
+        },
+        "subject": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "name", "namespace"],
+          "properties": {
+            "kind": { "type": "string", "minLength": 1 },
+            "name": { "type": "string", "minLength": 1 },
+            "namespace": { "type": ["string", "null"] },
+            "container": { "type": "string" }
+          }
+        },
+        "text": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "value": { "description": "Structured value of the fact (number, string, object...)." },
+        "score": { "description": "Optional model confidence.", "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    }
+  }
+}

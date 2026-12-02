@@ -1,0 +1,22 @@
+# Online Boutique call graph (caller -> callees), from the pinned release's service
+# addresses. Verify uses it to check a target's upstream callers, because a broken
+# dependency shows up as errors and latency in whoever calls it.
+calls:
+  loadgenerator: [frontend]
+  frontend:
+    - adservice
+    - cartservice
+    - checkoutservice
+    - currencyservice
+    - productcatalogservice
+    - recommendationservice
+    - shippingservice
+  checkoutservice:
+    - cartservice
+    - currencyservice
+    - emailservice
+    - paymentservice
+    - productcatalogservice
+    - shippingservice
+  recommendationservice: [productcatalogservice]
+  cartservice: [redis-cart]

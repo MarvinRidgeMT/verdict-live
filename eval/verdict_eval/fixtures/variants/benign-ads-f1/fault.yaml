@@ -1,0 +1,6 @@
+method: drift
+time_to_alert_s: 90
+mutations: []
+health:
+- resource: Deployment/boutique/adservice
+  op: unchanged_all

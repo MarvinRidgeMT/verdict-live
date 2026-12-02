@@ -1,0 +1,22 @@
+id: env-frontend-cart-port
+family: crashloop_env
+split: train
+method: drift
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: frontend
+  container: server
+params:
+  mode: set
+  env: CART_SERVICE_ADDR
+  value: cartservice:7000
+onset_delay_s:
+- 0
+- 40
+decoy_commit: false
+distractor: null
+expected_alerts:
+- HighErrorRate
+timeout_s: 720
+difficulty: hard

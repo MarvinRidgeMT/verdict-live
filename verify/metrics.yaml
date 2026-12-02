@@ -1,0 +1,33 @@
+# Metric names and thresholds verify uses. The names must match docs/platform/metrics.md
+# (written by P1 from the pinned OpenTelemetry Collector's spanmetrics connector);
+# verify/tests/test_metrics_config.py checks that once the doc exists.
+spanmetrics:
+  calls_total: traces_span_metrics_calls_total
+  duration_bucket: traces_span_metrics_duration_milliseconds_bucket
+  duration_to_ms: 1            # factor turning the histogram's unit into milliseconds
+  service_label: service_name
+  status_label: status_code
+  error_status: STATUS_CODE_ERROR
+  span_kind_label: span_kind
+  server_span_kind: SPAN_KIND_SERVER
+  rate_window: 1m              # alerts use 2m; 1m lets verify see recovery sooner
+
+thresholds:
+  error_ratio: 0.05              # same as the HighErrorRate alert (5%)
+  latency_p95_ms: 1000           # absolute cap; align with HighLatencyP95 once P1 measures it
+  error_margin_vs_snapshot: 0.02 # "no worse than baseline + margin"
+  latency_factor_vs_snapshot: 1.5
+  latency_slack_ms: 25
+
+# Services that emit no server spans in the pinned release (docs/platform/tracing.md,
+# docs/platform/metrics.md). Their health is judged through their callers' spans.
+untraced_services: [cartservice, shippingservice, adservice, redis-cart, loadgenerator]
+# Missing data for these counts as a failure (no traffic at the entry point = broken).
+require_data: [frontend]
+
+# Series used by memory_headroom: working set from cAdvisor (job kubelet), limit from
+# kube-state-metrics. container_spec_memory_limit_bytes is not scraped on this stack
+# (checked live 2026-12-01), so the limit comes from KSM.
+cadvisor:
+  working_set: container_memory_working_set_bytes
+  memory_limit: kube_pod_container_resource_limits

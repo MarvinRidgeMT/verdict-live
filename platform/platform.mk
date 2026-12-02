@@ -46,8 +46,11 @@ netpol-test: ## Check that NetworkPolicy is enforced
 echo-receiver: ## Run the placeholder alert webhook receiver on :9095
 	python3 scripts/echo-receiver.py
 
-kubeconfigs: ## Write kubeconfigs for verdict-reader, verdict-patcher, baseline-patcher
-	@echo "TODO (P3)"
+kubeconfigs: ## Apply RBAC; write .secrets/{reader,patcher,baseline,shadow}.kubeconfig (24h tokens)
+	$(LOCK) scripts/make-kubeconfigs.sh
 
 measure: ## Sample node memory and healthy p95 for MINUTES (default 10)
 	scripts/measure.sh $(or $(MINUTES),10)
+
+include platform/verify.mk
+include platform/audit-chain.mk
