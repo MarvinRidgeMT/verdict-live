@@ -23,6 +23,7 @@ from agent.tier0.manifests import (
     commit_files,
     documents,
     find_doc,
+    is_ancestor,
     read_file,
 )
 
@@ -71,6 +72,7 @@ def find_breaking_commit(
     head: ManifestDoc,
     field: str,
     container: str | None,
+    before: str | None = None,
 ) -> Found:
     """The single window commit that changed `field` of this object. More than one -> refuse:
     the parent of the newest may still be broken, and of the oldest may undo a later fix."""
@@ -80,6 +82,8 @@ def find_breaking_commit(
         try:
             if head.path not in commit_files(repo, c["sha"]):  # Git, not the incident's list
                 continue
+            if not is_ancestor(repo, c["sha"], head.rev):
+                continue  # not in what the cluster runs
             bad = find_doc(repo, kind, name, rev=c["sha"])
             good = find_doc(repo, kind, name, rev=f"{c['sha']}^")
         except ManifestError:
@@ -87,6 +91,9 @@ def find_breaking_commit(
         if bad is None or good is None or bad.path != head.path or good.path != head.path:
             continue
         if field_value(bad.obj, field, container) != field_value(good.obj, field, container):
+            if before is not None and str(c.get("ts", "")) > before:
+                # Changed after the alert: likely someone's fix in progress. Never undo it.
+                raise FixError("field_changed_after_alert")
             changers.append(Found(sha=c["sha"], good=good, bad=bad))
     if not changers:
         raise FixError(f"no window commit changed {field}")

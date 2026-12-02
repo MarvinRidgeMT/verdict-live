@@ -96,6 +96,21 @@ def resolve_commit(repo: str | Path, sha: str) -> str | None:
         return None
 
 
+def is_ancestor(repo: str | Path, sha: str, base: str) -> bool:
+    if not (_REV.match(sha) and _REV.match(base)):
+        return False
+    try:
+        subprocess.run(
+            ["git", "-C", str(repo), "merge-base", "--is-ancestor", sha, base],
+            check=True,
+            capture_output=True,
+            timeout=30,
+        )
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+        return False
+    return True
+
+
 def commit_files(repo: str | Path, sha: str) -> list[str]:
     """Files a commit changed, from Git itself (never trust a caller's list)."""
     if not _REV.match(sha):

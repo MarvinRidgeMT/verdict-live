@@ -367,3 +367,41 @@ def test_class_fact_without_an_id_is_ignored(log):
     del ev["facts"][0]["evidence_id"]
     d = route(oom_incident(), ev, config=CONFIG, sie_on=True, run_log=log)
     assert d.tier == "1" and "sie_missing" in d.reasons and "" not in d.evidence_ids
+
+
+# --- Codex review (Dec 2) ------------------------------------------------------------------
+
+
+def test_nan_or_out_of_range_class_score_is_ignored(log):
+    for bad in (float("nan"), 1.5, -0.1, True):
+        ev = oom_evidence(0.95)
+        ev["facts"][0]["score"] = bad
+        d = route(oom_incident(), ev, config=CONFIG, sie_on=True, run_log=log)
+        assert d.tier == "1" and "sie_missing" in d.reasons, bad
+
+
+def test_class_fact_for_another_namespace_is_ignored(log):
+    ev = oom_evidence(0.95)
+    ev["facts"][0]["subject"]["namespace"] = "default"
+    d = route(oom_incident(), ev, config=CONFIG, sie_on=True, run_log=log)
+    assert d.tier == "1" and "sie_missing" in d.reasons
+
+
+def test_evidence_from_another_run_never_drives_tier0(log):
+    ev = {**oom_evidence(0.95), "run_id": "run-ffffffffffff"}
+    d = route(oom_incident(), ev, config=CONFIG, sie_on=True, run_log=log)
+    assert d.tier == "1" and "stale_evidence" in d.reasons
+
+
+def test_placeholder_threshold_keeps_sie_on_tier0_off(log):
+    cfg = {**CONFIG, "routing": {"tier0_min_class_score": 0.8, "tier0_threshold_calibrated": False}}
+    on = route(oom_incident(), oom_evidence(0.99), config=cfg, sie_on=True, run_log=log)
+    off = route(oom_incident(), evidence(), config=cfg, sie_on=False, run_log=log)
+    assert on.tier == "1" and "threshold_uncalibrated" in on.reasons
+    assert off.tier == "0"  # the rules-only ablation doesn't use the threshold
+
+
+def test_shipped_config_marks_the_threshold_uncalibrated():
+    from agent.config import load_config
+
+    assert load_config()["routing"]["tier0_threshold_calibrated"] is False

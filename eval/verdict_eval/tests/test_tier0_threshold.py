@@ -117,3 +117,18 @@ def test_refuses_heldout_paths_and_non_train_rows(tmp_path):
         load_samples(_history(tmp_path, dirname="heldout"))
     with pytest.raises(CalibrationError, match="non-train"):
         load_samples(_history(tmp_path / "x", split="heldout"))
+
+
+def test_low_confidence_decide_escalate_blocks_only_at_thresholds_it_reaches():
+    x = Sample(
+        sample_id="a",
+        variant_id="v",
+        cause="c",
+        service="s",
+        fired_cause="c",
+        fired_service="s",
+        score=0.9,
+        decide_escalate=0.6,
+    )
+    assert x.fires(0.7) is True  # runtime ignores an escalate below the threshold
+    assert x.fires(0.55) is False  # ... and obeys one at or above it

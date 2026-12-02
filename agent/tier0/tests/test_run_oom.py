@@ -277,9 +277,17 @@ def test_drift_after_the_first_alert_steps_down(setup):
     assert res.step_down_reason == "drift_during_incident"
 
 
-def test_stale_drift_is_not_attributed_and_patch_continues(setup):
+def test_stale_drift_steps_down(setup):
     res, _ = go(setup, live_obj=drifted(setup[0], "2026-12-01T10:00:00Z"))
-    assert res.status == "proposal" and res.proposal.action == "patch"
+    assert res.step_down_reason == "stale_drift"
+
+
+def test_live_differs_without_attribution_steps_down(setup):
+    # Raised live by server-side apply (no Update manager): a patch from Git would lower it.
+    obj = head_obj(setup[0])
+    obj["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"]["memory"] = "512Mi"
+    res, _ = go(setup, live_obj=obj)
+    assert res.step_down_reason == "live_differs_from_git:resources"
 
 
 def test_at_ceiling_steps_down(manifest_repo, setup):
@@ -358,6 +366,7 @@ def test_reads_manifests_at_the_incidents_manifests_head_not_the_checkout_head(s
     repo, inc, log, decision, sha = setup
     from conftest import git
 
+    live = head_obj(repo)  # what the cluster runs: the fault commit (24Mi)
     git(repo, "checkout", "-q", "-b", "other", f"{sha}^")  # checkout HEAD: limit 256Mi again
     inc = {**inc, "cluster": {**inc["cluster"], "manifests_head": sha}}
     res = run(
@@ -368,7 +377,7 @@ def test_reads_manifests_at_the_incidents_manifests_head_not_the_checkout_head(s
         run_log=log,
         repo_root=repo,
         prom=PromClient(log, "http://p.invalid", http=FakeHttp(prom_answers())),
-        live=LiveReader(log, runner=live_runner(head_obj(repo))),
+        live=LiveReader(log, runner=live_runner(live)),
     )
     assert res.status == "proposal", res.step_down_reason
     assert "-            memory: 24Mi" in res.proposal.diff

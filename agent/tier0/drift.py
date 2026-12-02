@@ -121,6 +121,17 @@ def _owned(fields_v1: dict, kind: str, container: str | None, field: str) -> boo
     return any(f"f:{k}" in node for k in _FIELD_KEYS[field])
 
 
+def mismatched_field(
+    live: dict[str, Any], head: dict[str, Any], container: str | None, watch: tuple[str, ...]
+) -> str | None:
+    """First watched field whose live value differs from Git (ignoring server defaults)."""
+    if head.get("kind", "Deployment") == "Service":
+        live_part, head_part = live.get("spec", {}), head.get("spec", {})
+    else:
+        live_part, head_part = _container(live, container), _container(head, container)
+    return next((f for f in watch if _differs(f, live_part, head_part)), None)
+
+
 def detect(
     live: dict[str, Any], head: dict[str, Any], container: str | None, watch: tuple[str, ...]
 ) -> Drift | None:

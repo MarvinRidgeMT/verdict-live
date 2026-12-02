@@ -46,9 +46,13 @@ class Sample:
     fired_cause: str | None  # route's Tier 0 cause at threshold 0, None if it wouldn't fire
     fired_service: str | None
     score: float | None
+    decide_escalate: float | None = None  # Decide's "escalate" score, if it said escalate
 
     def fires(self, t: float) -> bool:
-        return self.fired_cause is not None and self.score is not None and self.score >= t
+        """Exactly route()'s predicate at threshold t (memory bonus excluded)."""
+        if self.fired_cause is None or self.score is None or self.score < t:
+            return False
+        return not (self.decide_escalate is not None and self.decide_escalate >= t)
 
     @property
     def correct(self) -> bool:
@@ -62,20 +66,31 @@ def _guard(path: Path) -> None:
 
 
 def _route_sample(incident: dict[str, Any], evidence: dict[str, Any]) -> tuple:
+    """(cause, service, class score, decide-escalate score) as route() sees them.
+
+    Decide is applied per threshold in Sample.fires(), so route runs without Decide facts
+    (at threshold 0 an escalate of any score would block the sample)."""
     from agent.route import route
     from agent.runlog import RunLogger
+    from agent.tier0.facts import decide_score
 
     cfg = {"routing": {"tier0_min_class_score": 0.0}, "tier0": {"memory_bonus": 0.0}}
+    no_decide = {
+        **evidence,
+        "facts": [f for f in evidence.get("facts", []) if f.get("kind") != "class.decide"],
+    }
     with tempfile.TemporaryDirectory() as tmp:
         log = RunLogger(
             Path(tmp) / "runlog.jsonl",
-            run_id="run-000000000000",
+            run_id=evidence.get("run_id") or "run-000000000000",
             incident_id=incident.get("incident_id"),
         )
-        d = route(incident, evidence, config=cfg, sie_on=True, run_log=log)
+        d = route(incident, no_decide, config=cfg, sie_on=True, run_log=log)
     if d.tier != "0":
-        return None, None, d.sie_score
-    return d.cause_label, (d.target or {}).get("name"), d.sie_score
+        return None, None, d.sie_score, None
+    dec = decide_score(evidence, d.target or {})
+    escalate = dec[1] if dec and dec[0] == "escalate" else None
+    return d.cause_label, (d.target or {}).get("name"), d.sie_score, escalate
 
 
 def load_samples(history: Path) -> list[Sample]:
@@ -95,7 +110,7 @@ def load_samples(history: Path) -> list[Sample]:
         incident = json.loads((sdir / "incident.json").read_text())
         ev_path = sdir / "evidence.json"
         evidence = json.loads(ev_path.read_text()) if ev_path.is_file() else {"facts": []}
-        cause, service, score = _route_sample(incident, evidence)
+        cause, service, score, escalate = _route_sample(incident, evidence)
         label = str(row.get("label", ""))
         samples.append(
             Sample(
@@ -106,6 +121,7 @@ def load_samples(history: Path) -> list[Sample]:
                 fired_cause=cause,
                 fired_service=service,
                 score=score,
+                decide_escalate=escalate,
             )
         )
     return samples

@@ -16,7 +16,7 @@ from typing import Any
 from agent.runlog import RunLogger
 from agent.tier0 import facts as F
 from agent.tier0.conditions import ConditionError, evaluate
-from agent.tier0.drift import detect
+from agent.tier0.drift import detect, mismatched_field
 from agent.tier0.fixes import FixError, oom_new_limit, set_memory_limit
 from agent.tier0.live import DNS_LABEL, LiveError, LiveReader
 from agent.tier0.manifests import (
@@ -86,6 +86,26 @@ def _first_alert(incident: Mapping[str, Any]) -> datetime | None:
     return min(starts) if starts else None
 
 
+def _first_alert_str(incident: Mapping[str, Any]) -> str | None:
+    first = _first_alert(incident)
+    return first.strftime("%Y-%m-%dT%H:%M:%SZ") if first else None
+
+
+def _require_failing_probe_only(ctx: _Ctx, found: Any, container: str | None) -> None:
+    """Restore only the probe the events say is failing, and only if it's all the commit changed."""
+    good = field_value(found.good.obj, "probes", container)
+    bad = field_value(found.bad.obj, "probes", container)
+    changed = {k for k in good if good[k] != bad[k]}
+    pods = {
+        p["name"] for p in ctx.incident.get("pods", []) if F.workload_of(p) == ctx.target["name"]
+    }
+    failing = F.failing_probes(dict(ctx.incident), pods)
+    if len(changed) != 1 or not changed <= failing:
+        raise FixError(
+            f"probe_not_confined: commit changed {sorted(changed)}, failing {sorted(failing)}"
+        )
+
+
 def _public_target(target: Mapping[str, str]) -> dict[str, str]:
     return {k: target[k] for k in ("kind", "name", "namespace")}
 
@@ -131,6 +151,11 @@ def _drift_overlay(ctx: _Ctx, head: ManifestDoc) -> Proposal | None:
     ctx.ids.append(live_ev)
     drift = detect(live_obj, head.obj, t.get("container"), ctx.book.watch)
     if drift is None:
+        mismatch = mismatched_field(live_obj, head.obj, t.get("container"), ctx.book.watch)
+        if mismatch:
+            # Live differs from what we'd patch, but nobody provably drifted it: a patch built
+            # from Git could undo a newer live change (e.g. lower a raised limit).
+            raise StepDown(f"live_differs_from_git:{mismatch}")
         return None
     ev = ctx.note(
         f"drift on {drift.field} by {drift.manager} at {drift.time}",
@@ -150,8 +175,7 @@ def _drift_overlay(ctx: _Ctx, head: ManifestDoc) -> Proposal | None:
     if when > first:
         raise StepDown("drift_during_incident")
     if when < window_start - slack:
-        ctx.note("drift is older than the incident window; not attributed", time=drift.time)
-        return None
+        raise StepDown("stale_drift")  # live != Git from long before: not ours to explain
     if drift.field == "image":
         raise StepDown("image_drift_needs_admin")  # admission R2: agents can't edit images
     _require_resync_helps(ctx, drift)
@@ -374,8 +398,15 @@ def _fix_restore(ctx: _Ctx, head: ManifestDoc) -> Proposal:
     container = t.get("container")
     try:
         found = find_breaking_commit(
-            ctx.repo_root, list(ctx.incident.get("recent_commits", [])), head, fld, container
+            ctx.repo_root,
+            list(ctx.incident.get("recent_commits", [])),
+            head,
+            fld,
+            container,
+            before=_first_alert_str(ctx.incident),
         )
+        if fld == "probes":
+            _require_failing_probe_only(ctx, found, container)
         if fld == "env":
             var = ctx.diag.get("missing_env_var") or ctx.facts.get("log.missing_env_var", "")
             good_names = {

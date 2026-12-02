@@ -171,7 +171,10 @@ def test_env_var_present_live_steps_down(manifest_repo, tmp_path):
     _, res = go(
         repo, *env_incident(sha), tmp_path, overrides={("Deployment", "checkoutservice"): [add_var]}
     )
-    assert res.step_down_reason == "diagnose_failed:env_var_present_live"
+    assert res.step_down_reason in (
+        "diagnose_failed:env_var_present_live",
+        "live_differs_from_git:env",
+    )
 
 
 # --- probe ---------------------------------------------------------------------------------
@@ -253,7 +256,10 @@ def test_selector_that_matches_the_pods_live_steps_down(manifest_repo, tmp_path)
         obj["spec"]["selector"] = {"app": "cartservice"}
 
     _, res = go(repo, inc, ev, tmp_path, overrides={("Service", "cartservice"): [fix_live]})
-    assert res.step_down_reason == "diagnose_failed:selector_matches_ready_pods"
+    assert res.step_down_reason in (
+        "diagnose_failed:selector_matches_ready_pods",
+        "live_differs_from_git:selector",
+    )
 
 
 # --- bad image tag -------------------------------------------------------------------------
@@ -547,3 +553,48 @@ def test_E_revert_checks_the_commit_files_in_git_not_the_incident(manifest_repo,
     )  # the incident lies about the files
     _, res = go(repo, inc, evidence(class_fact("cartservice", "bad_image_tag", 0.9)), tmp_path)
     assert res.status == "step_down" and "revert_not_confined" in res.step_down_reason
+
+
+def test_commit_after_the_alert_is_never_undone(manifest_repo, tmp_path):
+    # An operator's probe fix landing after the alert must not be mistaken for the break.
+    repo, inc, ev = probe_case(
+        manifest_repo,
+        lambda t: t.replace(
+            "        readinessProbe:\n          grpc:\n            port: 5050",
+            "        readinessProbe:\n          grpc:\n            port: 5051",
+            1,
+        ),
+    )
+    inc["recent_commits"][0]["ts"] = "2026-12-02T10:09:00Z"  # first alert is 10:06
+    _, res = go(repo, inc, ev, tmp_path)
+    assert res.status == "step_down" and "field_changed_after_alert" in res.step_down_reason
+
+
+def test_probe_commit_touching_a_probe_that_is_not_failing_steps_down(manifest_repo, tmp_path):
+    repo, inc, ev = probe_case(
+        manifest_repo,
+        lambda t: t.replace(
+            "        livenessProbe:", "        livenessProbe:\n          periodSeconds: 20", 1
+        ),
+    )
+    # Events say readiness fails; the commit only changed liveness.
+    _, res = go(repo, inc, ev, tmp_path)
+    assert res.status == "step_down" and "probe_not_confined" in res.step_down_reason
+
+
+def test_commit_not_in_the_clusters_history_is_ignored(manifest_repo, tmp_path):
+    repo, mk = manifest_repo
+    base = git(repo, "rev-parse", "HEAD")
+    side = mk(
+        "side branch probe edit",
+        {
+            "checkoutservice.yaml": lambda t: t.replace(
+                "            port: 5050", "            port: 5051", 1
+            )
+        },
+    )
+    git(repo, "reset", "-q", "--hard", base)  # cluster runs base; `side` isn't an ancestor
+    _, inc, ev = probe_case(manifest_repo, lambda t: t.replace("cpu: 200m", "cpu: 201m", 1))
+    inc = {**inc, "recent_commits": [commit(side, [CHK])]}
+    _, res = go(repo, inc, ev, tmp_path)
+    assert res.status == "step_down" and "no window commit changed probes" in res.step_down_reason

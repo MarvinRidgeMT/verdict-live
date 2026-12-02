@@ -7,6 +7,7 @@ uses must be produced by `candidates()`.
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -145,10 +146,14 @@ def _scored_fact(evidence: dict[str, Any], target: dict[str, str], kind: str):
             continue
         if subj.get("kind") not in (None, target.get("kind")):
             continue
+        if subj.get("namespace", NAMESPACE) != target.get("namespace", NAMESPACE):
+            continue
         label = (f.get("value") or {}).get("label")
         score = f.get("score")
-        if not isinstance(label, str) or not isinstance(score, (int, float)):
+        if not isinstance(label, str) or isinstance(score, bool):
             continue
+        if not isinstance(score, (int, float)) or not math.isfinite(score) or not 0 <= score <= 1:
+            continue  # NaN would slip past `score < threshold`; out-of-range is not a probability
         if not f.get("evidence_id"):
             continue  # a decision may only cite facts that carry an id
         if best is None or score > best[1]:
@@ -177,27 +182,52 @@ _IMAGE_MISSING = re.compile(r"not found|manifest unknown", re.IGNORECASE)
 _LIVENESS = re.compile(r"^Liveness probe failed")
 
 
+def pod_events(incident: dict[str, Any], pod_names: set[str]) -> list[dict[str, Any]]:
+    """Warning events on these boutique Pods, last seen inside the incident window."""
+    start = (incident.get("window") or {}).get("start", "")
+    return [
+        e
+        for e in incident.get("events", [])
+        if e.get("type") == "Warning"
+        and (e.get("object") or {}).get("kind") == "Pod"
+        and (e.get("object") or {}).get("namespace") == NAMESPACE
+        and (e.get("object") or {}).get("name") in pod_names
+        and str(e.get("ts", "")) >= start  # ISO-8601 UTC strings compare in time order
+    ]
+
+
 def _events_matching(
     incident: dict[str, Any], pod_names: set[str], reason: str, pattern: re.Pattern[str]
 ) -> int:
     return sum(
         e.get("count", 1)
-        for e in incident.get("events", [])
-        if e.get("type") == "Warning"
-        and e.get("reason") == reason
-        and (e.get("object") or {}).get("name") in pod_names
-        and pattern.search(e.get("message") or "")
+        for e in pod_events(incident, pod_names)
+        if e.get("reason") == reason and pattern.search(e.get("message") or "")
     )
 
 
 def _probe_failures(incident: dict[str, Any], pod_names: set[str]) -> int:
     return sum(
-        e.get("count", 1)
-        for e in incident.get("events", [])
-        if e.get("type") == "Warning"
-        and e.get("reason") == "Unhealthy"
-        and (e.get("object") or {}).get("name") in pod_names
+        e.get("count", 1) for e in pod_events(incident, pod_names) if e.get("reason") == "Unhealthy"
     )
+
+
+PROBE_KINDS = {
+    "Liveness": "livenessProbe",
+    "Readiness": "readinessProbe",
+    "Startup": "startupProbe",
+}
+_PROBE_MSG = re.compile(r"^(Liveness|Readiness|Startup) probe failed")
+
+
+def failing_probes(incident: dict[str, Any], pod_names: set[str]) -> set[str]:
+    """Which probe fields (livenessProbe, ...) the events say are failing."""
+    out = set()
+    for e in pod_events(incident, pod_names):
+        m = _PROBE_MSG.match(e.get("message") or "") if e.get("reason") == "Unhealthy" else None
+        if m:
+            out.add(PROBE_KINDS[m.group(1)])
+    return out
 
 
 def _container_facts(c: dict[str, Any]) -> dict[str, Any]:

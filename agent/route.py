@@ -131,6 +131,9 @@ def route(
     memory: IncidentMemory | None = None,
 ) -> RouteDecision:
     ids: list[str] = []
+    if evidence.get("run_id") not in (None, run_log.run_id):
+        # Evidence from another run must never drive an automatic fix (rules read it too).
+        return _tier1(run_log, ["stale_evidence"], ids)
     unknown = _unrecognized_alerts(incident)
     if unknown:
         ids.append(
@@ -222,7 +225,18 @@ def route(
             **common,
         )
 
-    threshold = float(config["routing"]["tier0_min_class_score"])
+    routing = config["routing"]
+    threshold = float(routing["tier0_min_class_score"])
+    if routing.get("tier0_threshold_calibrated") is False:
+        # Placeholder threshold: no 95%-precision evidence yet, so SIE-on Tier 0 stays off.
+        return _tier1(
+            run_log,
+            ["threshold_uncalibrated"],
+            ids,
+            threshold=threshold,
+            memory_hit=memory_hit,
+            **common,
+        )
     scored = F.class_score(evidence, target)
     if scored is None:
         return _tier1(

@@ -170,3 +170,28 @@ def test_fact_names_match_what_candidates_produce():
     inc = incident(pods=[crash], alerts=[alert("ServiceNoEndpoints", "cartservice")])
     for c in F.candidates(inc, evidence()):
         assert set(c.facts) == F.FACT_NAMES[c.target["kind"]]
+
+
+def test_events_must_be_boutique_pods_inside_the_window():
+    p = pod("frontend", container(ready=False))
+    old = event("Unhealthy", p["name"], count=50)
+    old["ts"] = "2026-12-01T09:00:00Z"  # before the window
+    other_ns = event("Unhealthy", p["name"], count=50)
+    other_ns["object"]["namespace"] = "default"
+    node = event("Unhealthy", p["name"], count=50)
+    node["object"]["kind"] = "Node"
+    inc = incident(pods=[p], events=[old, other_ns, node])
+    c = F.candidates(inc, evidence())[0]
+    assert c.facts["events.probe_failed"] == 0
+
+
+def test_failing_probes_from_event_messages():
+    p = pod("frontend", container(ready=False))
+    inc = incident(
+        pods=[p],
+        events=[
+            event("Unhealthy", p["name"], message="Readiness probe failed: HTTP 500"),
+            event("Unhealthy", p["name"], message="Liveness probe failed: timeout"),
+        ],
+    )
+    assert F.failing_probes(inc, {p["name"]}) == {"readinessProbe", "livenessProbe"}
