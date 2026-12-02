@@ -40,6 +40,13 @@ from agent.runlog import RunLogger
 
 SYNTHETIC_MODEL = "<synthetic>"
 API_CREDENTIAL_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+# A parent Claude Code session (desktop app, IDE, `claude` itself) exports its internals.
+# Inherited, they break the child: CLAUDE_CODE_SIMPLE=1 forces bare mode (never reads
+# OAuth), ANTHROPIC_BASE_URL points at the parent's proxy, CLAUDECODE marks nesting.
+PARENT_SESSION_ENV = ("CLAUDECODE", "ANTHROPIC_BASE_URL", "CLAUDE_CONFIG_DIR", "CLAUDE_EFFORT",
+                      "CLAUDE_PID", "USE_LOCAL_OAUTH", "USE_STAGING_OAUTH")  # fmt: skip
+PARENT_SESSION_PREFIXES = ("CLAUDE_CODE_", "CLAUDE_AGENT_SDK_", "CLAUDE_PREVIEW_")
+KEEP_ENV = ("CLAUDE_CODE_OAUTH_TOKEN",)
 USAGE_LIMIT_MARK = "USAGE_LIMIT:"  # eval key (sut-contract §1.4); written by the caller only
 RETRY_MARK = "RETRY usage_limit"
 ROUTE = "claude_code"
@@ -324,7 +331,13 @@ def child_env(
     base: Mapping[str, str], cfg: Mapping[str, Any], config_dir: Path | None
 ) -> dict[str, str]:
     """Environment for `claude -p`: subscription auth only, never patcher credentials."""
-    env = {k: v for k, v in base.items() if k not in API_CREDENTIAL_ENV}
+    env = {
+        k: v
+        for k, v in base.items()
+        if k not in API_CREDENTIAL_ENV
+        and k not in PARENT_SESSION_ENV
+        and (k in KEEP_ENV or not k.startswith(PARENT_SESSION_PREFIXES))
+    }
     env.pop("KUBECONFIG", None)  # the patcher kubeconfig must not reach Claude or its MCP
     reader = repo_path((cfg.get("paths") or {}).get("reader_kubeconfig") or "")
     if reader.is_file():

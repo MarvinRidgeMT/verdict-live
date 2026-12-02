@@ -155,3 +155,27 @@ def test_missing_mcp_config_fails_before_any_call(cfg, run_log) -> None:
     with pytest.raises(FileNotFoundError):
         _call(llm, run_log, mcp_config="does/not/exist.json")
     assert llm.calls == []
+
+
+def test_child_env_drops_parent_claude_session_internals(cfg) -> None:
+    base = {
+        "PATH": "/usr/bin",
+        "CLAUDECODE": "1",
+        "CLAUDE_CODE_SIMPLE": "1",
+        "CLAUDE_CODE_ENTRYPOINT": "claude-desktop",
+        "CLAUDE_AGENT_SDK_VERSION": "x",
+        "ANTHROPIC_BASE_URL": "http://127.0.0.1:1",
+        "CLAUDE_CONFIG_DIR": "/somewhere/else",
+        "CLAUDE_CODE_OAUTH_TOKEN": "tok",
+    }
+    env = child_env(base, cfg, None)
+    for gone in (
+        "CLAUDECODE",
+        "CLAUDE_CODE_SIMPLE",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_AGENT_SDK_VERSION",
+        "ANTHROPIC_BASE_URL",
+        "CLAUDE_CONFIG_DIR",
+    ):
+        assert gone not in env, gone
+    assert env["CLAUDE_CODE_OAUTH_TOKEN"] == "tok" and env["PATH"] == "/usr/bin"
