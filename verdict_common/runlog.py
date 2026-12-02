@@ -39,7 +39,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 from verdict_common.signing import canonical_json
 
 SCHEMA_PATH = Path(__file__).resolve().parents[1] / "contracts" / "runlog.schema.json"
-SCHEMA_VERSION = "0.1"
+SCHEMA_VERSION = "1.0"
 DIGEST_HEX_CHARS = 16
 GENESIS = "GENESIS"
 CHAIN_FIELDS = ("prev_hash", "hash")

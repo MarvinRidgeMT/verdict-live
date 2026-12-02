@@ -43,7 +43,7 @@ def test_schema_for_matches_first_name_token(tree: Path) -> None:
     assert contracts_check.schema_for(Path("verdict.json"), schemas) == "verdict"
     assert contracts_check.schema_for(Path("verdict_oom-2.json"), schemas) == "verdict"
     assert contracts_check.schema_for(Path("runlog-day1.jsonl"), schemas) == "runlog"
-    assert contracts_check.schema_for(Path("evidence.json"), schemas) is None
+    assert contracts_check.schema_for(Path("notes.json"), schemas) is None
 
 
 def test_invalid_sample_fails(tree: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -71,9 +71,9 @@ def test_unparseable_json_fails(tree: Path, capsys: pytest.CaptureFixture[str]) 
 
 def test_sample_without_schema_is_skipped(tree: Path, capsys: pytest.CaptureFixture[str]) -> None:
     (tree / "samples").mkdir()
-    (tree / "samples" / "evidence.json").write_text("{}")
+    (tree / "samples" / "notes.json").write_text("{}")
     assert contracts_check.main([str(tree)]) == 0
-    assert "skipped samples/evidence.json" in capsys.readouterr().out
+    assert "skipped samples/notes.json" in capsys.readouterr().out
 
 
 def test_unmatched_contract_example_fails(tree: Path, capsys: pytest.CaptureFixture[str]) -> None:
