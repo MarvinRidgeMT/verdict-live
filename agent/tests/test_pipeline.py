@@ -307,3 +307,25 @@ def test_tier1_leaves_the_whole_apply_budget(tmp_path: Path, cfg: dict, monkeypa
     budget = 600 - pipeline.REPORT_RESERVE_S - cfg["apply"]["wall_s"]
     assert seen["timeout_s"] <= budget
     assert cfg["apply"]["wall_s"] >= cfg["apply"]["window_s"] + cfg["apply"]["timeout_s"]
+
+
+def test_cause_labels_outside_the_taxonomy_are_dropped_and_logged(tmp_path, cfg) -> None:
+    causes = tmp_path / "causes.yaml"
+    causes.write_text("causes:\n  - label: b\n")
+    cfg = {**cfg, "paths": {**cfg["paths"], "causes": str(causes)}}
+    incident, run_dir = _incident(tmp_path)
+    answer = {"cause_set": [{"cause_label": "invented.label", "target": None, "score": 0.9,
+                             "evidence_ids": []},
+                            {"cause_label": "b", "target": None, "score": 0.4,
+                             "evidence_ids": []}],
+              "proposal": None, "no_action": False}  # fmt: skip
+    events = [
+        {"type": "system", "subtype": "init", "apiKeySource": "none"},
+        {"type": "result", "subtype": "success", "is_error": False, "structured_output": answer,
+         "num_turns": 1, "modelUsage": {}},
+    ]  # fmt: skip
+    out = run(RunArgs(incident, run_dir, "deny-all"), cfg=cfg,
+              llm=FakeLlm(cfg, [[json.dumps(e) for e in events]]), environ=ENV)  # fmt: skip
+    assert [c["cause_label"] for c in out.verdict["cause_set"]] == ["b"]
+    line = next(ln for ln in _lines(run_dir) if ln["component"] == "labels")
+    assert line["extra"]["unknown_labels"] == ["invented.label"] and line["ok"] is False
