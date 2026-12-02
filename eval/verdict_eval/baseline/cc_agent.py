@@ -17,6 +17,7 @@ Every model call and every tool call writes a run-log line, from the event strea
 from __future__ import annotations
 
 import json
+import os
 import queue
 import shutil
 import subprocess
@@ -156,7 +157,16 @@ def _prepare_dirs(ctx: Any, prompt: str, labels: list[str]) -> tuple[Path, Path,
     work = Path(tempfile.mkdtemp(prefix="baseline-cc-work-"))
     conf = Path(tempfile.mkdtemp(prefix="baseline-cc-config-"))
     mcp = conf / "mcp.json"
-    mcp.write_text(json.dumps(mcp_config_for(repo_path(ctx.cfg, "mcp_config", ctx.root))))
+    mcp_cfg = mcp_config_for(
+        repo_path(ctx.cfg, "mcp_config", ctx.root),
+        root=ctx.root,
+        runlog=ctx.runlog_path,
+        run_id=ctx.run_id,
+        incident_id=ctx.incident_id,
+        tier="baseline",
+        environ=os.environ,
+    )
+    mcp.write_text(json.dumps(mcp_cfg))
     settings = conf / "eval-settings.json"
     settings.write_text(json.dumps(hook_settings(ALLOWED, HOOK_MODULE)))
     cmd = build_command(
@@ -304,6 +314,11 @@ def unexpected_tools(state: StreamState) -> list[str]:
 
 
 def mcp_unavailable(state: StreamState) -> bool:
-    servers = (state.init or {}).get("mcp_servers") or []
-    ours = [s for s in servers if s.get("name") == MCP_SERVER]
-    return not ours or any(s.get("status") in MCP_DOWN for s in ours)
+    """verdict-read is missing, down, or up with no tools: the model would investigate blind.
+    (Same rule as the agent's unavailable_servers, plus the tool-list check.)"""
+    init = state.init or {}
+    ours = [s for s in init.get("mcp_servers") or [] if s.get("name") == MCP_SERVER]
+    if not ours or any(s.get("status") in MCP_DOWN for s in ours):
+        return True
+    prefix = f"mcp__{MCP_SERVER}__"
+    return not any(str(t).startswith(prefix) for t in init.get("tools") or [])

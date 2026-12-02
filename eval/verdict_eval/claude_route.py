@@ -203,16 +203,64 @@ def child_env(
     return env
 
 
-def mcp_config_for(mcp_json: Path) -> dict[str, Any]:
-    """Only the verdict-read server from the repo's .mcp.json (same server Verdict uses)."""
+# Settings the verdict-read server reads (mcp_read/server.py, calllog.py), passed through from
+# the harness's environment when set. Same list as the agent's (agent/llm.py).
+MCP_ENV_PASSTHROUGH = (
+    "VERDICT_PROM_URL",
+    "VERDICT_JAEGER_URL",
+    "VERDICT_NAMESPACE",
+    "VERDICT_RUNS_DIR",
+    "VERDICT_MANIFESTS_REF",
+    "VERDICT_READ_MAX_CHARS",
+    "VERDICT_READ_MAX_RESPONSE_BYTES",
+)
+
+
+def mcp_config_for(
+    mcp_json: Path,
+    *,
+    root: Path,
+    runlog: Path,
+    run_id: str,
+    incident_id: str | None,
+    tier: str,
+    environ: Mapping[str, str],
+) -> dict[str, Any]:
+    """Only the verdict-read server from the repo's .mcp.json (the server Verdict uses),
+    rewritten to work from `claude -p`'s empty working dir. Mirrors the agent's
+    prepare_mcp_config (agent/llm.py) so both systems launch it the same way:
+    - a `uv run` server gets `--directory <repo>`; from an empty dir uv can't find the project
+      ("No module named mcp_read") and the model would investigate with no read tools;
+    - an explicit env: this run's log, run and incident ids and tier (so its calls land in the
+      run's log with citable evidence ids), the repo root, the reader kubeconfig, and the
+      mcp_read settings in MCP_ENV_PASSTHROUGH."""
     try:
-        servers = json.loads(Path(mcp_json).read_text())["mcpServers"]
-        return {"mcpServers": {MCP_SERVER: servers[MCP_SERVER]}}
+        spec = dict(json.loads(Path(mcp_json).read_text())["mcpServers"][MCP_SERVER])
     except (OSError, KeyError, json.JSONDecodeError) as exc:
         raise ConfigError(
             f"{mcp_json} has no `mcpServers.{MCP_SERVER}` entry; the baseline needs the same "
             "verdict-read server as Verdict"
         ) from exc
+    args = [str(a) for a in spec.get("args") or []]
+    if Path(str(spec.get("command", ""))).name == "uv" and args[:1] == ["run"]:
+        if "--directory" not in args:
+            args = ["run", "--directory", str(Path(root).resolve()), *args[1:]]
+    spec["args"] = args
+    env = {str(k): str(v) for k, v in (spec.get("env") or {}).items()}
+    env.update({k: environ[k] for k in MCP_ENV_PASSTHROUGH if environ.get(k)})
+    env.update(
+        VERDICT_REPO_ROOT=str(Path(root).resolve()),
+        VERDICT_RUNLOG=str(Path(runlog).resolve()),
+        RUN_ID=run_id,
+        VERDICT_TIER=tier,
+    )
+    if incident_id:
+        env["INCIDENT_ID"] = incident_id
+    reader = Path(root) / ".secrets" / "reader.kubeconfig"
+    if reader.is_file():
+        env["VERDICT_READER_KUBECONFIG"] = str(reader.resolve())
+    spec["env"] = env
+    return {"mcpServers": {MCP_SERVER: spec}}
 
 
 def hook_settings(allow: list[str], hook_module: str) -> dict[str, Any]:

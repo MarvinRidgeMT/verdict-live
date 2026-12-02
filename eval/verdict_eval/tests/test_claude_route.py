@@ -337,7 +337,19 @@ class FakeProc:
 def make_ctx(tmp_path, monkeypatch):
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "test-token")
     (tmp_path / ".mcp.json").write_text(
-        json.dumps({"mcpServers": {"verdict-read": {"command": "uv"}, "other": {}}})
+        json.dumps(
+            {
+                "mcpServers": {
+                    "verdict-read": {
+                        "type": "stdio",
+                        "command": "uv",
+                        "args": ["run", "--quiet", "python", "-m", "mcp_read"],
+                        "env": {},
+                    },
+                    "other": {},
+                }
+            }
+        )
     )
     inc = tmp_path / "incident.json"
     inc.write_text(json.dumps({"alerts": []}))
@@ -356,7 +368,13 @@ def test_baseline_run_logs_every_call_and_adds_up_to_the_result(tmp_path, monkey
 
     out = cc_agent.run_claude_code(ctx, "SYS", "abc", ["memory_limit_too_low"], popen=popen)
     assert out["stop"] == "eof" and out["failure"] is None
-    assert seen["mcp"] == {"mcpServers": {"verdict-read": {"command": "uv"}}}
+    servers = seen["mcp"]["mcpServers"]
+    assert list(servers) == ["verdict-read"]  # only verdict-read
+    spec = servers["verdict-read"]
+    assert spec["args"][:3] == ["run", "--directory", str(tmp_path.resolve())]
+    assert spec["env"]["VERDICT_TIER"] == "baseline" and spec["env"]["RUN_ID"] == ctx.run_id
+    assert spec["env"]["VERDICT_RUNLOG"] == str(ctx.runlog_path.resolve())
+    assert spec["env"]["INCIDENT_ID"] == ctx.incident_id
     assert not str(seen["cwd"]).startswith(str(tmp_path))  # outside the repo and run folder
     lines = _compat.read_jsonl(ctx.runlog_path)
     calls = [x for x in lines if x["model"] and not x["extra"].get("reconciliation")]
@@ -387,6 +405,59 @@ def test_mcp_down_at_start_stops_before_any_model_call(tmp_path, monkeypatch):
     lines = [down, assistant("m1", [], USAGE1)]
     out = cc_agent.run_claude_code(ctx, "S", "a", ["x"], popen=lambda c, **k: FakeProc(lines))
     assert out["stop"] == "mcp_unavailable" and out["state"].calls == {}
+
+
+def test_mcp_config_runs_from_an_empty_dir_and_logs_to_this_run(tmp_path):
+    from verdict_eval.claude_route import mcp_config_for
+
+    src = tmp_path / ".mcp.json"
+    src.write_text(
+        json.dumps(
+            {
+                "mcpServers": {
+                    "verdict-read": {
+                        "command": "/opt/bin/uv",
+                        "args": ["run", "--quiet", "python", "-m", "mcp_read"],
+                        "env": {"KEEP": "1"},
+                    }
+                }
+            }
+        )
+    )
+    (tmp_path / ".secrets").mkdir()
+    (tmp_path / ".secrets" / "reader.kubeconfig").write_text("x")
+    cfg = mcp_config_for(
+        src,
+        root=tmp_path,
+        runlog=tmp_path / "runs/r/runlog.jsonl",
+        run_id="run-0123456789ab",
+        incident_id=None,
+        tier="baseline",
+        environ={"VERDICT_PROM_URL": "http://prom:9090", "ANTHROPIC_API_KEY": "sk-no"},
+    )
+    spec = cfg["mcpServers"]["verdict-read"]
+    assert spec["args"] == [
+        "run",
+        "--directory",
+        str(tmp_path.resolve()),
+        "--quiet",
+        "python",
+        "-m",
+        "mcp_read",
+    ]
+    env = spec["env"]
+    assert env["KEEP"] == "1" and env["VERDICT_PROM_URL"] == "http://prom:9090"
+    assert "ANTHROPIC_API_KEY" not in env and "INCIDENT_ID" not in env
+    assert env["VERDICT_READER_KUBECONFIG"].endswith(".secrets/reader.kubeconfig")
+
+
+def test_mcp_up_without_tools_counts_as_unavailable():
+    st = StreamState()
+    st.feed(INIT.replace(', "mcp__verdict-read__pods"', ""), 0)
+    assert cc_agent.mcp_unavailable(st)
+    ok = StreamState()
+    ok.feed(INIT, 0)
+    assert not cc_agent.mcp_unavailable(ok)
 
 
 def test_route_mismatch_is_flagged():
