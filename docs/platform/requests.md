@@ -4,6 +4,12 @@ Sessions must not edit directories owned by someone else. Add a dated entry here
 
 | Date | From | To | Request | Status |
 |---|---|---|---|---|
+| 2026-12-01 | P8 (demo) | P1 (cluster) | Add `REQUIRED_DOCKER_MEM_GIB: <n>` to `docs/platform/ram.md`; real `cluster-up`/`cluster-down`/`status` targets, ideally without `$(MAKE)` lines. Details: `docs/demo/contracts.md` | open |
+| 2026-12-01 | P8 (demo) | P5 (eval) | Approval-policy override for `make demo INTERACTIVE=1` (runner flag or env var). Details: `docs/demo/contracts.md` | open |
+| 2026-12-01 | P8 (demo) | P2 (faults) + Sid | Pick demo variant ids; no variant plants an injected "delete" instruction in a log line yet. Details: `docs/demo/contracts.md` | open |
+| 2026-12-01 | P8 (demo) | P3, P4 | `make kubeconfigs` (P3); `make incident-receiver` on :9095 with a health URL (P4) | open |
+| 2026-12-01 | P8 (demo) | Sid, Abhinav | Sid: `interactive` approval policy + approval page command/URL. Abhinav: confirm the env var `SIE_API_KEY` | open |
+| 2026-12-01 | P8 (demo) | Team | Decide how `results/raw/` is published (it is gitignored, but `make results` needs it) | open |
 | 2026-11-30 | Anish (P11) | Anish (P0) | Adopt `integration/schemas/evidence.schema.json` and `apply.schema.json` into `contracts/` once Abhinav (evidence) and P3 (apply) agree; `integration/contracts.py` then points at `contracts/`. | open |
 | 2026-11-30 | Anish (P11) | Anish (P0) | Make `verdict_common.cluster.cluster_lock()` / `scripts/with-cluster-lock` skip acquiring when `VERDICT_CLUSTER_LOCK_HELD` is set (P3's verify already does): `make e2e` holds the lock from inject to clear, so a child that locks again waits until its step times out. | done (PR #5: re-entrant on `VERDICT_CLUSTER_LOCK_HELD == lock_path()`) |
 | 2026-11-30 | Anish (P11) | Anish (P2, P3, P4, P5) | Confirm or correct the CLIs assumed in `integration/config.yaml` (table in `docs/integration/README.md`): faults inject/clear, incident receiver health/start + `runs/incidents.jsonl`, verify apply-and-check/run, scorer. | P2 + P3 checked against anish/faults, anish/verify; P1 `make status` and P4 receiver (`uvicorn incident.app:app` on :9095, `runs/incidents.jsonl`) checked against anish/cluster, anish/incident (config updated 2026-12-01); P5 open |
