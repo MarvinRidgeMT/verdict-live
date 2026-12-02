@@ -12,6 +12,7 @@ platform/audit/*.log
 *.kubeconfig
 .env
 .DS_Store
+.worktrees/
 results/e2e/
 .integration/
 .tools/
