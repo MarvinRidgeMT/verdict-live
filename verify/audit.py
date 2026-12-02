@@ -74,12 +74,27 @@ def read_events(audit_dir: Path, since: datetime | None = None) -> Iterator[Audi
                 yield event
 
 
+# `create` on these asks the API server a question (`kubectl auth can-i`, `whoami`, token
+# checks) and stores nothing: never a change to the cluster.
+QUERY_RESOURCES = frozenset(
+    {
+        "selfsubjectaccessreviews",
+        "selfsubjectrulesreviews",
+        "subjectaccessreviews",
+        "localsubjectaccessreviews",
+        "selfsubjectreviews",
+        "tokenreviews",
+    }
+)
+
+
 def successful_writes(audit_dir: Path, users: frozenset[str], since: datetime) -> list[AuditEvent]:
     return [
         e
         for e in read_events(audit_dir, since)
         if e.user in users
         and e.verb in MUTATING_VERBS
+        and e.resource not in QUERY_RESOURCES
         and e.code is not None
         and e.code < 400
         and "dryRun=" not in e.uri

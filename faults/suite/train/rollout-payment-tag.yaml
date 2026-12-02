@@ -1,0 +1,22 @@
+id: rollout-payment-tag
+family: stuck_rollout
+split: train
+method: commit
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: paymentservice
+  container: server
+params:
+  mode: image_tag
+  tag: 0.10.7
+onset_delay_s:
+- 0
+- 30
+decoy_commit: false
+distractor: null
+expected_alerts:
+- ImagePullFailing
+- DeploymentRolloutStuck
+timeout_s: 600
+difficulty: easy

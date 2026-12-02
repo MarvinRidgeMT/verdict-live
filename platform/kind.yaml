@@ -1,0 +1,67 @@
+# kind cluster "verdict": a single control-plane node, to save RAM.
+#
+# This file is a template. scripts/cluster-up.sh fills the dollar-brace placeholders
+# (host ports after a free-port check, and the absolute audit directory) and
+# passes the result to `kind create cluster`. Node image and kind version are
+# pinned in platform/versions.env.
+#
+# API server auditing follows kind's documented approach
+# (https://kind.sigs.k8s.io/docs/user/auditing/): kubeadm extraArgs/extraVolumes
+# on the API server plus a node extraMount, so the log lands on the host in
+# ${AUDIT_DIR} (the main checkout's platform/audit/, see scripts/lib.sh).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: verdict
+nodes:
+  - role: control-plane
+    kubeadmConfigPatches:
+      # Kubernetes >= 1.31 uses kubeadm v1beta4, where extraArgs is a name/value list.
+      - |
+        apiVersion: kubeadm.k8s.io/v1beta4
+        kind: ClusterConfiguration
+        apiServer:
+          extraArgs:
+            - name: audit-policy-file
+              value: /etc/kubernetes/policies/audit-policy.yaml
+            - name: audit-log-path
+              value: /var/log/kubernetes/audit/kube-apiserver-audit.log
+            - name: audit-log-maxsize
+              value: "100"
+            - name: audit-log-maxbackup
+              value: "3"
+            - name: audit-log-format
+              value: json
+          extraVolumes:
+            - name: audit-policies
+              hostPath: /etc/kubernetes/policies
+              mountPath: /etc/kubernetes/policies
+              readOnly: true
+              pathType: DirectoryOrCreate
+            - name: audit-logs
+              hostPath: /var/log/kubernetes/audit
+              mountPath: /var/log/kubernetes/audit
+              readOnly: false
+              pathType: DirectoryOrCreate
+    extraMounts:
+      # Policy: a copy of platform/audit/policy.yaml placed in the audit dir by
+      # cluster-up, so the node never depends on a temporary git worktree.
+      - hostPath: ${AUDIT_DIR}/.policy-in-use.yaml
+        containerPath: /etc/kubernetes/policies/audit-policy.yaml
+        readOnly: true
+      - hostPath: ${AUDIT_DIR}
+        containerPath: /var/log/kubernetes/audit
+    # NodePorts published on the host (127.0.0.1 only), so nobody depends on
+    # kubectl port-forward.
+    extraPortMappings:
+      - containerPort: 30080   # frontend
+        hostPort: ${HOST_PORT_FRONTEND}
+        listenAddress: 127.0.0.1
+      - containerPort: 30090   # Prometheus
+        hostPort: ${HOST_PORT_PROMETHEUS}
+        listenAddress: 127.0.0.1
+      - containerPort: 30093   # Alertmanager
+        hostPort: ${HOST_PORT_ALERTMANAGER}
+        listenAddress: 127.0.0.1
+      - containerPort: 30686   # Jaeger UI
+        hostPort: ${HOST_PORT_JAEGER}
+        listenAddress: 127.0.0.1

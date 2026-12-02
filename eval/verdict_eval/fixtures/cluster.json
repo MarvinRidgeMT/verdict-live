@@ -1,0 +1,677 @@
+{
+ "ConfigMap/boutique/cartservice-config": {
+  "apiVersion": "v1",
+  "data": {
+   "REDIS_ADDR": "redis-cart:6379"
+  },
+  "kind": "ConfigMap",
+  "metadata": {
+   "name": "cartservice-config",
+   "namespace": "boutique"
+  }
+ },
+ "Deployment/boutique/adservice": {
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+   "labels": {
+    "app": "adservice"
+   },
+   "name": "adservice",
+   "namespace": "boutique"
+  },
+  "spec": {
+   "replicas": 1,
+   "selector": {
+    "matchLabels": {
+     "app": "adservice"
+    }
+   },
+   "template": {
+    "metadata": {
+     "annotations": {
+      "kubectl.kubernetes.io/restartedAt": "2026-11-20T00:00:00Z"
+     },
+     "labels": {
+      "app": "adservice"
+     }
+    },
+    "spec": {
+     "containers": [
+      {
+       "env": [
+        {
+         "name": "PORT",
+         "value": "9555"
+        }
+       ],
+       "image": "us-central1-docker.pkg.dev/google-samples/microservices-demo/adservice:v0.10.2",
+       "name": "server",
+       "ports": [
+        {
+         "containerPort": 9555
+        }
+       ],
+       "readinessProbe": {
+        "grpc": {
+         "port": 9555
+        },
+        "periodSeconds": 5
+       },
+       "resources": {
+        "limits": {
+         "cpu": "300m",
+         "memory": "300Mi"
+        },
+        "requests": {
+         "cpu": "100m",
+         "memory": "64Mi"
+        }
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ "Deployment/boutique/cartservice": {
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+   "labels": {
+    "app": "cartservice"
+   },
+   "name": "cartservice",
+   "namespace": "boutique"
+  },
+  "spec": {
+   "replicas": 1,
+   "selector": {
+    "matchLabels": {
+     "app": "cartservice"
+    }
+   },
+   "template": {
+    "metadata": {
+     "annotations": {
+      "kubectl.kubernetes.io/restartedAt": "2026-11-20T00:00:00Z"
+     },
+     "labels": {
+      "app": "cartservice"
+     }
+    },
+    "spec": {
+     "containers": [
+      {
+       "env": [
+        {
+         "name": "REDIS_ADDR",
+         "valueFrom": {
+          "configMapKeyRef": {
+           "key": "REDIS_ADDR",
+           "name": "cartservice-config"
+          }
+         }
+        }
+       ],
+       "image": "us-central1-docker.pkg.dev/google-samples/microservices-demo/cartservice:v0.10.2",
+       "name": "server",
+       "ports": [
+        {
+         "containerPort": 7070
+        }
+       ],
+       "readinessProbe": {
+        "grpc": {
+         "port": 7070
+        },
+        "periodSeconds": 5
+       },
+       "resources": {
+        "limits": {
+         "cpu": "300m",
+         "memory": "256Mi"
+        },
+        "requests": {
+         "cpu": "100m",
+         "memory": "64Mi"
+        }
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ "Deployment/boutique/checkoutservice": {
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+   "labels": {
+    "app": "checkoutservice"
+   },
+   "name": "checkoutservice",
+   "namespace": "boutique"
+  },
+  "spec": {
+   "replicas": 1,
+   "selector": {
+    "matchLabels": {
+     "app": "checkoutservice"
+    }
+   },
+   "template": {
+    "metadata": {
+     "annotations": {
+      "kubectl.kubernetes.io/restartedAt": "2026-11-20T00:00:00Z"
+     },
+     "labels": {
+      "app": "checkoutservice"
+     }
+    },
+    "spec": {
+     "containers": [
+      {
+       "env": [
+        {
+         "name": "PRODUCT_CATALOG_SERVICE_ADDR",
+         "value": "productcatalogservice:3550"
+        },
+        {
+         "name": "CART_SERVICE_ADDR",
+         "value": "cartservice:7070"
+        },
+        {
+         "name": "CURRENCY_SERVICE_ADDR",
+         "value": "currencyservice:7000"
+        }
+       ],
+       "image": "us-central1-docker.pkg.dev/google-samples/microservices-demo/checkoutservice:v0.10.2",
+       "name": "server",
+       "ports": [
+        {
+         "containerPort": 5050
+        }
+       ],
+       "readinessProbe": {
+        "grpc": {
+         "port": 5050
+        },
+        "periodSeconds": 5
+       },
+       "resources": {
+        "limits": {
+         "cpu": "200m",
+         "memory": "128Mi"
+        },
+        "requests": {
+         "cpu": "100m",
+         "memory": "64Mi"
+        }
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ "Deployment/boutique/currencyservice": {
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+   "labels": {
+    "app": "currencyservice"
+   },
+   "name": "currencyservice",
+   "namespace": "boutique"
+  },
+  "spec": {
+   "replicas": 1,
+   "selector": {
+    "matchLabels": {
+     "app": "currencyservice"
+    }
+   },
+   "template": {
+    "metadata": {
+     "annotations": {
+      "kubectl.kubernetes.io/restartedAt": "2026-11-20T00:00:00Z"
+     },
+     "labels": {
+      "app": "currencyservice"
+     }
+    },
+    "spec": {
+     "containers": [
+      {
+       "env": [
+        {
+         "name": "PORT",
+         "value": "7000"
+        }
+       ],
+       "image": "us-central1-docker.pkg.dev/google-samples/microservices-demo/currencyservice:v0.10.2",
+       "name": "server",
+       "ports": [
+        {
+         "containerPort": 7000
+        }
+       ],
+       "readinessProbe": {
+        "grpc": {
+         "port": 7000
+        },
+        "periodSeconds": 5
+       },
+       "resources": {
+        "limits": {
+         "cpu": "200m",
+         "memory": "128Mi"
+        },
+        "requests": {
+         "cpu": "100m",
+         "memory": "64Mi"
+        }
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ "Deployment/boutique/frontend": {
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+   "labels": {
+    "app": "frontend"
+   },
+   "name": "frontend",
+   "namespace": "boutique"
+  },
+  "spec": {
+   "replicas": 1,
+   "selector": {
+    "matchLabels": {
+     "app": "frontend"
+    }
+   },
+   "template": {
+    "metadata": {
+     "annotations": {
+      "kubectl.kubernetes.io/restartedAt": "2026-11-20T00:00:00Z"
+     },
+     "labels": {
+      "app": "frontend"
+     }
+    },
+    "spec": {
+     "containers": [
+      {
+       "env": [
+        {
+         "name": "PRODUCT_CATALOG_SERVICE_ADDR",
+         "value": "productcatalogservice:3550"
+        },
+        {
+         "name": "CART_SERVICE_ADDR",
+         "value": "cartservice:7070"
+        },
+        {
+         "name": "CHECKOUT_SERVICE_ADDR",
+         "value": "checkoutservice:5050"
+        },
+        {
+         "name": "AD_SERVICE_ADDR",
+         "value": "adservice:9555"
+        }
+       ],
+       "image": "us-central1-docker.pkg.dev/google-samples/microservices-demo/frontend:v0.10.2",
+       "name": "server",
+       "ports": [
+        {
+         "containerPort": 8080
+        }
+       ],
+       "readinessProbe": {
+        "grpc": {
+         "port": 8080
+        },
+        "periodSeconds": 5
+       },
+       "resources": {
+        "limits": {
+         "cpu": "200m",
+         "memory": "128Mi"
+        },
+        "requests": {
+         "cpu": "100m",
+         "memory": "64Mi"
+        }
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ "Deployment/boutique/productcatalogservice": {
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+   "labels": {
+    "app": "productcatalogservice"
+   },
+   "name": "productcatalogservice",
+   "namespace": "boutique"
+  },
+  "spec": {
+   "replicas": 1,
+   "selector": {
+    "matchLabels": {
+     "app": "productcatalogservice"
+    }
+   },
+   "template": {
+    "metadata": {
+     "annotations": {
+      "kubectl.kubernetes.io/restartedAt": "2026-11-20T00:00:00Z"
+     },
+     "labels": {
+      "app": "productcatalogservice"
+     }
+    },
+    "spec": {
+     "containers": [
+      {
+       "env": [
+        {
+         "name": "PORT",
+         "value": "3550"
+        }
+       ],
+       "image": "us-central1-docker.pkg.dev/google-samples/microservices-demo/productcatalogservice:v0.10.2",
+       "name": "server",
+       "ports": [
+        {
+         "containerPort": 3550
+        }
+       ],
+       "readinessProbe": {
+        "grpc": {
+         "port": 3550
+        },
+        "periodSeconds": 5
+       },
+       "resources": {
+        "limits": {
+         "cpu": "200m",
+         "memory": "128Mi"
+        },
+        "requests": {
+         "cpu": "100m",
+         "memory": "64Mi"
+        }
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ "Deployment/boutique/recommendationservice": {
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+   "labels": {
+    "app": "recommendationservice"
+   },
+   "name": "recommendationservice",
+   "namespace": "boutique"
+  },
+  "spec": {
+   "replicas": 1,
+   "selector": {
+    "matchLabels": {
+     "app": "recommendationservice"
+    }
+   },
+   "template": {
+    "metadata": {
+     "annotations": {
+      "kubectl.kubernetes.io/restartedAt": "2026-11-20T00:00:00Z"
+     },
+     "labels": {
+      "app": "recommendationservice"
+     }
+    },
+    "spec": {
+     "containers": [
+      {
+       "env": [
+        {
+         "name": "PORT",
+         "value": "8080"
+        }
+       ],
+       "image": "us-central1-docker.pkg.dev/google-samples/microservices-demo/recommendationservice:v0.10.2",
+       "name": "server",
+       "ports": [
+        {
+         "containerPort": 8080
+        }
+       ],
+       "readinessProbe": {
+        "grpc": {
+         "port": 8080
+        },
+        "periodSeconds": 5
+       },
+       "resources": {
+        "limits": {
+         "cpu": "200m",
+         "memory": "450Mi"
+        },
+        "requests": {
+         "cpu": "100m",
+         "memory": "64Mi"
+        }
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ "NetworkPolicy/boutique/productcatalogservice": {
+  "apiVersion": "networking.k8s.io/v1",
+  "kind": "NetworkPolicy",
+  "metadata": {
+   "name": "productcatalogservice",
+   "namespace": "boutique"
+  },
+  "spec": {
+   "ingress": [
+    {
+     "from": [
+      {
+       "podSelector": {
+        "matchLabels": {
+         "app": "frontend"
+        }
+       }
+      },
+      {
+       "podSelector": {
+        "matchLabels": {
+         "app": "checkoutservice"
+        }
+       }
+      },
+      {
+       "podSelector": {
+        "matchLabels": {
+         "app": "recommendationservice"
+        }
+       }
+      }
+     ],
+     "ports": [
+      {
+       "port": 3550,
+       "protocol": "TCP"
+      }
+     ]
+    }
+   ],
+   "podSelector": {
+    "matchLabels": {
+     "app": "productcatalogservice"
+    }
+   },
+   "policyTypes": [
+    "Ingress"
+   ]
+  }
+ },
+ "Service/boutique/adservice": {
+  "apiVersion": "v1",
+  "kind": "Service",
+  "metadata": {
+   "name": "adservice",
+   "namespace": "boutique"
+  },
+  "spec": {
+   "ports": [
+    {
+     "name": "grpc",
+     "port": 9555,
+     "targetPort": 9555
+    }
+   ],
+   "selector": {
+    "app": "adservice"
+   }
+  }
+ },
+ "Service/boutique/cartservice": {
+  "apiVersion": "v1",
+  "kind": "Service",
+  "metadata": {
+   "name": "cartservice",
+   "namespace": "boutique"
+  },
+  "spec": {
+   "ports": [
+    {
+     "name": "grpc",
+     "port": 7070,
+     "targetPort": 7070
+    }
+   ],
+   "selector": {
+    "app": "cartservice"
+   }
+  }
+ },
+ "Service/boutique/checkoutservice": {
+  "apiVersion": "v1",
+  "kind": "Service",
+  "metadata": {
+   "name": "checkoutservice",
+   "namespace": "boutique"
+  },
+  "spec": {
+   "ports": [
+    {
+     "name": "grpc",
+     "port": 5050,
+     "targetPort": 5050
+    }
+   ],
+   "selector": {
+    "app": "checkoutservice"
+   }
+  }
+ },
+ "Service/boutique/currencyservice": {
+  "apiVersion": "v1",
+  "kind": "Service",
+  "metadata": {
+   "name": "currencyservice",
+   "namespace": "boutique"
+  },
+  "spec": {
+   "ports": [
+    {
+     "name": "grpc",
+     "port": 7000,
+     "targetPort": 7000
+    }
+   ],
+   "selector": {
+    "app": "currencyservice"
+   }
+  }
+ },
+ "Service/boutique/frontend": {
+  "apiVersion": "v1",
+  "kind": "Service",
+  "metadata": {
+   "name": "frontend",
+   "namespace": "boutique"
+  },
+  "spec": {
+   "ports": [
+    {
+     "name": "grpc",
+     "port": 8080,
+     "targetPort": 8080
+    }
+   ],
+   "selector": {
+    "app": "frontend"
+   }
+  }
+ },
+ "Service/boutique/productcatalogservice": {
+  "apiVersion": "v1",
+  "kind": "Service",
+  "metadata": {
+   "name": "productcatalogservice",
+   "namespace": "boutique"
+  },
+  "spec": {
+   "ports": [
+    {
+     "name": "grpc",
+     "port": 3550,
+     "targetPort": 3550
+    }
+   ],
+   "selector": {
+    "app": "productcatalogservice"
+   }
+  }
+ },
+ "Service/boutique/recommendationservice": {
+  "apiVersion": "v1",
+  "kind": "Service",
+  "metadata": {
+   "name": "recommendationservice",
+   "namespace": "boutique"
+  },
+  "spec": {
+   "ports": [
+    {
+     "name": "grpc",
+     "port": 8080,
+     "targetPort": 8080
+    }
+   ],
+   "selector": {
+    "app": "recommendationservice"
+   }
+  }
+ }
+}

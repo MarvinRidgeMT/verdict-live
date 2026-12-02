@@ -1,0 +1,157 @@
+# integration/ configuration (owner: Anish, P11).
+#
+# Every component the E2E pipeline runs is a command template. Placeholders in {braces}
+# are filled per run; {python} is the interpreter running the harness (the uv venv).
+# Lines marked CONFIRM are the interface we *assume* from the owner, copied from what
+# P5's eval harness already codes against. Change them here once the owner confirms;
+# nothing else in integration/ hard-codes a teammate's command.
+#
+# Swap any mix of real and mock parts:
+#   make e2e EVIDENCE=real|mock|auto AGENT=real|mock|auto
+#   VERDICT_EVIDENCE_CMD / VERDICT_AGENT_CMD replace the template outright (same placeholders).
+version: 1
+
+paths:
+  runs_dir: runs                      # runs/<run_id>/: what the agent sees (no ground truth)
+  results_dir: results/e2e            # results/e2e/<run_id>/: operator side (fault id, logs, score)
+  incidents_log: runs/incidents.jsonl # CONFIRM (P4): one {incident_id, path} row per incident
+  manifests_root: platform/manifests
+  causes: faults/causes.yaml          # CONFIRM (P2)
+  train_specs: faults/suite/train     # CONFIRM (P2): <variant>.yaml with family, time_to_alert_s
+  fixtures: docs/examples/oom-train
+
+e2e:
+  default_fault: oom-cart-fast        # P2 train variant (faults/suite/train/oom-cart-fast.yaml)
+  approval_policy: auto-approve-if-gate-passes
+  # P4's receiver API (anish/incident app.py GET /incidents): new incidents are found here
+  # first, wherever the receiver writes; runs/incidents.jsonl is the fallback. null = log only.
+  incidents_url: http://127.0.0.1:9095/incidents
+  incident_grace_s: 120               # wait = variant time_to_alert_s + this
+  default_time_to_alert_s: 180        # used when the variant spec has none (P5 config: oom 180)
+  default_verify_contract: oom        # used when the variant spec has no family (P3 contracts are per family)
+  verify_window_s: 120
+  # What P5's eval gives the agent (eval/verdict_eval/sut.py, docs/eval/sut-contract.md on
+  # anish/eval), so the agent sees one interface in make e2e and in the eval:
+  # RUN_ID, INCIDENT_ID, VERDICT_RUN_DIR, VERDICT_RUNLOG, VERDICT_MCP_CONFIG,
+  # VERDICT_BUDGET_WALL_S (= the agent timeout), VERDICT_BUDGET_USD, VERDICT_APPROVAL_POLICY,
+  # VERDICT_SIE=on, and KUBECONFIG = the component's scoped account below.
+  mcp_config: .mcp.json
+  agent_budget_usd: 3.0               # P5 eval.sut_max_usd
+  kubeconfigs:                        # P3 `make kubeconfigs` writes these (anish/verify)
+    evidence: .secrets/reader.kubeconfig
+    agent: .secrets/patcher.kubeconfig
+  verify_timeout_s: 420
+  # Per-step timeouts (seconds). A step that overruns is killed and reported as failed.
+  timeouts:
+    status: 120
+    receiver_check: 10
+    receiver_start: 60
+    inject: 120
+    evidence: 180
+    agent: 900                        # includes the agent's own apply-and-check (window + timeout)
+    apply: 720                        # >= verify_window_s + verify_timeout_s + margin
+    verify: 600                       # must exceed verify_timeout_s
+    score: 120
+    clear: 180
+
+mock:
+  oom_cause_label: memory_limit_too_low   # faults/causes.yaml (P2)
+  oom_verify_contract: oom                # verify/contracts.yaml (P3)
+  coverage_level: 0.9
+  memory_multiplier: 2
+
+components:
+  status:
+    owner: Anish, P1/P3
+    label: make status
+    real: {cmd: [make, status]}
+  receiver_check:
+    owner: Anish, P4
+    label: incident receiver
+    # Port 9095: P1's scripts/webhook-url.sh points Alertmanager at :9095/alerts (anish/cluster).
+    real: {cmd: [curl, -fsS, --max-time, "3", "http://127.0.0.1:9095/healthz"]}  # anish/incident
+  receiver_start:
+    owner: Anish, P4
+    label: incident receiver
+    # Same as P4's `make incident-receiver` (anish/incident/incident.mk).
+    real:
+      module: incident.app
+      cmd: ["{python}", -m, uvicorn, incident.app:app, --host, 127.0.0.1, --port, "9095"]
+  inject:
+    owner: Anish, P2
+    label: faults inject
+    real: {module: faults, cmd: ["{python}", -m, faults, inject, "{fault}", --run-id, "{run_id}"]}  # anish/faults
+  clear:
+    owner: Anish, P2
+    label: faults clear
+    real: {module: faults, cmd: ["{python}", -m, faults, clear, "{run_id}"]}   # anish/faults
+  evidence:
+    owner: Abhinav
+    label: evidence
+    override_env: VERDICT_EVIDENCE_CMD
+    # CONFIRM (Abhinav): writes {run_dir}/evidence.json and run-log lines to {run_dir}/runlog.jsonl
+    real: {module: sie, cmd: ["{python}", -m, sie.evidence, --incident, "{incident}", --run-dir, "{run_dir}"]}
+    mock: {cmd: ["{python}", -m, integration.mocks.evidence, --incident, "{incident}", --run-dir, "{run_dir}"]}
+  agent:
+    owner: Sid
+    label: agent
+    override_env: VERDICT_AGENT_CMD
+    # S0 spec (anish/agent-core agent/pipeline.py): 0 handled, 2 asked a human, 3 infra
+    # error, 75 usage limit, 64 usage error. Exit 2 is a normal finish only with that decision.
+    exit_decisions: {2: ask_human}
+    # P5's SUT command (anish/eval config.yaml systems.verdict.command). The agent's folder
+    # {run_dir} is runs/<run_id>/; {incident} is runs/<incident_id>/incident.json. It writes
+    # {run_dir}/verdict.json and, when it applies the fix through $VERDICT_VERIFY_APPLY_CMD,
+    # P3 writes runs/<incident_id>/apply.json (agent_applies: true). The evidence step's
+    # {run_dir}/evidence.json is there for it to use; P5 passes no --evidence.
+    real:
+      module: agent
+      agent_applies: true
+      cmd: ["{python}", -m, agent, --incident, "{incident}", --run-dir, "{run_dir}",
+            --approval-policy, "{approval_policy}"]
+    mock:
+      agent_applies: true
+      cmd: ["{python}", -m, integration.mocks.agent, --incident, "{incident}", --run-dir, "{run_dir}",
+            --approval-policy, "{approval_policy}"]
+  verify_apply:
+    owner: Anish, P3
+    label: verify apply-and-check
+    override_env: VERDICT_VERIFY_APPLY_CMD
+    # anish/verify: validates the patch, commits it on the run branch, applies it as the
+    # patcher, verifies {contract}, reverts on failure; writes runs/{incident_id}/apply.json.
+    # Placeholders: {patch} {contract} {incident_id} {window_s} {timeout_s} {verdict} {run_dir} {out}.
+    real: {module: verify, cmd: ["{python}", -m, verify, apply-and-check, --contract, "{contract}",
+                                 --incident, "{incident_id}", --patch, "{patch}",
+                                 --window, "{window_s}", --timeout, "{timeout_s}"]}
+  verify_run:
+    owner: Anish, P3
+    label: verify run
+    real: {module: verify, cmd: ["{python}", -m, verify, run, --contract, "{contract}",
+                                 --incident, "{incident_id}", --window, "{window_s}",
+                                 --timeout, "{timeout_s}", --out, "{out}"]}       # anish/verify
+  score:
+    owner: Anish, P5
+    label: scorer
+    optional: true                    # "if available": missing scorer is a skip, not a failure
+    # P5's score_run() needs poller/audit inputs; a per-run CLI is requested in
+    # docs/platform/requests.md. Until it exists this step is skipped.
+    real: {module: verdict_eval.e2e_score, cmd: ["{python}", -m, verdict_eval.e2e_score,
+                                                 --run-dir, "{run_dir}", --variant, "{fault}",
+                                                 --out, "{out}"]}
+
+# Daily team gates from the plan (Part E). `check` is what proves the gate.
+gates:
+  - {date: 2026-12-01, name: "Contracts agreed; cluster up; Decide works on K8s evidence", owner: "Anish, Abhinav",
+     check: "contracts signed off in contracts/README.md; make status green; Abhinav reports"}
+  - {date: 2026-12-02, name: "Tier 0 fixes OOMKilled live", owner: "Sid, Anish",
+     check: "make e2e AGENT=real FAULT=<oom variant> passes"}
+  - {date: 2026-12-03, name: "Tier 1 gets the cascade right in >=2 of 3 runs", owner: Sid,
+     check: "3 runs of the train cascade variant, >=2 with the right cause"}
+  - {date: 2026-12-04, name: "All demo cases run end to end", owner: Team,
+     check: "make e2e passes for each demo family"}
+  - {date: 2026-12-05, name: "Numbers in hand; features frozen at 18:00", owner: Team,
+     check: "eval results committed; no feature commits after 18:00"}
+gate_at_risk_hour: 12
+# The plan's cut order, first cut first. Copy it from the team plan (not in the repo yet);
+# the daily report suggests the first cut that would save an at-risk gate.
+cut_order: []

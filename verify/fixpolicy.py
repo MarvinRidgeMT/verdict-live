@@ -9,7 +9,9 @@ put back:
   on a ConfigMap can never be undone; finalizers and owner references change lifecycle.
 - NetworkPolicy: `podSelector`, `policyTypes` and `egress` are frozen, and every ingress
   rule must name its callers (non-empty pod selectors, no namespace or IP blocks) and its
-  ports. `ingress: [{}]` would "fix" every cascade by allowing everything.
+  ports: every caller by `matchLabels` (no expressions, which can match almost every pod;
+  no namespace or IP blocks) and every port by number. `ingress: [{}]` would "fix" every
+  cascade by allowing everything.
 - Service: only `selector` and each port's `targetPort` may change, and never on an
   external (NodePort / LoadBalancer) Service.
 """
@@ -72,17 +74,28 @@ def _rule_refusals(rule: Obj) -> list[str]:
         out.append("must name its callers in `from` (an empty `from` allows every caller)")
     if not rule.get("ports"):
         out.append("must list its ports (no `ports` allows every port)")
+    for k, port in enumerate(rule.get("ports") or []):
+        number = port.get("port")
+        if not isinstance(number, int) or isinstance(number, bool) or "endPort" in port:
+            out.append(f"ports[{k}]: must name one port by number (no `port` allows every port)")
     for j, peer in enumerate(peers):
         if "namespaceSelector" in peer or "ipBlock" in peer:
             out.append(f"from[{j}]: only pod selectors in this namespace are allowed")
-        selector = peer.get("podSelector")
-        if not selector or not (selector.get("matchLabels") or selector.get("matchExpressions")):
-            out.append(f"from[{j}]: an empty pod selector allows every pod")
+        selector = peer.get("podSelector") or {}
+        if "matchExpressions" in selector or not selector.get("matchLabels"):
+            # NotIn / DoesNotExist expressions can match almost every pod.
+            out.append(f"from[{j}]: callers must be named by matchLabels")
     return out
 
 
 def _port_identity(port: Obj) -> tuple[Any, ...]:
-    return (port.get("name"), port.get("port"), port.get("protocol", "TCP"), port.get("nodePort"))
+    return (
+        port.get("name"),
+        port.get("port"),
+        port.get("protocol", "TCP"),
+        port.get("nodePort"),
+        port.get("appProtocol"),
+    )
 
 
 def _service(before: Obj, after: Obj) -> list[str]:

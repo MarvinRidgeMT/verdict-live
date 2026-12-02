@@ -276,6 +276,22 @@ FIELD_GUARDED = {
         {"spec": {"ports": [{"name": "grpc", "port": 7071, "targetPort": 7070}]}},
     ),
     "service type": ("service", "cartservice", {"spec": {"type": "NodePort"}}),
+    "service appProtocol": (
+        "service",
+        "cartservice",
+        {
+            "spec": {
+                "ports": [
+                    {
+                        "name": "grpc",
+                        "port": 7070,
+                        "targetPort": 7070,
+                        "appProtocol": "kubernetes.io/h2c",
+                    }
+                ]
+            }
+        },
+    ),
     "service session affinity": (
         "service",
         "cartservice",
@@ -344,6 +360,23 @@ NETPOL_GUARDED = {
     "any port": [{"from": [{"podSelector": {"matchLabels": {"app": "frontend"}}}]}],
     "empty selector": [{"from": [{"podSelector": {}}], "ports": [{"port": 3550}]}],
     "ip block": [{"from": [{"ipBlock": {"cidr": "0.0.0.0/0"}}], "ports": [{"port": 3550}]}],
+    "port without a number": [
+        {"from": [{"podSelector": {"matchLabels": {"app": "frontend"}}}], "ports": [{}]}
+    ],
+    "port range": [
+        {
+            "from": [{"podSelector": {"matchLabels": {"app": "frontend"}}}],
+            "ports": [{"port": 1, "endPort": 65535}],
+        }
+    ],
+    "DoesNotExist selector": [
+        {
+            "from": [
+                {"podSelector": {"matchExpressions": [{"key": "x", "operator": "DoesNotExist"}]}}
+            ],
+            "ports": [{"port": 3550}],
+        }
+    ],
 }
 
 

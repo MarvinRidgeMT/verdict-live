@@ -311,12 +311,26 @@ def apply_and_check(
         touched = sorted(
             {*plan.changed, *(("Deployment", config.APP_NAMESPACE, d) for d in plan.config_readers)}
         )
-        prefix = {
-            "objects": capture(env.kube, touched),
-            "metrics": _metrics_or_none(env),
-            "taken_at": iso_ms(clock()),
-        }
-        commit, bumped = _commit(repo, patch_path, plan, message, incident_id)
+        try:
+            prefix = {
+                "objects": capture(env.kube, touched),
+                "metrics": _metrics_or_none(env),
+                "taken_at": iso_ms(clock()),
+            }
+        except Exception as exc:  # noqa: BLE001 - nothing committed yet
+            failed = _result(base, "apply_failed", plan, errors=[f"pre-fix snapshot: {exc}"[:500]])
+            return _finish(failed, clock, started)
+        try:
+            commit, bumped = _commit(repo, patch_path, plan, message, incident_id)
+        except CommitSurvived as exc:
+            survived = _result(base, "revert_failed", plan, commit=exc.sha, errors=[str(exc)])
+            return _finish(survived, clock, started)
+        except Exception as exc:  # noqa: BLE001 - _commit put Git back (CommitSurvived if not)
+            failed = _result(base, "apply_failed", plan, errors=[f"commit failed: {exc}"[:500]])
+            return _finish(failed, clock, started)
+        except BaseException:  # Ctrl-C: Git is back; leave a record, then stop
+            _finish(_result(base, "apply_failed", plan, errors=["interrupted"]), clock, started)
+            raise
 
         # From here on the fix is in Git: anything that fails must roll it back.
         errors: list[str] = []
@@ -363,22 +377,22 @@ def apply_and_check(
 
         undo_result: UndoResult | None = None
         if errors or not verify_result.passed:
-            undo_result = undo(
-                commit,
-                incident_id,
-                prefix=prefix,
-                repo=repo,
-                env=env,
-                applier=applier,
-                settle_window_s=settle_window_s,
-                settle_timeout_s=settle_timeout_s,
-                poll_s=poll_s,
-                clock=clock,
-                sleep=sleep,
+            undo_result = _undo_or_none(
+                errors,
+                lambda: undo(
+                    commit,
+                    incident_id,
+                    prefix=prefix,
+                    repo=repo,
+                    env=env,
+                    applier=applier,
+                    settle_window_s=settle_window_s,
+                    settle_timeout_s=settle_timeout_s,
+                    poll_s=poll_s,
+                    clock=clock,
+                    sleep=sleep,
+                ),
             )
-    if interrupted is not None:
-        raise interrupted
-
     rolled_back = undo_result is not None and undo_result.complete
     if verify_result is not None and verify_result.passed:
         outcome = "verified"
@@ -396,14 +410,37 @@ def apply_and_check(
         verify_result=verify_result,
         undo_result=undo_result,
     )
-    return _finish(result, clock, started)
+    final = _finish(result, clock, started)
+    if interrupted is not None:
+        raise interrupted  # after apply.json is written
+    return final
+
+
+class CommitSurvived(RuntimeError):
+    """The fix commit was created, something failed, and reverting it failed too."""
+
+    def __init__(self, sha: str, cause: BaseException) -> None:
+        super().__init__(
+            f"fix commit {sha[:10]} is still in Git; reverting it failed: {cause}"[:500]
+        )
+        self.sha = sha
+
+
+def _quietly(step: Callable[[], Any]) -> Any:
+    """A cleanup step that must not stop the next one."""
+    try:
+        return step()
+    except Exception:  # noqa: BLE001 - cleanup is best effort; the caller re-checks HEAD
+        return None
 
 
 def _commit(
     repo: Path, patch_path: Path, plan: PatchPlan, message: str | None, incident_id: str
 ) -> tuple[str, list[str]]:
     """git apply + commit exactly the patch's files. On any failure the run checkout is
-    put back as it was (validate_patch required it clean)."""
+    put back as it was (validate_patch required it clean), and a commit that was already
+    created is reverted, so an unverified fix never stays in Git."""
+    before = gitops.git(repo, "rev-parse", "HEAD").strip()
     try:
         gitops.git(repo, "apply", str(patch_path.resolve()))
         commit = gitops.commit_files(
@@ -415,10 +452,25 @@ def _commit(
         # ConfigMap readers restart through the config-hash annotation `make sync`
         # computes, which is part of the rendered delta (verify/sync_compat.py).
         return commit, list(plan.config_readers)
-    except BaseException:
-        gitops.git(repo, "reset", "-q", "--", MANIFESTS_DIR, check=False)
-        gitops.git(repo, "checkout", "-q", "--", MANIFESTS_DIR, check=False)
+    except BaseException as exc:
+        _quietly(lambda: gitops.git(repo, "reset", "-q", "--", MANIFESTS_DIR, check=False))
+        _quietly(lambda: gitops.git(repo, "checkout", "-q", "--", MANIFESTS_DIR, check=False))
+        now = (_quietly(lambda: gitops.head(repo)) or "").strip()
+        if now and now != before:
+            try:
+                gitops.revert(repo, now, incident_id)
+            except Exception as revert_exc:  # noqa: BLE001 - surfaced as CommitSurvived
+                raise CommitSurvived(now, revert_exc) from exc
         raise
+
+
+def _undo_or_none(errors: list[str], run_undo: Callable[[], UndoResult]) -> UndoResult | None:
+    """Run undo; if it fails outright, record why and return None (-> revert_failed)."""
+    try:
+        return run_undo()
+    except Exception as exc:  # noqa: BLE001 - reported as revert_failed, never swallowed
+        errors.append(f"undo failed: {type(exc).__name__}: {str(exc)[:300]}")
+        return None
 
 
 def _apply_commit(repo: Path, commit: str, identity: str, applier: Applier) -> list[str]:

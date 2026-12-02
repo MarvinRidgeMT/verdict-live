@@ -1,0 +1,24 @@
+id: netpol-redis-label
+family: netpol_cascade
+split: train
+method: commit
+targets:
+- kind: NetworkPolicy
+  namespace: boutique
+  name: redis-cart
+params:
+  pod_selector:
+    app: redis-cart
+  allow_from:
+  - app: cart
+  ports:
+  - 6379
+onset_delay_s:
+- 0
+- 40
+decoy_commit: false
+distractor: null
+expected_alerts:
+- HighErrorRate
+timeout_s: 600
+difficulty: medium

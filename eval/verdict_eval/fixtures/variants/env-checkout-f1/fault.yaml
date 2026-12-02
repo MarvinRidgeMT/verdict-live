@@ -1,0 +1,9 @@
+method: drift
+time_to_alert_s: 60
+mutations:
+- resource: Deployment/boutique/checkoutservice
+  path: spec.template.spec.containers[server].env[PRODUCT_CATALOG_SERVICE_ADDR]
+  remove: true
+health:
+- resource: Deployment/boutique/checkoutservice
+  op: eq_clean

@@ -1,0 +1,21 @@
+id: oom-ads-jvm
+family: oom
+split: train
+method: commit
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: adservice
+  container: server
+params:
+  memory_limit: 160Mi
+onset_delay_s:
+- 0
+- 60
+decoy_commit: true
+distractor: null
+expected_alerts:
+- ContainerOOMKilled
+- PodCrashLooping
+timeout_s: 600
+difficulty: medium

@@ -36,12 +36,19 @@ fi
 
 @pytest.fixture
 def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
-    """Fake kubectl on PATH (context from $FAKE_KUBE_CONTEXT) and a private lock file.
+    """Fake kubectl on PATH (context from $FAKE_KUBE_CONTEXT), a private lock file and a
+    private temp dir.
 
-    Applied to this process too, since cluster_lock() itself runs kubectl.
+    Applied to this process too, since cluster_lock() itself runs kubectl. The private temp
+    dir keeps pinned kubeconfigs away from other sessions: taking the real lock sweeps the
+    system temp dir for kubeconfigs of dead holders, which raced the killed-wrapper test.
     """
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
+    private_tmp = tmp_path / "tmp"
+    private_tmp.mkdir()
+    monkeypatch.setenv("TMPDIR", str(private_tmp))  # wrapper subprocesses
+    monkeypatch.setattr(tempfile, "tempdir", str(private_tmp))  # cluster_lock() in this process
     kubectl = bin_dir / "kubectl"
     kubectl.write_text(FAKE_KUBECTL)
     kubectl.chmod(kubectl.stat().st_mode | stat.S_IEXEC)
@@ -122,6 +129,16 @@ def test_python_lock_pins_and_restores_kubeconfig(env: dict[str, str]) -> None:
         assert stat.S_IMODE(pinned.stat().st_mode) == 0o600
     assert "KUBECONFIG" not in os.environ
     assert not pinned.exists()
+
+
+def test_pinned_kubeconfigs_stay_in_the_test_tempdir(env: dict[str, str], tmp_path: Path) -> None:
+    # Other sessions taking the real lock sweep the system temp dir for kubeconfigs of dead
+    # holders. Tests that kill a wrapper on purpose must keep their files out of its reach.
+    result = _run(env, "sh", "-c", 'echo "$KUBECONFIG"')
+    assert result.returncode == 0, result.stderr
+    assert Path(result.stdout.strip()).parent == tmp_path / "tmp"
+    with cluster_lock("test"):
+        assert Path(os.environ["KUBECONFIG"]).parent == tmp_path / "tmp"
 
 
 # --- exit codes ----------------------------------------------------------------------
