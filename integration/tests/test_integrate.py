@@ -262,3 +262,23 @@ def test_integration_worktree_shares_the_checkouts_tools_and_secrets(tmp_path: P
     assert (worktree / ".tools" / "bin" / "kind").exists()
     assert (worktree / ".tools").resolve() == (root / ".tools").resolve()
     assert (worktree / ".secrets").resolve() == (root / ".secrets").resolve()
+
+
+def test_gitignore_hides_the_linked_tools_and_secrets(tmp_path: Path) -> None:
+    # make integrate links .tools and .secrets into its worktree; a "dir/" pattern does not
+    # match a symlink, so without a slash-less pattern they show up as untracked, committable.
+    import shutil
+    import subprocess
+
+    repo, elsewhere = tmp_path / "repo", tmp_path / "checkout"
+    repo.mkdir()
+    for name in (".tools", ".secrets"):
+        (elsewhere / name).mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    shutil.copy(Path(__file__).resolve().parents[2] / ".gitignore", repo / ".gitignore")
+    for name in (".tools", ".secrets"):
+        (repo / name).symlink_to(elsewhere / name, target_is_directory=True)
+    status = subprocess.run(
+        ["git", "status", "--porcelain"], cwd=repo, capture_output=True, text=True, check=True
+    )
+    assert status.stdout.split() == ["??", ".gitignore"]

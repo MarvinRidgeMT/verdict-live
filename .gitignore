@@ -3,6 +3,7 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .secrets/
+/.secrets
 runs/
 results/raw/
 data/history/
@@ -16,6 +17,7 @@ platform/audit/*.log
 results/e2e/
 .integration/
 .tools/
+/.tools
 platform/audit/.policy-in-use.yaml
 platform/audit/.policy-restart-pending
 results/oracle_selftest/
