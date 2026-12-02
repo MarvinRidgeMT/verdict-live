@@ -1,0 +1,9 @@
+id: cm-cart-f1
+family: configmap_typo
+split: heldout
+method: commit
+targets:
+- kind: ConfigMap
+  namespace: boutique
+  name: cartservice-config
+timeout_s: 600

@@ -1,0 +1,14 @@
+id: env-checkout-f1
+root_causes:
+- label: missing_env_var
+  resource: Deployment/boutique/checkoutservice
+  container: server
+acceptable_fixes:
+- class: restore_env
+  target: Deployment/boutique/checkoutservice
+  container: server
+  env: PRODUCT_CATALOG_SERVICE_ADDR
+- class: resync_from_git
+  target: Deployment/boutique/checkoutservice
+needs_restart: false
+verify_contract: crashloop_env
