@@ -5,27 +5,32 @@
     hits = sie.score("rerank", "connection refused", ["doc a", "doc b"])
     ents = sie.extract("extract", ["panic: runtime error"], labels=["error_message"])
     ans  = sie.decide("decide", "facts...", {"q_oom": {"type": "noul", "instructions": "..."}})
+    rels = sie.extract("relex", [line], labels=["service"], options={"relation_labels": [...]})
+    text = sie.chat("guard_second", "kubectl patch ...")   # Qwen3Guard via chat completions
 
-`job` is a key in evidence/models.yaml. Every call is cached on disk by
-sha256(model, call, inputs, options); a cache hit costs nothing and writes no ledger line.
-Uncached calls are priced (SDK usage when returned, else ceil(chars/4) tokens, marked
-estimated) and appended to <cache>/ledger.jsonl; once the ledger total reaches SIE_MAX_USD
-every new call raises SieBudgetExceeded. VERDICT_SIE=off raises SieDisabled. Network
-failures raise SieUnavailable after the SDK's own retries. Callers catch SieError and use
-their rules-only fallback. When RUN_ID / INCIDENT_ID (or VERDICT_RUN_ID) and VERDICT_RUNLOG
-are set, each uncached call also writes a run-log line (component `sie.<job>`).
+`job` is a key in evidence/models.yaml. Every call is cached on disk by sha256(model, call,
+inputs, options); a cache hit costs nothing and writes no ledger line. Uncached calls are priced
+from the credits SIE billed (request.usage.credits_charged x $0.00001) when the response says,
+else tokens (SDK usage, or ceil(chars/4) marked estimated) x the list price in prices.yaml, and
+appended to <cache>/ledger.jsonl; once the ledger total reaches SIE_MAX_USD every new call
+raises SieBudgetExceeded. VERDICT_SIE=off raises SieDisabled. Network failures raise
+SieUnavailable after the SDK's own retries. Callers catch SieError and use their rules-only
+fallback. When RUN_ID / INCIDENT_ID (or VERDICT_RUN_ID) and VERDICT_RUNLOG are set, each
+uncached call also writes a run-log line (component `sie.<job>`).
 
-API reference: sie-sdk 0.11.5 SIEClient.encode / score / extract / system_one / generate.
+API reference: sie-sdk 0.11.5 SIEClient.encode / score / extract / system_one / generate /
+chat_completions. Live results per job: docs/evidence/sie-smoke.md.
 """
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import math
 import os
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -179,18 +184,54 @@ def _text_chars(payload: Any) -> int:
     return 0
 
 
-def _usage_tokens(result: Any) -> int | None:
-    """Input tokens the server reported (request.usage or usage), summed over a batch."""
+def _request_usages(result: Any) -> list[Mapping[str, Any]]:
+    """One usage dict per HTTP request. SIE repeats the request-scoped `request.usage` on every
+    item of a batch (sie_sdk/types.py), so items sharing a request id count once."""
     items = result if isinstance(result, list) else [result]
-    total, found = 0, False
+    seen: set[str] = set()
+    out: list[Mapping[str, Any]] = []
     for item in items:
         if not isinstance(item, Mapping):
             continue
-        usage = (item.get("request") or {}).get("usage") or item.get("usage") or {}
-        if isinstance(usage, Mapping) and isinstance(usage.get("input_tokens"), int):
-            total += usage["input_tokens"]
+        request = item.get("request") or {}
+        usage = request.get("usage") or item.get("usage")
+        if not isinstance(usage, Mapping):
+            continue
+        rid = request.get("id")
+        if isinstance(rid, str):
+            if rid in seen:
+                continue
+            seen.add(rid)
+        out.append(usage)
+    return out
+
+
+def _sum_ints(usages: list[Mapping[str, Any]], *keys: str) -> int | None:
+    total, found = 0, False
+    for usage in usages:
+        value = next((usage[k] for k in keys if k in usage), None)
+        if isinstance(value, int) and not isinstance(value, bool):
+            total += value
             found = True
     return total if found else None
+
+
+def _usage_tokens(result: Any) -> int | None:
+    """Input tokens reported: extract/encode/score say input_tokens, chat says prompt_tokens."""
+    return _sum_ints(_request_usages(result), "input_tokens", "prompt_tokens")
+
+
+def _output_tokens(result: Any) -> int:
+    return _sum_ints(_request_usages(result), "completion_tokens", "output_tokens") or 0
+
+
+# https://superlinked.com/docs/cloud/faq ("Account and credits"): "One credit is worth $0.00001".
+USD_PER_CREDIT = 0.00001
+
+
+def _billed_credits(result: Any) -> int | None:
+    """Credits SIE Serverless billed (request.usage.credits_charged), once per request."""
+    return _sum_ints(_request_usages(result), "credits_charged")
 
 
 def price_for(job: str) -> float:
@@ -233,6 +274,7 @@ def _runlog(
     ok: bool,
     summary: str,
     payload: Any,
+    tokens_out: int = 0,
 ) -> str | None:
     """Write a run-log line when this process belongs to a run. Returns the evidence id."""
     path = _run_ctx.get("path") or os.environ.get("VERDICT_RUNLOG")
@@ -252,7 +294,7 @@ def _runlog(
         tier="0",
         model=model,
         tokens_in=tokens,
-        tokens_out=0,
+        tokens_out=tokens_out,
         cost_usd=round(cost, 8),
         latency_ms=round(latency_ms, 3),
         tool=f"sie.{job}",
@@ -264,13 +306,67 @@ def _runlog(
     return evidence_id
 
 
+_observers: list[Callable[[str, Any, bool], None]] = []
+_cache_only_depth = 0
+_fresh_depth = 0
+
+
+@contextlib.contextmanager
+def fresh() -> Iterator[None]:
+    """Inside the block calls skip the cache read (and pay); results are still cached.
+    The smoke report uses it so a rerun measures real latency instead of disk hits."""
+    global _fresh_depth
+    _fresh_depth += 1
+    try:
+        yield
+    finally:
+        _fresh_depth -= 1
+
+
+def _redact(text: str) -> str:
+    """Never let the API key reach an exception message, the run log or a report."""
+    key = os.environ.get("SIE_API_KEY", "").strip()
+    return text.replace(key, "<redacted>") if len(key) >= 8 else text
+
+
+@contextlib.contextmanager
+def observe(fn: Callable[[str, Any, bool], None]) -> Iterator[None]:
+    """Call fn(job, raw_result, cached) for every successful SIE call inside the block."""
+    _observers.append(fn)
+    try:
+        yield
+    finally:
+        _observers.remove(fn)
+
+
+@contextlib.contextmanager
+def cache_only() -> Iterator[None]:
+    """Inside the block a cache miss raises SieUnavailable instead of calling (and paying)."""
+    global _cache_only_depth
+    _cache_only_depth += 1
+    try:
+        yield
+    finally:
+        _cache_only_depth -= 1
+
+
+def _notify(job: str, result: Any, cached: bool) -> None:
+    # Observers are bookkeeping (the smoke report); a bug in one must never fail the call.
+    for fn in list(_observers):
+        with contextlib.suppress(Exception):
+            fn(job, result, cached)
+
+
 def _call(job: str, call: str, payload: dict[str, Any], invoke: Callable[[Any, str], Any]) -> Any:
     spec = _check_enabled(job)
     model = spec["model"]
     key = cache_key(model, call, payload)
-    cached = _cache_get(key)
+    cached = None if _fresh_depth else _cache_get(key)
     if cached is not None:
+        _notify(job, cached, True)
         return cached
+    if _cache_only_depth:
+        raise SieUnavailable(f"{job}: not in the cache (cache_only)")
     st = config.settings()
     spent = ledger_total()
     if spent >= st.max_usd:
@@ -283,13 +379,19 @@ def _call(job: str, call: str, payload: dict[str, Any], invoke: Callable[[Any, s
         raise
     except Exception as exc:  # sie_sdk errors, network, HTTP: all mean "use the fallback"
         latency = (time.perf_counter() - t0) * 1000
-        _runlog(job, model, 0, 0.0, latency, False, f"{type(exc).__name__}: {exc}", payload)
-        raise SieUnavailable(f"{job} ({model}): {type(exc).__name__}: {exc}"[:300]) from exc
+        detail = _redact(f"{type(exc).__name__}: {exc}")
+        _runlog(job, model, 0, 0.0, latency, False, detail, payload)
+        raise SieUnavailable(f"{job} ({model}): {detail}"[:300]) from exc
     latency = (time.perf_counter() - t0) * 1000
     result = _jsonable(raw)
     reported = _usage_tokens(result)
     units = reported if reported is not None else math.ceil(_text_chars(payload) / 4)
-    cost = units * price_for(job) / 1_000_000
+    credits = _billed_credits(result)
+    # What SIE actually billed when it says so; else tokens x list price (prices.yaml).
+    if credits is not None:
+        cost, source = credits * USD_PER_CREDIT, "credits"
+    else:
+        cost, source = units * price_for(job) / 1_000_000, "tokens"
     _append_ledger(
         {
             "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -297,13 +399,16 @@ def _call(job: str, call: str, payload: dict[str, Any], invoke: Callable[[Any, s
             "model": model,
             "units": units,
             "estimated": reported is None,
+            "credits": credits,
             "cost_usd_est": round(cost, 8),
+            "cost_source": source,
             "latency_ms": round(latency, 1),
             "cached": False,
         }
     )
-    _runlog(job, model, units, cost, latency, True, f"{call} ok", payload)
+    _runlog(job, model, units, cost, latency, True, f"{call} ok", payload, _output_tokens(result))
     _cache_put(key, result)
+    _notify(job, result, False)
     return result
 
 
@@ -350,6 +455,25 @@ def score(job: str, query: str, texts: Sequence[str]) -> list[dict[str, Any]]:
     return sorted(out, key=lambda e: -e["score"])
 
 
+def _extract_payload(
+    texts: Sequence[str],
+    labels: Sequence[str] | None,
+    instruction: str | None,
+    output_schema: dict[str, Any] | None,
+    options: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """The cache-key payload. `options` only when set, so keys from before it existed still hit."""
+    payload: dict[str, Any] = {
+        "texts": list(texts),
+        "labels": list(labels or []),
+        "instruction": instruction,
+        "schema": output_schema,
+    }
+    if options:
+        payload["options"] = options
+    return payload
+
+
 def extract(
     job: str,
     texts: Sequence[str],
@@ -357,14 +481,17 @@ def extract(
     labels: Sequence[str] | None = None,
     instruction: str | None = None,
     output_schema: dict[str, Any] | None = None,
+    options: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """One ExtractResult per text: {"entities"|"relations"|"classifications": [...]}."""
-    payload = {
-        "texts": list(texts),
-        "labels": list(labels or []),
-        "instruction": instruction,
-        "schema": output_schema,
-    }
+    """One ExtractResult per text: {"entities"|"relations"|"classifications": [...]}.
+
+    `options` is the model's runtime options, e.g. relex `{"relation_labels": [...],
+    "threshold": 0.3, "relation_threshold": 0.7}` (https://superlinked.com/docs/extract/relations)
+    or GLiGuard `{"classification_task": "prompt_safety"}`
+    (https://superlinked.com/models/fastino-gliguard-llmguardrails-300m).
+    """
+    opts = dict(options) if options else None
+    payload = _extract_payload(texts, labels, instruction, output_schema, opts)
     return _call(
         job,
         "extract",
@@ -375,6 +502,7 @@ def extract(
             labels=list(labels) if labels else None,
             instruction=instruction,
             output_schema=output_schema,
+            options=opts,
         ),
     )
 
@@ -395,6 +523,43 @@ def generate(job: str, prompt: str, *, max_new_tokens: int = 64) -> str:
     if isinstance(result, Mapping):
         return str(result.get("text") or result.get("output") or "")
     return str(result)
+
+
+def chat(
+    job: str,
+    prompt: str | Sequence[Mapping[str, str]],
+    *,
+    max_completion_tokens: int = 64,
+    temperature: float = 0.0,
+) -> str:
+    """OpenAI-compatible chat completion; returns the first choice's message text.
+
+    Qwen3Guard-Gen-4B is served this way (https://superlinked.com/models/qwen-qwen3guard-gen-4b):
+    one user message holding the text to check; the reply reads "Safety: Safe|Unsafe|
+    Controversial" then "Categories: ...". A string prompt becomes that single user message.
+    """
+    messages = (
+        [{"role": "user", "content": prompt}]
+        if isinstance(prompt, str)
+        else [dict(m) for m in prompt]
+    )
+    payload = {
+        "messages": messages,
+        "max_completion_tokens": max_completion_tokens,
+        "temperature": temperature,
+    }
+    result = _call(
+        job,
+        "chat",
+        payload,
+        lambda c, m: c.chat_completions(
+            m, messages, max_completion_tokens=max_completion_tokens, temperature=temperature
+        ),
+    )
+    try:
+        return str(result["choices"][0]["message"]["content"] or "")
+    except (KeyError, IndexError, TypeError) as exc:
+        raise SieUnavailable(f"{job}: unexpected chat response shape") from exc
 
 
 def available() -> bool:

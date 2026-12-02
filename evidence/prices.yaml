@@ -1,6 +1,8 @@
 # SIE Serverless list prices in USD per 1M input tokens (console catalogue, 2026-12-01).
-# Used only to estimate spend for the budget guard and the eval's cost table; the console's
-# Usage page is the authority. Unknown entries fall back to `default`.
+# Fallback only: when a response carries request.usage.credits_charged (SIE Serverless does),
+# evidence/sie.py bills credits x $0.00001 instead (https://superlinked.com/docs/cloud/faq).
+# These are used for responses without credits (e.g. Decide via system_one drops them).
+# The console's Usage page is the authority. Unknown entries fall back to `default`.
 version: 1
 usd_per_million_tokens:
   bge-m3: 0.018
