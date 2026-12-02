@@ -15,13 +15,18 @@ Endpoint and shapes, checked against SIE v0.11.1:
 Every problem raises GuardUnavailable so the caller fails closed: transport errors, any status
 but 200 (redirects are not followed), a response for another model, or a label set that isn't
 exactly the one requested (missing, duplicate or extra labels). `timeout_s` is a deadline for the
-whole call, not a per-read socket timeout. An API key is only sent over HTTPS or to loopback.
+caller: past it the guard answers guard_unavailable. A request already on the wire can't be
+killed mid-flight (requests has no cancellation); it finishes in the background, bounded by the
+same socket timeout, and its answer is discarded. At most MAX_IN_FLIGHT calls run at once; more
+are refused at once (GuardUnavailable) instead of queueing. Proposals and keys only travel over
+HTTPS, except to loopback.
 """
 
 from __future__ import annotations
 
 import math
 import os
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
@@ -35,9 +40,9 @@ import requests
 DEFAULT_BASE_URL = "http://127.0.0.1:8081"
 DEFAULT_TIMEOUT_S = 5.0
 _LOOPBACK = frozenset({"localhost", "127.0.0.1", "::1"})
-# Calls run on this pool so the deadline covers the whole request. A call that misses its
-# deadline finishes in the background (bounded by the same socket timeout) and is ignored.
-_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="sie-guard")
+MAX_IN_FLIGHT = 4
+_POOL = ThreadPoolExecutor(max_workers=MAX_IN_FLIGHT, thread_name_prefix="sie-guard")
+_SLOTS = threading.BoundedSemaphore(MAX_IN_FLIGHT)
 
 
 class GuardUnavailable(Exception):
@@ -98,8 +103,10 @@ class SieClassifier:
 
     def __post_init__(self) -> None:
         url = urlparse(self.base_url)
-        if self.api_key and url.scheme != "https" and url.hostname not in _LOOPBACK:
-            raise ValueError("SIE_API_KEY is only sent over https (or to localhost)")
+        if url.scheme not in ("http", "https"):
+            raise ValueError(f"SIE base URL must be http(s), got {self.base_url!r}")
+        if url.scheme != "https" and url.hostname not in _LOOPBACK:
+            raise ValueError("SIE is only reached over https (or plain http to localhost)")
 
     @classmethod
     def from_env(cls, model: str, timeout_s: float = DEFAULT_TIMEOUT_S) -> SieClassifier:
@@ -126,10 +133,18 @@ class SieClassifier:
             },
         }
         started = time.monotonic()
-        future = _POOL.submit(self._post, body)
+        if not _SLOTS.acquire(blocking=False):
+            raise GuardUnavailable(f"SIE guard busy: {MAX_IN_FLIGHT} calls already in flight")
+        try:
+            future = _POOL.submit(self._post, body)
+        except RuntimeError as exc:  # pool shut down
+            _SLOTS.release()
+            raise GuardUnavailable("SIE guard pool unavailable") from exc
+        future.add_done_callback(lambda _f: _SLOTS.release())
         try:
             resp = future.result(timeout=self.timeout_s)
         except FutureTimeout as exc:
+            future.cancel()  # drops it if it never started; a running request finishes alone
             raise GuardUnavailable(f"SIE missed the {self.timeout_s}s deadline") from exc
         except requests.RequestException as exc:
             raise GuardUnavailable(f"SIE request failed: {type(exc).__name__}") from exc

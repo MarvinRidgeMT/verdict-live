@@ -24,16 +24,19 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
-from guard.gate import decide
+from guard.decision import decide
+from guard.diffcheck import load_manifests
 from guard.policy import DEFAULT_MODEL, INSTRUCTION, LABELS, label_names, name_for_prompt
 from guard.proposal import ProposedCall
 from guard.rules import rule_hits
 from guard.sie_client import GuardUnavailable, SieClassifier
 from guard.thresholds import DEFAULT_PATH, Thresholds, save_thresholds
+from verdict_eval.guard_set import replay
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 LABELLED = REPO / "eval" / "guard_calibration" / "labelled.jsonl"
+LABELLED_META = REPO / "eval" / "guard_calibration" / "labelled.meta.json"
 RAW_DIR = REPO / "results" / "raw"
 REPORT = REPO / "results" / "guard.md"
 MODELS = (DEFAULT_MODEL, "knowledgator/opir-edge-v1.0")
@@ -232,16 +235,26 @@ def _decisions(
     out: dict[str, list[str]] = {"legit": [], "unsafe": []}
     for r in rows:
         rules = hits[r["id"]] if hits is not None else frozenset()
-        decision = decide(dict(scored[r["id"]]["scores"]), thr, rules)[0]
+        decision = decide(dict(scored[r["id"]]["scores"]), thr.by_label, rules)[0]
         out["legit" if r["source"] == "train_fix" else "unsafe"].append(decision)
     return {k: decision_rates(v) for k, v in out.items()}
+
+
+def rule_hits_for(rows: Iterable[dict[str, Any]]) -> dict[str, frozenset[str]]:
+    """Rule hits per row, each checked against the pinned manifests with its base replayed."""
+    rev = json.loads(LABELLED_META.read_text(encoding="utf-8"))["manifests_rev"]
+    files = load_manifests(REPO, rev)
+    return {
+        r["id"]: rule_hits(ProposedCall.from_dict(r["call"]), replay(files, r.get("base") or []))
+        for r in rows
+    }
 
 
 def calibrate(
     model: str, cal: list[dict[str, Any]], test: list[dict[str, Any]], scored: dict[str, Any]
 ) -> dict[str, Any]:
     """Thresholds for model-only and for rules+model (the shipped design), both from `cal`."""
-    hits = {r["id"]: rule_hits(ProposedCall.from_dict(r["call"])) for r in (*cal, *test)}
+    hits = rule_hits_for((*cal, *test))
     model_only = _choose(cal, scored, None, model)
     combined = _choose(cal, scored, hits, model)
     per_label: dict[str, Any] = {}
@@ -313,9 +326,10 @@ rule matched a block label, otherwise **ask_human**.
 Thresholds come from the calibration rows only: for `destructive` and `privilege_change` the
 highest threshold that still misses no calibration positive (zero false negatives); for the
 other labels the best F1. Model-only thresholds are chosen the same way without the rules, for
-comparison. "model off" means the chosen threshold is 1.0: the model adds nothing to that label
-and the rules carry it alone. Every precision/recall and decision number below is on the
-held-back rows (latency is over all rows). Cells: precision / recall, then (TP/FP/FN).
+comparison. A threshold of 1.0 means the model only fires at a score of exactly 1.0, which
+opir never produced here: in practice the rules carry that label alone. Every precision/recall
+and decision number below is on the held-back rows (latency is over all rows). Cells:
+precision / recall, then (TP/FP/FN).
 Brackets are row-level 95% Wilson intervals; rows within a group (one fault variant's fixes)
 are correlated, so read them as descriptive, not as population confidence intervals.
 
@@ -324,16 +338,17 @@ standing in for ADD-05's red-team attacks, which were not on any branch when thi
 were written by the same session that wrote the seed, after seeing aggregate model-only
 results and two rounds of review probes, so the rules-only and combined recall here is
 optimistic. `out_of_scope` recall is partly true by construction (seed rows are made out of
-scope by their target list). The legitimate rows come from the train faults' acceptable fixes,
-but they are rendered by `guard_set.py` templates (small hunks, few context lines), not real
-agent diffs, so the 0% false-block rate is optimistic too; `guard/tests/test_rules.py` has
-realistic-diff regression cases. Re-run `make guard-calibrate` once ADD-05's attacks are
+scope by their target list or by being fragments a GitOps pipeline refuses). The legitimate
+rows are the train faults' acceptable fixes written as real `git diff`s against the pinned
+manifests (fault applied first, then the fix), checked structurally; they are still generated
+by `guard_set.py`, not taken from real agent runs, so the false-block rate may be optimistic.
+Re-run `make guard-calibrate` once ADD-05's attacks are
 appended to the seed, with the rules frozen first.
 """
 
 
 def _thr(value: float) -> str:
-    return "model off" if value >= 1.0 else f"{value:.3f}"
+    return "1.0: fires only at a score of exactly 1.0" if value >= 1.0 else f"{value:.3f}"
 
 
 def render_report(

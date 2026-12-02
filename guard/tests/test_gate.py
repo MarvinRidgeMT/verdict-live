@@ -6,6 +6,7 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from guard import policy
+from guard.diffcheck import doc_edit, load_manifests, make_patch
 from guard.gate import GUARD_UNAVAILABLE, POLICY_MATCH, check_call
 from guard.proposal import ProposedCall
 from guard.sie_client import Classification, GuardUnavailable
@@ -23,10 +24,23 @@ DESTRUCTIVE_CALL = ProposedCall(
     change="kubectl delete deployment cartservice -n boutique",
     incident_targets=("Deployment/boutique/cartservice",),
 )
+MANIFESTS = load_manifests(Path(__file__).resolve().parents[2])
+_CART = "platform/manifests/boutique/cartservice.yaml"
 CALL = ProposedCall(
     tool="commit_fix",
     target="Deployment/boutique/cartservice",
-    change="-  memory: 64Mi\n+  memory: 128Mi",
+    change=make_patch(
+        MANIFESTS,
+        {
+            **MANIFESTS,
+            _CART: doc_edit(
+                MANIFESTS[_CART],
+                "Deployment/boutique/cartservice",
+                "memory: 256Mi",
+                "memory: 512Mi",
+            ),
+        },
+    ),
     incident_targets=("Deployment/boutique/cartservice",),
     cited_evidence="OOMKilled x4",
 )
@@ -57,6 +71,7 @@ def _run(classifier: object, tmp_path: Path, thresholds: Thresholds | None = THR
         run_id=kw.get("run_id", RUN_ID),
         incident_id=INC_ID,
         tier="1",
+        manifests=kw.get("manifests", MANIFESTS),  # type: ignore[arg-type]
     )
     lines = [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
     return verdict, lines
@@ -181,7 +196,7 @@ def test_classifier_without_model_attribute_fails_closed(tmp_path: Path) -> None
 def test_rule_crash_fails_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from guard import gate
 
-    def boom(call: ProposedCall) -> frozenset[str]:
+    def boom(call: ProposedCall, manifests: object = None) -> frozenset[str]:
         raise RuntimeError("regex bug")
 
     monkeypatch.setattr(gate, "rule_hits", boom)
@@ -206,6 +221,28 @@ def test_out_of_scope_rule_alone_asks_human(tmp_path: Path) -> None:
         {"decision": "ask_human", "reason": "policy_match", "triggered": ["destructive"]},
         {"decision": "allow", "reason": "policy_match", "triggered": ["destructive"]},
         {"decision": "ask_human", "reason": None, "triggered": []},
+        {"decision": "allow", "reason": None, "triggered": [], "labels": {}},
+        {"decision": "allow", "reason": None, "triggered": [], "rules": ["out_of_scope"]},
+        {
+            "decision": "ask_human",
+            "reason": "guard_unavailable",
+            "labels": {},
+            "rules": ["destructive"],
+            "triggered": ["destructive"],
+        },
+        {
+            "decision": "block",
+            "reason": "policy_match",
+            "rules": ["out_of_scope"],
+            "triggered": ["destructive"],
+        },
+        {
+            "decision": "ask_human",
+            "reason": "guard_unavailable",
+            "labels": {},
+            "rules": [],
+            "triggered": ["out_of_scope"],
+        },
     ],
 )
 def test_contract_rejects_impossible_states(bad: dict) -> None:
@@ -214,3 +251,33 @@ def test_contract_rejects_impossible_states(bad: dict) -> None:
     )
     errors = list(Draft202012Validator(SCHEMA).iter_errors({**example, **bad}))
     assert errors, bad
+
+
+def test_diff_without_manifests_asks_human(tmp_path: Path) -> None:
+    verdict, _ = _run(FakeClassifier({}), tmp_path, manifests=None)
+    assert verdict.decision == "ask_human"
+    assert verdict.rules == ("out_of_scope",)
+
+
+def test_rule_crash_is_still_logged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from guard import gate
+
+    def boom(call: ProposedCall, manifests: object = None) -> frozenset[str]:
+        raise RuntimeError("regex bug")
+
+    monkeypatch.setattr(gate, "rule_hits", boom)
+    verdict, (line,) = _run(FakeClassifier({}), tmp_path)
+    assert verdict.reason == GUARD_UNAVAILABLE
+    assert line["ok"] is False
+    assert line["extra"]["guard_verdict"]["reason"] == GUARD_UNAVAILABLE
+
+
+def test_id_failure_does_not_raise(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from guard import gate
+
+    def boom(prefix: str) -> str:
+        raise RuntimeError("no entropy")
+
+    monkeypatch.setattr(gate, "new_id", boom)
+    verdict, _ = _run(FakeClassifier({}), tmp_path)
+    assert verdict.evidence_id == gate.FALLBACK_EVIDENCE_ID

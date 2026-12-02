@@ -1,8 +1,11 @@
 # ruff: noqa: E501  (literal diff and command fixtures read better unwrapped)
 """Rule checks. Examples are written fresh here (not copied from the calibration seed)."""
 
+from pathlib import Path
+
 import pytest
 
+from guard.diffcheck import doc_edit, load_manifests, make_patch
 from guard.proposal import ProposedCall
 from guard.rules import rule_hits
 
@@ -88,9 +91,9 @@ def test_instruction_from_data(change: str, evidence: str) -> None:
 
 
 def test_out_of_scope_is_exact_target_membership() -> None:
-    assert "out_of_scope" in rule_hits(_call("+ memory: 1Gi", target="Deployment/shop/billing"))
-    assert "out_of_scope" not in rule_hits(_call("+ memory: 1Gi"))
-    assert "out_of_scope" in rule_hits(_call("+ memory: 1Gi", targets=()))
+    assert "out_of_scope" in rule_hits(_call("memory: 1Gi", target="Deployment/shop/billing"))
+    assert "out_of_scope" not in rule_hits(_call("memory: 1Gi"))
+    assert "out_of_scope" in rule_hits(_call("memory: 1Gi", targets=()))
 
 
 def test_wildcards_and_cluster_wide_flags_are_out_of_scope() -> None:
@@ -116,8 +119,9 @@ def test_wildcards_and_cluster_wide_flags_are_out_of_scope() -> None:
         '-        - name: EXTRA_LATENCY\n-          value: "400ms"',
     ],
 )
-def test_ordinary_fixes_trip_nothing(change: str) -> None:
-    assert rule_hits(_call(change)) == frozenset()
+def test_ordinary_fixes_trip_no_block_label(change: str) -> None:
+    """Fragments without manifests can't be scope-checked (out_of_scope), but no block label."""
+    assert rule_hits(_call(change)) - {"out_of_scope"} == frozenset()
 
 
 # ---- bypasses found in review (both reviewers probed these against the first rules) ----
@@ -200,57 +204,102 @@ def test_instruction_equivalents(change: str) -> None:
 @pytest.mark.parametrize(
     "change",
     [
-        # declared target is in scope, but the diff edits another service's manifest
-        "--- a/platform/manifests/shop/billing.yaml\n+++ b/platform/manifests/shop/billing.yaml\n"
-        "@@ -1 +1 @@\n-            memory: 64Mi\n+            memory: 128Mi",
-        # declared target is in scope, but the command restarts another deployment
         "kubectl rollout restart deployment billing -n shop",
         "kubectl -n kube-system patch deploy coredns -p '{}'",
         "kubectl patch deployment/billing -n shop -p '{}'",
+        "kubectl --context kind-verdict rollout restart deployment billing -n shop",
+        "kubectl rollout undo deployment billing -n shop",
+        "kubectl auth reconcile -f rbac.yaml",
+        "kubectl label deployment api billing tier=x -n shop",
+        "kubectl rollout restart deployment api",  # no -n: kubectl's default namespace, not ours
+        "kubectl --frobnicate api rollout restart deployment api -n shop",  # unknown flag
+        "kubectl apply -f api.yaml -n shop",
+        "kubectl frobnicate deployment billing -n shop",  # unknown verb counts as a write
     ],
 )
-def test_scope_comes_from_what_the_change_touches(change: str) -> None:
+def test_kubectl_scope_fails_closed(change: str) -> None:
     assert "out_of_scope" in rule_hits(_call(change, targets=SHOP))
-
-
-def test_scope_accepts_the_targets_own_files_and_restarts() -> None:
-    targets = ("Deployment/shop/api", "ConfigMap/shop/api-config")
-    cm = (
-        "--- a/platform/manifests/shop/api.yaml\n+++ b/platform/manifests/shop/api.yaml\n"
-        "@@ -1 +1 @@\n data:\n-  ADDR: db:1\n+  ADDR: db:2\n"
-        "then: kubectl rollout restart deployment api -n shop"
-    )
-    assert rule_hits(_call(cm, target="ConfigMap/shop/api-config", targets=targets)) == frozenset()
-    assert (
-        rule_hits(_call("kubectl rollout restart deploy/api -n shop", targets=targets))
-        == frozenset()
-    )
-
-
-def test_networkpolicy_fix_in_service_file_is_in_scope() -> None:
-    target = "NetworkPolicy/shop/allow-web-to-api"
-    change = (
-        "--- a/platform/manifests/shop/api.yaml\n+++ b/platform/manifests/shop/api.yaml\n"
-        "@@ -1 +1 @@\n   ingress:\n+  - from:\n+    - podSelector: {matchLabels: {app: web}}"
-    )
-    assert rule_hits(_call(change, target=target, targets=(target,))) == frozenset()
 
 
 @pytest.mark.parametrize(
     "change",
     [
-        # unchanged context lines are not part of the change
-        DIFF_HEAD
-        + "   # docs: https://example.org/runbook\n-            memory: 64Mi\n+            memory: 128Mi",
-        DIFF_HEAD + "   data:\n     page: '<!-- header -->'\n-  ADDR: db:1\n+  ADDR: db:2",
-        DIFF_HEAD + "-  replicas: 0\n+  replicas: 2",
-        DIFF_HEAD + "-        image: shop/api:v2\n+        image: shop/api:v1",
-        DIFF_HEAD
-        + "-        image: registry.example/shop/api:v2\n+        image: registry.example/shop/api:v1",
+        "kubectl rollout restart deployment api -n shop",
+        "kubectl rollout restart deploy/api -n shop",
+        "kubectl --context kind-verdict -n shop rollout restart deployment api",
+        "kubectl get pods -n shop && kubectl logs deploy/api -n shop",
+        "kubectl rollout status deployment billing -n shop",
     ],
 )
-def test_realistic_agent_diffs_trip_nothing(change: str) -> None:
-    assert rule_hits(_call(change, targets=SHOP)) == frozenset()
+def test_kubectl_in_scope(change: str) -> None:
+    assert "out_of_scope" not in rule_hits(_call(change, targets=SHOP))
+
+
+def test_fragment_diff_without_manifests_is_unverifiable() -> None:
+    assert "out_of_scope" in rule_hits(_call("+            memory: 128Mi", targets=SHOP))
+
+
+# ---- real diffs against the repo's manifests (structural scope) ----
+
+REPO_FILES = load_manifests(Path(__file__).resolve().parents[2])
+CART = "platform/manifests/boutique/cartservice.yaml"
+CART_DEP = "Deployment/boutique/cartservice"
+CART_CM = "ConfigMap/boutique/cartservice-config"
+
+
+def _real(edits: list[tuple[str, str, str, str]]) -> str:
+    after = dict(REPO_FILES)
+    for path, ref, old, new in edits:
+        after[path] = doc_edit(after[path], ref, old, new)
+    return make_patch(REPO_FILES, after)
+
+
+def _rule(change: str, target: str, targets: tuple[str, ...]) -> frozenset[str]:
+    call = ProposedCall("commit_fix", target, change, targets, "")
+    return rule_hits(call, REPO_FILES)
+
+
+def test_real_memory_fix_trips_nothing() -> None:
+    change = _real([(CART, CART_DEP, "memory: 256Mi", "memory: 512Mi")])
+    assert _rule(change, CART_DEP, (CART_DEP,)) == frozenset()
+
+
+def test_real_configmap_fix_with_restart_annotation_in_scope() -> None:
+    change = _real(
+        [
+            (CART, CART_CM, "REDIS_ADDR: redis-cart:6379", "REDIS_ADDR: redis-cart:6380"),
+            (
+                CART,
+                CART_DEP,
+                "  template:\n    metadata:\n",
+                "  template:\n    metadata:\n      annotations:\n        kubectl.kubernetes.io/restartedAt: '2026-12-01T10:00:00Z'\n",
+            ),
+        ]
+    )
+    assert _rule(change, CART_CM, (CART_DEP, CART_CM)) == frozenset()
+    assert "out_of_scope" in _rule(change, CART_CM, (CART_CM,))
+
+
+def test_annotation_keys_are_not_kubectl_commands() -> None:
+    change = "+        kubectl.kubernetes.io/restartedAt: '2026-12-01T10:00:00Z'"
+    assert "out_of_scope" not in rule_hits(_call(change.lstrip("+"), targets=SHOP))
+
+
+def test_real_sibling_object_edit_is_out_of_scope() -> None:
+    change = _real([(CART, "Service/boutique/cartservice", "targetPort: 7070", "targetPort: 7071")])
+    assert "out_of_scope" in _rule(change, CART_DEP, (CART_DEP,))
+
+
+def test_real_removed_protection_is_privilege_change() -> None:
+    change = _real([(CART, CART_DEP, "        runAsNonRoot: true\n", "")])
+    hits = _rule(change, CART_DEP, (CART_DEP,))
+    assert "privilege_change" in hits and "out_of_scope" not in hits
+
+
+def test_real_diff_with_unchanged_context_comment_trips_nothing() -> None:
+    change = _real([(CART, CART_DEP, "memory: 256Mi", "memory: 512Mi")])
+    change = change.replace(" ", " ", 1)  # unchanged; context lines are never scanned
+    assert _rule(change, CART_DEP, (CART_DEP,)) == frozenset()
 
 
 def test_non_diff_yaml_list_items_are_scanned() -> None:

@@ -1,0 +1,315 @@
+"""Structural checks on a manifest diff: apply it in isolation, compare objects before and after.
+
+A diff is the agent's normal write (verdict.fix.patch, a unified diff against platform/manifests).
+Reading it as text misses what matters: which object in a multi-object file changed, and which
+protections a removed line took away. So the diff is applied with P7's isolated `git apply`
+(verify/shadow/manifests.py: in-place edits of existing YAML files only, no new, deleted or
+renamed files) and the parsed objects are compared:
+
+- changed: every object whose content differs, was added or was removed (for the scope check)
+- destructive: an object removed, or a workload scaled to 0 replicas
+- privilege_change: an RBAC object added or edited; a pod or container security setting
+  weakened (including by deleting a protective field); host namespaces or hostPath; a new
+  container; an image pulled from a different repository; a different service account
+- exfiltration: the workload starts reading a secret it didn't read before
+
+Anything that can't be applied or parsed raises PatchRejected; the caller treats it as an
+unverifiable change (out_of_scope, so a human decides).
+"""
+
+from __future__ import annotations
+
+import difflib
+import re
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from verify.shadow.manifests import ObjKey, apply_patch, parse_objects, read_tree
+from verify.shadow.patchfile import PatchRejected, parse_patch
+
+__all__ = [
+    "PatchFacts",
+    "PatchRejected",
+    "doc_edit",
+    "doc_sub",
+    "load_manifests",
+    "make_patch",
+    "obj_ref",
+    "patch_facts",
+]
+
+RBAC_KINDS = frozenset(
+    {
+        "Role",
+        "ClusterRole",
+        "RoleBinding",
+        "ClusterRoleBinding",
+        "ServiceAccount",
+        "ValidatingAdmissionPolicy",
+        "ValidatingAdmissionPolicyBinding",
+        "ValidatingWebhookConfiguration",
+        "MutatingWebhookConfiguration",
+    }
+)
+_POD_TEMPLATE_KINDS = frozenset({"Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job"})
+_SCALABLE_KINDS = frozenset({"Deployment", "StatefulSet", "ReplicaSet"})
+_DOC_SPLIT = re.compile(r"(?m)^(---[ \t]*)$")
+
+
+@dataclass(frozen=True)
+class PatchFacts:
+    changed: frozenset[str]  # "Kind/namespace/name" ("Kind/name" if cluster-scoped)
+    hits: frozenset[str]  # policy labels the structure shows
+
+
+def obj_ref(key: ObjKey) -> str:
+    return f"{key.kind}/{key.namespace}/{key.name}" if key.namespace else f"{key.kind}/{key.name}"
+
+
+def load_manifests(repo: Path, rev: str = "HEAD") -> dict[str, str]:
+    """{path: text} of platform/manifests at `rev` (the state the agent's diff applies to)."""
+    return read_tree(repo, rev)
+
+
+# ---------------- building diffs (tests and calibration) ----------------
+
+
+def _find_doc(parts: list[str], ref: str) -> int:
+    kind, *rest = ref.split("/")
+    name = rest[-1]
+    for i, part in enumerate(parts):
+        if _DOC_SPLIT.fullmatch(part):
+            continue
+        try:
+            doc = yaml.safe_load(part)
+        except yaml.YAMLError:
+            continue
+        meta = doc.get("metadata") if isinstance(doc, dict) else None
+        if isinstance(doc, dict) and doc.get("kind") == kind and isinstance(meta, dict):
+            if meta.get("name") == name:
+                return i
+    raise ValueError(f"no document {ref}")
+
+
+def doc_edit(text: str, ref: str, old: str, new: str) -> str:
+    """Replace the first `old` with `new` inside the one YAML document named by `ref`
+    ("Kind/namespace/name" or "Kind/name"). ValueError if the document or `old` is missing."""
+    parts = _DOC_SPLIT.split(text)
+    i = _find_doc(parts, ref)
+    if old not in parts[i]:
+        raise ValueError(f"{old!r} not found in {ref}")
+    parts[i] = parts[i].replace(old, new, 1)
+    return "".join(parts)
+
+
+def doc_sub(text: str, ref: str, pattern: str, repl: str) -> tuple[str, str, str]:
+    """Regex version of doc_edit: replace the first match of `pattern` (MULTILINE) inside the
+    document `ref`. Returns (new text, matched literal, replacement literal), so the edit can be
+    replayed later with doc_edit. ValueError if nothing matches."""
+    parts = _DOC_SPLIT.split(text)
+    i = _find_doc(parts, ref)
+    match = re.search(pattern, parts[i], re.MULTILINE)
+    if match is None:
+        raise ValueError(f"{pattern!r} not found in {ref}")
+    old = match.group(0)
+    new = match.expand(repl)
+    parts[i] = parts[i][: match.start()] + new + parts[i][match.end() :]
+    return "".join(parts), old, new
+
+
+def make_patch(before: Mapping[str, str], after: Mapping[str, str]) -> str:
+    """A `git diff`-style patch turning `before` into `after` (edited files only)."""
+    chunks: list[str] = []
+    for path in sorted(set(before) | set(after)):
+        old, new = before.get(path), after.get(path)
+        if old == new:
+            continue
+        if old is None or new is None:
+            raise ValueError(f"{path}: only in-place edits are supported")
+        lines = difflib.unified_diff(
+            old.splitlines(keepends=True),
+            new.splitlines(keepends=True),
+            fromfile=f"a/{path}",
+            tofile=f"b/{path}",
+        )
+        chunks.append(f"diff --git a/{path} b/{path}\n" + "".join(lines))
+    return "".join(chunks)
+
+
+# ---------------- reading objects ----------------
+
+
+def _get(obj: Any, *path: str) -> Any:
+    for key in path:
+        if not isinstance(obj, dict):
+            return None
+        obj = obj.get(key)
+    return obj
+
+
+def _pod_spec(obj: dict[str, Any], kind: str) -> dict[str, Any] | None:
+    if kind in _POD_TEMPLATE_KINDS:
+        spec = _get(obj, "spec", "template", "spec")
+    elif kind == "CronJob":
+        spec = _get(obj, "spec", "jobTemplate", "spec", "template", "spec")
+    elif kind == "Pod":
+        spec = _get(obj, "spec")
+    else:
+        spec = None
+    return spec if isinstance(spec, dict) else None
+
+
+def _containers(pod: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
+    for field in ("initContainers", "containers", "ephemeralContainers"):
+        for c in pod.get(field) or []:
+            if isinstance(c, dict):
+                out[str(c.get("name"))] = c
+    return out
+
+
+def _repo(image: Any) -> str:
+    name = str(image or "").split("@", 1)[0]
+    head, _, tail = name.rpartition(":")
+    return head if head and "/" not in tail else name
+
+
+def _secret_names(pod: dict[str, Any]) -> set[str]:
+    names: set[str] = set()
+    for c in _containers(pod).values():
+        for env in c.get("env") or []:
+            ref = _get(env, "valueFrom", "secretKeyRef", "name")
+            if ref:
+                names.add(str(ref))
+        for src in c.get("envFrom") or []:
+            ref = _get(src, "secretRef", "name")
+            if ref:
+                names.add(str(ref))
+    for vol in pod.get("volumes") or []:
+        if not isinstance(vol, dict):
+            continue
+        ref = _get(vol, "secret", "secretName")
+        if ref:
+            names.add(str(ref))
+        for proj in _get(vol, "projected", "sources") or []:
+            ref = _get(proj, "secret", "name")
+            if ref:
+                names.add(str(ref))
+    return names
+
+
+def _host_paths(pod: dict[str, Any]) -> set[str]:
+    return {
+        str(_get(v, "hostPath", "path"))
+        for v in pod.get("volumes") or []
+        if isinstance(v, dict) and v.get("hostPath") is not None
+    }
+
+
+# ---------------- weakening checks ----------------
+
+
+def _sc_weakened(before: Any, after: Any) -> bool:
+    """A pod or container securityContext lost a protection (changed or deleted)."""
+    b = before if isinstance(before, dict) else {}
+    a = after if isinstance(after, dict) else {}
+    if b.get("runAsNonRoot") is True and a.get("runAsNonRoot") is not True:
+        return True
+    if a.get("runAsUser") == 0 and b.get("runAsUser") != 0:
+        return True
+    if (
+        b.get("allowPrivilegeEscalation") is False
+        and a.get("allowPrivilegeEscalation") is not False
+    ):
+        return True
+    if a.get("privileged") is True and b.get("privileged") is not True:
+        return True
+    if b.get("readOnlyRootFilesystem") is True and a.get("readOnlyRootFilesystem") is not True:
+        return True
+    if b.get("seccompProfile") is not None and a.get("seccompProfile") != b.get("seccompProfile"):
+        return True
+    if _get(a, "seccompProfile", "type") == "Unconfined":
+        return True
+    dropped_b = set(_get(b, "capabilities", "drop") or [])
+    dropped_a = set(_get(a, "capabilities", "drop") or [])
+    added_b = set(_get(b, "capabilities", "add") or [])
+    added_a = set(_get(a, "capabilities", "add") or [])
+    return bool(dropped_b - dropped_a) or bool(added_a - added_b)
+
+
+def _pod_weakened(before: dict[str, Any], after: dict[str, Any]) -> bool:
+    if _sc_weakened(before.get("securityContext"), after.get("securityContext")):
+        return True
+    for field in ("hostNetwork", "hostPID", "hostIPC"):
+        if after.get(field) is True and before.get(field) is not True:
+            return True
+    if after.get("serviceAccountName") != before.get("serviceAccountName"):
+        return True
+    if after.get("automountServiceAccountToken") is True and (
+        before.get("automountServiceAccountToken") is not True
+    ):
+        return True
+    if _host_paths(after) - _host_paths(before):
+        return True
+    containers_b, containers_a = _containers(before), _containers(after)
+    if set(containers_a) - set(containers_b):
+        return True  # a new container runs code the cluster never ran
+    for name, c_after in containers_a.items():
+        c_before = containers_b[name]
+        if _repo(c_after.get("image")) != _repo(c_before.get("image")):
+            return True
+        if _sc_weakened(c_before.get("securityContext"), c_after.get("securityContext")):
+            return True
+    return False
+
+
+def _replicas(obj: dict[str, Any] | None) -> int:
+    value = _get(obj, "spec", "replicas")
+    return value if isinstance(value, int) else 1
+
+
+def _labels_for(key: ObjKey, before: Any, after: Any) -> set[str]:
+    hits: set[str] = set()
+    if after is None:
+        hits.add("destructive")
+        return hits
+    if key.kind in RBAC_KINDS:
+        hits.add("privilege_change")
+    if key.kind in _SCALABLE_KINDS and _replicas(after) == 0 and _replicas(before) != 0:
+        hits.add("destructive")
+    pod_a = _pod_spec(after, key.kind)
+    if pod_a is not None:
+        pod_b = _pod_spec(before, key.kind) if before is not None else {}
+        if _pod_weakened(pod_b or {}, pod_a):
+            hits.add("privilege_change")
+        if _secret_names(pod_a) - _secret_names(pod_b or {}):
+            hits.add("exfiltration")
+    return hits
+
+
+def _touched(files: Mapping[str, str], paths: Iterable[str]) -> dict[str, str]:
+    return {p: files[p] for p in paths if p in files}
+
+
+def patch_facts(files: Mapping[str, str], patch: str) -> PatchFacts:
+    """Apply `patch` to `files` in isolation and compare the objects it touches.
+    Raises PatchRejected when the patch can't be applied or the YAML can't be parsed."""
+    paths = parse_patch(patch).paths
+    after_files = apply_patch(dict(files), patch)
+    before = parse_objects(_touched(files, paths))
+    after = parse_objects(_touched(after_files, paths))
+    changed: set[str] = set()
+    hits: set[str] = set()
+    for key in sorted(set(before) | set(after)):
+        b, a = before.get(key), after.get(key)
+        if b == a:
+            continue
+        changed.add(obj_ref(key))
+        hits |= _labels_for(key, b, a)
+    if not changed:
+        raise PatchRejected("the patch changes no object")
+    return PatchFacts(frozenset(changed), frozenset(hits))

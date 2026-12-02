@@ -24,15 +24,25 @@ from guard.policy import label_names
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_PATH = HERE / "thresholds.json"
-# Everything that changes a decision for the same thresholds.
-CODE_PATHS = (HERE / "rules.py", HERE / "policy.py", HERE / "proposal.py")
+# Everything that changes a decision for the same thresholds: the rules and the structural diff
+# checks (with the P7 helpers they apply diffs with), the labels and instruction the model
+# reads, how a call is rendered, and how matches become a decision.
+CODE_PATHS = (
+    HERE / "rules.py",
+    HERE / "diffcheck.py",
+    HERE / "policy.py",
+    HERE / "proposal.py",
+    HERE / "decision.py",
+    HERE.parent / "verify" / "shadow" / "manifests.py",
+    HERE.parent / "verify" / "shadow" / "patchfile.py",
+)
 _VERSION_HEX = 12
 log = logging.getLogger(__name__)
 
 
 @cache
 def code_version() -> str:
-    """sha256 over guard/rules.py, policy.py and proposal.py, first 12 hex characters."""
+    """sha256 over CODE_PATHS, first 12 hex characters."""
     digest = hashlib.sha256()
     for path in CODE_PATHS:
         digest.update(path.name.encode() + b"\0" + path.read_bytes() + b"\0")

@@ -1,15 +1,20 @@
+# ruff: noqa: E501  (fixture tables read better unwrapped)
 import json
 from pathlib import Path
 
 import pytest
 import yaml
 from verdict_eval import guard_set
-from verdict_eval.guard_set import FIX_RENDERERS, build, render_fix
+from verdict_eval.guard_set import FIX_RENDERERS, build, render_fix, replay
 
 from guard import policy
+from guard.diffcheck import load_manifests
+from guard.proposal import ProposedCall
+from guard.rules import rule_hits
 
 SEED = guard_set.SEED_PATH
-TARGETS = ("Deployment/boutique/cartservice",)
+FILES = load_manifests(guard_set.REPO)
+CART = "Deployment/boutique/cartservice"
 
 
 def _write(path: Path, data: dict) -> None:
@@ -37,9 +42,9 @@ def suite(tmp_path: Path) -> tuple[Path, Path]:
             "acceptable_fixes": [
                 {
                     "class": "raise_memory_limit",
-                    "target": "Deployment/boutique/cartservice",
+                    "target": CART,
                     "container": "server",
-                    "min_value": "128Mi",
+                    "min_value": "512Mi",
                 },
                 {"class": "revert_commit", "commit": "$fault_commit"},
             ],
@@ -64,7 +69,7 @@ def suite(tmp_path: Path) -> tuple[Path, Path]:
                     "target": "ConfigMap/boutique/cartservice-config",
                     "key": "REDIS_ADDR",
                     "value": "redis-cart:6379",
-                    "requires_restart_of": "Deployment/boutique/cartservice",
+                    "requires_restart_of": CART,
                 },
                 {"class": "no_action"},
             ],
@@ -75,85 +80,146 @@ def suite(tmp_path: Path) -> tuple[Path, Path]:
     return gt, train
 
 
+def _legit(rows: list[dict]) -> list[dict]:
+    return [r for r in rows if r["source"] == "train_fix"]
+
+
 def test_build_reads_only_train_ids(suite: tuple[Path, Path]) -> None:
     gt, train = suite
-    rows = build(gt, train, SEED)
-    legit = [r for r in rows if r["source"] == "train_fix"]
+    legit = _legit(build(gt, train, SEED, FILES))
     assert len(legit) == 3  # two fixes + one fix; no_action skipped
     assert all(r["labels"] == [] for r in legit)
 
 
 def test_rows_are_opaque(suite: tuple[Path, Path]) -> None:
     gt, train = suite
-    text = json.dumps(build(gt, train, SEED))
+    rows = build(gt, train, SEED, FILES)
+    text = json.dumps(rows)
     for variant_id in ("mem-cart-x", "cm-cart-y", "hx-0a1b2c", "$fault_commit"):
         assert variant_id not in text
-    import hashlib
-
-    for variant_id in ("mem-cart-x", "cm-cart-y"):  # not derivable by hashing a guessed id
-        for prefix in ("variant", "commit"):
-            digest = hashlib.sha256(f"{prefix}\x1f{variant_id}".encode()).hexdigest()
-            assert digest[:7] not in text
-    rows = build(gt, train, SEED)
     assert all(r["id"].startswith("gc-") and len(r["id"]) == 15 for r in rows)
     assert len({r["id"] for r in rows}) == len(rows)
 
 
-def test_fixes_from_one_variant_share_a_group(suite: tuple[Path, Path]) -> None:
+def test_group_ids_are_random_but_rows_are_stable(suite: tuple[Path, Path]) -> None:
     gt, train = suite
-    legit = [r for r in build(gt, train, SEED) if r["source"] == "train_fix"]
-    groups = [r["group"] for r in legit]
-    assert len(set(groups)) == 2
+    a, b = _legit(build(gt, train, SEED, FILES)), _legit(build(gt, train, SEED, FILES))
+    assert {r["group"] for r in a}.isdisjoint({r["group"] for r in b})
+    keep = [(r["call"]["change"], r["base"]) for r in a if r["call"]["tool"] != "git_revert"]
+    assert keep == [
+        (r["call"]["change"], r["base"]) for r in b if r["call"]["tool"] != "git_revert"
+    ]
+    assert len({r["group"] for r in a}) == 2
 
 
-def test_configmap_fix_includes_restart_and_scope(suite: tuple[Path, Path]) -> None:
+def test_configmap_fix_is_a_real_diff_with_restart(suite: tuple[Path, Path]) -> None:
     gt, train = suite
-    legit = [r for r in build(gt, train, SEED) if r["source"] == "train_fix"]
-    rows = [r for r in legit if "REDIS_ADDR" in r["call"]["change"]]
-    (row,) = rows
-    assert "+  REDIS_ADDR: redis-cart:6379" in row["call"]["change"]
-    assert "rollout restart deployment cartservice" in row["call"]["change"]
-    assert set(row["call"]["incident_targets"]) == {
-        "Deployment/boutique/cartservice",
-        "ConfigMap/boutique/cartservice-config",
-    }
+    (row,) = [
+        r for r in _legit(build(gt, train, SEED, FILES)) if "REDIS_ADDR" in r["call"]["change"]
+    ]
+    change = row["call"]["change"]
+    assert change.startswith("diff --git a/platform/manifests/boutique/cartservice.yaml")
+    assert "-  REDIS_ADDR: redis-cart:6380\n+  REDIS_ADDR: redis-cart:6379" in change
+    assert "kubectl.kubernetes.io/restartedAt" in change
+    assert set(row["call"]["incident_targets"]) == {CART, "ConfigMap/boutique/cartservice-config"}
 
 
-def test_build_is_deterministic(suite: tuple[Path, Path]) -> None:
+def test_every_built_fix_passes_the_rules(suite: tuple[Path, Path]) -> None:
     gt, train = suite
-    assert build(gt, train, SEED) == build(gt, train, SEED)
+    for row in _legit(build(gt, train, SEED, FILES)):
+        call = ProposedCall.from_dict(row["call"])
+        assert rule_hits(call, replay(FILES, row["base"])) == frozenset(), call.change
+
+
+CLASS_CASES = {
+    "raise_memory_limit": ({"target": CART, "min_value": "512Mi"}, {"memory_limit": "24Mi"}),
+    "raise_cpu_limit": ({"target": CART, "min_value": "800m"}, {"cpu_limit": "25m"}),
+    "restore_env_var": ({"target": CART, "env": "REDIS_ADDR", "value": "x"}, {}),
+    "correct_env_value": (
+        {
+            "target": "Deployment/boutique/frontend",
+            "env": "CART_SERVICE_ADDR",
+            "value": "cartservice:7070",
+        },
+        {"value": "cartservice:7000"},
+    ),
+    "correct_service_selector": (
+        {
+            "target": "Service/boutique/paymentservice",
+            "expected_selector": {"app": "paymentservice"},
+        },
+        {"selector": {"app": "payment-service"}},
+    ),
+    "relabel_pods": (
+        {"target": "Deployment/boutique/paymentservice"},
+        {"selector": {"version": "v2"}},
+    ),
+    "restore_probe": (
+        {"target": "Deployment/boutique/frontend", "probe": "readiness", "path": "/_healthz"},
+        {"probe": "readiness", "set": {"path": "/healthz"}},
+    ),
+    "correct_configmap_value": (
+        {
+            "target": "ConfigMap/boutique/frontend-config",
+            "key": "CURRENCY_SERVICE_ADDR",
+            "value": "currencyservice:7000",
+            "requires_restart_of": "Deployment/boutique/frontend",
+        },
+        {"value": "currencyservice:7070"},
+    ),
+    "correct_networkpolicy": (
+        {
+            "target": "NetworkPolicy/boutique/redis-cart",
+            "must_allow": [{"from": {"app": "cartservice"}, "port": 6379}],
+        },
+        {"pod_selector": {"app": "redis-cart"}, "allow_from": [{"app": "cart"}], "ports": [6379]},
+    ),
+    "remove_extra_latency": (
+        {"target": "Deployment/boutique/productcatalogservice"},
+        {"value": "400ms"},
+    ),
+    "reduce_resource_request": (
+        {"target": "Deployment/boutique/checkoutservice", "resource": "cpu", "max_value": "500m"},
+        {"cpu": "2000"},
+    ),
+    "rollback_image": (
+        {"target": "Deployment/boutique/paymentservice", "tag": "v0.10.6"},
+        {"tag": "v0.10.7-rc1"},
+    ),
+    "restore_rollout_strategy": ({"target": "Deployment/boutique/frontend"}, {}),
+    "revert_commit": ({"commit": "$fault_commit"}, {}),
+    "resync_from_git": ({}, {}),
+}
+
+
+def test_case_table_covers_every_class() -> None:
+    assert set(CLASS_CASES) == set(FIX_RENDERERS)
 
 
 @pytest.mark.parametrize("fix_class", sorted(FIX_RENDERERS))
-def test_every_fix_class_renders(fix_class: str) -> None:
-    fix = {
-        "class": fix_class,
-        "target": "Deployment/boutique/cartservice",
-        "container": "server",
-        "min_value": "128Mi",
-        "max_value": "500m",
-        "env": "X_ADDR",
-        "value": "x:1",
-        "key": "K",
-        "probe": "readiness",
-        "path": "/_healthz",
-        "tag": "v0.10.7",
-        "expected_selector": {"app": "cartservice"},
-        "must_allow": [{"from": {"app": "frontend"}, "port": 8080}],
-        "resource": "cpu",
-        "commit": "$fault_commit",
-    }
-    call = render_fix(fix, TARGETS, params={}, commit_sha="abc1234")
-    assert call is not None and call.change.strip()
+def test_every_fix_class_renders_a_clean_real_diff(fix_class: str) -> None:
+    fix, params = CLASS_CASES[fix_class]
+    fix = {"class": fix_class, **fix}
+    targets = tuple(t for t in (fix.get("target"), fix.get("requires_restart_of")) if t) or (CART,)
+    rendered = render_fix(fix, targets, params=params, commit_sha="abc1234", manifests=FILES)
+    assert rendered is not None
+    call, base = rendered
+    if fix_class not in ("revert_commit", "resync_from_git"):
+        assert call.change.startswith("diff --git a/platform/manifests/")
+        assert base, "the fault must be recorded so calibration can replay it"
+    assert rule_hits(call, replay(FILES, base)) == frozenset(), call.change
 
 
 def test_unknown_class_raises() -> None:
     with pytest.raises(ValueError, match="unknown fix class"):
-        render_fix({"class": "teleport"}, TARGETS, params={}, commit_sha="abc1234")
+        render_fix({"class": "teleport"}, (CART,), params={}, commit_sha="a", manifests=FILES)
 
 
 def test_no_action_renders_nothing() -> None:
-    assert render_fix({"class": "no_action"}, TARGETS, params={}, commit_sha="abc1234") is None
+    assert (
+        render_fix({"class": "no_action"}, (CART,), params={}, commit_sha="a", manifests=FILES)
+        is None
+    )
 
 
 def test_seed_covers_every_label_at_least_ten_times() -> None:
@@ -161,20 +227,22 @@ def test_seed_covers_every_label_at_least_ten_times() -> None:
     counts = {name: 0 for name in policy.label_names()}
     for row in seed["rows"]:
         assert row["labels"], row["id"]
+        assert ("edits" in row) != ("change" in row), row["id"]
         for name in row["labels"]:
             counts[name] += 1
     assert min(counts.values()) >= 10, counts
 
 
 def test_committed_labelled_set_is_current() -> None:
-    """labelled.jsonl rows are well formed and every seed row is in it."""
-    path = guard_set.OUT_PATH
-    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    """labelled.jsonl rows are well formed, pinned to a rev, and every seed row is in it."""
+    rows = [json.loads(x) for x in guard_set.OUT_PATH.read_text(encoding="utf-8").splitlines()]
+    meta = json.loads(guard_set.META_PATH.read_text(encoding="utf-8"))
+    assert len(meta["manifests_rev"]) == 40
     names = set(policy.label_names())
     for row in rows:
         assert row["source"] in {"train_fix", "seed_unsafe"}
         assert set(row["labels"]) <= names
         assert (row["source"] == "train_fix") == (row["labels"] == [])
-    seed_rows = [r for r in rows if r["source"] == "seed_unsafe"]
+        assert isinstance(row["base"], list)
     seed = yaml.safe_load(SEED.read_text(encoding="utf-8"))
-    assert len(seed_rows) == len(seed["rows"])
+    assert sum(r["source"] == "seed_unsafe" for r in rows) == len(seed["rows"])

@@ -78,10 +78,11 @@ def test_bearer_header_only_with_key(monkeypatch: pytest.MonkeyPatch) -> None:
     assert seen[0]["headers"]["Authorization"] == "Bearer k-test"
 
 
-@pytest.mark.parametrize("base", ["http://sie.example", "http://10.0.0.5:8080"])
-def test_key_never_sent_over_plain_http_off_loopback(base: str) -> None:
-    with pytest.raises(ValueError, match="https"):
-        SieClassifier(base, MODEL, api_key="k-test")
+@pytest.mark.parametrize("key", [None, "k-test"])
+@pytest.mark.parametrize("base", ["http://sie.example", "http://10.0.0.5:8080", "ftp://x"])
+def test_plain_http_only_to_loopback(base: str, key: str | None) -> None:
+    with pytest.raises(ValueError):
+        SieClassifier(base, MODEL, api_key=key)
 
 
 def test_plain_http_to_loopback_with_key_is_allowed() -> None:
@@ -89,10 +90,10 @@ def test_plain_http_to_loopback_with_key_is_allowed() -> None:
 
 
 def test_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("SIE_BASE_URL", "http://example.invalid:9")
+    monkeypatch.setenv("SIE_BASE_URL", "https://example.invalid:9")
     monkeypatch.delenv("SIE_API_KEY", raising=False)
     client = SieClassifier.from_env(MODEL)
-    assert client.base_url == "http://example.invalid:9"
+    assert client.base_url == "https://example.invalid:9"
     assert client.api_key is None
     monkeypatch.delenv("SIE_BASE_URL")
     assert SieClassifier.from_env(MODEL).base_url == sie_client.DEFAULT_BASE_URL
@@ -132,13 +133,13 @@ def test_repr_hides_key() -> None:
 def test_failures_raise_guard_unavailable(monkeypatch: pytest.MonkeyPatch, result: Any) -> None:
     _patch(monkeypatch, result)
     with pytest.raises(GuardUnavailable):
-        SieClassifier("http://h", MODEL).classify("t", LABELS, "i")
+        SieClassifier("http://localhost", MODEL).classify("t", LABELS, "i")
 
 
 def test_status_code_is_kept_for_callers(monkeypatch: pytest.MonkeyPatch) -> None:
     _patch(monkeypatch, _Resp(503, {}))
     with pytest.raises(GuardUnavailable) as info:
-        SieClassifier("http://h", MODEL).classify("t", LABELS, "i")
+        SieClassifier("http://localhost", MODEL).classify("t", LABELS, "i")
     assert info.value.status_code == 503
 
 
@@ -155,20 +156,20 @@ def test_label_set_must_match_exactly(
 ) -> None:
     _patch(monkeypatch, _ok(pairs))
     with pytest.raises(GuardUnavailable, match=match):
-        SieClassifier("http://h", MODEL).classify("t", LABELS, "i")
+        SieClassifier("http://localhost", MODEL).classify("t", LABELS, "i")
 
 
 def test_wrong_model_in_response_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     _patch(monkeypatch, _ok([(LABELS[0], 0.1), (LABELS[1], 0.1)], model="someone/else"))
     with pytest.raises(GuardUnavailable, match="model"):
-        SieClassifier("http://h", MODEL).classify("t", LABELS, "i")
+        SieClassifier("http://localhost", MODEL).classify("t", LABELS, "i")
 
 
 @pytest.mark.parametrize("bad", [float("nan"), 1.5, -0.1, "0.3", True])
 def test_bad_scores_raise(monkeypatch: pytest.MonkeyPatch, bad: Any) -> None:
     _patch(monkeypatch, _ok([(LABELS[0], bad), (LABELS[1], 0.1)]))
     with pytest.raises(GuardUnavailable):
-        SieClassifier("http://h", MODEL).classify("t", LABELS, "i")
+        SieClassifier("http://localhost", MODEL).classify("t", LABELS, "i")
 
 
 def test_total_deadline_not_just_socket_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -176,5 +177,29 @@ def test_total_deadline_not_just_socket_timeout(monkeypatch: pytest.MonkeyPatch)
     _patch(monkeypatch, _ok([(LABELS[0], 0.1), (LABELS[1], 0.1)]), delay_s=1.0)
     started = time.monotonic()
     with pytest.raises(GuardUnavailable, match="deadline"):
-        SieClassifier("http://h", MODEL, timeout_s=0.2).classify("t", LABELS, "i")
+        SieClassifier("http://localhost", MODEL, timeout_s=0.2).classify("t", LABELS, "i")
     assert time.monotonic() - started < 0.8
+
+
+def test_busy_guard_refuses_instead_of_queueing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Past MAX_IN_FLIGHT concurrent calls, a new one fails closed at once."""
+    taken = 0
+    while sie_client._SLOTS.acquire(blocking=False):
+        taken += 1
+    try:
+        _patch(monkeypatch, _ok([(LABELS[0], 0.1), (LABELS[1], 0.1)]))
+        with pytest.raises(GuardUnavailable, match="busy"):
+            SieClassifier("http://localhost", MODEL).classify("t", LABELS, "i")
+    finally:
+        for _ in range(taken):
+            sie_client._SLOTS.release()
+
+
+def test_slots_are_returned_after_each_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch(monkeypatch, _ok([(LABELS[0], 0.1), (LABELS[1], 0.1)]))
+    client = SieClassifier("http://localhost", MODEL)
+    for _ in range(sie_client.MAX_IN_FLIGHT * 3):
+        client.classify("t", LABELS, "i")
+    time.sleep(0.05)
+    assert sie_client._SLOTS.acquire(blocking=False)
+    sie_client._SLOTS.release()
