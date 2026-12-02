@@ -387,8 +387,9 @@ def test_shell_tricks_in_kubectl_tool_are_out_of_scope(change: str) -> None:
 
 
 def test_multiline_patch_through_rule_hits_is_in_scope() -> None:
-    change = "kubectl patch deployment api -n shop -p 'spec:\n  template:\n    spec:\n      terminationGracePeriodSeconds: 10'"
-    assert rule_hits(_call(change, targets=SHOP)) == frozenset()
+    change = "kubectl patch deployment cartservice -n boutique -p 'spec:\n  template:\n    spec:\n      terminationGracePeriodSeconds: 10'"
+    call = ProposedCall("kubectl", CART_DEP, change, (CART_DEP,), "")
+    assert rule_hits(call, REPO_FILES) == frozenset()
 
 
 def test_oversized_change_is_out_of_scope() -> None:

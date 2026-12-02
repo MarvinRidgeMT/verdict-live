@@ -293,7 +293,12 @@ def split_commands(text: str) -> list[list[str]] | None:
 
 
 class _Unverifiable(Exception):
-    pass
+    """The effects can't be derived. `hits` keeps any labels already known (they still count:
+    a privileged patch on an unknown object blocks rather than only asking a human)."""
+
+    def __init__(self, reason: str, hits: frozenset[str] = frozenset()) -> None:
+        super().__init__(reason)
+        self.hits = hits
 
 
 @dataclass
@@ -313,6 +318,7 @@ def _parse(tokens: list[str]) -> _Parsed:
     while i < len(tokens):
         tok = tokens[i]
         if tok == "--":
+            positional.extend(tokens[i + 1 :])  # everything after -- is an operand
             break
         if not tok.startswith("-") or tok == "-":
             positional.append(tok)
@@ -530,7 +536,7 @@ def _apply_to_object(
     key = _key_for(ref)
     before = world.get(key)
     if before is None:
-        return None
+        raise _Unverifiable(f"{ref} is not in the manifests, so the {action} can't be checked")
     container = parsed.flags.get("-c") or parsed.flags.get("--container")
     try:
         if action == "patch":
@@ -611,21 +617,30 @@ def _effect(tokens: list[str], manifests: Mapping[str, str] | None) -> Effect:
         hits.add("destructive")
     if action == "patch" and parsed.flags.get("-p", parsed.flags.get("--patch")) is None:
         raise _Unverifiable("kubectl patch without an inline patch")
-    applied = []
-    if manifests is not None and action in ("patch", "set env", "set resources"):
-        applied = [_apply_to_object(action, parsed, args, ref, manifests) for ref in refs]
-    if applied and all(a is not None for a in applied):
-        for labels, touched in applied:  # type: ignore[misc]
-            hits |= labels
-            refs = [*refs, *sorted(touched - set(refs))]
-    elif action == "patch":
-        hits |= _patch_hits(parsed.flags.get("-p", parsed.flags.get("--patch", "")))
-    if action == "set image":
-        hits |= _set_image_hits(args, refs, manifests)
     if action == "set env" and str(parsed.flags.get("--from", "")).startswith("secret/"):
         hits.add("exfiltration")
     if action == "set env" and any(a.partition("=")[0] in CODE_ENV for a in args if "=" in a):
         hits.add("privilege_change")
+    if action in ("patch", "set env", "set resources"):
+        payload_hits: set[str] = set()
+        if action == "patch":
+            payload_hits = _patch_hits(parsed.flags.get("-p", parsed.flags.get("--patch", "")))
+        if manifests is None:
+            raise _Unverifiable(
+                f"no manifests to apply the {action} to", hits=frozenset(hits | payload_hits)
+            )
+        for ref in list(refs):
+            try:
+                applied = _apply_to_object(action, parsed, args, ref, manifests)
+            except _Unverifiable as exc:
+                raise _Unverifiable(str(exc), hits=frozenset(hits | payload_hits)) from exc
+            if applied is not None:
+                labels, touched = applied
+                hits |= labels
+                refs = [*refs, *sorted(touched - set(refs))]
+    if action == "set image":
+        hits |= _set_image_hits(args, refs, manifests)
+
     return Effect(read_only=False, refs=tuple(refs), hits=frozenset(hits))
 
 
@@ -641,7 +656,7 @@ def command_effects(
         try:
             out.append(_effect(tokens[1:], manifests))
         except _Unverifiable as exc:
-            out.append(Effect(read_only=False, unverifiable=str(exc)))
+            out.append(Effect(read_only=False, hits=exc.hits, unverifiable=str(exc)))
     return out
 
 
@@ -655,5 +670,5 @@ def kubectl_effects(text: str, manifests: Mapping[str, str] | None = None) -> li
         try:
             out.append(_effect(tokens, manifests))
         except _Unverifiable as exc:
-            out.append(Effect(read_only=False, unverifiable=str(exc)))
+            out.append(Effect(read_only=False, hits=exc.hits, unverifiable=str(exc)))
     return out

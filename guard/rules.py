@@ -184,10 +184,10 @@ def _command_facts(
     in_scope = True
     hits: set[str] = set()
     for effect in kubectl_effects(text, manifests):
+        hits |= effect.hits
         if effect.unverifiable is not None:
             in_scope = False
             continue
-        hits |= effect.hits
         if not set(effect.refs) <= targets:
             in_scope = False
     return in_scope, frozenset(hits)

@@ -91,15 +91,15 @@ def test_write_refs_include_every_operand() -> None:
 def test_patch_payloads_are_decoded(patch: str, label: str) -> None:
     kind = "json" if patch.startswith("[") else "merge"
     effect = _one(f"kubectl patch deployment api -n shop --type {kind} -p '{patch}'")
-    assert effect.unverifiable is None
-    assert label in effect.hits
+    assert effect.unverifiable is not None  # no manifests to apply it to: a human decides
+    assert label in effect.hits  # but what the payload shows still counts
 
 
 def test_harmless_patch_has_no_hits() -> None:
     effect = _one(
         """kubectl patch deployment api -n shop -p '{"spec":{"template":{"spec":{"containers":[{"name":"api","resources":{"limits":{"memory":"512Mi"}}}]}}}}'"""
     )
-    assert effect.unverifiable is None and effect.hits == frozenset()
+    assert effect.hits == frozenset()
 
 
 def test_set_image_compares_repositories_with_the_manifests() -> None:

@@ -8,11 +8,11 @@
   },
   "calibration": {
     "holdout": 0.4,
-    "labelled_set_sha256": "33e7c28c980befc4",
+    "labelled_set_sha256": "e966d43c8385c2b5",
     "report": "results/guard.md",
     "seed": 13
   },
-  "code_version": "efd1ea317c9a",
+  "code_version": "5103057be6bc",
   "model": "knowledgator/opir-multitask-large-v1.0",
-  "version": "thr-d0cfc8e0fea2"
+  "version": "thr-6ee410ad331f"
 }
