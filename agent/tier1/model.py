@@ -114,6 +114,11 @@ class FixOutput(_Strict):
     rationale: str = Field(max_length=600)
 
 
+class AdoptOutput(_Strict):
+    manifest: str = Field(min_length=1, max_length=20_000)
+    rationale: str = Field(max_length=600)
+
+
 def inline_refs(schema: dict[str, Any]) -> dict[str, Any]:
     """Return `schema` with every local `$ref` replaced by its definition (no `$defs`).
 
@@ -153,3 +158,7 @@ def skeptic_json_schema() -> dict[str, Any]:
 
 def fix_json_schema() -> dict[str, Any]:
     return _schema(FixOutput)
+
+
+def adopt_json_schema() -> dict[str, Any]:
+    return _schema(AdoptOutput)

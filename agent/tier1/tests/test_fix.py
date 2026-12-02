@@ -250,3 +250,176 @@ def test_a_new_secret_reference_is_rejected_even_if_one_exists(frontend_repo):
     assert (
         check_target(dep(old), dep(old + [{"name": "C", "value": "1"}]), "Deployment", None) == []
     )
+
+
+# ---------------------------------------------------------------- drift: resync and adoption
+
+KUSTOMIZATION = "platform/manifests/boutique/kustomization.yaml"
+
+
+class ObjTelemetry:
+    def __init__(self, objects):
+        self.objects = objects
+
+    def get_object(self, kind, name, namespace):
+        from agent.tier1.observe import Lookup
+
+        obj = self.objects.get(f"{kind}/{namespace}/{name}")
+        return Lookup("ok", obj) if obj is not None else Lookup("not_found", None)
+
+    def prom_instant(self, q):
+        return None
+
+    def now(self):
+        return None
+
+
+def _cart_live(repo, mutate):
+    import copy
+
+    import yaml as _yaml
+
+    docs = list(_yaml.safe_load_all((repo / CART_PATH).read_text()))
+    dep = copy.deepcopy(next(d for d in docs if d and d.get("kind") == "Deployment"))
+    mutate(dep)
+    return dep
+
+
+ENV_CAUSE = Candidate(
+    cause_label="missing_env_var",
+    target="Deployment/boutique/cartservice",
+    service="cartservice",
+    supporting=frozenset({"ev-000000000001"}),
+    contradicting=frozenset(),
+)
+
+
+def test_drift_in_the_causes_fields_is_a_resync_without_a_model_call(ctx, repo):
+    def drop_env(dep):
+        dep["spec"]["template"]["spec"]["containers"][0]["env"] = []
+
+    tel = ObjTelemetry({"Deployment/boutique/cartservice": _cart_live(repo, drop_env)})
+    llm = ScriptedLlm([])
+    out = propose(ctx, llm, clock(), ENV_CAUSE, repo, (), telemetry=tel)
+    assert isinstance(out, Proposal) and out.action == "resync" and out.diff == ""
+    assert out.target == {"kind": "Deployment", "name": "cartservice", "namespace": "boutique"}
+    assert out.verify_contract == "crashloop_env" and "env" in out.rationale
+    assert llm.calls == []
+
+
+def test_drift_elsewhere_still_takes_the_patch_path(ctx, repo):
+    def shrink(dep):
+        dep["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"]["memory"] = "8Mi"
+
+    tel = ObjTelemetry({"Deployment/boutique/cartservice": _cart_live(repo, shrink)})
+    llm = ScriptedLlm(
+        [
+            llm_result({"patch": "", "target_resource": "x/y/z", "rationale": ""}),
+            llm_result({"patch": "", "target_resource": "x/y/z", "rationale": ""}),
+        ]
+    )
+    out = propose(ctx, llm, clock(), ENV_CAUSE, repo, (), telemetry=tel)
+    assert isinstance(out, AskHuman) and out.reason == "invalid_patch" and len(llm.calls) == 2
+
+
+LIVE_NETPOL = {
+    "apiVersion": "networking.k8s.io/v1",
+    "kind": "NetworkPolicy",
+    "metadata": {
+        "name": "productcatalogservice",
+        "namespace": "boutique",
+        "uid": "u-1",
+        "resourceVersion": "42",
+        "managedFields": [{"x": 1}],
+        "annotations": {"kubectl.kubernetes.io/last-applied-configuration": "{}"},
+    },
+    "spec": {
+        "podSelector": {"matchLabels": {"app": "productcatalogservice"}},
+        "policyTypes": ["Ingress"],
+        "ingress": [
+            {
+                "from": [{"podSelector": {"matchLabels": {"app": "frontend"}}}],
+                "ports": [{"port": 3555, "protocol": "TCP"}],
+            }
+        ],
+    },
+}
+FIXED_NETPOL_YAML = """apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: productcatalogservice
+  namespace: boutique
+spec:
+  podSelector:
+    matchLabels:
+      app: productcatalogservice
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: frontend
+    ports:
+    - port: 3550
+      protocol: TCP
+"""
+
+
+@pytest.fixture
+def adopt_repo(repo):
+    (repo / NETPOL_PATH).unlink()  # the policy exists only in the cluster
+    (repo / KUSTOMIZATION).write_text(
+        "apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nnamespace: boutique\n"
+        "resources:\n  - cartservice.yaml\n"
+    )
+    return repo
+
+
+def adopt_answer(manifest=FIXED_NETPOL_YAML):
+    return {"manifest": manifest, "rationale": "restore port 3550"}
+
+
+def test_an_object_only_in_the_cluster_is_adopted_into_git(ctx, adopt_repo):
+    import subprocess
+
+    tel = ObjTelemetry({UPSTREAM: LIVE_NETPOL})
+    llm = ScriptedLlm([llm_result(adopt_answer())])
+    out = propose(ctx, llm, clock(), CAUSE, adopt_repo, (), telemetry=tel)
+    assert isinstance(out, Proposal) and out.action == "patch"
+    assert "platform/manifests/boutique/networkpolicy-productcatalogservice.yaml" in out.diff
+    assert "kustomization.yaml" in out.diff
+    prompt = llm.calls[0]["prompt"]
+    assert "3555" in prompt and "uid" not in prompt and "managedFields" not in prompt
+    done = subprocess.run(
+        ["git", "apply", "-"], input=out.diff, text=True, cwd=adopt_repo, capture_output=True
+    )
+    assert done.returncode == 0, done.stderr
+    new = adopt_repo / "platform/manifests/boutique/networkpolicy-productcatalogservice.yaml"
+    assert "port: 3550" in new.read_text()
+    assert "networkpolicy-productcatalogservice.yaml" in (adopt_repo / KUSTOMIZATION).read_text()
+
+
+@pytest.mark.parametrize(
+    ("manifest", "why"),
+    [
+        (FIXED_NETPOL_YAML.replace("name: productcatalogservice\n", "name: other\n", 1), "target"),
+        (
+            FIXED_NETPOL_YAML.replace(
+                "  namespace: boutique\n", "  namespace: boutique\n  labels: {x: y}\n"
+            ),
+            "not allowed",
+        ),
+        (FIXED_NETPOL_YAML + "---\nkind: ConfigMap\nmetadata: {name: c}\n", "one object"),
+    ],
+)
+def test_bad_adoptions_are_rejected(ctx, adopt_repo, manifest, why):
+    tel = ObjTelemetry({UPSTREAM: LIVE_NETPOL})
+    llm = ScriptedLlm([llm_result(adopt_answer(manifest)), llm_result(adopt_answer(manifest))])
+    out = propose(ctx, llm, clock(), CAUSE, adopt_repo, (), telemetry=tel)
+    assert isinstance(out, AskHuman) and out.reason == "invalid_adoption"
+    assert why in llm.calls[1]["prompt"]
+
+
+def test_no_manifest_and_no_live_object_asks_a_human(ctx, adopt_repo):
+    out = propose(ctx, ScriptedLlm([]), clock(), CAUSE, adopt_repo, (), telemetry=ObjTelemetry({}))
+    assert isinstance(out, AskHuman) and out.reason == "no_manifest"

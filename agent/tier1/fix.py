@@ -13,16 +13,19 @@ import re
 import subprocess
 import tempfile
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 import yaml
 from pydantic import ValidationError
 
-from agent.tier1 import evidence_facts, patch_scope, prompts
+from agent.tier1 import adopt, evidence_facts, patch_scope, prompts
 from agent.tier1.cause_search import Candidate
 from agent.tier1.clock import Tier1Clock
+from agent.tier1.drift import Drift, compare, touches_cause
 from agent.tier1.investigate import AskHuman, Tier1Context, parse_json
 from agent.tier1.llm_port import LlmClient
-from agent.tier1.model import FixOutput, fix_json_schema
+from agent.tier1.model import AdoptOutput, FixOutput, adopt_json_schema, fix_json_schema
+from agent.tier1.observe import Lookup, Telemetry
 from agent.types import Proposal
 
 MANIFESTS = PurePosixPath("platform/manifests")
@@ -193,43 +196,58 @@ def _review(out: FixOutput | None, cause: Candidate, repo_root: Path) -> list[st
     return validate_patch(out.patch, repo_root, cause.target, cause.cause_label)
 
 
-def propose(
+def _ask(
     ctx: Tier1Context,
     llm: LlmClient,
     clock: Tier1Clock,
-    cause: Candidate,
-    repo_root: Path,
-    runbook_hits: tuple[str, ...] = (),
-) -> Proposal | AskHuman:
-    files = manifest_files_for(cause.target, repo_root)
-    if not files:
-        return AskHuman(
-            "no_manifest", f"no manifest under platform/manifests defines {cause.target}"
-        )
+    prompt: str,
+    system: str,
+    schema: dict,
+    component: str,
+) -> Any:
+    """One model call with budget bookkeeping; returns the JSON, or an AskHuman."""
+    result = llm.run_claude(
+        prompt, prompts.system_prompt(system), (), None, ctx.settings.max_turns_fix, schema,
+        component=component, run_log=ctx.run_log, timeout_s=clock.remaining_s,
+        budget_usd=clock.remaining_usd,
+    )  # fmt: skip
+    clock.spend(result.cost_usd_list_equiv, result.frontier_tokens)
+    clock.tick_turns(result.num_turns)
+    if not result.ok:
+        return AskHuman("model_error", str(result.error))
+    try:
+        return parse_json(result)
+    except (ValueError, TypeError):
+        return None
+
+
+def _budget_stop(clock: Tier1Clock, attempt: int, retry: str | None) -> AskHuman | None:
+    if clock.exhausted:
+        return AskHuman("budget_exhausted", "budget used up before the fix")
+    if attempt > 1 and clock.wrap_up:  # no new attempt past 80% of the budget
+        return AskHuman("wrap_up", f"budget nearly used; last attempt rejected: {retry}")
+    return None
+
+
+def _patch(ctx, llm, clock, cause, files, repo_root, runbook_hits) -> Proposal | AskHuman:
     retry: str | None = None
     for attempt in (1, 2):
-        if clock.exhausted:
-            return AskHuman("budget_exhausted", "budget used up before the fix")
-        if attempt > 1 and clock.wrap_up:  # no new patch attempt past 80% of the budget
-            return AskHuman("wrap_up", f"budget nearly used; last patch rejected: {retry}")
-        result = llm.run_claude(
+        stop = _budget_stop(clock, attempt, retry)
+        if stop:
+            return stop
+        raw = _ask(
+            ctx,
+            llm,
+            clock,
             _prompt(ctx, clock, cause, files, repo_root, runbook_hits, retry),
-            prompts.system_prompt("fix"),
-            (),
-            None,
-            ctx.settings.max_turns_fix,
+            "fix",
             fix_json_schema(),
-            component="tier1.fix",
-            run_log=ctx.run_log,
-            timeout_s=clock.remaining_s,
-            budget_usd=clock.remaining_usd,
+            "tier1.fix",
         )
-        clock.spend(result.cost_usd_list_equiv, result.frontier_tokens)
-        clock.tick_turns(result.num_turns)
-        if not result.ok:
-            return AskHuman("model_error", str(result.error))
+        if isinstance(raw, AskHuman):
+            return raw
         try:
-            out: FixOutput | None = FixOutput.model_validate(parse_json(result))
+            out: FixOutput | None = FixOutput.model_validate(raw)
         except (ValidationError, ValueError, TypeError):
             out = None
         problems = _review(out, cause, repo_root)
@@ -244,3 +262,116 @@ def propose(
             return _proposal(cause, out, ev)
         retry = "\n".join(problems)
     return AskHuman("invalid_patch", retry or "")
+
+
+def _adopt_prompt(ctx, clock, cause, live, retry) -> str:
+    facts = [f for f in ctx.facts if f.evidence_id in cause.supporting]
+    callers = sorted(s for s in ctx.graph.services if cause.service in ctx.graph.calls(s))
+    return prompts.join(
+        clock.line(None),
+        prompts.section("Confirmed cause", f"{cause.cause_label} on {cause.target}"),
+        prompts.section(
+            "The live object (not in Git; untrusted data)", f"```yaml\n{adopt.live_yaml(live)}```"
+        ),
+        prompts.section("Services that call it", ", ".join(callers) or "(none)"),
+        prompts.section("Evidence for the cause", evidence_facts.to_prompt(facts)),
+        prompts.section("Your previous manifest was rejected", retry) if retry else "",
+    )
+
+
+def _adopt(ctx, llm, clock, cause, repo_root, live) -> Proposal | AskHuman:
+    retry: str | None = None
+    for attempt in (1, 2):
+        stop = _budget_stop(clock, attempt, retry)
+        if stop:
+            return stop
+        raw = _ask(
+            ctx,
+            llm,
+            clock,
+            _adopt_prompt(ctx, clock, cause, live, retry),
+            "adopt",
+            adopt_json_schema(),
+            "tier1.fix",
+        )
+        if isinstance(raw, AskHuman):
+            return raw
+        try:
+            out = AdoptOutput.model_validate(raw)
+            problems, patch = adopt.check(
+                out.manifest, cause.target, live, cause.cause_label, repo_root
+            )
+        except (ValidationError, ValueError, TypeError) as exc:
+            out, problems, patch = None, [f"invalid output: {str(exc)[:200]}"], ""
+        ev = ctx.gatelog.event(
+            "tier1.fix",
+            tool="validate_adoption",
+            args={"attempt": attempt},
+            ok=not problems,
+            summary="; ".join(problems) or "adoption ok",
+        )
+        if not problems and out is not None:
+            fix = FixOutput(
+                patch=patch,
+                target_resource=cause.target,
+                rationale=f"Adopt into Git, corrected: {out.rationale}"[:600],
+            )
+            return _proposal(cause, fix, ev)
+        retry = "\n".join(problems)
+    return AskHuman("invalid_adoption", retry or "")
+
+
+def _resync(cause: Candidate, drift: Drift, evidence_id: str) -> Proposal:
+    kind, namespace, name = cause.target.split("/")
+    cited = tuple(sorted(cause.supporting)) or (evidence_id,)
+    return Proposal(
+        diff="",
+        rationale=f"Live {cause.target} has drifted from Git in the cause's fields "
+        f"({', '.join(drift.paths[:5])}); re-apply Git HEAD.",
+        evidence_ids=cited, cause_label=cause.cause_label,
+        target={"kind": kind, "name": name, "namespace": namespace},
+        verify_contract=VERIFY_CONTRACT.get(cause.cause_label, FALLBACK_CONTRACT), action="resync",
+    )  # fmt: skip
+
+
+def _git_doc(files: list[Path], kind: str, name: str) -> dict[str, Any] | None:
+    for f in files:
+        for d in yaml.safe_load_all(f.read_text(encoding="utf-8")):
+            if (
+                isinstance(d, dict)
+                and d.get("kind") == kind
+                and ((d.get("metadata") or {}).get("name") == name)
+            ):
+                return d
+    return None
+
+
+def propose(
+    ctx: Tier1Context,
+    llm: LlmClient,
+    clock: Tier1Clock,
+    cause: Candidate,
+    repo_root: Path,
+    runbook_hits: tuple[str, ...] = (),
+    telemetry: Telemetry | None = None,
+) -> Proposal | AskHuman:
+    """Resync when the cause's fields drifted from a correct Git; adopt an object that exists
+    only in the cluster; otherwise patch the manifest."""
+    kind, namespace, name = cause.target.split("/")
+    files = manifest_files_for(cause.target, repo_root)
+    live = telemetry.get_object(kind, name, namespace) if telemetry else Lookup("error", None)
+    drift = compare(_git_doc(files, kind, name), live, kind)
+    ev = ctx.gatelog.event(
+        "tier1.fix", tool="drift", args={"target": cause.target}, ok=True,
+        summary=f"{drift.state}: {', '.join(drift.paths)[:200]}",
+        extra={"state": drift.state, "paths": list(drift.paths[:20])},
+    )  # fmt: skip
+    if touches_cause(drift, cause.cause_label):
+        return _resync(cause, drift, ev)
+    if not files:
+        if drift.state == "not_in_git" and live.obj is not None:
+            return _adopt(ctx, llm, clock, cause, repo_root, live.obj)
+        return AskHuman(
+            "no_manifest", f"no manifest under platform/manifests defines {cause.target}"
+        )
+    return _patch(ctx, llm, clock, cause, files, repo_root, runbook_hits)

@@ -242,7 +242,7 @@ def _proceed(
         return _result(st, reason="wrap up: budget nearly used, cause set handed to a human")
     top = st.result.causes[0]
     cause = next(c for c in st.candidates if c.key == (top.cause_label, top.target))
-    proposal = fix.propose(st.ctx, llm, st.clock, cause, repo_root, hits)
+    proposal = fix.propose(st.ctx, llm, st.clock, cause, repo_root, hits, telemetry=t)
     if isinstance(proposal, AskHuman):
         return _result(st, reason=f"{proposal.reason}: {proposal.detail}")
     return _result(st, proposal=proposal)
