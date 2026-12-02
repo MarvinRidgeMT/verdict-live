@@ -225,6 +225,24 @@ def _mcp_file(tmp_path):
     return path
 
 
+@pytest.fixture
+def cfg(cfg, tmp_path):
+    """A reader kubeconfig exists (MCP calls need one); a dummy file is enough offline."""
+    reader = tmp_path / "reader.kubeconfig"
+    reader.write_text("dummy")
+    return {**cfg, "paths": {**cfg["paths"], "reader_kubeconfig": str(reader)}}
+
+
+def test_mcp_without_a_reader_kubeconfig_fails_before_any_call(cfg, run_log, tmp_path) -> None:
+    from agent.llm import LlmInfraError
+
+    cfg = {**cfg, "paths": {**cfg["paths"], "reader_kubeconfig": str(tmp_path / "missing")}}
+    llm = FakeLlm(cfg, ["ok_structured.jsonl"])
+    with pytest.raises(LlmInfraError, match="make kubeconfigs"):
+        _call(llm, run_log, mcp_config=_mcp_file(tmp_path))
+    assert llm.calls == []
+
+
 def test_mcp_config_is_rewritten_to_work_from_an_empty_dir(cfg, run_log, tmp_path) -> None:
     from agent.config import REPO_ROOT
     from agent.llm import prepare_mcp_config
@@ -238,6 +256,9 @@ def test_mcp_config_is_rewritten_to_work_from_an_empty_dir(cfg, run_log, tmp_pat
     assert spec["args"][3:] == ["--quiet", "python", "-m", "mcp_read"]
     env = spec["env"]
     assert env["VERDICT_RUNLOG"] == str(run_log.path.resolve())
+    assert env["VERDICT_READER_KUBECONFIG"] == str(
+        Path(cfg["paths"]["reader_kubeconfig"]).resolve()
+    )
     assert (env["RUN_ID"], env["INCIDENT_ID"], env["VERDICT_TIER"]) == (
         run_log.run_id,
         run_log.incident_id,

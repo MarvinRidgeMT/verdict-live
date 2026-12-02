@@ -380,6 +380,10 @@ def prepare_mcp_config(
     data = json.loads(source.read_text(encoding="utf-8"))
     servers: dict[str, Any] = {}
     reader = repo_path((cfg.get("paths") or {}).get("reader_kubeconfig") or "")
+    if not reader.is_file():  # verdict-read refuses to start without it: fail before paying
+        raise LlmInfraError(
+            f"reader kubeconfig {reader} is missing; run `make kubeconfigs` (MCP tools need it)"
+        )
     for name, raw in (data.get("mcpServers") or {}).items():
         spec = dict(raw)
         args = [str(a) for a in spec.get("args") or []]
@@ -397,8 +401,7 @@ def prepare_mcp_config(
         )
         if run_log.incident_id:
             env["INCIDENT_ID"] = run_log.incident_id
-        if reader.is_file():
-            env["VERDICT_READER_KUBECONFIG"] = str(reader.resolve())
+        env["VERDICT_READER_KUBECONFIG"] = str(reader.resolve())
         spec["env"] = env
         servers[name] = spec
     out = dest_dir / "mcp.json"
