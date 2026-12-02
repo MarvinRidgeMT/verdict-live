@@ -1,0 +1,19 @@
+# Service has no endpoints although its pods are Ready: restore the selector.
+id: selector_restore
+cause: service_selector_mismatch
+target_kind: Service
+match:
+  all:
+    - service.no_endpoints == true
+    - workload.pods_seen >= 1
+    - workload.pods_not_ready == 0
+    - workload.containers_waiting == 0
+watch: [selector]
+diagnose:
+  - check: selector_mismatch_live
+fix_template:
+  kind: restore_field_from_commit
+  field: selector
+limits: {max_patches: 1}
+verify_contract: {name: wrong_selector, endpoints_min: 1, error_rate_max: 0.02}
+runbook_ref: runbooks/selector.md

@@ -1,0 +1,21 @@
+id: benign-ads-off-a
+family: benign_noise
+split: train
+method: commit
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: adservice
+  container: server
+params:
+  mode: scale_to_zero
+onset_delay_s:
+- 0
+- 30
+decoy_commit: false
+distractor: null
+expected_alerts:
+- DependencyErrorRate
+- ServiceNoEndpoints
+timeout_s: 480
+difficulty: medium

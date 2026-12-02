@@ -49,7 +49,7 @@ def collect(result: Any, cfg: dict[str, Any], root: Path) -> dict[str, Any]:
     cause_set = verdict.get("cause_set") or []
     return {
         "parts": parts(cfg, result.modes),
-        "cause": cause_set[0]["cause"] if cause_set else None,
+        "cause": cause_set[0]["cause_label"] if cause_set else None,
         "decision": verdict.get("decision"),
         "tier": verdict.get("tier"),
         "fixed": apply.get("outcome") == "verified",

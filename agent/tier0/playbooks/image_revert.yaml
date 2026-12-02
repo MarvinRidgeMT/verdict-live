@@ -1,0 +1,20 @@
+# Image can't be pulled: revert the commit that changed the image.
+# The agent accounts may not edit images (admission policy R2), so this is a Git revert on
+# verify's revert path, never a patch.
+id: image_revert
+cause: bad_image_tag
+target_kind: Deployment
+match:
+  all:
+    - container.state.waiting.reason in ["ImagePullBackOff", "ErrImagePull"]
+    # The registry says the tag doesn't exist; a timeout or 5xx is an outage, not a bad tag.
+    - events.image_not_found >= 1
+watch: [image]
+diagnose: []
+fix_template:
+  kind: revert_commit
+  field: image
+  # Only a window commit whose diff touches nothing but this container's image line.
+limits: {max_patches: 1}
+verify_contract: {name: stuck_rollout, ready_replicas: ">= desired", rollout_complete: true}
+runbook_ref: runbooks/image.md

@@ -42,7 +42,7 @@ def test_estimate_usd_is_none_without_prices():
         small_cfg(),
         {
             "prices": {
-                "claude-opus-5-5": {
+                "claude-sonnet-5-5": {
                     "input": None,
                     "output": None,
                     "cache_write": None,
@@ -60,7 +60,7 @@ def test_estimate_usd_with_prices():
         small_cfg(),
         {
             "prices": {
-                "claude-opus-5-5": {"input": 1, "output": 10, "cache_write": 2, "cache_read": 0.1}
+                "claude-sonnet-5-5": {"input": 1, "output": 10, "cache_write": 2, "cache_read": 0.1}
             },
             "expected_tokens": {
                 "verdict": {"input": 1_000_000, "output": 0, "cache_read": 0, "cache_write": 0},

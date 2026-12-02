@@ -13,7 +13,7 @@ onset_delay_s:
 - 0
 - 45
 decoy_commit: false
-distractor: benign-ads-cpu-a
+distractor: benign-ads-off-a
 expected_alerts:
 - ContainerOOMKilled
 - PodCrashLooping

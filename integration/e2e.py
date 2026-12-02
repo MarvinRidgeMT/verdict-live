@@ -587,7 +587,7 @@ class _Pipeline:
         problems += cause_violations(verdict, labels) if labels is not None else []
         if problems:
             return _failed(step, _first(problems))
-        top = verdict["cause_set"][0]["cause"] if verdict["cause_set"] else "none"
+        top = verdict["cause_set"][0]["cause_label"] if verdict["cause_set"] else "none"
         return StepResult(
             step.name,
             step.component,

@@ -29,11 +29,11 @@ from faults.families._common import (
     resource_ops,
 )
 from faults.model import Component, Target
-from faults.ops import parse_quantity
+from faults.ops import parse_quantity, set_path
 
 LABELS = ("benign_noise",)
 
-MODES = ("cpu_limit", "restart")
+MODES = ("cpu_limit", "restart", "scale_to_zero")
 
 # Ads are the one dependency the frontend treats as best-effort: errors are swallowed and the page
 # renders without an ad. Every other dependency either fails the page (catalog, currency, cart,
@@ -57,6 +57,16 @@ MESSAGES = {
         "lower {svc} cpu limit to {value}",
         "trim {svc} cpu headroom to fit node budget",
         "align {svc} cpu with capacity plan",
+    ),
+    # Ads switched off on purpose (budget, vendor pause). The Service then has no endpoints, every
+    # ad call fails at once (no deadline wait, so no page gets slower) and the frontend renders
+    # without ads: dependency alerts fire, users don't notice. A CPU cut can't do this: it only
+    # slows the JVM's startup, steady-state ad calls stay well inside the 100 ms deadline.
+    "scale_down": (
+        "pause {svc} while the ad partner contract is on hold",
+        "scale {svc} to zero to save cost over the holidays",
+        "turn off {svc} until the new ad inventory is ready",
+        "disable {svc} for the campaign freeze",
     ),
 }
 
@@ -93,6 +103,16 @@ def check_params(params: dict[str, Any], targets: tuple[Target, ...]) -> list[st
 
 def plan(component: Component, target: Target, getdoc: GetDoc) -> list[Change]:
     doc = need_doc(getdoc, target)
+    if component.params["mode"] == "scale_to_zero":
+        ops = set_path(doc, "/spec/replicas", 0)
+        return [
+            Change(
+                target=target,
+                ops=tuple(ops),
+                change_kind="scale_down",
+                context={"svc": target.name},
+            )
+        ]
     if component.params["mode"] == "restart":
         return [
             Change(
