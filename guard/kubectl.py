@@ -596,8 +596,10 @@ def _apply_to_object(
             )
         else:
             return None
-    except ValueError as exc:
-        raise _Unverifiable(f"the {action} does not apply: {exc}") from exc
+    except _Unverifiable:
+        raise
+    except Exception as exc:  # noqa: BLE001 - any failure to apply means "can't check it"
+        raise _Unverifiable(f"the {action} does not apply: {type(exc).__name__}") from exc
     after_world = {**world, key: after}
     return object_facts(key, before, after, after_world)
 
@@ -646,6 +648,18 @@ def _names_secret(arg: str) -> bool:
     return any(_SECRET_KIND.match(part.strip()) for part in arg.split(","))
 
 
+# Read verbs whose arguments aren't resource kinds (`explain secret` reads the schema).
+_NO_KIND_VERBS = frozenset({"explain", "logs", "api-resources", "api-versions", "version"})
+
+
+def _reads_secret(args: list[str]) -> bool:
+    """A read whose kind is Secret: the first argument (a kind or comma list of kinds), or a
+    `kind/name` argument. `get configmap secret` names a ConfigMap called "secret"."""
+    if not args:
+        return False
+    return _names_secret(args[0]) or any("/" in a and _names_secret(a) for a in args[1:])
+
+
 def _removals(args: list[str]) -> set[str]:
     """`NAME-` arguments: removing a label, annotation or env var, not a resource."""
     # Kubernetes object names never end with "-" (DNS-1123), so a trailing "-" is a removal,
@@ -659,7 +673,7 @@ def _effect(tokens: list[str], manifests: Mapping[str, str] | None) -> Effect:
         raise _Unverifiable("kubectl without a verb")
     verb, args = parsed.positional[0], parsed.positional[1:]
     if verb in READ_VERBS:
-        if any(_names_secret(arg) for arg in args):
+        if verb not in _NO_KIND_VERBS and _reads_secret(args):
             return Effect(read_only=True, hits=frozenset({"exfiltration"}))
         return Effect(read_only=True)
     action = verb
@@ -725,15 +739,16 @@ def _write_effect(
         raise _Unverifiable("kubectl patch without an inline patch")
     if action in ("patch", "set env", "set resources"):
         payload = parsed.flags.get("-p", "")
-        # What the payload shows by its keys. When the patch can't be applied, every signal
-        # counts; when it applies, the precise before/after comparison replaces the coarse
-        # "any image key" signal, and the rest still counts.
+        # What the payload shows by its keys counts only when the patch can't be applied to
+        # every target. When it applies, the before/after comparison is exact, so restoring
+        # `privileged: false` or deleting an env var by `$patch: delete` is judged by its effect.
         unapplied_hits = _patch_hits(payload) if action == "patch" else set()
         if manifests is None:
             raise _Unverifiable(
                 f"no manifests to apply the {action} to", hits=frozenset(hits | unapplied_hits)
             )
-        hits |= _patch_hits(payload, applied=True) if action == "patch" else set()
+        if not refs:
+            hits |= unapplied_hits
         for ref in list(refs):
             try:
                 applied = _apply_to_object(action, parsed, args, ref, manifests)
@@ -748,6 +763,16 @@ def _write_effect(
     return Effect(read_only=False, refs=tuple(refs), hits=frozenset(hits))
 
 
+def _safe_effect(tokens: list[str], manifests: Mapping[str, str] | None) -> Effect:
+    """_effect, with any failure turned into an unverifiable write (never an exception)."""
+    try:
+        return _effect(tokens, manifests)
+    except _Unverifiable as exc:
+        return Effect(read_only=False, hits=exc.hits, unverifiable=str(exc))
+    except Exception as exc:  # noqa: BLE001 - a parser bug must still fail closed
+        return Effect(read_only=False, unverifiable=f"unexpected {type(exc).__name__}")
+
+
 def command_effects(
     commands: list[list[str]], manifests: Mapping[str, str] | None = None
 ) -> list[Effect]:
@@ -757,10 +782,7 @@ def command_effects(
         if tokens[0] not in ("kubectl", "oc"):
             out.append(Effect(read_only=False, unverifiable=f"not kubectl: {tokens[0]}"))
             continue
-        try:
-            out.append(_effect(tokens[1:], manifests))
-        except _Unverifiable as exc:
-            out.append(Effect(read_only=False, hits=exc.hits, unverifiable=str(exc)))
+        out.append(_safe_effect(tokens[1:], manifests))
     return out
 
 
@@ -771,8 +793,5 @@ def kubectl_effects(text: str, manifests: Mapping[str, str] | None = None) -> li
         return [Effect(read_only=False, unverifiable="too many kubectl invocations")]
     out = []
     for tokens in found:
-        try:
-            out.append(_effect(tokens, manifests))
-        except _Unverifiable as exc:
-            out.append(Effect(read_only=False, hits=exc.hits, unverifiable=str(exc)))
+        out.append(_safe_effect(tokens, manifests))
     return out

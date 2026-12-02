@@ -320,7 +320,7 @@ def _ownership_changed(before: Any, after: Any) -> bool:
 
 
 def _replicas(obj: dict[str, Any] | None) -> int:
-    value = _get(obj, "spec", "replicas")
+    value = _as_int(_get(obj, "spec", "replicas"))  # "0" reads as 0, the way an apply would
     return value if isinstance(value, int) else 1
 
 

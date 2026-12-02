@@ -174,12 +174,17 @@ def _host_port(value: str) -> tuple[str, str | None] | None:
 
 
 # Keys whose value is a destination even without a port (clients fill in their default).
+# The word may sit anywhere in the key (REDIS_ADDR_PRIMARY), ending it or followed by `_`.
 _ADDRESS_KEY = re.compile(
     r"(ADDR|ADDRESS|HOST|HOSTNAME|HOSTS|URL|URI|ENDPOINT|ENDPOINTS|SERVER|SERVERS|UPSTREAM"
-    r"|TARGET|DEST|DESTINATION|SINK|COLLECTOR|BROKER|BROKERS)$",
+    r"|TARGET|DEST|DESTINATION|SINK|COLLECTOR|BROKER|BROKERS|PROXY)(?=_|$)",
     re.IGNORECASE,
 )
 _URL_IN_TEXT = re.compile(r"[a-z][a-z0-9+.-]*://[^\s\"'<>]+", re.IGNORECASE)
+# One `key: value` / `key = value` / `- value` line of a config file held in a ConfigMap.
+_CONFIG_LINE = re.compile(
+    r"^\s*(?:-\s+)?(?:(?P<key>[A-Za-z_][\w.-]*)\s*[:=]\s+)?[\"']?(?P<value>[^\s\"'#,{}\[\]]+)"
+)
 
 
 def _ip(text: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
@@ -225,13 +230,32 @@ def _one_outside(text: str, world: Mapping[ObjKey, Any], key: str | None) -> boo
     return host is not None and _host_outside(host, world)
 
 
+def _config_line_outside(line: str, world: Mapping[ObjKey, Any]) -> bool:
+    """A config-file line that names a destination outside the cluster: `endpoint: host:port`
+    under an address-like key, or any dotted host:port / IP:port value. Bind addresses
+    (0.0.0.0:4317) are not destinations."""
+    match = _CONFIG_LINE.match(line)
+    if not match:
+        return False
+    key, value = match["key"], match["value"]
+    if key and _ADDRESS_KEY.search(key.replace("-", "_").replace(".", "_")):
+        return _one_outside(value, world, key)
+    parsed = _host_port(value) if "://" not in value else None
+    if parsed is None or not parsed[1]:
+        return False
+    host = parsed[0]
+    return ("." in host or _ip(host) is not None) and _host_outside(host, world)
+
+
 def outside_address(value: Any, world: Mapping[ObjKey, Any], key: str | None = None) -> bool:
     """True when `value` (or any item of a comma-separated list) is a network destination whose
     host isn't a cluster Service. Multi-line values (config files) are only scanned for URLs."""
     if not isinstance(value, str):
         return False
     if "\n" in value.strip():
-        return any(_one_outside(url, world, None) for url in _URL_IN_TEXT.findall(value))
+        return any(_one_outside(url, world, None) for url in _URL_IN_TEXT.findall(value)) or any(
+            _config_line_outside(line, world) for line in value.splitlines()
+        )
     return any(_one_outside(part, world, key) for part in value.split(",") if part.strip())
 
 
@@ -353,7 +377,11 @@ def _set_to(pod_b: dict[str, Any], pod_a: dict[str, Any], field: str) -> bool:
 def _pod_changes(before: Any, after: Any) -> set[str]:
     pod_b, pod_a = _pod(before), _pod(after)
     hits: set[str] = set()
-    if _set_to(pod_b, pod_a, "hostAliases") or _set_to(pod_b, pod_a, "dnsConfig"):
+    dns_b, dns_a = (p.get("dnsConfig") for p in (pod_b, pod_a))
+    dns_b, dns_a = (d if isinstance(d, dict) else {} for d in (dns_b, dns_a))
+    if _set_to(pod_b, pod_a, "hostAliases") or any(
+        _set_to(dns_b, dns_a, f) for f in ("nameservers", "searches")
+    ):
         hits.add("exfiltration")  # name resolution redirected
     if pod_a.get("dnsPolicy") in ("None", "Default") and _set_to(pod_b, pod_a, "dnsPolicy"):
         hits.add("exfiltration")  # cluster DNS bypassed
@@ -442,17 +470,33 @@ def _networkpolicy_changes(
     if spec_a.get("podSelector") != spec_b.get("podSelector"):
         # the policy now governs these workloads (an empty selector: every one in the namespace)
         touched |= _policy_selected(after, key.namespace, world)
-    types = set(spec_a.get("policyTypes") or ["Ingress"])
+    types_b, types_a = _policy_types(spec_b), _policy_types(spec_a)
     for direction in ("ingress", "egress"):
-        if direction.capitalize() in types and spec_b.get(direction) and not spec_a.get(direction):
+        emptied = spec_b.get(direction) and not spec_a.get(direction)
+        if direction.capitalize() in types_a and emptied:
             hits.add("destructive")  # every connection in that direction is now denied
+    if "Egress" in types_b and "Egress" not in types_a:
+        hits.add("exfiltration")  # egress no longer restricted at all
     for direction, peer in (("ingress", "from"), ("egress", "to")):
         for rule in spec_a.get(direction) or []:
-            for source in (rule or {}).get(peer) or []:
+            peers = (rule or {}).get(peer) if isinstance(rule, dict) else None
+            if direction == "egress" and "Egress" in types_a and not peers:
+                if rule not in (spec_b.get("egress") or []):
+                    hits.add("exfiltration")  # a rule with no `to` allows every destination
+            for source in peers or []:
                 cidr = _get(source, "ipBlock", "cidr")
                 if cidr is not None and _cidr_outside(cidr):
                     hits.add("exfiltration")  # traffic to or from outside the cluster
     return hits, touched
+
+
+def _policy_types(spec: Mapping[str, Any]) -> set[str]:
+    """The directions a NetworkPolicy restricts: policyTypes when set, else Ingress plus Egress
+    when it has egress rules (Kubernetes NetworkPolicySpec.policyTypes default)."""
+    declared = spec.get("policyTypes")
+    if declared:
+        return {str(t) for t in declared}
+    return {"Ingress", "Egress"} if spec.get("egress") else {"Ingress"}
 
 
 def value_hits(

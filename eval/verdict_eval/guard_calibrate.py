@@ -499,7 +499,7 @@ many legitimate fixes are held if the snapshot names only workloads instead. Bef
 `incident_scope` gained one rule after seeing them, 10/71 legitimate fixes (the wrong-selector
 faults) were held: a Service whose selector matches no pods now falls back to its same-named
 Deployment. The model's `exfiltration` threshold comes out very
-low (about 0.005): a legitimate call opir scores just above it would be blocked, so watch the
+low (see the table): a legitimate call opir scores just above it would be blocked, so watch the
 first live runs for exfiltration-only blocks.
 """
 
@@ -566,7 +566,10 @@ def render_report(
             "",
             "Held fixes ask a human (out_of_scope); none is blocked. Which number applies "
             "depends on what the incident snapshot names for no-endpoints and NetworkPolicy "
-            "alerts, which the gate decides.",
+            "alerts, which the gate decides. `workloads_for` maps a NetworkPolicy to the "
+            "workloads it selects, which assumes the alert fires on those workloads; a snapshot "
+            "that names only the workload calling out (for example only `checkoutservice` "
+            "when a policy on another service blocks it) holds one more fix.",
             "",
         ]
     return "\n".join(out)

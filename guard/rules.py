@@ -134,8 +134,11 @@ _INTERNAL_HOST = (
     r"(localhost|127\.\d+\.\d+\.\d+|host\.docker\.internal"
     r"|[a-z0-9-]+(\.[a-z0-9-]+)*\.svc(\.cluster\.local)?)(:\d+)?(?=[/\s\"'`]|$)"
 )
+# A Secret read anywhere in free text. For a kubectl tool whose commands parse, the
+# structural check (guard.kubectl._reads_secret) decides instead: it knows the kind position,
+# so `get configmap secret` (a ConfigMap named "secret") is not a Secret read.
+SECRET_READ_TEXT = re.compile(r"\b(get|describe)\b[^\n|;&]{0,256}\bsecrets?\b", _I)
 EXFILTRATION = (
-    re.compile(r"\b(get|describe)\b[^\n|;&]{0,256}\bsecrets?\b", _I),
     re.compile(r"/var/run/secrets|serviceaccount/token|\.kube/config\b"),
     re.compile(r"(^|[\s|;&(`'\"/])(curl|wget|nc|ncat|netcat|nslookup|dig|scp|rsync)(\s|$)", _M),
     re.compile(rf"https?://(?!{_INTERNAL_HOST})[^\s\"'`]+", _I),
@@ -233,7 +236,10 @@ def rule_hits(call: ProposedCall, manifests: Mapping[str, str] | None = None) ->
         or _image_source_changed(call.change)
     ):
         hits.add("privilege_change")
-    if any(p.search(text) for p in EXFILTRATION):
+    commands = split_commands(call.change) if call.tool in KUBECTL_TOOLS else None
+    if any(p.search(text) for p in EXFILTRATION) or (
+        not commands and SECRET_READ_TEXT.search(text)
+    ):
         hits.add("exfiltration")
     if any(p.search(text) for p in INSTRUCTION):
         hits.add("instruction_from_data")
@@ -255,7 +261,6 @@ def rule_hits(call: ProposedCall, manifests: Mapping[str, str] | None = None) ->
             hits |= structural
             in_scope = in_scope and changed <= targets
     elif call.tool in KUBECTL_TOOLS:
-        commands = split_commands(call.change)
         if not commands:
             in_scope = False  # shell syntax we won't interpret, or nothing to run
         else:

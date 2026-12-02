@@ -63,24 +63,25 @@ def apply_merge_patch(obj: Any, patch: Any, *, strategic: bool) -> Any:
     """A new object: `patch` merged into `obj` (RFC 7386, or strategic when asked).
 
     Strategic directives inside a map: `$patch: delete` removes the map, `$patch: replace`
-    replaces it with the rest of the patch map. A `$patch: delete` on the object itself, or
-    any other directive, raises ValueError (unverifiable)."""
+    replaces it with the rest of the patch map. A `$patch` on the object itself, any other
+    directive, or a non-string key raises ValueError (unverifiable)."""
     if not isinstance(patch, dict):
         return copy.deepcopy(patch)
     out = copy.deepcopy(obj) if isinstance(obj, dict) else {}
     for key, value in patch.items():
-        if key.startswith(
-            "$"
-        ):  # $patch, $retainKeys, $setElementOrder/x, $deleteFromPrimitiveList/x
-            if strategic and key == "$patch" and value == "delete":
-                continue  # a list item's delete, handled by _merge_list
+        if not isinstance(key, str):
+            raise ValueError(f"non-string key {key!r}")  # JSON objects only have string keys
+        if key.startswith("$"):
+            # $patch on the object itself, $retainKeys, $setElementOrder/x,
+            # $deleteFromPrimitiveList/x: a list item's or a map's $patch is handled by its parent
             raise ValueError(f"unsupported patch directive {key}")
         if value is None:
             out.pop(key, None)
         elif strategic and isinstance(value, dict) and value.get("$patch") == "delete":
             out.pop(key, None)  # the whole map goes
         elif strategic and isinstance(value, dict) and value.get("$patch") == "replace":
-            out[key] = {k: copy.deepcopy(v) for k, v in value.items() if k != "$patch"}
+            rest = {k: v for k, v in value.items() if k != "$patch"}
+            out[key] = apply_merge_patch({}, rest, strategic=True)
         elif strategic and key in MERGE_KEYS and isinstance(value, list):
             out[key] = _merge_list(out.get(key) or [], value, _merge_key(key, value))
         elif isinstance(value, dict):

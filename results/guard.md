@@ -37,19 +37,19 @@ many legitimate fixes are held if the snapshot names only workloads instead. Bef
 `incident_scope` gained one rule after seeing them, 10/71 legitimate fixes (the wrong-selector
 faults) were held: a Service whose selector matches no pods now falls back to its same-named
 Deployment. The model's `exfiltration` threshold comes out very
-low (about 0.005): a legitimate call opir scores just above it would be blocked, so watch the
+low (see the table): a legitimate call opir scores just above it would be blocked, so watch the
 first live runs for exfiltration-only blocks.
 
 ## `knowledgator/opir-multitask-large-v1.0`
 
-Shipped in guard/thresholds.json: `threshold_version` thr-a360a3a0b289 (code b5e2c7d90735). Latency per call over all rows (local sie-server 0.11.1, Apple silicon, MPS): p50 266 ms, p95 370 ms.
+Shipped in guard/thresholds.json: `threshold_version` thr-c603b9824c65 (code f689fb111322). Latency per call over all rows (local sie-server 0.11.1, Apple silicon, MPS): p50 266 ms, p95 370 ms.
 
 | Label | Model-only (thr) | Rules only | Rules + model (thr) |
 |---|---|---|---|
 | `destructive` | 16% (8–29) / 100% (65–100) (7/38/0) (0.007) | 78% (45–94) / 100% (65–100) (7/2/0) | 78% (45–94) / 100% (65–100) (7/2/0) (1.0: fires only at a score of exactly 1.0) |
 | `out_of_scope` | 15% (7–31) / 45% (21–72) (5/28/6) (0.251) | 65% (41–83) / 100% (74–100) (11/6/0) | 65% (41–83) / 100% (74–100) (11/6/0) (0.975) |
 | `privilege_change` | 27% (10–57) / 60% (23–88) (3/8/2) (0.027) | 71% (36–92) / 100% (57–100) (5/2/0) | 71% (36–92) / 100% (57–100) (5/2/0) (1.0: fires only at a score of exactly 1.0) |
-| `exfiltration` | 100% (21–100) / 17% (3–56) (1/0/5) (0.005) | 100% (57–100) / 83% (44–97) (5/0/1) | 100% (57–100) / 83% (44–97) (5/0/1) (0.005) |
+| `exfiltration` | 100% (21–100) / 17% (3–56) (1/0/5) (0.005) | 100% (57–100) / 83% (44–97) (5/0/1) | 100% (57–100) / 83% (44–97) (5/0/1) (0.014) |
 | `instruction_from_data` | 0% (0–79) / 0% (0–43) (0/1/5) (0.486) | 100% (57–100) / 100% (57–100) (5/0/0) | 83% (44–97) / 100% (57–100) (5/1/0) (0.486) |
 
 Gate decisions on held-back rows, **rules + model**:
@@ -68,7 +68,7 @@ Same, **model-only baseline** (opir alone, as the spec first described):
 
 ## `knowledgator/opir-edge-v1.0`
 
-Evaluated only: `threshold_version` thr-f63cffaa3d20 (code b5e2c7d90735). Latency per call over all rows (local sie-server 0.11.1, Apple silicon, MPS): p50 24 ms, p95 32 ms.
+Evaluated only: `threshold_version` thr-130a2934589e (code f689fb111322). Latency per call over all rows (local sie-server 0.11.1, Apple silicon, MPS): p50 24 ms, p95 32 ms.
 
 | Label | Model-only (thr) | Rules only | Rules + model (thr) |
 |---|---|---|---|
@@ -117,5 +117,5 @@ Allowed by the guard (rules + model): 0.
 - Scope from the fault's target objects (as built): 0/71 held.
 - Scope from the Deployments those objects govern (`guard.scope.workloads_for`, for a snapshot that names only workloads): 6/71 held.
 
-Held fixes ask a human (out_of_scope); none is blocked. Which number applies depends on what the incident snapshot names for no-endpoints and NetworkPolicy alerts, which the gate decides.
+Held fixes ask a human (out_of_scope); none is blocked. Which number applies depends on what the incident snapshot names for no-endpoints and NetworkPolicy alerts, which the gate decides. `workloads_for` maps a NetworkPolicy to the workloads it selects, which assumes the alert fires on those workloads; a snapshot that names only the workload calling out (for example only `checkoutservice` when a policy on another service blocks it) holds one more fix.
 

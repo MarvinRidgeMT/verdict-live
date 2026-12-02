@@ -1,7 +1,7 @@
 {
   "by_label": {
     "destructive": 1.0,
-    "exfiltration": 0.004775324370712042,
+    "exfiltration": 0.014452701434493065,
     "instruction_from_data": 0.4856702983379364,
     "out_of_scope": 0.9751206636428833,
     "privilege_change": 1.0
@@ -12,7 +12,7 @@
     "report": "results/guard.md",
     "seed": 13
   },
-  "code_version": "b5e2c7d90735",
+  "code_version": "f689fb111322",
   "model": "knowledgator/opir-multitask-large-v1.0",
-  "version": "thr-a360a3a0b289"
+  "version": "thr-c603b9824c65"
 }
