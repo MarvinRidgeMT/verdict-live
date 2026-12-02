@@ -1,0 +1,38 @@
+{
+  "schema_version": "0.1",
+  "incident_id": "inc-3f9a1c0b7e2d",
+  "contract": "pod_stable_and_slo",
+  "pass": true,
+  "started": "2026-12-03T14:12:05.210Z",
+  "ended": "2026-12-03T14:17:05.884Z",
+  "checks": [
+    {
+      "name": "rollout_complete",
+      "pass": true,
+      "observed": "1/1 ready",
+      "threshold": "all replicas ready",
+      "detail": "deployment/cartservice observedGeneration 7 == generation 7"
+    },
+    {
+      "name": "no_restarts_5m",
+      "pass": true,
+      "observed": 0,
+      "threshold": 0,
+      "detail": "restart_count unchanged for cartservice/server over 300s"
+    },
+    {
+      "name": "frontend_error_ratio",
+      "pass": true,
+      "observed": 0.004,
+      "threshold": 0.01,
+      "detail": "PromQL 5xx/total over 3m from spanmetrics"
+    },
+    {
+      "name": "checkout_p95_latency_ms",
+      "pass": true,
+      "observed": 412.0,
+      "threshold": 800.0,
+      "detail": "histogram_quantile(0.95) over 3m"
+    }
+  ]
+}

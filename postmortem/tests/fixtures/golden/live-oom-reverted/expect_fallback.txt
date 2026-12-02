@@ -1,0 +1,5 @@
+Expected: code_fallback. The recorded mock Tier 0 agent's claim 'Tier 0 playbook: raise
+cartservice/server memory limit 24Mi -> 48Mi (2x) ...' cites only the OOMKilled evidence
+line, which holds none of 0, 48 or 2. The claim check logs it and the report is rebuilt
+from code only, with the agent's findings withheld. That is the S4 rule working on a
+real recording.

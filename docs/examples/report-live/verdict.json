@@ -1,0 +1,78 @@
+{
+  "schema_version": "1.0",
+  "incident_id": "inc-3f9a1c0b7e2d",
+  "run_id": "run-1aba22b1e36f",
+  "tier": "1",
+  "decision": "ask_human",
+  "cause_set": [],
+  "coverage_level": 0.9,
+  "fix": null,
+  "gate": null,
+  "approval": null,
+  "verify": null,
+  "verify_evidence_id": null,
+  "claims": [
+    {
+      "text": "cartservice-6b7d9c8f5-x2k4q/server terminated with reason OOMKilled (exit 137); 6 restarts; memory limit 96Mi.",
+      "evidence_ids": [
+        "ev-b788966ccbee"
+      ]
+    },
+    {
+      "text": "Alert KubePodCrashLooping (warning) firing since 2026-12-03T14:01:30Z.",
+      "evidence_ids": [
+        "ev-1a6e65a7d55b"
+      ]
+    },
+    {
+      "text": "Alert FrontendHighErrorRate (critical) firing since 2026-12-03T14:03:00Z.",
+      "evidence_ids": [
+        "ev-acef52b0c067"
+      ]
+    },
+    {
+      "text": "First log line containing 'error' in cartservice-6b7d9c8f5-x2k4q/server (previous): fail: Microsoft.AspNetCore.Server.Kestrel[13] Connection id \"0HN8\" error: process terminating",
+      "evidence_ids": [
+        "ev-b16cb53b89f3"
+      ]
+    },
+    {
+      "text": "First log line containing 'error' in frontend-7f6c5d8b9-qm2lp/server: {\"error\":\"failed to get user cart during checkout: rpc error: code = Unavailable desc = connection refused\",\"message\":\"request error\",\"severity\":\"error\"}",
+      "evidence_ids": [
+        "ev-fd0beb07d04e"
+      ]
+    }
+  ],
+  "frontier_tokens": 0,
+  "cost_usd_list_equiv": 0.0,
+  "time_to_healthy_s": null,
+  "evidence_ids": [
+    "ev-b788966ccbee",
+    "ev-1a6e65a7d55b",
+    "ev-acef52b0c067",
+    "ev-b16cb53b89f3",
+    "ev-fd0beb07d04e",
+    "ev-f4cedc0f3893"
+  ],
+  "outcome": {
+    "applied": false,
+    "claimed_fixed": false,
+    "commit": null
+  },
+  "route": {
+    "tier": "1",
+    "rule": "stub_no_router",
+    "cause_label": null,
+    "sie_class": null,
+    "sie_score": null,
+    "threshold": 0.8,
+    "memory_hit": false,
+    "evidence_ids": [
+      "ev-f4cedc0f3893"
+    ],
+    "reasons": [
+      "router stub (S0)"
+    ]
+  },
+  "error": "auth: Not logged in \u00b7 Please run /login"
+}

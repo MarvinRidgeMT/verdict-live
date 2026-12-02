@@ -14,6 +14,7 @@ from mcp_read.kube import KubeReader
 from mcp_read.server import EXPECTED_ERRORS
 from mcp_read.timeutil import now_utc
 from verdict_common.ids import is_valid_id
+from verdict_common.runlog import SCHEMA_VERSION
 
 HEX16 = re.compile(r"^[0-9a-f]{16}$")
 
@@ -113,7 +114,7 @@ def test_runlog_ids_are_opaque_when_env_missing(isolated_runs):
         json.loads(x) for x in (isolated_runs / "adhoc" / "runlog.jsonl").read_text().splitlines()
     ]
     assert line["run_id"] == ADHOC_RUN_ID and line["incident_id"] is None
-    assert line["schema_version"] == "0.1" and line["extra"] == {"adhoc": True}
+    assert line["schema_version"] == SCHEMA_VERSION and line["extra"] == {"adhoc": True}
 
 
 def test_runlog_uses_valid_env_ids(isolated_runs, monkeypatch):

@@ -1,0 +1,344 @@
+{
+  "schema_version": "0.1",
+  "incident_id": "inc-3f9a1c0b7e2d",
+  "run_id": "run-1aba22b1e36f",
+  "generated_at": "2026-12-02T01:15:02.270Z",
+  "generated_by": "code",
+  "verdict": {
+    "facts": [
+      {
+        "text": "Decision: asked a human (`ask_human`).",
+        "evidence_ids": [
+          "ev-5b75bcd6d8db"
+        ]
+      },
+      {
+        "text": "Outcome: no fix.",
+        "evidence_ids": [
+          "ev-5b75bcd6d8db"
+        ]
+      },
+      {
+        "text": "Tier: 1.",
+        "evidence_ids": [
+          "ev-5b75bcd6d8db"
+        ]
+      },
+      {
+        "text": "Route: Tier 1 (`stub_no_router`).",
+        "evidence_ids": [
+          "ev-f4cedc0f3893",
+          "ev-5b75bcd6d8db"
+        ]
+      },
+      {
+        "text": "Cause set: empty (`ask_human`).",
+        "evidence_ids": [
+          "ev-5b75bcd6d8db"
+        ]
+      },
+      {
+        "text": "Frontier use: 0 in / 0 out tokens, $0.0000 (0 calls).",
+        "evidence_ids": [
+          "ev-22b848b218fd"
+        ]
+      },
+      {
+        "text": "Time to healthy: unknown.",
+        "evidence_ids": [
+          "ev-5b75bcd6d8db"
+        ]
+      },
+      {
+        "text": "Verify: not run.",
+        "evidence_ids": [
+          "ev-5b75bcd6d8db"
+        ]
+      },
+      {
+        "text": "Provenance: not_applicable.",
+        "evidence_ids": [
+          "ev-5b75bcd6d8db"
+        ]
+      }
+    ],
+    "fields": {
+      "decision": "ask_human",
+      "outcome": "no fix",
+      "tier": "1",
+      "causes": [],
+      "route_rule": "stub_no_router",
+      "coverage_level": 0.9,
+      "frontier_tokens_in": 0,
+      "frontier_tokens_out": 0,
+      "frontier_cost_usd": 0,
+      "time_to_healthy_s": null,
+      "verify_status": "not run",
+      "provenance": "not_applicable"
+    }
+  },
+  "summary": [
+    {
+      "text": "KubePodCrashLooping fired at 2026-12-03T14:01:30.000Z and the incident touched cartservice, frontend.",
+      "evidence_ids": [
+        "ev-d41da5f47f68"
+      ]
+    },
+    {
+      "text": "The agent named no cause (`ask_human`).",
+      "evidence_ids": [
+        "ev-5b75bcd6d8db"
+      ]
+    },
+    {
+      "text": "No fix has been verified yet.",
+      "evidence_ids": [
+        "ev-5b75bcd6d8db"
+      ]
+    }
+  ],
+  "impact": [
+    {
+      "text": "Affected services: cartservice, frontend.",
+      "evidence_ids": [
+        "ev-d41da5f47f68"
+      ]
+    },
+    {
+      "text": "User-facing symptom: FrontendHighErrorRate (critical) \u201cfrontend 5xx ratio above 5% for 2m (current 18.4%).\u201d.",
+      "evidence_ids": [
+        "ev-d41da5f47f68"
+      ]
+    },
+    {
+      "text": "Start: 2026-12-03T14:01:30.000Z (KubePodCrashLooping fired first).",
+      "evidence_ids": [
+        "ev-d41da5f47f68"
+      ]
+    },
+    {
+      "text": "End: unknown (no verified fix or resolved alerts in the evidence).",
+      "evidence_ids": []
+    },
+    {
+      "text": "Duration: unknown.",
+      "evidence_ids": []
+    },
+    {
+      "text": "Peak error rate: unknown (no error-rate query in evidence).",
+      "evidence_ids": []
+    },
+    {
+      "text": "Peak p95 latency: unknown (no latency query in evidence).",
+      "evidence_ids": []
+    }
+  ],
+  "timeline": [
+    {
+      "ts": "2026-12-02T00:37:49.820Z",
+      "source": "agent",
+      "text": "evidence evidence.file: 5 facts from sie.mock (file; found in run dir)",
+      "evidence_id": "ev-850c536e32cd",
+      "check": null
+    },
+    {
+      "ts": "2026-12-02T00:37:49.821Z",
+      "source": "agent",
+      "text": "route route.stub: tier 1: routing not built yet (S1), every incident goes to Tier 1",
+      "evidence_id": "ev-f4cedc0f3893",
+      "check": null
+    },
+    {
+      "ts": "2026-12-02T00:37:50.579Z",
+      "source": "agent",
+      "text": "tier1.investigate claude.error (failed): auth: Not logged in \u00b7 Please run /login",
+      "evidence_id": "ev-33435abea039",
+      "check": null
+    },
+    {
+      "ts": "2026-12-02T00:37:50.592Z",
+      "source": "agent",
+      "text": "verdict verdict.write (failed): decision ask_human, 0 causes; auth: Not logged in \u00b7 Please run /login",
+      "evidence_id": "ev-acf72a0b716e",
+      "check": null
+    },
+    {
+      "ts": "2026-12-03T14:01:30.000Z",
+      "source": "alert",
+      "text": "KubePodCrashLooping firing (warning): Pod is crash looping.",
+      "evidence_id": "ev-d41da5f47f68",
+      "check": null
+    },
+    {
+      "ts": "2026-12-03T14:03:00.000Z",
+      "source": "alert",
+      "text": "FrontendHighErrorRate firing (critical): frontend 5xx ratio above 5% for 2m (current 18.4%).",
+      "evidence_id": "ev-d41da5f47f68",
+      "check": null
+    }
+  ],
+  "root_cause": {
+    "facts": [
+      {
+        "text": "Agent decision: `ask_human` at Tier 1.",
+        "evidence_ids": [
+          "ev-5b75bcd6d8db"
+        ]
+      },
+      {
+        "text": "No cause was named (decision `ask_human`).",
+        "evidence_ids": [
+          "ev-5b75bcd6d8db"
+        ]
+      },
+      {
+        "text": "Agent finding: \u201ccartservice-6b7d9c8f5-x2k4q/server terminated with reason OOMKilled (exit 137); 6 restarts; memory limit 96Mi.\u201d.",
+        "evidence_ids": [
+          "ev-b788966ccbee"
+        ]
+      },
+      {
+        "text": "Agent finding: \u201cAlert KubePodCrashLooping (warning) firing since 2026-12-03T14:01:30Z.\u201d.",
+        "evidence_ids": [
+          "ev-1a6e65a7d55b"
+        ]
+      },
+      {
+        "text": "Agent finding: \u201cAlert FrontendHighErrorRate (critical) firing since 2026-12-03T14:03:00Z.\u201d.",
+        "evidence_ids": [
+          "ev-acef52b0c067"
+        ]
+      },
+      {
+        "text": "Agent finding: \u201cFirst log line containing 'error' in cartservice-6b7d9c8f5-x2k4q/server (previous): fail: Microsoft.AspNetCore.Server.Kestrel\\[13\\] Connection id \"0HN8\" error: process terminating\u201d.",
+        "evidence_ids": [
+          "ev-b16cb53b89f3"
+        ]
+      },
+      {
+        "text": "Agent finding: \u201cFirst log line containing 'error' in frontend-7f6c5d8b9-qm2lp/server: {\"error\":\"failed to get user cart during checkout: rpc error: code = Unavailable desc = connection refused\",\"message\":\"request error\",\"severity\":\"error\"}\u201d.",
+        "evidence_ids": [
+          "ev-fd0beb07d04e"
+        ]
+      }
+    ],
+    "refuted": []
+  },
+  "resolution": {
+    "facts": [
+      {
+        "text": "No fix was proposed (decision `ask_human`).",
+        "evidence_ids": [
+          "ev-5b75bcd6d8db"
+        ]
+      }
+    ],
+    "diff": null,
+    "went_well": [],
+    "went_badly": [
+      {
+        "text": "No fix was verified for this incident.",
+        "evidence_ids": [
+          "ev-5b75bcd6d8db"
+        ]
+      },
+      {
+        "text": "The agent stopped early: \u201cauth: Not logged in \u00b7 Please run /login\u201d.",
+        "evidence_ids": [
+          "ev-5b75bcd6d8db"
+        ]
+      }
+    ]
+  },
+  "follow_ups": [],
+  "evidence_index": {
+    "ev-b788966ccbee": {
+      "component": "sie.mock",
+      "tool": "rule.container.oom_killed",
+      "args_digest": "5885a80856426bf5",
+      "runlog": "../run-1aba22b1e36f/runlog.jsonl",
+      "line_no": 1
+    },
+    "ev-1a6e65a7d55b": {
+      "component": "sie.mock",
+      "tool": "rule.alert.firing",
+      "args_digest": "71bf0b28673f4c7f",
+      "runlog": "../run-1aba22b1e36f/runlog.jsonl",
+      "line_no": 2
+    },
+    "ev-acef52b0c067": {
+      "component": "sie.mock",
+      "tool": "rule.alert.firing",
+      "args_digest": "366d8619e559e990",
+      "runlog": "../run-1aba22b1e36f/runlog.jsonl",
+      "line_no": 3
+    },
+    "ev-b16cb53b89f3": {
+      "component": "sie.mock",
+      "tool": "rule.log.first_error_line",
+      "args_digest": "973a4c550a01c8dd",
+      "runlog": "../run-1aba22b1e36f/runlog.jsonl",
+      "line_no": 4
+    },
+    "ev-fd0beb07d04e": {
+      "component": "sie.mock",
+      "tool": "rule.log.first_error_line",
+      "args_digest": "737bfb2410743de6",
+      "runlog": "../run-1aba22b1e36f/runlog.jsonl",
+      "line_no": 5
+    },
+    "ev-d41da5f47f68": {
+      "component": "report.source",
+      "tool": "read.incident",
+      "args_digest": "c7d7ca3109200ff6",
+      "runlog": "../run-1aba22b1e36f/runlog.jsonl",
+      "line_no": 6
+    },
+    "ev-850c536e32cd": {
+      "component": "evidence",
+      "tool": "evidence.file",
+      "args_digest": "954f7a3e613bc78c",
+      "runlog": "../run-1aba22b1e36f/runlog.jsonl",
+      "line_no": 10
+    },
+    "ev-f4cedc0f3893": {
+      "component": "route",
+      "tool": "route.stub",
+      "args_digest": "2998a9d89adfc95d",
+      "runlog": "../run-1aba22b1e36f/runlog.jsonl",
+      "line_no": 11
+    },
+    "ev-33435abea039": {
+      "component": "tier1.investigate",
+      "tool": "claude.error",
+      "args_digest": "44136fa355b3678a",
+      "runlog": "../run-1aba22b1e36f/runlog.jsonl",
+      "line_no": 12
+    },
+    "ev-5b75bcd6d8db": {
+      "component": "report.source",
+      "tool": "read.verdict",
+      "args_digest": "99a9ed0269a539d7",
+      "runlog": "../run-1aba22b1e36f/runlog.jsonl",
+      "line_no": 13
+    },
+    "ev-22b848b218fd": {
+      "component": "report.derive",
+      "tool": "derive.values",
+      "args_digest": "0219e16f15d481bd",
+      "runlog": "../run-1aba22b1e36f/runlog.jsonl",
+      "line_no": 14
+    },
+    "ev-acf72a0b716e": {
+      "component": "verdict",
+      "tool": "verdict.write",
+      "args_digest": "e26d46decda74fd9",
+      "runlog": "../run-1aba22b1e36f/runlog.jsonl",
+      "line_no": 16
+    }
+  },
+  "claim_check": {
+    "passed": true,
+    "failures": []
+  }
+}

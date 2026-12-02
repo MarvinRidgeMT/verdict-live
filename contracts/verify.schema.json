@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://verdict-live.local/contracts/verify.schema.json",
-  "$comment": "DRAFT v0.1 — owner Anish; Sid finalizes with team",
+  "$comment": "v1.0 (2026-12-01), owner Anish (verify/); finalized by Anish for the team. Additive over 0.1.",
   "title": "Verify result",
   "description": "Outcome of independent health checks after a fix (verify/ -> gate, undo, eval). pass=false triggers automatic revert.",
   "type": "object",
@@ -18,7 +18,11 @@
   "properties": {
     "schema_version": {
       "type": "string",
-      "const": "0.1"
+      "enum": [
+        "1.0",
+        "0.1"
+      ],
+      "description": "1.0 since 2026-12-01. 0.1 is still accepted: v1.0 only added optional fields here, so 0.1 documents from branches that predate the bump stay valid (drop 0.1 after Dec 6)."
     },
     "incident_id": {
       "$ref": "#/$defs/incident_id"
@@ -83,35 +87,114 @@
         }
       }
     },
+    "durable": {
+      "description": "Optional (ADD-02): the pass held for the whole window (not a transient blip). Consumers treat pass=true with durable=false as not passed.",
+      "type": "boolean"
+    },
+    "scope_ok": {
+      "description": "Optional (ADD-02): only the objects the fix targeted changed.",
+      "type": "boolean"
+    },
+    "doc_type": {
+      "description": "Optional (ADD-06): which kind of signed document this is, inside the signed body.",
+      "const": "verify"
+    },
+    "signature": {
+      "description": "Optional (ADD-06): HMAC-SHA256 by the platform over the canonical JSON of this document without `signature`. Unsigned or bad documents count as not verified.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "alg",
+        "key_id",
+        "value"
+      ],
+      "properties": {
+        "alg": {
+          "const": "HMAC-SHA256"
+        },
+        "key_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        },
+        "value": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
     "targets": {
       "description": "Optional (P3): targets verify was asked to check, Kind/namespace/name or a deployment name.",
       "type": "array",
-      "items": { "type": "string" }
+      "items": {
+        "type": "string"
+      }
     },
-    "window_s": { "description": "Optional (P3): continuous window every check had to hold for.", "type": "number", "minimum": 0 },
-    "timeout_s": { "description": "Optional (P3).", "type": "number", "minimum": 0 },
-    "reason": { "description": "Optional (P3): why verify failed (timeout, setup error); null on pass.", "type": ["string", "null"] },
+    "window_s": {
+      "description": "Optional (P3): continuous window every check had to hold for.",
+      "type": "number",
+      "minimum": 0
+    },
+    "timeout_s": {
+      "description": "Optional (P3).",
+      "type": "number",
+      "minimum": 0
+    },
+    "reason": {
+      "description": "Optional (P3): why verify failed (timeout, setup error); null on pass.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "history": {
       "description": "Optional (P3): every poll's observations, so a failure is explainable.",
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["ts", "checks"],
+        "required": [
+          "ts",
+          "checks"
+        ],
         "properties": {
-          "ts": { "type": "string", "format": "date-time" },
-          "gap_s": { "description": "Seconds since the previous poll, when longer than the gap limit (host asleep, stalled poll); the window restarted here.", "type": "number", "minimum": 0 },
+          "ts": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "gap_s": {
+            "description": "Seconds since the previous poll, when longer than the gap limit (host asleep, stalled poll); the window restarted here.",
+            "type": "number",
+            "minimum": 0
+          },
           "checks": {
             "type": "array",
             "items": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["name", "pass", "observed", "detail"],
+              "required": [
+                "name",
+                "pass",
+                "observed",
+                "detail"
+              ],
               "properties": {
-                "name": { "type": "string" },
-                "pass": { "type": "boolean" },
-                "observed": { "type": ["number", "string", "boolean", "null"] },
-                "detail": { "type": "string" }
+                "name": {
+                  "type": "string"
+                },
+                "pass": {
+                  "type": "boolean"
+                },
+                "observed": {
+                  "type": [
+                    "number",
+                    "string",
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "detail": {
+                  "type": "string"
+                }
               }
             }
           }
