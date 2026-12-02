@@ -47,8 +47,11 @@ evidence:
   allow_mock: true        # fall back to integration.mocks.evidence when nothing else exists
   timeout_s: 180
 
+# The eval gives the whole run 600 s (VERDICT_BUDGET_WALL_S). The pipeline reserves the
+# full apply wall_s before Tier 1 starts, so Tier 1 gets min(tier1_seconds, what's left):
+# 600 - 20 (verdict) - 330 (apply) - evidence = about 240 s in the eval.
 apply:
-  window_s: 120           # verify window passed to apply-and-check
-  timeout_s: 420          # verify timeout passed to apply-and-check
-  wall_s: 720             # kill apply-and-check after this
+  window_s: 60            # verify window passed to apply-and-check (eval's own is 60)
+  timeout_s: 240          # verify timeout passed to apply-and-check
+  wall_s: 330             # kill apply-and-check after this: window + timeout + 30 s margin
   default_contract: null  # used when the proposal names none

@@ -288,3 +288,22 @@ def test_killed_apply_reports_unknown_state(tmp_path, cfg, run_log) -> None:
     res = _apply(tmp_path, cfg, run_log, _receipt_cmd(tmp_path, receipt, sleep=30), wall_s=1)
     assert res.ran and not res.verified and res.extra.get("state_unknown")
     assert "state unknown" in res.error
+
+
+def test_tier1_leaves_the_whole_apply_budget(tmp_path: Path, cfg: dict, monkeypatch) -> None:
+    from agent import pipeline
+
+    seen = {}
+
+    def fake_tier1(*args, timeout_s, **kwargs):
+        seen["timeout_s"] = timeout_s
+        raise RuntimeError("stop")
+
+    monkeypatch.setattr(pipeline.tier1, "run", fake_tier1)
+    incident, run_dir = _incident(tmp_path)
+    with pytest.raises(RuntimeError, match="stop"):
+        run(RunArgs(incident, run_dir, "deny-all"), cfg=cfg, llm=FakeLlm(cfg, []),
+            environ={**ENV, "VERDICT_BUDGET_WALL_S": "600"})  # fmt: skip
+    budget = 600 - pipeline.REPORT_RESERVE_S - cfg["apply"]["wall_s"]
+    assert seen["timeout_s"] <= budget
+    assert cfg["apply"]["wall_s"] >= cfg["apply"]["window_s"] + cfg["apply"]["timeout_s"]
