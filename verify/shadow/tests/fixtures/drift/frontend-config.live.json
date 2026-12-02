@@ -1,0 +1,63 @@
+{
+  "apiVersion": "v1",
+  "data": {
+    "AD_SERVICE_ADDR": "adservice:9555",
+    "CART_SERVICE_ADDR": "cartservice:7070",
+    "CHECKOUT_SERVICE_ADDR": "checkoutservice:5050",
+    "CURRENCY_SERVICE_ADDR": "currencyservice:7000",
+    "PRODUCT_CATALOG_SERVICE_ADDR": "productcatalogservice:3550",
+    "RECOMMENDATION_SERVICE_ADDR": "recommendationservice:8080",
+    "SHIPPING_SERVICE_ADDR": "shippingservice:50051"
+  },
+  "kind": "ConfigMap",
+  "metadata": {
+    "annotations": {
+      "verdict/commit": "0000000000000000000000000000000000000000"
+    },
+    "labels": {
+      "app": "frontend"
+    },
+    "managedFields": [
+      {
+        "apiVersion": "v1",
+        "fieldsType": "FieldsV1",
+        "fieldsV1": {
+          "f:data": {
+            "f:AD_SERVICE_ADDR": {},
+            "f:CART_SERVICE_ADDR": {},
+            "f:CHECKOUT_SERVICE_ADDR": {},
+            "f:CURRENCY_SERVICE_ADDR": {},
+            "f:PRODUCT_CATALOG_SERVICE_ADDR": {},
+            "f:RECOMMENDATION_SERVICE_ADDR": {},
+            "f:SHIPPING_SERVICE_ADDR": {}
+          },
+          "f:metadata": {
+            "f:annotations": {
+              "f:verdict/commit": {}
+            },
+            "f:labels": {
+              "f:app": {}
+            }
+          }
+        },
+        "manager": "verdict-sync",
+        "operation": "Apply",
+        "time": "2026-12-01T00:00:00Z"
+      },
+      {
+        "apiVersion": "v1",
+        "fieldsType": "FieldsV1",
+        "fieldsV1": {
+          "f:data": {
+            "f:CURRENCY_SERVICE_ADDR": {}
+          }
+        },
+        "manager": "kubectl-patch",
+        "operation": "Update",
+        "time": "2026-12-01T00:00:00Z"
+      }
+    ],
+    "name": "frontend-config",
+    "namespace": "boutique"
+  }
+}
