@@ -14,14 +14,27 @@ from pathlib import Path
 from typing import Any
 
 from agent.runlog import RunLogger
+from agent.tier0 import facts as F
 from agent.tier0.conditions import ConditionError, evaluate
 from agent.tier0.drift import detect
 from agent.tier0.fixes import FixError, oom_new_limit, set_memory_limit
 from agent.tier0.live import DNS_LABEL, LiveError, LiveReader
-from agent.tier0.manifests import ManifestDoc, ManifestError, find_doc, unified_diff
+from agent.tier0.manifests import (
+    ManifestDoc,
+    ManifestError,
+    find_doc,
+    replace_doc,
+    unified_diff,
+)
 from agent.tier0.playbook import Playbook, load_playbooks
 from agent.tier0.prom import PromClient, PromError
 from agent.tier0.quantity import QuantityError, to_bytes, to_mi_ceil
+from agent.tier0.restore import (
+    check_revert_confined,
+    field_value,
+    find_breaking_commit,
+    restore_lines,
+)
 from agent.types import Proposal, RouteDecision, Tier0Result
 
 COMPONENT = "tier0"
@@ -44,6 +57,7 @@ class _Ctx:
     ids: list[str] = field(default_factory=list)
     diag: dict[str, Any] = field(default_factory=dict)
     diag_ids: dict[str, str] = field(default_factory=dict)
+    facts: dict[str, Any] = field(default_factory=dict)
 
     def note(self, summary: str, **extra: Any) -> str:
         ev = self.run_log.log(
@@ -170,7 +184,7 @@ def _diagnose(ctx: _Ctx) -> None:
                 ctx.note(f"diagnose failed: {step['require']}", diag=ctx.diag)
                 raise StepDown(f"diagnose_failed:{step['require']}")
         else:
-            raise StepDown(f"check_not_built:{step['check']}")
+            CHECKS[step["check"]](ctx)
 
 
 # --- fixes ---------------------------------------------------------------------------------
@@ -261,7 +275,129 @@ def _fix_oom(ctx: _Ctx, head: ManifestDoc) -> Proposal:
     )
 
 
-FIXES = {"set_memory_limit": _fix_oom}
+# --- named live checks (read-only) ---------------------------------------------------------
+
+
+def _check_env_absent(ctx: _Ctx) -> None:
+    var = ctx.facts.get("log.missing_env_var", "")
+    t = ctx.target
+    try:
+        obj, ev = ctx.live.get("Deployment", t["name"], t["namespace"])
+    except LiveError as exc:
+        raise StepDown("live_unavailable") from exc
+    ctx.ids.append(ev)
+    names = {
+        e.get("name")
+        for c in obj.get("spec", {}).get("template", {}).get("spec", {}).get("containers", [])
+        if c.get("name") == t.get("container")
+        for e in c.get("env") or []
+    }
+    if not var or var in names:
+        raise StepDown("diagnose_failed:env_var_present_live")
+    ctx.diag["missing_env_var"] = var
+    ctx.diag_ids["missing_env_var"] = ctx.note(
+        f"{var} is absent from the live container env", missing_env_var=var
+    )
+
+
+def _check_selector(ctx: _Ctx) -> None:
+    t = ctx.target
+    try:
+        svc, ev1 = ctx.live.get("Service", t["name"], t["namespace"])
+        dep, ev2 = ctx.live.get("Deployment", t["name"], t["namespace"])
+    except LiveError as exc:
+        raise StepDown("live_unavailable") from exc
+    ctx.ids += [ev1, ev2]
+    selector = svc.get("spec", {}).get("selector") or {}
+    labels = dep.get("spec", {}).get("template", {}).get("metadata", {}).get("labels") or {}
+    ready = int(dep.get("status", {}).get("readyReplicas") or 0)
+    matches = all(labels.get(k) == v for k, v in selector.items())
+    if ready < 1 or matches or not selector:
+        raise StepDown("diagnose_failed:selector_matches_ready_pods")
+    ctx.diag_ids["selector"] = ctx.note(
+        f"selector {selector} matches none of the {ready} Ready pods (labels {labels})",
+        selector=selector,
+        pod_labels=labels,
+        ready=ready,
+    )
+
+
+CHECKS = {"env_var_absent_live": _check_env_absent, "selector_mismatch_live": _check_selector}
+
+
+def _fix_restore(ctx: _Ctx, head: ManifestDoc) -> Proposal:
+    t, fld = ctx.target, ctx.book.fix_template["field"]
+    container = t.get("container")
+    try:
+        found = find_breaking_commit(
+            ctx.repo_root, list(ctx.incident.get("recent_commits", [])), head, fld, container
+        )
+        if fld == "env":
+            var = ctx.diag.get("missing_env_var") or ctx.facts.get("log.missing_env_var", "")
+            good_names = {
+                e.get("name") for e in field_value(found.good.obj, "env", container) or []
+            }
+            if var not in good_names:
+                raise FixError("env_source_missing: the good commit doesn't have the variable")
+        lines = restore_lines(head, found, fld, container)
+    except FixError as exc:
+        raise StepDown(f"fix_refused:{exc}") from exc
+    diff = unified_diff(head.path, head.file_text, replace_doc(head, lines))
+    if not diff:
+        raise StepDown("fix_is_a_no_op")
+    ev = ctx.note(
+        f"restore {fld} of {t['kind']}/{t['name']} from {found.sha[:12]}^",
+        field=fld,
+        broken_by=found.sha,
+    )
+    cited = " ".join(f"[{i}]" for i in ctx.diag_ids.values())
+    rationale = (
+        f"{ctx.book.id}: commit {found.sha[:12]} changed {fld} of {t['kind']}/{t['name']}"
+        f"{'/' + container if container else ''}; restore it from {found.sha[:12]}^, "
+        f"the last known-good version (nothing else differs) [{ev}] {cited}".rstrip()
+    )
+    return Proposal(
+        diff=diff,
+        rationale=rationale,
+        evidence_ids=tuple(ctx.ids),
+        cause_label=ctx.book.cause,
+        target=_public_target(t),
+        verify_contract=ctx.book.verify_contract["name"],
+        action="patch",
+    )
+
+
+def _fix_revert(ctx: _Ctx, head: ManifestDoc) -> Proposal:
+    t, fld = ctx.target, ctx.book.fix_template["field"]
+    commits = list(ctx.incident.get("recent_commits", []))
+    try:
+        found = find_breaking_commit(ctx.repo_root, commits, head, fld, t.get("container"))
+        commit = next(c for c in commits if c["sha"] == found.sha)
+        check_revert_confined(ctx.repo_root, commit, found, fld, t.get("container"))
+    except FixError as exc:
+        raise StepDown(f"fix_refused:{exc}") from exc
+    ev = ctx.note(f"revert {found.sha[:12]} (changed only {fld})", revert_sha=found.sha)
+    return Proposal(
+        diff="",
+        action="revert",
+        revert_sha=found.sha,
+        evidence_ids=tuple(ctx.ids),
+        cause_label=ctx.book.cause,
+        target=_public_target(t),
+        verify_contract=ctx.book.verify_contract["name"],
+        rationale=(
+            f"{ctx.book.id}: commit {found.sha[:12]} changed only the {fld} of "
+            f"{t['kind']}/{t['name']}/{t.get('container')}; agents can't edit "
+            f"images (admission R2), so git revert it [{ev}]."
+        ),
+    )
+
+
+FIXES = {
+    "set_memory_limit": _fix_oom,
+    "restore_field_from_commit": _fix_restore,
+    "revert_commit": _fix_revert,
+}
 
 
 def _check_patch(diff: str, head: ManifestDoc) -> None:
@@ -314,6 +450,9 @@ def run(
         live=live or LiveReader(run_log),
         ids=list(decision.evidence_ids),
     )
+    for cand in F.candidates(dict(incident), dict(evidence)):
+        if all(cand.target.get(k) == ctx.target.get(k) for k in ("kind", "name", "container")):
+            ctx.facts = dict(cand.facts)
     try:
         head = find_doc(ctx.repo_root, ctx.target["kind"], ctx.target["name"])
         if head is None:
@@ -325,7 +464,8 @@ def run(
             if fix is None:
                 raise StepDown(f"fix_not_built:{book.fix_template['kind']}")
             proposal = fix(ctx, head)
-            _check_patch(proposal.diff, head)
+            if proposal.action == "patch":
+                _check_patch(proposal.diff, head)
     except (StepDown, ManifestError) as exc:
         reason = str(exc) if isinstance(exc, StepDown) else "manifest_error"
         ev = run_log.log(
