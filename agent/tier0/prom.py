@@ -44,10 +44,17 @@ class PromClient:
             )
             resp.raise_for_status()
             body = resp.json()
-            if body.get("status") != "success":
-                raise PromError(f"prometheus status {body.get('status')}")
+            if not isinstance(body, dict) or body.get("status") != "success":
+                raise PromError("prometheus did not return success")
             values = [float(r["value"][1]) for r in body["data"]["result"]]
-        except (requests.RequestException, ValueError, KeyError, TypeError, PromError) as exc:
+        except (
+            requests.RequestException,
+            ValueError,
+            KeyError,
+            TypeError,
+            AttributeError,
+            PromError,
+        ) as exc:
             self.run_log.log(
                 component="tier0.diagnose",
                 tier="0",

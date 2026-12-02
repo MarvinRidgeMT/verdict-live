@@ -325,6 +325,24 @@ def _check_selector(ctx: _Ctx) -> None:
 CHECKS = {"env_var_absent_live": _check_env_absent, "selector_mismatch_live": _check_selector}
 
 
+def _env_only_var_differs(
+    good: Mapping[str, Any], head: Mapping[str, Any], container: str | None, var: str
+) -> None:
+    """Restoring env may bring back `var` (or undo its rename); no other variable may change."""
+
+    def by_name(obj: Mapping[str, Any]) -> dict[str, Any]:
+        return {e.get("name"): e for e in field_value(obj, "env", container) or []}
+
+    g, h = by_name(good), by_name(head)
+    if var in h:
+        raise FixError("env_not_confined: HEAD already has the variable")
+    same = all(h.get(name) == entry for name, entry in g.items() if name != var)
+    extra = [name for name in h if name not in g]
+    renamed_ok = not extra or (len(extra) == 1 and {**h[extra[0]], "name": var} == g[var])
+    if not same or not renamed_ok:
+        raise FixError("env_not_confined: restoring env would change other variables")
+
+
 def _fix_restore(ctx: _Ctx, head: ManifestDoc) -> Proposal:
     t, fld = ctx.target, ctx.book.fix_template["field"]
     container = t.get("container")
@@ -339,6 +357,7 @@ def _fix_restore(ctx: _Ctx, head: ManifestDoc) -> Proposal:
             }
             if var not in good_names:
                 raise FixError("env_source_missing: the good commit doesn't have the variable")
+            _env_only_var_differs(found.good.obj, head.obj, container, var)
         lines = restore_lines(head, found, fld, container)
     except FixError as exc:
         raise StepDown(f"fix_refused:{exc}") from exc
@@ -466,8 +485,13 @@ def run(
             proposal = fix(ctx, head)
             if proposal.action == "patch":
                 _check_patch(proposal.diff, head)
-    except (StepDown, ManifestError) as exc:
-        reason = str(exc) if isinstance(exc, StepDown) else "manifest_error"
+    except Exception as exc:  # noqa: BLE001 - any failure in Tier 0 means Tier 1, never a crash
+        if isinstance(exc, StepDown):
+            reason = str(exc)
+        elif isinstance(exc, ManifestError):
+            reason = "manifest_error"
+        else:
+            reason = f"internal_error:{type(exc).__name__}"
         ev = run_log.log(
             component=COMPONENT,
             tier="0",

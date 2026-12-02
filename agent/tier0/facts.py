@@ -149,8 +149,10 @@ def _scored_fact(evidence: dict[str, Any], target: dict[str, str], kind: str):
         score = f.get("score")
         if not isinstance(label, str) or not isinstance(score, (int, float)):
             continue
+        if not f.get("evidence_id"):
+            continue  # a decision may only cite facts that carry an id
         if best is None or score > best[1]:
-            best = (label, float(score), f.get("evidence_id", ""))
+            best = (label, float(score), f["evidence_id"])
     return best
 
 

@@ -310,3 +310,24 @@ def test_unknown_cause_steps_down(setup):
     d = RouteDecision(tier="0", rule="x", cause_label="injected_latency", target=dict(TARGET))
     res = run(d, inc, {}, config=CONFIG, run_log=log, repo_root=repo)
     assert res.step_down_reason == "no_playbook"
+
+
+def test_non_dict_prometheus_body_steps_down(setup):
+    class ListHttp(FakeHttp):
+        def get(self, url, params, timeout):
+            r = super().get(url, params, timeout)
+            r.json = lambda: ["not", "a", "dict"]
+            return r
+
+    repo, inc, log, decision, _ = setup
+    res = run(
+        decision,
+        inc,
+        {},
+        config=CONFIG,
+        run_log=log,
+        repo_root=repo,
+        prom=PromClient(log, "http://p.invalid", http=ListHttp({})),
+        live=LiveReader(log, runner=live_runner(head_obj(repo))),
+    )
+    assert res.step_down_reason == "diagnose_failed:prom_unreachable"

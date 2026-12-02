@@ -17,7 +17,7 @@ from typing import Any
 from agent.runlog import RunLogger
 from agent.tier0 import facts as F
 from agent.tier0.conditions import evaluate
-from agent.tier0.memory import IncidentMemory, signature
+from agent.tier0.memory import IncidentMemory, JsonlMemory, signature
 from agent.tier0.playbook import Playbook, load_playbooks
 from agent.types import RouteDecision
 
@@ -188,6 +188,9 @@ def route(
         return _tier1(run_log, ["multiple_candidates"], ids, **common)
 
     hit = None
+    memory_path = (config.get("tier0") or {}).get("memory_path")
+    if memory is None and memory_path:
+        memory = JsonlMemory(memory_path)  # the pipeline doesn't pass one; config names the store
     if memory is not None:
         hit = memory.lookup(signature(book.id, book.cause, target))
         if hit:

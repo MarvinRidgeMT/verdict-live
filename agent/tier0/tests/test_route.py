@@ -332,3 +332,31 @@ def test_env_image_probe_rules_route_tier0(log):
     for inc, ev, rule in cases:
         d = route(inc, ev, config=CONFIG, sie_on=True, run_log=log)
         assert (d.tier, d.rule) == ("0", rule)
+
+
+def test_memory_store_from_config_is_used_when_the_pipeline_passes_none(tmp_path, log):
+    mem = tmp_path / "memory.jsonl"
+    mem.write_text(
+        json.dumps(
+            {
+                "incident_id": "inc-aaaaaaaaaaaa",
+                "playbook_id": "oom_raise_limit",
+                "cause": "memory_limit_too_low",
+                "target_kind": "Deployment",
+                "target_name": "cartservice",
+                "container": "server",
+                "verified": True,
+            }
+        )
+        + "\n"
+    )
+    cfg = {**CONFIG, "tier0": {"memory_bonus": 0.05, "memory_path": str(mem)}}
+    d = route(oom_incident(), oom_evidence(0.79), config=cfg, sie_on=True, run_log=log)
+    assert d.tier == "0" and d.memory_hit is True
+
+
+def test_class_fact_without_an_id_is_ignored(log):
+    ev = oom_evidence(0.95)
+    del ev["facts"][0]["evidence_id"]
+    d = route(oom_incident(), ev, config=CONFIG, sie_on=True, run_log=log)
+    assert d.tier == "1" and "sie_missing" in d.reasons and "" not in d.evidence_ids

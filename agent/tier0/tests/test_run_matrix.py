@@ -360,3 +360,26 @@ def test_two_fault_commit_changing_cart_image_and_catalog_env_goes_to_tier1(
         sie_on=sie_on,
     )
     assert d.tier == "1" and "multiple_candidates" in d.reasons
+
+
+def test_env_commit_that_also_changed_another_var_steps_down(manifest_repo, tmp_path):
+    repo, mk = manifest_repo
+    sha = mk(
+        "chore: tidy env",
+        {
+            "checkoutservice.yaml": lambda t: t.replace(ENV_BLOCK, "", 1).replace(
+                "key: EMAIL_SERVICE_ADDR", "key: EMAIL_ADDR", 1
+            )
+        },
+    )
+    _, res = go(repo, *env_incident(sha), tmp_path)
+    assert res.status == "step_down" and "env_not_confined" in res.step_down_reason
+
+
+def test_unexpected_error_steps_down_instead_of_crashing(manifest_repo, tmp_path):
+    repo, mk = manifest_repo
+    sha = mk("chore: tidy env", {"checkoutservice.yaml": lambda t: t.replace(ENV_BLOCK, "", 1)})
+    inc, ev = env_incident(sha)
+    del inc["recent_commits"][0]["ts"]  # malformed incident: a commit without a timestamp
+    _, res = go(repo, inc, ev, tmp_path)
+    assert res.status == "step_down" and res.step_down_reason.startswith("internal_error:")
