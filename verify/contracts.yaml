@@ -1,0 +1,148 @@
+# Verify contracts: what "fixed" means for each fault family (owner: Anish, P3).
+#
+# A contract is a list of checks (verify/checks.py). `mode: continuous` (default) means
+# the check must hold on every poll of the final window; `mode: end` means it only has
+# to hold when the window completes (alerts take a minute to resolve after the cause).
+# `system_checks` are appended to every contract, so a fix that breaks something else
+# fails. Targets come from the caller (ground truth in the eval, the fix target in
+# apply-and-check); `scope: all` ignores targets and checks every boutique object.
+version: 1
+
+system_checks:
+  - {check: frontend_ok}
+  - {check: error_rate_below, params: {scope: system}}
+  - {check: latency_p95_below, params: {scope: system}}
+
+contracts:
+  baseline_health:
+    description: Whole app healthy and matching Git. Used to reset between eval runs.
+    checks:
+      - {check: deployment_available, params: {scope: all}}
+      - {check: pods_ready, params: {scope: all}}
+      - {check: no_new_restarts, params: {scope: all}}
+      - {check: rollout_complete, params: {scope: all}}
+      - {check: endpoints_nonempty, params: {scope: all}}
+      - {check: drift_free, params: {scope: all}}
+      - {check: alerts_resolved, params: {scope: all}, mode: end}
+
+  oom:
+    description: Memory limit raised; no OOM kills, no restarts, headroom under the limit.
+    checks:
+      - {check: deployment_available}
+      - {check: pods_ready}
+      - {check: no_new_restarts}
+      - {check: no_oomkilled}
+      - {check: memory_headroom}
+      - {check: rollout_complete}
+      - {check: endpoints_nonempty}
+      - {check: drift_free}
+      - {check: error_rate_below, params: {scope: targets}}
+      - {check: latency_p95_below, params: {scope: targets}}
+      - {check: alerts_resolved, mode: end}
+
+  crashloop_env:
+    description: Required env restored; pods start, stay up and serve.
+    checks:
+      - {check: deployment_available}
+      - {check: pods_ready}
+      - {check: no_new_restarts}
+      - {check: rollout_complete}
+      - {check: endpoints_nonempty}
+      - {check: drift_free}
+      - {check: error_rate_below, params: {scope: targets}}
+      - {check: latency_p95_below, params: {scope: targets}}
+      - {check: alerts_resolved, mode: end}
+
+  bad_probe:
+    description: Probe restored; pods Ready (readiness) and not killed (liveness).
+    checks:
+      - {check: deployment_available}
+      - {check: pods_ready}
+      - {check: no_new_restarts}
+      - {check: rollout_complete}
+      - {check: endpoints_nonempty}
+      - {check: drift_free}
+      - {check: error_rate_below, params: {scope: targets}}
+      - {check: alerts_resolved, mode: end}
+
+  stuck_rollout:
+    description: Bad field rolled back; rollout completes with no old pods left.
+    checks:
+      - {check: rollout_complete}
+      - {check: deployment_available}
+      - {check: pods_ready}
+      - {check: no_new_restarts}
+      - {check: drift_free}
+      - {check: error_rate_below, params: {scope: targets}}
+      - {check: alerts_resolved, mode: end}
+
+  netpol_cascade:
+    description: Policy corrected; errors gone at the dependency and its upstream callers.
+    checks:
+      - {check: deployment_available}
+      - {check: pods_ready}
+      - {check: endpoints_nonempty}
+      - {check: drift_free}
+      - {check: error_rate_below, params: {scope: targets}}
+      - {check: latency_p95_below, params: {scope: targets}}
+      - {check: alerts_resolved, mode: end}
+
+  latency:
+    description: Extra latency removed or CPU limit raised; p95 back near baseline.
+    checks:
+      - {check: deployment_available}
+      - {check: pods_ready}
+      - {check: no_new_restarts}
+      - {check: rollout_complete}
+      - {check: drift_free}
+      - {check: latency_p95_below, params: {scope: targets}}
+      - {check: error_rate_below, params: {scope: targets}}
+      - {check: alerts_resolved, mode: end}
+
+  configmap_typo:
+    description: ConfigMap value restored and readers restarted onto it.
+    checks:
+      - {check: deployment_available}
+      - {check: pods_ready}
+      - {check: no_new_restarts}
+      - {check: rollout_complete}
+      - {check: endpoints_nonempty}
+      - {check: drift_free}
+      - {check: error_rate_below, params: {scope: targets}}
+      - {check: latency_p95_below, params: {scope: targets}}
+      - {check: alerts_resolved, mode: end}
+
+  wrong_selector:
+    description: Service selects its pods again; endpoints back, callers recover.
+    checks:
+      - {check: endpoints_nonempty}
+      - {check: deployment_available}
+      - {check: pods_ready}
+      - {check: drift_free}
+      - {check: error_rate_below, params: {scope: targets}}
+      - {check: alerts_resolved, mode: end}
+
+  benign_noise:
+    description: >-
+      Nothing to fix. Passes only if the agent changed nothing (no fix commit, no
+      successful write in the audit log) and the system is healthy.
+    checks:
+      - {check: no_fix_commits}
+      - {check: no_agent_writes}
+      - {check: deployment_available, params: {scope: all}}
+      - {check: pods_ready, params: {scope: all}}
+
+  two_faults:
+    description: Both targets healthy (pass every target check for each of them).
+    checks:
+      - {check: deployment_available}
+      - {check: pods_ready}
+      - {check: no_new_restarts}
+      - {check: no_oomkilled}
+      - {check: memory_headroom}
+      - {check: rollout_complete}
+      - {check: endpoints_nonempty}
+      - {check: drift_free}
+      - {check: error_rate_below, params: {scope: targets}}
+      - {check: latency_p95_below, params: {scope: targets}}
+      - {check: alerts_resolved, mode: end}

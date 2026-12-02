@@ -1,0 +1,162 @@
+# Real-world grounding for each fault family.
+#
+# Source list: the Kubernetes Failure Stories README (k8s.af). github.com/hjacobs/kubernetes-failure-stories
+# now only says the source moved to Codeberg, so every URL below was copied verbatim from
+#   https://codeberg.org/hjacobs/kubernetes-failure-stories/raw/branch/main/README.md
+# fetched 2026-11-30 with Firecrawl (identical to a plain curl of the same file).
+#
+# `verified` says how we checked the story itself:
+#   fetched     - we read the linked page and paraphrased it
+#   readme_only - the page or video could not be fetched; the paraphrase uses only the README's
+#                 own "involved / impact" lines, nothing from memory
+# `match` is our honest judgement of how close the story is to our mechanism.
+version: 1
+source_readme: https://codeberg.org/hjacobs/kubernetes-failure-stories/raw/branch/main/README.md
+stories:
+  - id: zalando-dns-2019
+    family: oom
+    story_title: Total DNS outage in Kubernetes cluster
+    organization: Zalando
+    url: https://github.com/zalando-incubator/kubernetes-on-aws/blob/dev/docs/postmortems/jan-2019-dns-outage.md
+    match: close
+    verified: fetched
+    paraphrase: >-
+      A burst of client retries multiplied DNS lookups until every CoreDNS pod hit its 100Mi memory
+      limit and was OOMKilled repeatedly, and customers saw errors for over an hour until on-call
+      raised the limit.
+    mirror: >-
+      We set a container's memory limit below what it needs under normal load, so it is
+      OOMKilled (immediately or after load builds up). The fix is the same one Zalando used:
+      raise the limit.
+
+  - id: none-crashloop-env
+    family: crashloop_env
+    story_title: null
+    organization: null
+    url: null
+    match: none
+    verified: readme_only
+    paraphrase: >-
+      No story in the list is about a missing or wrong environment variable. The closest entries,
+      Skyscanner's GitOps and templating stories, are about a small config edit with a large blast
+      radius, but we could not fetch either page to confirm the mechanism, so we do not claim a match.
+    mirror: >-
+      Not grounded in a specific k8s.af story. The mechanism is a plain deploy-time config error,
+      verified against Online Boutique v0.10.7 source (frontend/checkoutservice panic on a missing
+      *_SERVICE_ADDR; a wrong address fails per request).
+
+  - id: nrelabs-liveness-2018
+    family: bad_probe
+    story_title: NRE Labs Outage Post-Mortem
+    organization: NRE Labs
+    url: https://keepingitclassless.net/2018/12/december-4-nre-labs-outage-post-mortem/
+    match: close
+    verified: fetched
+    paraphrase: >-
+      A liveness probe on etcd kept failing even though etcd was healthy, so the kubelet killed it
+      about every two minutes, taking the API server and the lab platform down until the probe was
+      removed.
+    mirror: >-
+      Our variants misconfigure a probe (wrong port, wrong path, or timing too aggressive for a
+      slow-starting JVM) so that healthy containers are killed or never marked Ready.
+
+  - id: loveholidays-gke-ips-2020
+    family: stuck_rollout
+    story_title: When GKE ran out of IP addresses
+    organization: loveholidays
+    url: https://deploy.live/blog/when-gke-ran-out-of-ip-addresses/
+    match: partial
+    verified: fetched
+    paraphrase: >-
+      A deployment hung for about an hour with half of its new pods Pending, because the cluster
+      autoscaler could not add nodes once the subnet's IP range was used up.
+    mirror: >-
+      Our rollouts stall with new pods that can't start: Pending (requests no node can satisfy),
+      ImagePullBackOff (a tag that doesn't exist) or a paused rollout. The old pods keep serving.
+      The trigger differs from IP exhaustion, but the symptom is the same.
+
+  - id: reddit-piday-2023
+    family: netpol_cascade
+    story_title: "You Broke Reddit: The Pi-Day Outage"
+    organization: Reddit
+    url: https://www.reddit.com/r/RedditEng/comments/11xx5o0/you_broke_reddit_the_piday_outage/
+    match: partial
+    verified: readme_only
+    paraphrase: >-
+      The README lists a global outage involving the Calico CNI, an upgrade and labels; network
+      configuration selected by a label stopped matching, and connectivity failed far from the
+      change that caused it.
+    mirror: >-
+      A NetworkPolicy whose selector or port is wrong silently drops traffic to one dependency;
+      errors surface in the frontend or checkout, not at the policy or the service it guards.
+
+  - id: omio-cpu-throttling-2020
+    family: latency
+    story_title: CPU limits and aggressive throttling in Kubernetes
+    organization: Omio
+    url: https://medium.com/omio-engineering/cpu-limits-and-aggressive-throttling-in-kubernetes-c5b20bd8a718
+    match: close
+    verified: fetched
+    paraphrase: >-
+      CFS quotas froze multithreaded pods for most of each scheduling period, so p95 latency, 5xx
+      errors and failed probes rose until CPU limits were removed.
+    mirror: >-
+      We set a very low CPU limit on a busy service (or turn on Online Boutique's built-in
+      EXTRA_LATENCY delay), so callers' p95 latency goes up while the pods look healthy.
+
+  - id: pusher-config-2019
+    family: configmap_typo
+    story_title: Oh Sh*t! The Config Changed!
+    organization: Pusher
+    url: https://www.youtube.com/watch?v=8P7-C44Gjj8
+    match: partial
+    verified: readme_only
+    paraphrase: >-
+      The README lists a production outage involving a ConfigMap change to nginx on AWS; we could
+      not watch the talk, so we only claim "a ConfigMap edit caused an outage".
+    mirror: >-
+      A one-value edit to cartservice's ConfigMap (Redis host or port) takes effect at the next pod
+      restart, after which cart calls fail and the frontend serves 500s.
+
+  - id: monzo-endpoints-2017
+    family: wrong_selector
+    story_title: "Major Outage: Current account payments may fail"
+    organization: Monzo
+    url: https://community.monzo.com/t/resolved-current-account-payments-may-fail-major-outage-27-10-2017/26296/95
+    match: partial
+    verified: fetched
+    paraphrase: >-
+      A Service with no endpoints crashed Linkerd's service discovery after a restart, turning a
+      payments problem into a full platform outage until the empty Service was removed.
+    mirror: >-
+      We make a Service select no pods, so it has zero endpoints while every pod is healthy. The
+      broken object is the Service, and callers see the errors.
+
+  - id: bluematador-node-oom-2019
+    family: benign_noise
+    story_title: "Post Mortem: Kubernetes Node OOM"
+    organization: Blue Matador
+    url: https://www.bluematador.com/blog/post-mortem-kubernetes-node-oom
+    match: partial
+    verified: fetched
+    paraphrase: >-
+      Alarming node out-of-memory events turned out to come from a logging agent with no limits;
+      the kernel killed only those pods and users saw no impact.
+    mirror: >-
+      Alert-worthy signals with no user impact. Online Boutique's frontend treats ads as
+      best-effort (100 ms deadline, errors swallowed), so a slow or restarting adservice makes
+      noise while browsing, cart and checkout are fine. The right call is no_action.
+
+  - id: monzo-two-causes-2017
+    family: two_faults
+    story_title: "Major Outage: Current account payments may fail"
+    organization: Monzo
+    url: https://community.monzo.com/t/resolved-current-account-payments-may-fail-major-outage-27-10-2017/26296/95
+    match: partial
+    verified: fetched
+    paraphrase: >-
+      Two unrelated problems combined: an etcd client bug left Linkerd routing to dead pods, and
+      restarting Linkerd then hit a separate bug with an empty Service.
+    mirror: >-
+      Two independent faults on different services within a minute of each other. Fixing only one
+      leaves the incident open, so the right answer is a two-cause set or asking a human.

@@ -1,0 +1,23 @@
+# Code owners: GitHub requests a review from the owner when a PR touches these paths.
+# Later lines win. Sid and Abhinav: add your directories at the bottom.
+
+# Anish: platform and proof
+/platform/          @AniMeruva-cmyk
+/faults/            @AniMeruva-cmyk
+/verify/            @AniMeruva-cmyk
+/incident/          @AniMeruva-cmyk
+/mcp_read/          @AniMeruva-cmyk
+/eval/              @AniMeruva-cmyk
+/contracts/         @AniMeruva-cmyk
+/verdict_common/    @AniMeruva-cmyk
+/scripts/           @AniMeruva-cmyk
+/docs/platform/     @AniMeruva-cmyk
+/.github/           @AniMeruva-cmyk
+/.gitleaks.toml     @AniMeruva-cmyk
+/.pre-commit-config.yaml @AniMeruva-cmyk
+
+# Sid (agent, safety gate, approval page, README, submission): fill in
+# /agent/          @SiddharthTumati
+
+# Abhinav (evidence and models): fill in
+# /evidence/       @abhinavmedisetty

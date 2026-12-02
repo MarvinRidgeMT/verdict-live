@@ -1,0 +1,8 @@
+# Gate status by date (edited by hand; make integrate marks 2026-12-02 when e2e passes with the real agent).
+# status: open | passed. evidence: link to the proof. note: short status while open.
+'2026-12-01':
+  status: open
+  note: 'cluster up (boutique + monitoring running); contracts tightened in PR #5, evidence draft still needs Abhinav; make status still a TODO stub; Abhinav to report Decide'
+'2026-12-02':
+  status: open
+  note: 'make e2e ready; blocked on: make status (P1/P3), incident receiver (P4, not pushed), anish/faults + anish/verify not merged, P2 lock marker, Sid agent. Live run stops at step 1 today.'
