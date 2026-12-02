@@ -167,3 +167,33 @@ def escalation_verdict(
         return finalize_verdict(draft, gate=gate, log=log)
     except VerdictValidationError:
         return finalize_verdict({**draft, "cause_set": []}, gate=gate, log=log)
+
+
+def emergency_verdict(
+    *, gate: StopRuleGate, cause_set: list[dict[str, Any]], coverage_level: float
+) -> dict:
+    """Last-resort ask_human when nothing can be written to the run log (rule 6).
+
+    Logs nothing, so it has no evidence id to cite: `claims` is empty. `status` is still
+    computed from the gate; `fixed` only cites a verify whose line was already written.
+    """
+    status = _status(gate)
+    draft: dict[str, Any] = {
+        "schema_version": "0.1",
+        "incident_id": gate.incident_id,
+        "tier": "1",
+        "cause_set": cause_set,
+        "coverage_level": coverage_level,
+        "decision": "ask_human",
+        "fix": None,
+        "approval": None,
+        "claims": [],
+        "status": status,
+        "verify_evidence_id": gate.last_verify.evidence_id if status == STATUS_FIXED else None,
+    }
+    try:
+        validate_verdict(draft)
+    except VerdictValidationError:
+        draft["cause_set"] = []
+        validate_verdict(draft)
+    return draft

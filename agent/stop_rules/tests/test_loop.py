@@ -451,3 +451,54 @@ def test_unexpected_loop_error_still_returns_an_ask_human_verdict(h: Harness, mo
 
     assert verdict["decision"] == "ask_human"
     assert h.refusals() == ["loop_error_no_decision"]
+
+
+# --- Codex round 2 -------------------------------------------------------------------
+
+
+class Hostile:
+    def __str__(self) -> str:
+        raise RuntimeError("str")
+
+    def __repr__(self) -> str:
+        raise RuntimeError("repr")
+
+
+def test_hostile_tool_result_after_a_write_still_runs_verify(h: Harness) -> None:
+    h.tools["patch_deployment"] = lambda args: {"x": Hostile(), "y": [Hostile()]}
+    model = ScriptedModel([ModelTurn([PATCH], declare=draft())])
+    verify = FakeVerify(True)
+
+    verdict = h.run(model, verify)
+
+    assert verify.calls == 1
+    assert verdict["status"] == "fixed"
+
+
+def test_crash_after_a_write_still_runs_verify_before_handing_off(h: Harness, monkeypatch) -> None:
+    import agent.stop_rules.loop as loop_mod
+
+    def boom(value):
+        raise RuntimeError("serializer bug")
+
+    monkeypatch.setattr(loop_mod, "_safe_json", boom)
+    model = ScriptedModel([ModelTurn([PATCH])])
+    verify = FakeVerify(True)
+
+    verdict = h.run(model, verify)
+
+    assert verify.calls == 1
+    assert verdict["decision"] == "ask_human"
+    assert verdict["status"] == "fixed"
+
+
+def test_unwritable_run_log_still_returns_an_ask_human_verdict(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    h.runlog = tmp_path  # a directory: every append fails
+    model = ScriptedModel([ModelTurn([READ])])
+
+    verdict = h.run(model, FakeVerify())
+
+    assert verdict["decision"] == "ask_human"
+    assert verdict["claims"] == []
+    validate_verdict(verdict)
