@@ -1,0 +1,21 @@
+id: benign-ads-cpu-c
+family: benign_noise
+split: train
+method: commit
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: adservice
+  container: server
+params:
+  mode: cpu_limit
+  cpu_limit: 135m
+onset_delay_s:
+- 0
+- 40
+decoy_commit: after
+distractor: null
+expected_alerts:
+- DependencyErrorRate
+timeout_s: 600
+difficulty: hard

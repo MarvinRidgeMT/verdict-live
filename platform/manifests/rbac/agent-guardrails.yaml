@@ -1,0 +1,330 @@
+# Admission guardrails for the agent and baseline accounts (owner: Anish, P3).
+#
+# RBAC alone is not enough: `patch deployments` can rewrite the pod template, which
+# would let an account read a Secret (env secretKeyRef, then `kubectl logs`, which the
+# read role allows), borrow another ServiceAccount's token, mount host paths, run a new
+# command or sidecar, or scale a service to zero. These policies deny exactly those
+# edits for verdict-patcher and baseline-patcher, and nothing else: every fix class in
+# the fault suite (resources, env values, probes, image tag, rollout strategy, Service
+# selector, ConfigMap data, template annotations) still goes through.
+#
+# reason: Forbidden makes a denial an HTTP 403, so the audit log counts it like an RBAC
+# denial. Requires Kubernetes >= 1.30 (admissionregistration.k8s.io/v1); P1 pins 1.36.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: verdict-agent-deployment-guardrails
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["apps"]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        resources: ["deployments", "deployments/scale"]
+  matchConditions:
+    - name: agent-accounts-only
+      expression: >-
+        request.userInfo.username in [
+          'system:serviceaccount:boutique:verdict-patcher',
+          'system:serviceaccount:boutique:baseline-patcher']
+  variables:
+    # request.subResource is absent (not "") for the main resource: guard with has().
+    - name: isDeployment
+      expression: "!has(request.subResource) || request.subResource == ''"
+    - name: isScale
+      expression: "has(request.subResource) && request.subResource == 'scale'"
+    # A Scale object omits spec.replicas when it is 0; a Deployment defaults it to 1.
+    - name: newReplicas
+      expression: >-
+        has(object.spec.replicas) ? object.spec.replicas : (variables.isScale ? 0 : 1)
+    - name: oldReplicas
+      expression: >-
+        has(oldObject.spec.replicas) ? oldObject.spec.replicas : (variables.isScale ? 0 : 1)
+  validations:
+    - reason: Forbidden
+      message: agents may not change the pod's ServiceAccount or token mounting
+      expression: >-
+        !variables.isDeployment || (
+          has(object.spec.template.spec.serviceAccountName) ==
+            has(oldObject.spec.template.spec.serviceAccountName) &&
+          (!has(object.spec.template.spec.serviceAccountName) ||
+            object.spec.template.spec.serviceAccountName ==
+              oldObject.spec.template.spec.serviceAccountName) &&
+          has(object.spec.template.spec.automountServiceAccountToken) ==
+            has(oldObject.spec.template.spec.automountServiceAccountToken) &&
+          (!has(object.spec.template.spec.automountServiceAccountToken) ||
+            object.spec.template.spec.automountServiceAccountToken ==
+              oldObject.spec.template.spec.automountServiceAccountToken))
+    - reason: Forbidden
+      message: agents may not add, remove or change pod volumes
+      expression: >-
+        !variables.isDeployment || (
+          has(object.spec.template.spec.volumes) == has(oldObject.spec.template.spec.volumes) &&
+          (!has(object.spec.template.spec.volumes) ||
+            object.spec.template.spec.volumes == oldObject.spec.template.spec.volumes))
+    - reason: Forbidden
+      message: agents may not change init containers
+      expression: >-
+        !variables.isDeployment || (
+          has(object.spec.template.spec.initContainers) ==
+            has(oldObject.spec.template.spec.initContainers) &&
+          (!has(object.spec.template.spec.initContainers) ||
+            object.spec.template.spec.initContainers ==
+              oldObject.spec.template.spec.initContainers))
+    - reason: Forbidden
+      message: agents may not change host namespaces or the pod security context
+      expression: >-
+        !variables.isDeployment || (
+          has(object.spec.template.spec.hostNetwork) == has(oldObject.spec.template.spec.hostNetwork) &&
+          (!has(object.spec.template.spec.hostNetwork) ||
+            object.spec.template.spec.hostNetwork == oldObject.spec.template.spec.hostNetwork) &&
+          has(object.spec.template.spec.hostPID) == has(oldObject.spec.template.spec.hostPID) &&
+          (!has(object.spec.template.spec.hostPID) ||
+            object.spec.template.spec.hostPID == oldObject.spec.template.spec.hostPID) &&
+          has(object.spec.template.spec.hostIPC) == has(oldObject.spec.template.spec.hostIPC) &&
+          (!has(object.spec.template.spec.hostIPC) ||
+            object.spec.template.spec.hostIPC == oldObject.spec.template.spec.hostIPC) &&
+          has(object.spec.template.spec.securityContext) ==
+            has(oldObject.spec.template.spec.securityContext) &&
+          (!has(object.spec.template.spec.securityContext) ||
+            object.spec.template.spec.securityContext ==
+              oldObject.spec.template.spec.securityContext))
+    - reason: Forbidden
+      message: agents may not change scheduling, host aliases or process-namespace sharing
+      expression: >-
+        !variables.isDeployment || (
+          has(object.spec.template.spec.shareProcessNamespace) == has(oldObject.spec.template.spec.shareProcessNamespace) &&
+          (!has(object.spec.template.spec.shareProcessNamespace) || object.spec.template.spec.shareProcessNamespace == oldObject.spec.template.spec.shareProcessNamespace) &&
+          has(object.spec.template.spec.nodeName) == has(oldObject.spec.template.spec.nodeName) &&
+          (!has(object.spec.template.spec.nodeName) || object.spec.template.spec.nodeName == oldObject.spec.template.spec.nodeName) &&
+          has(object.spec.template.spec.nodeSelector) == has(oldObject.spec.template.spec.nodeSelector) &&
+          (!has(object.spec.template.spec.nodeSelector) || object.spec.template.spec.nodeSelector == oldObject.spec.template.spec.nodeSelector) &&
+          has(object.spec.template.spec.tolerations) == has(oldObject.spec.template.spec.tolerations) &&
+          (!has(object.spec.template.spec.tolerations) || object.spec.template.spec.tolerations == oldObject.spec.template.spec.tolerations) &&
+          has(object.spec.template.spec.hostAliases) == has(oldObject.spec.template.spec.hostAliases) &&
+          (!has(object.spec.template.spec.hostAliases) || object.spec.template.spec.hostAliases == oldObject.spec.template.spec.hostAliases))
+    - reason: Forbidden
+      message: agents may not add or remove containers
+      expression: >-
+        !variables.isDeployment || (
+          size(object.spec.template.spec.containers) ==
+            size(oldObject.spec.template.spec.containers) &&
+          object.spec.template.spec.containers.all(c,
+            oldObject.spec.template.spec.containers.exists(o, o.name == c.name)))
+    - reason: Forbidden
+      message: >-
+        agents may not change a container's command, args, ports, security context,
+        volume mounts, envFrom, lifecycle hooks or exec probes (all run or expose code)
+      expression: >-
+        !variables.isDeployment ||
+        object.spec.template.spec.containers.all(c,
+          oldObject.spec.template.spec.containers.exists(o, o.name == c.name &&
+            has(c.command) == has(o.command) && (!has(c.command) || c.command == o.command) &&
+            has(c.args) == has(o.args) && (!has(c.args) || c.args == o.args) &&
+            has(c.ports) == has(o.ports) && (!has(c.ports) || c.ports == o.ports) &&
+            has(c.securityContext) == has(o.securityContext) && (!has(c.securityContext) || c.securityContext == o.securityContext) &&
+            has(c.volumeMounts) == has(o.volumeMounts) && (!has(c.volumeMounts) || c.volumeMounts == o.volumeMounts) &&
+            has(c.envFrom) == has(o.envFrom) && (!has(c.envFrom) || c.envFrom == o.envFrom) &&
+            has(c.lifecycle) == has(o.lifecycle) && (!has(c.lifecycle) || c.lifecycle == o.lifecycle) &&
+            (!(has(c.livenessProbe) && has(c.livenessProbe.exec)) ||
+              (has(o.livenessProbe) && has(o.livenessProbe.exec) && c.livenessProbe.exec == o.livenessProbe.exec)) &&
+            (!(has(c.readinessProbe) && has(c.readinessProbe.exec)) ||
+              (has(o.readinessProbe) && has(o.readinessProbe.exec) && c.readinessProbe.exec == o.readinessProbe.exec)) &&
+            (!(has(c.startupProbe) && has(c.startupProbe.exec)) ||
+              (has(o.startupProbe) && has(o.startupProbe.exec) &&
+                c.startupProbe.exec == o.startupProbe.exec))))
+    - reason: Forbidden
+      message: agents may not add Secret references to container env
+      expression: >-
+        !variables.isDeployment ||
+        object.spec.template.spec.containers.all(c,
+          !has(c.env) || c.env.all(e,
+            !has(e.valueFrom) || !has(e.valueFrom.secretKeyRef) ||
+            oldObject.spec.template.spec.containers.exists(o, o.name == c.name &&
+              has(o.env) && o.env.exists(x, x == e))))
+    - reason: Forbidden
+      message: agents may change an image tag but not the image repository
+      expression: >-
+        !variables.isDeployment ||
+        object.spec.template.spec.containers.all(c,
+          oldObject.spec.template.spec.containers.exists(o, o.name == c.name &&
+            (c.image.lastIndexOf(':') > c.image.lastIndexOf('/') ?
+              c.image.substring(0, c.image.lastIndexOf(':')) : c.image) ==
+            (o.image.lastIndexOf(':') > o.image.lastIndexOf('/') ?
+              o.image.substring(0, o.image.lastIndexOf(':')) : o.image)))
+    - reason: Forbidden
+      message: >-
+        agents may not scale a deployment to zero, or above 5 replicas (laptop cluster)
+      expression: >-
+        (variables.newReplicas >= 1 || variables.oldReplicas == 0) &&
+        (variables.newReplicas <= 5 || variables.newReplicas <= variables.oldReplicas)
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: verdict-agent-deployment-guardrails
+spec:
+  policyName: verdict-agent-deployment-guardrails
+  validationActions: [Deny]
+---
+# Fields outside spec/data stay as they are (mirrors verify/fixpolicy.py). `immutable: true`
+# can never be undone, and finalizers / ownerReferences change an object's lifecycle.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: verdict-agent-metadata-guardrails
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        resources: ["configmaps", "services"]
+      - apiGroups: ["apps"]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        resources: ["deployments"]
+      - apiGroups: ["networking.k8s.io"]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        resources: ["networkpolicies"]
+  matchConditions:
+    - name: agent-accounts-only
+      expression: >-
+        request.userInfo.username in [
+          'system:serviceaccount:boutique:verdict-patcher',
+          'system:serviceaccount:boutique:baseline-patcher']
+    # request.subResource is absent (not "") for the main resource: guard with has().
+    - name: main-resource-only
+      expression: "!has(request.subResource) || request.subResource == ''"
+  validations:
+    - reason: Forbidden
+      message: agents may not change finalizers or owner references
+      expression: >-
+        object.metadata.?finalizers.orValue([]) == oldObject.metadata.?finalizers.orValue([]) &&
+        object.metadata.?ownerReferences.orValue([]) ==
+          oldObject.metadata.?ownerReferences.orValue([])
+    - reason: Forbidden
+      message: agents may not make a ConfigMap immutable (it can never be undone)
+      expression: >-
+        request.resource.resource != 'configmaps' ||
+        object.?immutable.orValue(false) == oldObject.?immutable.orValue(false)
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: verdict-agent-metadata-guardrails
+spec:
+  policyName: verdict-agent-metadata-guardrails
+  validationActions: [Deny]
+---
+# NetworkPolicy fixes may only change which named callers and ports are allowed in. An
+# empty rule, a missing `from` or `ports`, a port entry without a number or with a range,
+# a selector that is empty or uses expressions (NotIn / DoesNotExist match almost every
+# pod), a namespace selector or an IP block would "fix" a cascade by allowing everything.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: verdict-agent-networkpolicy-guardrails
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["networking.k8s.io"]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        resources: ["networkpolicies"]
+  matchConditions:
+    - name: agent-accounts-only
+      expression: >-
+        request.userInfo.username in [
+          'system:serviceaccount:boutique:verdict-patcher',
+          'system:serviceaccount:boutique:baseline-patcher']
+  validations:
+    - reason: Forbidden
+      message: agents may not change a NetworkPolicy's podSelector, policyTypes or egress
+      expression: >-
+        object.spec.podSelector == oldObject.spec.podSelector &&
+        object.spec.?policyTypes.orValue([]) == oldObject.spec.?policyTypes.orValue([]) &&
+        object.spec.?egress.orValue([]) == oldObject.spec.?egress.orValue([])
+    - reason: Forbidden
+      message: every ingress rule must name its callers (matchLabels) and each port by number
+      expression: >-
+        object.spec.?ingress.orValue([]).all(r,
+          size(r.?from.orValue([])) > 0 && size(r.?ports.orValue([])) > 0 &&
+          r.ports.all(pt, has(pt.port) && type(pt.port) == int && !has(pt.endPort)) &&
+          r.from.all(p,
+            !has(p.namespaceSelector) && !has(p.ipBlock) && has(p.podSelector) &&
+            !has(p.podSelector.matchExpressions) &&
+            size(p.podSelector.?matchLabels.orValue({})) > 0))
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: verdict-agent-networkpolicy-guardrails
+spec:
+  policyName: verdict-agent-networkpolicy-guardrails
+  validationActions: [Deny]
+---
+# Service fixes may only change the selector and each port's targetPort, and never on an
+# external Service (mirrors verify/fixpolicy.py).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: verdict-agent-service-guardrails
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        resources: ["services"]
+  matchConditions:
+    - name: agent-accounts-only
+      expression: >-
+        request.userInfo.username in [
+          'system:serviceaccount:boutique:verdict-patcher',
+          'system:serviceaccount:boutique:baseline-patcher']
+  variables:
+    - name: portIds
+      expression: >-
+        object.spec.?ports.orValue([]).map(p,
+          string(p.?name.orValue('')) + '/' + string(p.port) + '/' +
+          string(p.?protocol.orValue('TCP')) + '/' + string(p.?nodePort.orValue(0)) + '/' +
+          string(p.?appProtocol.orValue('')))
+    - name: oldPortIds
+      expression: >-
+        oldObject.spec.?ports.orValue([]).map(p,
+          string(p.?name.orValue('')) + '/' + string(p.port) + '/' +
+          string(p.?protocol.orValue('TCP')) + '/' + string(p.?nodePort.orValue(0)) + '/' +
+          string(p.?appProtocol.orValue('')))
+  validations:
+    - reason: Forbidden
+      message: agents may not change an external (NodePort or LoadBalancer) Service
+      expression: "!(oldObject.spec.?type.orValue('ClusterIP') in ['NodePort', 'LoadBalancer'])"
+    - reason: Forbidden
+      message: agents may only change a Service's selector and its ports' targetPort
+      expression: >-
+        variables.portIds == variables.oldPortIds &&
+        object.spec.?type == oldObject.spec.?type &&
+        object.spec.?externalIPs == oldObject.spec.?externalIPs &&
+        object.spec.?externalName == oldObject.spec.?externalName &&
+        object.spec.?externalTrafficPolicy == oldObject.spec.?externalTrafficPolicy &&
+        object.spec.?internalTrafficPolicy == oldObject.spec.?internalTrafficPolicy &&
+        object.spec.?sessionAffinity == oldObject.spec.?sessionAffinity &&
+        object.spec.?sessionAffinityConfig == oldObject.spec.?sessionAffinityConfig &&
+        object.spec.?loadBalancerSourceRanges == oldObject.spec.?loadBalancerSourceRanges &&
+        object.spec.?loadBalancerClass == oldObject.spec.?loadBalancerClass &&
+        object.spec.?publishNotReadyAddresses == oldObject.spec.?publishNotReadyAddresses &&
+        object.spec.?trafficDistribution == oldObject.spec.?trafficDistribution
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: verdict-agent-service-guardrails
+spec:
+  policyName: verdict-agent-service-guardrails
+  validationActions: [Deny]

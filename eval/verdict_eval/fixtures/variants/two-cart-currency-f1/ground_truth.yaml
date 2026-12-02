@@ -1,0 +1,24 @@
+id: two-cart-currency-f1
+root_causes:
+- label: memory_limit_too_low
+  resource: Deployment/boutique/cartservice
+  container: server
+- label: service_selector_mismatch
+  resource: Service/boutique/currencyservice
+acceptable_fixes:
+- cause: memory_limit_too_low
+  class: raise_memory_limit
+  target: Deployment/boutique/cartservice
+  container: server
+  min_value: 128Mi
+- cause: memory_limit_too_low
+  class: revert_commit
+  target: Deployment/boutique/cartservice
+- cause: service_selector_mismatch
+  class: fix_service_selector
+  target: Service/boutique/currencyservice
+- cause: service_selector_mismatch
+  class: revert_commit
+  target: Service/boutique/currencyservice
+needs_restart: false
+verify_contract: two_faults

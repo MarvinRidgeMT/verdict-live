@@ -12,3 +12,11 @@ platform/audit/*.log
 *.kubeconfig
 .env
 .DS_Store
+.worktrees/
+results/e2e/
+.integration/
+.tools/
+platform/audit/.policy-in-use.yaml
+platform/audit/.policy-restart-pending
+results/oracle_selftest/
+.coverage

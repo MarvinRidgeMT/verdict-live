@@ -1,0 +1,19 @@
+id: probe-front-ready-path
+root_causes:
+- label: probe_misconfigured
+  resource: Deployment/boutique/frontend
+  container: server
+acceptable_fixes:
+- class: restore_probe
+  target: Deployment/boutique/frontend
+  container: server
+  probe: readiness
+  path: /_healthz
+- class: resync_from_git
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: bad_probe
+k8s_af: nrelabs-liveness-2018
+notes: The frontend only serves /_healthz, so /healthz returns 404 and the new pod never becomes Ready;
+  the old pod keeps serving. No commit explains it, the live spec differs from Git.

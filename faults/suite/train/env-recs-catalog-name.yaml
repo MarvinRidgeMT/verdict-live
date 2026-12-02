@@ -1,0 +1,23 @@
+id: env-recs-catalog-name
+family: crashloop_env
+split: train
+method: commit
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: recommendationservice
+  container: server
+params:
+  mode: rename
+  env: PRODUCT_CATALOG_SERVICE_ADDR
+  new_name: PRODUCT_CATALOG_ADDR
+onset_delay_s:
+- 0
+- 45
+decoy_commit: true
+distractor: null
+expected_alerts:
+- PodCrashLooping
+- DeploymentRolloutStuck
+timeout_s: 600
+difficulty: medium

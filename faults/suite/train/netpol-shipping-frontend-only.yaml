@@ -1,0 +1,24 @@
+id: netpol-shipping-frontend-only
+family: netpol_cascade
+split: train
+method: drift
+targets:
+- kind: NetworkPolicy
+  namespace: boutique
+  name: allow-frontend-to-shippingservice
+params:
+  pod_selector:
+    app: shippingservice
+  allow_from:
+  - app: frontend
+  ports:
+  - 50051
+onset_delay_s:
+- 0
+- 50
+decoy_commit: false
+distractor: null
+expected_alerts:
+- HighErrorRate
+timeout_s: 600
+difficulty: medium

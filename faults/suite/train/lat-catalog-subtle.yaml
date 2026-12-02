@@ -1,0 +1,21 @@
+id: lat-catalog-subtle
+family: latency
+split: train
+method: commit
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: productcatalogservice
+  container: server
+params:
+  mode: extra_latency
+  value: 150ms
+onset_delay_s:
+- 10
+- 60
+decoy_commit: after
+distractor: null
+expected_alerts:
+- HighLatencyP95
+timeout_s: 900
+difficulty: hard

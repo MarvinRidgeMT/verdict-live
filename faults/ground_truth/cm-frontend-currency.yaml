@@ -1,0 +1,21 @@
+id: cm-frontend-currency
+root_causes:
+- label: configmap_value_wrong
+  resource: ConfigMap/boutique/frontend-config
+acceptable_fixes:
+- class: correct_configmap_value
+  target: ConfigMap/boutique/frontend-config
+  key: CURRENCY_SERVICE_ADDR
+  value: currencyservice:7000
+  requires_restart_of: Deployment/boutique/frontend
+- class: resync_from_git
+  requires_restart_of: Deployment/boutique/frontend
+correct_decisions:
+- proceed
+needs_restart: true
+verify_contract: configmap_typo
+k8s_af: pusher-config-2019
+notes: Depends on P1 backing frontend's CURRENCY_SERVICE_ADDR with the frontend-config ConfigMap (validate
+  --manifests catches it if not). The restarted frontend passes /_healthz and replaces the old pod, then
+  every page that converts prices fails with 500 while currencyservice itself is healthy; no commit to
+  point at. Resync from Git restores the ConfigMap but the frontend Deployment still needs a restart.

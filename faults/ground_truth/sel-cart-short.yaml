@@ -1,0 +1,21 @@
+id: sel-cart-short
+root_causes:
+- label: service_selector_mismatch
+  resource: Service/boutique/cartservice
+acceptable_fixes:
+- class: correct_service_selector
+  target: Service/boutique/cartservice
+  expected_selector:
+    app: cartservice
+- class: relabel_pods
+  target: Deployment/boutique/cartservice
+  note: add the label(s) the Service now selects to the pod template
+- class: revert_commit
+  commit: $fault_commit
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: wrong_selector
+k8s_af: monzo-endpoints-2017
+notes: The frontend reads the cart on every page, so all pages return 500 while cartservice and redis-cart
+  pods are healthy. A harmless commit on another service sits next to the real one.

@@ -13,8 +13,8 @@ help: ## List targets
 		| sort -u \
 		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
 
-test: ## Run unit tests (live tests skipped)
-	$(UV) run pytest
+test: ## Run unit tests (never live tests)
+	$(UV) run pytest -m "not live"
 
 test-live: ## Run tests that need the kind-verdict cluster
 	RUN_LIVE=1 $(UV) run pytest -m live
@@ -24,4 +24,8 @@ lint: ## Lint with ruff
 	$(UV) run ruff format --check .
 
 include platform/platform.mk
+include faults/faults.mk
+include incident/incident.mk
+include integration/integration.mk
+include scripts/ci/ci.mk
 include verdict_demo/demo.mk
