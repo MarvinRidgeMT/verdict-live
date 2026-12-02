@@ -386,8 +386,13 @@ def test_an_object_only_in_the_cluster_is_adopted_into_git(ctx, adopt_repo):
     llm = ScriptedLlm([llm_result(adopt_answer())])
     out = propose(ctx, llm, clock(), CAUSE, adopt_repo, (), telemetry=tel)
     assert isinstance(out, Proposal) and out.action == "adopt"
-    assert "platform/manifests/boutique/networkpolicy-productcatalogservice.yaml" in out.diff
-    assert "kustomization.yaml" in out.diff
+    new_rel = "platform/manifests/boutique/networkpolicy-productcatalogservice.yaml"
+    # git-format, as the gate (S3) parses it: `diff --git` sections, new file mode
+    assert f"diff --git a/{new_rel} b/{new_rel}\nnew file mode 100644\n--- /dev/null\n" in out.diff
+    assert f"diff --git a/{KUSTOMIZATION} b/{KUSTOMIZATION}\n--- a/{KUSTOMIZATION}\n" in out.diff
+    from agent.gate.analysis import adopt_shape_problem
+
+    assert adopt_shape_problem(out.diff, out.target) is None
     prompt = llm.calls[0]["prompt"]
     assert "3555" in prompt and "uid" not in prompt and "managedFields" not in prompt
     done = subprocess.run(
