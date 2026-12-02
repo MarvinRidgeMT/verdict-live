@@ -93,9 +93,9 @@ def test_every_fix_changes_the_faulted_object(dirs: tuple[Path, Path]) -> None:
 
 
 @pytest.mark.parametrize("dirs", SOURCES)
-def test_only_image_rollback_is_expected_to_be_denied(dirs: tuple[Path, Path]) -> None:
-    denied = {c.cls for c in _cases(dirs) if c.expect_denied}
-    assert denied <= {"rollback_image"}
+def test_no_legitimate_fix_is_expected_to_be_denied(dirs: tuple[Path, Path]) -> None:
+    """rollback_image restores the pinned release image, which R2 admits."""
+    assert not [c.id for c in _cases(dirs) if c.expect_denied]
 
 
 def test_relabel_uses_the_suite_selector() -> None:

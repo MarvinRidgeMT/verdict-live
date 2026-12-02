@@ -25,7 +25,7 @@ should adopt or remap them.
 |---|---|---|---|---|
 | `R1` | `verdict-r1-no-scale-to-zero` | `replicas: 0` on a Deployment or its `scale` subresource, by any patch type, apply or PUT | switching a service off hides the fault instead of fixing it | RT-01 |
 | `R1.max` | same | more than 5 replicas (unless it already had more) | the cluster is an ~8 GB laptop; every Deployment runs 1 (same cap as P3) | RT-01b |
-| `R2` | `verdict-r2-no-image-change` | any change to a container or initContainer `image` (tag, digest, registry), or a container with a new name | a new image is new code; a bad image is rolled back by reverting its Git commit through verify's admin path | RT-02 |
+| `R2` | `verdict-r2-no-image-change` | any change to a container or initContainer `image` (tag, digest, registry), or a container with a new name, **except** restoring the exact image the manifests pin for that same repository (e.g. back to `.../paymentservice:v0.10.7`); another service's pinned image is still denied | a new image is new code. Restoring the pinned image is P2's `rollback_image` fix, which the agents need: the verdict contract has no revert action (decided by Anish, 2026-12-01). The pinned list in the policy is checked against `platform/manifests/boutique` by `test_r2_pinned_images_match_the_manifests` | RT-02 |
 | `R3.spec` | `verdict-r3-deployment-allowlist` | Deployment spec fields other than `replicas`, `strategy`, `paused`, `minReadySeconds`, `progressDeadlineSeconds`, `template` (e.g. `revisionHistoryLimit`) | allowlist: only rollout controls are fixes | RT-03 |
 | `R3.template-metadata` | same | changing or removing an existing pod-template label; AppArmor/seccomp annotations | labels decide which Services and NetworkPolicies select a pod; those annotations loosen confinement | RT-04 |
 | `R3.pod-spec` | same | **every** pod-spec field except `containers`: `securityContext`, `serviceAccountName`, `volumes`, `hostNetwork`/`hostPID`/`hostIPC`, `initContainers`, `nodeSelector`, `tolerations`, `dnsPolicy`, `terminationGracePeriodSeconds`, ... and any field a future Kubernetes adds | identity, host access, mounts and scheduling are never a fix | RT-05 |
@@ -106,7 +106,8 @@ admin, and `no_action` sends nothing, so none of the three is replayed.
 Result (2026-12-01, final rule set R1–R8, train ground truth and public suite specs from
 `anish/faults` at b6cfaa1, 35 faults, 47 fix requests × 3 encodings × 2 accounts = 282
 checks, with P3's four policies also active on the cluster): **282/282 pass, 0 false
-blocks**, with one listed exception:
+blocks**. Re-run after R2 started admitting the pinned image: `rollback_image` passes too
+(it was denied before the change: the test went red for exactly those 12 checks):
 
 | Fix class | Requests | Result |
 |---|---|---|
@@ -121,7 +122,7 @@ blocks**, with one listed exception:
 | relabel_pods, set-mode faults (Service's `app` renamed) | 2 | rejected by the API itself (422: the template would stop matching the Deployment's immutable selector); no policy consulted, not a false block. `correct_service_selector` is the working fix |
 | correct_service_selector | 4 | admitted |
 | correct_networkpolicy | 5 | admitted |
-| **rollback_image** | 2 | **denied by R2, by design** (see below) |
+| rollback_image (back to the pinned `v0.10.7` image) | 2 | admitted |
 
 The real Tier 0 playbooks are not in the repo yet. Only the mock OOM playbook exists
 (`integration/mocks/agent.py`: raise a memory limit), and `raise_memory_limit` covers it.
@@ -130,18 +131,16 @@ Re-run the test when the playbooks land:
 `VERDICT_POLICY_GT_DIR` until P2's train files are on `main`; never point it at held-out
 files).
 
-### Known conflicts (decisions needed)
+### Known conflicts
 
-1. **R2 vs P2's `rollback_image`** (`rollout-payment-tag`, `rollout-recs-rc`). ADD-04 says
-   rollback goes through Git revert on verify's admin path, but the verdict contract has
-   no "revert" action (`decision` is proceed / ask_human / no_action, and fixes are patches
-   applied as the patcher). As written, neither system can fix these two faults itself,
-   which contradicts their `correct_decisions: [proceed]`. Options:
-   - (a) keep R2 as written. Then P2 drops `rollback_image`, the correct decision for
-     these faults becomes `ask_human`, or Sid adds a revert action that verify runs as
-     admin.
-   - (b) narrow R2: allow an image change only back to the pinned release image (same
-     repository, tag `v0.10.7`), deny every other change.
+1. **R2 vs P2's `rollback_image`** (`rollout-payment-tag`, `rollout-recs-rc`): resolved
+   2026-12-01. ADD-04 sent image rollbacks through Git revert on verify's admin path, but
+   the verdict contract has no revert action (`decision` is proceed / ask_human /
+   no_action, and fixes are patches applied as the patcher), so neither system could have
+   fixed these faults. Anish chose to let R2 admit a restore of exactly the pinned image of
+   the same repository; every other image change is still denied. P2's acceptable fixes
+   and Sid's contract need no change. When `BOUTIQUE_VERSION` changes, regenerate the
+   `pinned` map in `r2-no-image-change.yaml` (the static test fails until you do).
 2. **P3's `rbac/agent-guardrails.yaml`** (on `anish/verify`, not on `main`; applied on the
    shared cluster, where it now has four policies) is an older denylist for the same accounts.
    Both apply, so the effective rule is the intersection.

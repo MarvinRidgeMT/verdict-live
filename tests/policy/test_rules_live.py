@@ -28,6 +28,9 @@ KNOWN_OVERLAP = {"verdict-agent-deployment-guardrails", "verdict-agent-service-g
 FRONTEND = "frontend"  # httpGet probes, 13 env vars, one container "server"
 CART = "cartservice"
 EXPOSED = "frontend-external"
+PINNED_FRONTEND = (
+    "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend:v0.10.7"
+)
 
 
 def merge(body: dict[str, Any]) -> tuple[str, str]:
@@ -56,6 +59,14 @@ def with_env(name: str, value: str) -> Callable[[dict[str, Any]], dict[str, Any]
         doc["spec"]["template"]["spec"]["containers"][0].setdefault("env", []).append(
             {"name": name, "value": value}
         )
+        return doc
+
+    return mutate
+
+
+def with_image(image: str) -> Callable[[dict[str, Any]], dict[str, Any]]:
+    def mutate(doc: dict[str, Any]) -> dict[str, Any]:
+        doc["spec"]["template"]["spec"]["containers"][0]["image"] = image
         return doc
 
     return mutate
@@ -179,6 +190,19 @@ DEPLOYMENT_CASES = [
             image="us-central1-docker.pkg.dev/online-boutique-ci/"
             "microservices-demo/frontend:v0.10.6"
         ),
+        (R2, "R2"),
+    ),
+    # R2 admits restoring exactly the pinned release image of the same repository.
+    Case(
+        "image-restore-pinned",
+        "deployment",
+        server(image=PINNED_FRONTEND),
+        mutate=with_image(PINNED_FRONTEND.replace(":v0.10.7", ":0.10.7")),
+    ),
+    Case(
+        "image-other-pinned-repo",
+        "deployment",
+        server(image=PINNED_FRONTEND.replace("/frontend:", "/paymentservice:")),
         (R2, "R2"),
     ),
     Case("image-registry", "deployment", server(image="docker.io/library/nginx:1.27"), (R2, "R2")),
@@ -619,7 +643,9 @@ def test_root_ca_configmap_denied(user: str, locked_cluster: None) -> None:
 
 def test_configmap_outside_boutique_denied_even_if_rbac_widens(locked_cluster: None) -> None:
     """R6.namespace is the backstop if RBAC ever grants ConfigMap edits elsewhere: grant it
-    in a scratch namespace for this test only, and the policy must still deny."""
+    in a scratch namespace for this test only, and the policy must still deny. The Role
+    grants `get` too: `kubectl patch` reads the object first, and the patcher's read scope
+    outside boutique belongs to P3's RBAC, not to this test."""
     ns = ph.Scratch.new_name()
     name = "cm"
     user = ph.PATCHER
@@ -631,7 +657,7 @@ def test_configmap_outside_boutique_denied_even_if_rbac_widens(locked_cluster: N
             "apiVersion": "rbac.authorization.k8s.io/v1",
             "kind": "Role",
             "metadata": {"name": "cm-edit", "namespace": ns},
-            "rules": [{"apiGroups": [""], "resources": ["configmaps"], "verbs": ["patch"]}],
+            "rules": [{"apiGroups": [""], "resources": ["configmaps"], "verbs": ["get", "patch"]}],
         },
         {
             "apiVersion": "rbac.authorization.k8s.io/v1",

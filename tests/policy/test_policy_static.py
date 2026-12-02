@@ -92,3 +92,31 @@ def test_kustomize_renders_all_policy_objects() -> None:
     kinds = [d["kind"] for d in yaml.safe_load_all(out) if d]
     assert kinds.count("ValidatingAdmissionPolicy") == len(EXPECTED_POLICIES)
     assert kinds.count("ValidatingAdmissionPolicyBinding") == len(EXPECTED_POLICIES)
+
+
+def _image_repo(ref: str) -> str:
+    """'repo/name:tag@sha256:...' -> 'repo/name' (a registry port is not a tag)."""
+    ref = ref.split("@", 1)[0]
+    slash, colon = ref.rfind("/"), ref.rfind(":")
+    return ref[:colon] if colon > slash else ref
+
+
+def test_r2_pinned_images_match_the_manifests() -> None:
+    """R2 lets agents restore exactly the images Git pins; the list must not drift."""
+    out = subprocess.run(
+        ["kubectl", "kustomize", str(ROOT / "platform" / "manifests" / "boutique")],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    images: set[str] = set()
+    for doc in yaml.safe_load_all(out):
+        if doc and doc["kind"] == "Deployment":
+            pod = doc["spec"]["template"]["spec"]
+            images |= {c["image"] for c in pod["containers"] + pod.get("initContainers", [])}
+    spec = _by_kind("ValidatingAdmissionPolicy")["verdict-r2-no-image-change"]["spec"]
+    pinned_expr = next(v["expression"] for v in spec["variables"] if v["name"] == "pinned")
+    pinned = yaml.safe_load(pinned_expr)  # a CEL map literal of quoted strings is YAML flow
+    assert set(pinned) == images
+    for image, repo in pinned.items():
+        assert repo == _image_repo(image), image

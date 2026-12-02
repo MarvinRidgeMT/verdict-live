@@ -35,8 +35,8 @@ Mutation = Callable[[Obj], None]
 
 ADMIN_PATH = {"revert_commit", "resync_from_git", "no_action"}
 CHOSEN = "checkoutservice"
-# R2 denies every image change by design: these fixes go through the admin revert path.
-EXPECTED_DENIALS = {"rollback_image": ("verdict-r2-no-image-change", "R2")}
+# Fix classes a policy denies by design (none: R2 admits restoring the pinned image).
+EXPECTED_DENIALS: dict[str, tuple[str, str]] = {}
 WRONG_ADDR = "wrong-host:1"
 RESTART = "kubectl.kubernetes.io/restartedAt"
 
