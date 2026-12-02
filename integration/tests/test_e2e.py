@@ -814,10 +814,10 @@ def test_agent_exit_2_with_ask_human_is_a_normal_finish(world, monkeypatch, tmp_
 
 
 def test_agent_exit_2_without_ask_human_fails_naming_the_decision(world: dict) -> None:
-    _agent_exits(world, 2)  # mock agent proceeds with a fix
+    _agent_exits(world, 2)  # mock agent applies a fix (verdict 1.0 decision `fixed`)
     agent = _step(_run(world), "agent")
     assert agent.status == "fail"
-    assert "exit 2" in agent.detail and "decision" in agent.detail and "proceed" in agent.detail
+    assert "exit 2" in agent.detail and "decision" in agent.detail and "'fixed'" in agent.detail
 
 
 def test_agent_infra_exit_3_is_a_failure(world: dict) -> None:
