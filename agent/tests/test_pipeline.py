@@ -47,6 +47,7 @@ def test_usage_limit_exits_75_with_one_usage_limit_line(tmp_path: Path, cfg: dic
     assert out.verdict["decision"] == "ask_human" and out.verdict["error"].startswith("USAGE_LIMIT")
     marked = [ln for ln in _lines(run_dir) if ln["result_summary"].startswith(USAGE_LIMIT_MARK)]
     assert len(marked) == 1 and marked[0]["ok"] is False
+    assert marked[0]["extra"]["route"] == "api"
     assert contract_errors("verdict", out.verdict) == []
 
 
