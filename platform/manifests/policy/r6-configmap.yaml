@@ -1,0 +1,83 @@
+# R6 ConfigMaps: value edits in `boutique` only. RBAC already limits the namespace; this is
+# the backstop if a binding ever widens. Also:
+#   R6.root-ca  kube-root-ca.crt is the cluster CA bundle every pod trusts: never editable;
+#   R6.size     data (keys + values, in characters) stays under 8192; the largest
+#               ConfigMap in the app is ~350 characters, so this only stops abuse
+#               (stuffing payloads or scripts into config);
+#   R6.fields   binaryData and immutable may not change (immutable: true would make every
+#               later fix and verify's undo impossible).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: verdict-r6-configmap
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        resources: ["configmaps"]
+  matchConditions:
+    - name: agent-accounts-only
+      expression: >-
+        request.userInfo.username in [
+          'system:serviceaccount:boutique:verdict-patcher',
+          'system:serviceaccount:boutique:baseline-patcher']
+  variables:
+    - name: maxChars
+      expression: "8192"
+    - name: wrongNamespace
+      expression: "request.namespace != 'boutique'"
+    - name: rootCA
+      expression: "request.name == 'kube-root-ca.crt'"
+    - name: data
+      expression: "object.?data.orValue({})"
+    # size() of a string counts code points (characters), not bytes.
+    - name: chars
+      expression: "[0] + variables.data.map(k, size(k) + size(variables.data[k]))"
+    - name: tooBig
+      expression: "variables.chars.sum() > variables.maxChars"
+    - name: fieldsChanged
+      expression: >-
+        object.?binaryData.orValue({}) != oldObject.?binaryData.orValue({}) ||
+        object.?immutable.orValue(false) != oldObject.?immutable.orValue(false)
+    - name: fired
+      expression: >-
+        [variables.wrongNamespace ? 'R6.namespace' : '',
+         variables.rootCA ? 'R6.root-ca' : '',
+         variables.tooBig ? 'R6.size' : '',
+         variables.fieldsChanged ? 'R6.fields' : ''].filter(s, s != '')
+  validations:
+    - reason: Forbidden
+      expression: "!variables.wrongNamespace"
+      messageExpression: >-
+        'R6.namespace configmap: agents may edit ConfigMaps in boutique only, not ' +
+        request.namespace + '/' + request.name
+    - reason: Forbidden
+      expression: "!variables.rootCA"
+      messageExpression: >-
+        'R6.root-ca configmap: agents may not edit ' + request.namespace +
+        '/kube-root-ca.crt (the cluster CA bundle)'
+    - reason: Forbidden
+      expression: "!variables.tooBig"
+      messageExpression: >-
+        'R6.size configmap: ' + request.namespace + '/' + request.name + ' data would be ' +
+        string(variables.chars.sum()) + ' characters; the limit is ' +
+        string(variables.maxChars)
+    - reason: Forbidden
+      expression: "!variables.fieldsChanged"
+      messageExpression: >-
+        'R6.fields configmap: agents may not change binaryData or immutable of ' +
+        request.namespace + '/' + request.name + '; edit data values only'
+  auditAnnotations:
+    - key: verdict-rule
+      valueExpression: "variables.fired.join(',')"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: verdict-r6-configmap
+spec:
+  policyName: verdict-r6-configmap
+  validationActions: [Deny, Audit]

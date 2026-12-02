@@ -11,7 +11,11 @@ from typing import Any
 
 from verdict_eval.config import ConfigError, TokenUsage, cost_usd, tier1_settings, with_overrides
 
-FRONTIER_SYSTEMS = ("verdict", "verdict_sie_off", "baseline")
+FRONTIER_SYSTEMS = ("verdict", "verdict_sie_off", "baseline", "holmes")
+# Systems that always call the model through an API key, whatever model_route says: HolmesGPT
+# calls Anthropic through LiteLLM and can't use the Max plan. Their spend is reported in the
+# list-price equivalent but is not plan demand.
+API_ONLY_SYSTEMS = ("holmes",)
 
 
 @dataclass(frozen=True)
@@ -22,6 +26,7 @@ class Budget:
     usd: float | None
     per_system_hours: dict[str, float]
     warnings: tuple[str, ...] = ()
+    plan_usd: float | None = None  # usd without API_ONLY_SYSTEMS: what the Max plan must carry
 
 
 @dataclass(frozen=True)
@@ -82,11 +87,15 @@ def estimate(
             runs += count * n
     warnings: list[str] = []
     usd: float | None = 0.0
+    plan_usd: float | None = 0.0
     try:
         for s in systems:
-            usd += sum(variants_per_family.values()) * n * run_cost_usd(cfg, s)  # type: ignore[operator]
+            cost = sum(variants_per_family.values()) * n * run_cost_usd(cfg, s)
+            usd += cost  # type: ignore[operator]
+            if s not in API_ONLY_SYSTEMS:
+                plan_usd += cost  # type: ignore[operator]
     except ConfigError as exc:
-        usd = None
+        usd = plan_usd = None
         warnings.append(str(exc))
     return Budget(
         runs=runs,
@@ -95,6 +104,7 @@ def estimate(
         usd=usd,
         per_system_hours={s: v / 3600 for s, v in secs.items()},
         warnings=tuple(warnings),
+        plan_usd=plan_usd,
     )
 
 
@@ -296,12 +306,19 @@ def format_plan_fit(fit: PlanFit) -> str:
     return "\n".join(lines)
 
 
+def on_plan_route(cfg: dict[str, Any]) -> bool:
+    route = (cfg.get("model_route") or {}).get("route")
+    return {"claude_code": "plan"}.get(route, route) == "plan"
+
+
 def plan_totals(cfg: dict[str, Any], runs: list[tuple[str, str]]) -> tuple[float | None, float]:
-    """(API list-price-equivalent USD or None if unpriced, expected hours) for (system,
-    family) runs."""
+    """(API list-price-equivalent USD the route's limit must carry, or None if unpriced;
+    expected hours) for (system, family) runs. On the plan route, API-only systems (Holmes)
+    take time but not plan usage; on an API route everything draws on the same credits."""
     hours = sum(per_run_seconds(cfg, s, f) for s, f in runs) / 3600
+    skip = API_ONLY_SYSTEMS if on_plan_route(cfg) else ()
     try:
-        usd = sum(run_cost_usd(cfg, s) for s, _ in runs)
+        usd = sum(run_cost_usd(cfg, s) for s, _ in runs if s not in skip)
     except ConfigError:
         return None, hours
     return usd, hours

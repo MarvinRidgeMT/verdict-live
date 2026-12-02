@@ -29,7 +29,7 @@ from verify.applier import Applier, KubectlApplier
 from verify.checks import metrics_config
 from verify.kube import KubeError, get_object
 from verify.locking import held_cluster_lock
-from verify.runner import ClusterEnv, iso_ms, utc_now, validate_against
+from verify.runner import ClusterEnv, iso_ms, utc_now, write_signed
 from verify.smp import restrict
 from verify.state import (
     already_at,
@@ -307,9 +307,7 @@ def _undo_patch(
 
 
 def _write(doc: dict[str, Any], path: Path, schema: Path) -> None:
-    validate_against(doc, schema)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+    write_signed(doc, path, schema)
 
 
 # --- resync ------------------------------------------------------------------------------

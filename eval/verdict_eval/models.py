@@ -24,6 +24,12 @@ EXIT_INFRA = 3
 NORMAL_EXITS = (EXIT_OK, EXIT_ASK_HUMAN)
 
 
+class SutSetupError(RuntimeError):
+    """Raised by a system adapter when the system never got to work (e.g. its container failed
+    to start before any model call). The run is excluded as infra_error and re-run once, like a
+    platform failure before the system started: nothing was attempted, so nothing is scored."""
+
+
 @dataclass(frozen=True)
 class Variant:
     id: str

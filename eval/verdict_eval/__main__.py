@@ -30,6 +30,7 @@ from verdict_eval.budget import (
     estimate,
     format_options,
     format_plan_fit,
+    on_plan_route,
     plan_fit,
     plan_totals,
     reduction_options,
@@ -96,7 +97,8 @@ def cmd_budget(args: argparse.Namespace, cfg: dict) -> int:
     for w in b.warnings:
         print(f"  ! {w}")
     print(f"model route: {route_settings(cfg)['route']}")
-    print(format_plan_fit(plan_fit(cfg, b.usd, b.hours)))
+    demand = b.plan_usd if on_plan_route(cfg) else b.usd  # API routes: Holmes uses the credits
+    print(format_plan_fit(plan_fit(cfg, demand, b.hours)))
     print("\nReduction options (cumulative, in the spec's order):\n")
     print(format_options(reduction_options(cfg, vpf, systems, args.n)))
     return 0

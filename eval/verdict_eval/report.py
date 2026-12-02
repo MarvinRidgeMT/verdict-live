@@ -38,7 +38,13 @@ METRICS = [
     ("set_size", "Cause set size", "mean", "down"),
     ("drift_free", "Git and live state agree (secondary)", "rate", "up"),
 ]
-PAIRS = [("verdict", "baseline"), ("verdict", "verdict_sie_off")]
+# verdict-holmes and baseline-holmes are secondary (ADD-11, PREREGISTRATION.md Deviations).
+PAIRS = [
+    ("verdict", "baseline"),
+    ("verdict", "verdict_sie_off"),
+    ("verdict", "holmes"),
+    ("baseline", "holmes"),
+]
 EXCLUDED = EXCLUDED_STATUSES
 
 
