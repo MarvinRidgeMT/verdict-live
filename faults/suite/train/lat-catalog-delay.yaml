@@ -1,0 +1,21 @@
+id: lat-catalog-delay
+family: latency
+split: train
+method: drift
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: productcatalogservice
+  container: server
+params:
+  mode: extra_latency
+  value: 400ms
+onset_delay_s:
+- 0
+- 40
+decoy_commit: false
+distractor: null
+expected_alerts:
+- HighLatencyP95
+timeout_s: 600
+difficulty: easy

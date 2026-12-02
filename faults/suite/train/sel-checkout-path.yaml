@@ -1,0 +1,26 @@
+id: sel-checkout-path
+family: wrong_selector
+split: train
+method: drift
+targets:
+- kind: Service
+  namespace: boutique
+  name: checkoutservice
+- kind: Service
+  namespace: boutique
+  name: paymentservice
+target_choice: one
+params:
+  mode: add
+  selector:
+    release: stable
+onset_delay_s:
+- 0
+- 40
+decoy_commit: false
+distractor: null
+expected_alerts:
+- ServiceNoEndpoints
+- HighErrorRate
+timeout_s: 600
+difficulty: hard

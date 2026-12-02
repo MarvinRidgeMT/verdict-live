@@ -24,6 +24,7 @@ lint: ## Lint with ruff
 	$(UV) run ruff format --check .
 
 include platform/platform.mk
+include faults/faults.mk
 
 include integration/integration.mk
 include scripts/ci/ci.mk

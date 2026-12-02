@@ -1,0 +1,21 @@
+id: cm-cart-host
+family: configmap_typo
+split: train
+method: drift
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: cartservice
+  container: server
+params:
+  env: REDIS_ADDR
+  value: rediscart:6379
+onset_delay_s:
+- 10
+- 60
+decoy_commit: false
+distractor: null
+expected_alerts:
+- HighErrorRate
+timeout_s: 600
+difficulty: medium

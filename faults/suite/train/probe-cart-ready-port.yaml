@@ -1,0 +1,23 @@
+id: probe-cart-ready-port
+family: bad_probe
+split: train
+method: commit
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: cartservice
+  container: server
+params:
+  probe: readiness
+  set:
+    port: 7000
+onset_delay_s:
+- 0
+- 30
+decoy_commit: false
+distractor: null
+expected_alerts:
+- PodNotReady
+- DeploymentRolloutStuck
+timeout_s: 600
+difficulty: easy
