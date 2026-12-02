@@ -8,7 +8,9 @@ from agent.stop_rules.reasons import Reason
 from agent.stop_rules.tests.factories import INCIDENT_ID, RUN_ID
 from agent.types import ApplyResult
 
-VERIFIED = ApplyResult(ran=True, applied=True, outcome="verified", verify_pass=True, exit_code=0)
+VERIFIED = ApplyResult(
+    ran=True, applied=True, outcome="verified", verify_pass=True, signed=True, exit_code=0
+)  # signed=True: since ADD-06 (S3) an unsigned result is not `verified`
 REVERTED = ApplyResult(ran=True, applied=True, outcome="reverted", verify_pass=False, exit_code=0)
 KILLED = ApplyResult(ran=True, applied=True, outcome=None, verify_pass=None, exit_code=None)
 NOT_RUN = ApplyResult(ran=False)
