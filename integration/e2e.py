@@ -331,8 +331,35 @@ class _Pipeline:
         command = shlex.join(template).replace("{python}", sys.executable)
         self.env.setdefault(APPLY_ENV, command)
 
+    def _wait_quiet(self) -> str | None:
+        """Before injecting, wait until no boutique alert is pending or firing: a cleared
+        fault's alerts keep firing for minutes, and an incident built from them would be the
+        previous run's (Sid, machine C). Returns a failure detail, or None when quiet or when
+        Prometheus can't be reached (no cluster in fixture tests)."""
+        from verify.http import HttpError, Prometheus  # noqa: PLC0415
+
+        budget = float(os.environ.get("VERDICT_E2E_QUIET_S", "360"))
+        deadline, prom, names = time.monotonic() + budget, Prometheus(), {}
+        while True:
+            try:
+                names = prom.vector('ALERTS{namespace="boutique"}', label="alertname")
+            except (HttpError, KeyError, ValueError):
+                return None
+            if not names or time.monotonic() >= deadline:
+                break
+            time.sleep(10)
+        if names:
+            return f"boutique alerts still pending or firing after {budget:.0f}s: " + ", ".join(
+                sorted(names)
+            )
+        return None
+
     def status(self, name: str) -> StepResult:
         step = self.run_comp(name, "status", "status")
+        if name == "status" and step.status == OK:
+            busy = self._wait_quiet()
+            if busy:
+                return _failed(step, f"{step.component}: {busy}")
         text = self.log(name).read_text(errors="replace") if self.log(name).exists() else ""
         red = [" ".join(ln.split()[1:]) for ln in text.splitlines() if ln.split()[:1] == ["FAIL"]]
         if step.status != OK and red:  # P1's table: name the red rows, not make's last line

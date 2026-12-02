@@ -42,6 +42,11 @@ for t in docker kubectl kind helm jq python3 curl; do
   fi
 done
 [[ $missing -eq 0 ]] || exit 1
+# Not needed for the cluster, only to package training history (make history): warn only.
+if ! command -v zstd >/dev/null 2>&1; then
+  if [[ "$os" == "Darwin" ]]; then hint="brew install zstd"; else hint="sudo apt-get install -y zstd"; fi
+  echo "NOTE: zstd not found; history packaging needs it -> $hint" >&2
+fi
 
 if [[ "$os" == "Darwin" ]]; then
   total=$(sysctl -n hw.memsize); cpus=$(sysctl -n hw.ncpu)

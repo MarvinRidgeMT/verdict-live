@@ -8,6 +8,7 @@ source "$(dirname "$0")/lib.sh"
 if cluster_exists; then
   log "kind cluster '$CLUSTER_NAME' already exists; skipping create"
   kubectl config use-context "$KUBE_CONTEXT" >/dev/null
+  ensure_audit_readable
   exit 0
 fi
 # Host ports are read back from the node by scripts/lib.sh (docker port), so nothing
@@ -41,7 +42,7 @@ oh=$(pick_port 4318)
 [[ "$fe $prom $am $jg $og $oh" == "8080 9090 9093 16686 4317 4318" ]] \
   || log "some default ports were busy; using frontend=$fe prometheus=$prom alertmanager=$am jaeger=$jg otlp-grpc=$og otlp-http=$oh"
 
-mkdir -p "$AUDIT_DIR"
+precreate_audit_log
 cp "$ROOT/platform/audit/policy.yaml" "$AUDIT_DIR/.policy-in-use.yaml"
 rm -f "$AUDIT_DIR/.policy-restart-pending"  # a new API server starts with this policy
 
@@ -63,3 +64,4 @@ PY
 log "creating kind cluster '$CLUSTER_NAME' ($KIND_NODE_IMAGE); audit log -> $AUDIT_LOG"
 kind create cluster --name "$CLUSTER_NAME" --image "$KIND_NODE_IMAGE" --config "$rendered" --wait 120s
 kubectl config use-context "$KUBE_CONTEXT" >/dev/null
+ensure_audit_readable

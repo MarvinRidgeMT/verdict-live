@@ -22,6 +22,13 @@ else
     || die "$PY lacks PyYAML/jsonschema: install uv (https://docs.astral.sh/uv/) or: $PY -m pip install pyyaml jsonschema"
 fi
 
+step "platform signing key"
+# apply-and-check and verify sign their results (ADD-06); without .secrets/verify.key the
+# first make e2e runs ~15 min and then fails at apply. keygen is a no-op if the key exists.
+(cd "$ROOT" && "$PY" -m verdict_common.signing keygen >/dev/null) \
+  || (cd "$ROOT" && uv run python -m verdict_common.signing keygen >/dev/null) \
+  || die "could not create .secrets/verify.key (run: make keys)"
+
 step "kind cluster"
 with_lock_no_context "$ROOT/scripts/kind-create.sh"
 load_ports  # the node may have just been created on fallback ports

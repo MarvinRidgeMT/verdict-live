@@ -17,5 +17,5 @@ decoy_commit: before
 distractor: null
 expected_alerts:
 - DeploymentRolloutStuck
-timeout_s: 660
+timeout_s: 900  # DeploymentRolloutStuck: progressDeadlineSeconds 600 + for 3m ~ 780 s (Sid, machine C)
 difficulty: medium

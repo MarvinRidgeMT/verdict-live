@@ -59,11 +59,11 @@ def package_history(
 ) -> Path:
     if not root.is_dir():
         raise FileNotFoundError(f"no history at {root}")
-    zstd = shutil.which("zstd")
-    if zstd is None:
-        raise FileNotFoundError("zstd is not installed (brew install zstd)")
     if dest_dir.resolve().is_relative_to(root.resolve()):
         raise ValueError(f"--dest {dest_dir} is inside {root}; the archive would include itself")
+    zstd = shutil.which("zstd")
+    if zstd is None:
+        raise FileNotFoundError("zstd is not installed (brew install zstd / apt install zstd)")
     dest_dir.mkdir(parents=True, exist_ok=True)
     out = dest_dir / archive_name(day)
     if out.exists():
