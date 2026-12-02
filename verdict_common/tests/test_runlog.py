@@ -47,7 +47,7 @@ def test_appends_one_valid_line_per_call(tmp_path: Path) -> None:
     assert len(lines) == 2
     assert lines[1]["tool"] == "get_pods"
     assert all(TS_PATTERN.fullmatch(line["ts"]) for line in lines)
-    assert all(line["schema_version"] == "0.1" for line in lines)
+    assert all(line["schema_version"] == "1.0" for line in lines)
 
 
 def test_returns_written_line_and_keeps_explicit_ts(tmp_path: Path) -> None:

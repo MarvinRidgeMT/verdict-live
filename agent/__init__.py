@@ -1,1 +1,1 @@
-"""Verdict Live agent (Sid). Tier 1 loop and its guards."""
+"""Verdict Live on-call agent (owner: Anish). Entry point: python -m agent."""

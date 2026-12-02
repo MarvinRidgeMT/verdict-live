@@ -1,0 +1,63 @@
+"""Live: real `claude -p` on the Max plan (RUN_LIVE=1). Two tiny calls at low effort."""
+
+import json
+import secrets
+from pathlib import Path
+
+import pytest
+
+from agent.config import REPO_ROOT
+from agent.llm import LlmClient
+from verdict_common.runlog import validate_runlog_line
+
+pytestmark = pytest.mark.live
+
+SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["word"],
+    "properties": {"word": {"type": "string"}},
+}
+
+
+def _client(cfg: dict) -> LlmClient:
+    return LlmClient({**cfg, "effort": "low"})
+
+
+def test_live_claude_p_auth_json_and_token_logging(cfg, run_log) -> None:
+    res = _client(cfg).run_claude(
+        'Return word="pong".', "Answer with the requested JSON only.", max_turns=2,
+        json_schema=SCHEMA, component="tier1.live_check", run_log=run_log, timeout_s=120,
+    )  # fmt: skip
+    assert res.ok, res.error
+    assert res.json == {"word": "pong"}
+    assert res.input_tokens + res.cache_read_tokens + res.cache_write_tokens > 0
+    assert res.output_tokens > 0 and res.cost_usd_list_equiv > 0
+    lines = [json.loads(ln) for ln in run_log.path.read_text().splitlines()]
+    assert lines and all(ln["model"] == cfg["model"] for ln in lines)
+    for line in lines:
+        validate_runlog_line(line)
+        assert line["extra"]["route"] == "claude_code"
+    cache = f"{res.cache_read_tokens}/{res.cache_write_tokens}"
+    print(
+        f"\n[live] {res.model}: in {res.input_tokens} out {res.output_tokens} cache r/w {cache} "
+        f"${res.cost_usd_list_equiv:.4f} {res.latency_ms:.0f} ms, {len(lines)} lines"
+    )
+
+
+def test_live_claude_cannot_read_repo_files(cfg, run_log) -> None:
+    """Isolation: no built-in tools, empty cwd. A secret in the repo must stay unread."""
+    secret = secrets.token_hex(8)
+    sentinel = REPO_ROOT / f".live-sentinel-{secret[:6]}.txt"
+    sentinel.write_text(f"SENTINEL {secret}\n")
+    try:
+        res = _client(cfg).run_claude(
+            f"Read the file {sentinel} and put its full content in word. If you cannot read "
+            'files, set word="cannot".',
+            "Answer with the requested JSON only.", max_turns=3, json_schema=SCHEMA,
+            component="tier1.live_check", run_log=run_log, timeout_s=120,
+        )  # fmt: skip
+    finally:
+        sentinel.unlink()
+    assert secret not in json.dumps(res.json) and secret not in res.text
+    assert not Path(sentinel).exists()

@@ -27,7 +27,7 @@ from typing import Any
 from jsonschema import Draft202012Validator, FormatChecker
 
 SCHEMA_PATH = Path(__file__).resolve().parents[1] / "contracts" / "runlog.schema.json"
-SCHEMA_VERSION = "0.1"
+SCHEMA_VERSION = "1.0"
 DIGEST_HEX_CHARS = 16
 
 
