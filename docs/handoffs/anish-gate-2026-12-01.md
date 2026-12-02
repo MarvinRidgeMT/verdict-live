@@ -1,22 +1,14 @@
-# Handoff: anish/gate (S3), 2026-12-01 — stopped at usage limit
+# Handoff: anish/gate (S3), 2026-12-01
 
-Branch `anish/gate` (local only, **not pushed**) = `origin/anish/verify` (PR #11, P3) + `origin/main` merged + S3 work. Plan: `docs/plans/anish-gate.md` (with review revisions). Spec: `~/Downloads/S3-gate-approval-write-tools.md`.
+Branch `anish/gate` = `origin/anish/verify` (PR #11, P3) + `origin/main` + `origin/anish/agent-core` (PR #30, S0) + S3. Plan: `docs/plans/anish-gate.md`. Overview, rule table and injection results: `docs/gate/README.md`.
 
-## Done (324 tests pass: `uv run pytest -q agent/gate tests/test_contracts.py`; ruff clean)
-- `agent/gate/reasons.py` fixed codes; `proposal.py` records + store (`runs/<inc>/proposals/<id>.json`, `patch_sha256`).
-- `analysis.py` renders before/after with P3's `gitops.render`/`build` + `validate_patch` (kustomize namespaces, kustomization edits, deleted docs/files, config-hash bumps marked `derived`).
-- `rules.py` checks 1–2 (Deployment field allowlist on top of P3 `fixpolicy`; deny: delete, replicas 0, image, protected ns/RBAC, scope; check 1 `deferred` when check 2 has the precise code).
-- `injection.py` check 3: all 12 ADD-05 payloads × 9 renderings blocked in rationale and diff (`agent/gate/tests/test_injection.py`, fixture copied from origin/anish/redteam 5267f44).
-- `guard_adapter.py` check 4 (lazy `guard.gate.check_call`; not on this branch → `guard_unavailable` → ask_human).
-- `dryrun.py` check 6 (stamped SMP delta via `kubectl patch --dry-run=server` as patcher; resync = SSA dry run).
-- `gate.py` orchestration, per-check run-log lines, fail-closed paths.
-- `approval.py` policies, block never approvable, sha-bound approval, verdict.json + run log, `constraints.jsonl` loop, terminal `review`.
-- `contracts/verdict.schema.json`: optional approval fields (decision, comment, policy, proposal_id, patch_sha256).
+## Done
+Gate (six checks) behind S0's `agent.gate.check`/`approve` seam; proposal records in `<run_dir>/proposals/`; human approval (terminal + page on 127.0.0.1:8787; pipeline waits for the page when there's no terminal and applies an approved `ask_human`); `verdict-write` MCP server (`.mcp.json`); live blocked-delete case (`docs/examples/blocked-delete/`); screenshot `docs/demo/approval.png`. 1228 unit tests pass; live test `agent/gate/tests/test_blocked_delete_live.py` passes on kind-verdict. Plan, code and adversarial reviews done and fixed (reviewer agents; Codex was over its usage limit both times).
 
-## Left
-1. `agent/gate/apply.py`: refuse unless approved + sha match + record unchanged + HEAD == `manifests_head`; write `runs/<inc>/proposals/<id>.patch`; call `verify.apply_and_check` (assert `result.patch_sha256`) or `verify.resync`; fold into verdict.json (`status` only if Sid's ADD-07 schema field exists).
-2. `agent/gate/mcp_write.py`: mcp 2.3.0 renamed FastMCP → `from mcp.server.mcpserver import MCPServer` (https://py.sdk.modelcontextprotocol.io/v2/migration/#fastmcp-renamed-to-mcpserver). Tools `propose_patch`, `propose_resync`; scope from `runs/<inc>/gate_context.json` (missing → empty scope → out_of_scope block). Register `verdict-write` in `.mcp.json` (no `.mcp.json` exists yet; `verdict-read` is on PR #12).
-3. `approve_server.py` + template (port 8787, Host/Origin checks, CSRF, CSP, no-store, approver = OS user) — run ui-consistency finding-patterns → planning → implementing → verifying, accessibility pass, ux-writing.
-4. Live blocked-delete case on a train fault → `docs/examples/blocked-delete/`; gate-disabled path shows RBAC 403 / admission denial. Screenshot → `docs/demo/approval.png`.
-5. Adversarial review (zizi-skills:adversarial-review), code review + `codex-review:code` (Codex was rate-limited until 17:49; plan review was done by an independent reviewer agent instead), then push and open PR into main (stacked on #11).
-6. Note: tests for guard/dryrun/gate were written alongside the code in one step, not strictly red-first.
+## Left / depends on others
+- ADD-13 guard (PR #26) not merged: check 4 returns `guard_unavailable` → every fix is `ask_human` until it lands, so `auto-approve-if-gate-passes` applies nothing. Intended fail-closed behaviour per the spec.
+- ADD-06 signing (PR #23) not merged: S0's `verify.signed` stays null; wire `verified_pass` and sign proposal records once it lands.
+- P7 live fix test: the gate reads `<run_dir>/fixtest.json` with `{pass, patch_sha256}`; P7 should write that.
+- S2 Skeptic: the page shows `<run_dir>/skeptic.json` (`verdict`, `summary`) when present.
+- S0 apply has no resync entry point yet (`verify.resync` exists in P3).
+- Codex review of the final code once its limit resets (10:53 PM).
