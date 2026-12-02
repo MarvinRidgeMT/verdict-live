@@ -43,7 +43,9 @@ def test_strategic_patch_merges_named_lists_and_deletes():
     assert p["data"] == {"REDIS_ADDR": "redis-cart:6379"}
 
 
-def test_suite_ground_truth_causes_and_incident_log(tmp_path):
+def test_suite_ground_truth_causes_and_incident_log(tmp_path, monkeypatch):
+    # Exercise the spec-directory fallback: hide the real P2 catalog now that faults/ is on main.
+    monkeypatch.setitem(sys.modules, "faults.catalog", None)
     (tmp_path / "suite/train").mkdir(parents=True)
     (tmp_path / "gt").mkdir()
     (tmp_path / "suite/train/oom-x.yaml").write_text(
