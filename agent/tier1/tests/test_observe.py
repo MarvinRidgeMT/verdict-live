@@ -68,7 +68,7 @@ def test_latency_p95(cascade):
 
 def test_latency_for_frontend_has_no_grpc_name_but_server_spans_exist(cascade):
     q = promql_for(obs(kind="latency_p95_above", service="frontend", ms=100, after=AFTER), NOW)
-    assert 'service_name="frontend"' in q and "[300s]" in q
+    assert 'service_name="frontend"' in q and "[120s]" in q
 
 
 def test_no_traffic_true_and_false(cascade):
@@ -249,7 +249,9 @@ def test_window_is_clamped():
         obs(kind="error_rate_above", service="frontend", value=0.05, after="2026-12-02T14:09:50Z"),
         NOW,
     )
-    assert "[21600s]" in early and "[60s]" in late
+    # Current state over the recent window (like the alert rules' [2m]); an early `after`
+    # must not pull pre-fault traffic into the rate (live gate on Sonnet, 2026-12-02).
+    assert "[120s]" in early and "[60s]" in late
 
 
 def test_span_names_match_with_and_without_a_leading_slash():
@@ -295,3 +297,10 @@ def test_endpoint_count_uses_the_alerts_endpointslice_metric():
     assert "kube_endpointslice_endpoints" in q and 'ready="true"' in q
     assert 'label_kubernetes_io_service_name="cartservice"' in q
     assert 'kube_service_info{namespace="boutique",service="cartservice"}' in q
+
+
+def test_no_traffic_ignores_pre_fault_traffic_before_after():
+    """`after` an hour ago: the query still looks only at the last 2 minutes."""
+    q = promql_for(obs(kind="no_traffic", **{"from": "frontend"}, to="productcatalogservice",
+                       after="2026-12-02T13:10:00Z"), NOW)
+    assert "[120s]" in q

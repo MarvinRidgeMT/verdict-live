@@ -34,7 +34,10 @@ from agent.tier1.model import (
 Verdict = Literal["true", "false", "unknown"]
 NAMESPACE = "boutique"
 MIN_WINDOW_S = 60
-MAX_WINDOW_S = 6 * 3600  # verdict-read refuses ranges over 6 h
+# Checks judge the CURRENT state over the recent window, like the alert rules' [2m]. A window
+# reaching back to an early `after` mixes in pre-fault traffic: on the live gate (Sonnet,
+# 2026-12-02) a blocked caller still showed 0.004 calls/s and the true cause was refuted.
+RECENT_WINDOW_S = 120
 RESTART_WINDOW_S = 600
 # Services that emit no spans (rules.yaml, DependencyErrorRate): seen only through callers.
 NO_SPANS = frozenset({"cartservice", "shippingservice", "adservice", "redis-cart"})
@@ -93,11 +96,12 @@ def _parse_ts(value: str) -> datetime:
 
 
 def window_s(after: str, now: datetime) -> int | None:
-    """Seconds from `after` to now, clamped to [60 s, 6 h]; None if `after` is in the future."""
+    """Seconds of recent history to judge: min(time since `after`, 2 min), at least 60 s;
+    None if `after` is in the future (nothing to judge yet)."""
     span = (now - _parse_ts(after)).total_seconds()
     if span <= 0:
         return None
-    return int(min(MAX_WINDOW_S, max(MIN_WINDOW_S, math.ceil(span))))
+    return int(max(MIN_WINDOW_S, min(RECENT_WINDOW_S, math.ceil(span))))
 
 
 def _calls(sel: str, w: int) -> str:
