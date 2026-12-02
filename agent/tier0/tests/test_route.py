@@ -64,7 +64,12 @@ def test_oom_routes_to_tier0_and_logs_the_spec_record(log):
         "container": "server",
     }
     rec = [x for x in lines(log) if x["component"] == "route"][-1]
-    assert rec["tier"] == "0" and rec["model"] is None and rec["tokens_in"] == 0
+    assert (
+        rec["tier"] == "0"
+        and rec["extra"]["tier"] == 0
+        and rec["model"] is None
+        and rec["tokens_in"] == 0
+    )
     assert rec["extra"]["rule"] == "oom_raise_limit"
     assert rec["extra"]["sie_score"] == 0.91 and rec["extra"]["threshold"] == 0.80
     assert set(rec["extra"]["evidence_ids"]) <= set(d.evidence_ids)
@@ -104,8 +109,10 @@ def test_memory_hit_raises_confidence_and_is_logged(tmp_path, log):
         run_log=log,
         memory=JsonlMemory(mem),
     )
-    assert d.tier == "0" and d.memory_hit == "inc-aaaaaaaaaaaa"
+    assert d.tier == "0" and d.memory_hit is True
     assert any(x["component"] == "route.memory" for x in lines(log))
+    rec = [x for x in lines(log) if x["component"] == "route"][-1]
+    assert rec["extra"]["memory_hit"] == "inc-aaaaaaaaaaaa"
 
 
 def test_unverified_memory_is_not_a_hit(tmp_path, log):
@@ -132,7 +139,7 @@ def test_unverified_memory_is_not_a_hit(tmp_path, log):
         run_log=log,
         memory=JsonlMemory(mem),
     )
-    assert d.tier == "1" and d.memory_hit is None
+    assert d.tier == "1" and d.memory_hit is False
 
 
 def test_sie_disagrees(log):

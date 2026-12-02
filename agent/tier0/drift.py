@@ -3,7 +3,8 @@
 A plain live-vs-Git compare is wrong: the API server fills in defaults (probe periods,
 quantity formats). So drift here means both:
 1. a manager other than `verdict-sync` owns the field (managedFields, operation Update, not a
-   subresource; https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management), and
+   subresource), and
+   https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management
 2. every value Git specifies for that field differs from, or is missing in, the live object
    (live-only defaulted keys are ignored).
 The owning entry's `time` dates the drift.

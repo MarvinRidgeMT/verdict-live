@@ -99,20 +99,22 @@ def _decide(
     summary = f"tier {tier}: {rule or 'no rule'}" + (f" ({', '.join(reasons)})" if reasons else "")
     line_id = run_log.log(
         component=COMPONENT,
-        tier=tier,
+        tier="0",  # route and Tier 0 lines are tier "0" (agreed with S0); the choice is in extra
         ok=True,
         result_summary=summary,
         args={"rule": rule, "target": target},
         extra=record,
     )
+    # S0's RouteDecision: `rule` is always a string, `memory_hit` a bool (the past incident id
+    # is in the run-log record above).
     return RouteDecision(
         tier=tier,
-        rule=rule,
+        rule=rule or "none",
         cause_label=cause,
         sie_class=sie[0],
         sie_score=sie[1],
         threshold=threshold,
-        memory_hit=memory_hit,
+        memory_hit=memory_hit is not None,
         evidence_ids=(*ids, line_id),
         reasons=tuple(reasons),
         target=target,
