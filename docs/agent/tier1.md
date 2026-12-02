@@ -55,7 +55,31 @@ Env values from Secrets are refused.
 ## For S3 (gate)
 Tier 1 returns `agent.types.Proposal` with `verify_contract` set from the cause label. Its patch has already passed the R11 checks; the gate still runs its own floor.
 
+## Running the Dec 3 gate
+The runner is `eval/verdict_eval/tier1_gate.py`. It is eval-side because it scores against ground truth.
+
+Run it on an integration worktree that merges PRs #11 (verify), #12 (incident and verdict-read) and #18 (faults). It also needs `make incident-receiver-bg` running and a `claude` login (`claude auth status` must say `loggedIn: true`). Variant ids go on stdin, never on a command line:
+
+```bash
+printf 'netpol-catalog-port\n' | uv run python -m verdict_eval.tier1_gate --repeat 3
+printf 'two-checkout-env-currency-netpol\n' | uv run python -m verdict_eval.tier1_gate
+```
+
+Each run goes through these steps:
+1. Inject the fault (P2's API, which takes the cluster lock).
+2. Wait for P4's incident.
+3. Run `python -m agent ... --approval-policy deny-all`, so nothing is applied.
+4. Score the cause set against ground truth: exactly the true causes, plus ask_human for two faults.
+5. Clear the fault, even if a step failed.
+
+Results land in `docs/examples/tier1-<n>/` (verdict, run log, search input, `gate.json`) with `tier1-gate-labels.json` for `verdict_eval.tier1_fit`. A pass needs the cascade right in ≥ 2/3 runs and the two-fault run to abstain.
+
+## Checker vs live telemetry
+On 2026-12-02 every query kind was sent read-only to the live cluster (healthy, no fault). All 19 checks were decided; none came back unknown. The answers are recorded in `tests/fixtures/telemetry/t1-live-healthy.json` and replayed by `test_recorded_live_healthy_cluster`.
+
+The probe found one bug: Python services name client spans with a leading slash, so the span-name regexes now allow an optional `/`.
+
 ## Not done yet
-- The live Dec 3 gate (cascade 3 times, plus the two-fault run). It needs the cluster, PRs #11, #12 and #18, and a `claude` login for headless runs (`claude auth status` showed no standalone login on Dec 1).
-- Fitted weights; until the fit runs, the defaults above apply.
-- A recorded telemetry fixture from a live cascade (the unit fixture `t1-a.json` is synthetic).
+- The live gate run itself (see above). It is blocked on the `claude` login and the integration worktree.
+- Fitted weights; the defaults apply until the train runs exist.
+- Telemetry recorded *during* a fault (the live fixture is a healthy baseline).

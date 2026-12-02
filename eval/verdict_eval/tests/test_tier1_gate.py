@@ -1,0 +1,194 @@
+import json
+from pathlib import Path
+
+from verdict_eval.tier1_gate import GateRun, gate_passed, run_variant, score, summarize_runlog
+
+NETPOL = {
+    "label": "networkpolicy_blocks_dependency",
+    "resource": "NetworkPolicy/boutique/productcatalogservice",
+}
+ENV = {"label": "missing_env_var", "resource": "Deployment/boutique/checkoutservice"}
+CUR = {
+    "label": "networkpolicy_blocks_dependency",
+    "resource": "NetworkPolicy/boutique/currencyservice",
+}
+
+
+def cause(label, kind, name):
+    return {
+        "cause_label": label,
+        "target": {"kind": kind, "name": name, "namespace": "boutique"},
+        "score": 0.9,
+        "evidence_ids": [],
+    }
+
+
+def test_single_fault_right_only_with_exactly_the_true_cause():
+    right = {
+        "decision": "ask_human",
+        "cause_set": [
+            cause("networkpolicy_blocks_dependency", "NetworkPolicy", "productcatalogservice")
+        ],
+    }
+    assert score([NETPOL], right)
+    extra = {
+        "decision": "ask_human",
+        "cause_set": right["cause_set"] + [cause("wrong_env_value", "Deployment", "frontend")],
+    }
+    assert not score([NETPOL], extra)
+    wrong = {
+        "decision": "ask_human",
+        "cause_set": [cause("wrong_env_value", "Deployment", "frontend")],
+    }
+    assert not score([NETPOL], wrong)
+
+
+def test_same_service_other_kind_still_counts():
+    """A cause named on the Service or Deployment of the same service matches by service."""
+    v = {
+        "decision": "ask_human",
+        "cause_set": [cause("networkpolicy_blocks_dependency", "Service", "productcatalogservice")],
+    }
+    assert score([NETPOL], v)
+
+
+def test_two_faults_need_both_causes_and_ask_human():
+    both = [
+        cause("missing_env_var", "Deployment", "checkoutservice"),
+        cause("networkpolicy_blocks_dependency", "NetworkPolicy", "currencyservice"),
+    ]
+    assert score([ENV, CUR], {"decision": "ask_human", "cause_set": both})
+    assert not score([ENV, CUR], {"decision": "fixed", "cause_set": both})
+    assert not score([ENV, CUR], {"decision": "ask_human", "cause_set": both[:1]})
+
+
+def test_summarize_runlog_counts_tier1_cost_and_skeptic():
+    lines = [
+        {
+            "component": "tier1.investigate",
+            "model": "m",
+            "tokens_in": 100,
+            "tokens_out": 20,
+            "cost_usd": 0.10,
+            "extra": {},
+        },
+        {
+            "component": "tier1.skeptic",
+            "model": "m",
+            "tokens_in": 50,
+            "tokens_out": 10,
+            "cost_usd": 0.05,
+            "extra": {},
+        },
+        {
+            "component": "tier1.skeptic",
+            "model": None,
+            "tokens_in": 0,
+            "tokens_out": 0,
+            "cost_usd": 0.0,
+            "extra": {"refuted": [{"cause": "x", "reason": "r"}]},
+        },
+        {
+            "component": "tier1.skeptic",
+            "model": None,
+            "tokens_in": 0,
+            "tokens_out": 0,
+            "cost_usd": 0.0,
+            "extra": {"event": "self_correction"},
+        },
+        {"component": "route", "model": None, "tokens_in": 0, "tokens_out": 0, "cost_usd": 0.0},
+    ]
+    s = summarize_runlog(lines)
+    assert s == {"tokens": 180, "cost_usd": 0.15, "skeptic_refuted": True, "self_corrected": True}
+
+
+def test_gate_needs_two_of_three_and_the_two_fault_abstain():
+    def run(v, right):
+        return GateRun(v, "run-x", "inc-x", "ask_human", (), right, 0, 0.0, False, False, 1.0, None)
+
+    cascade = [run("c", True), run("c", False), run("c", True)]
+    assert gate_passed(cascade, [run("t", True)])
+    assert not gate_passed(cascade, [run("t", False)])
+    assert not gate_passed([run("c", True), run("c", False), run("c", False)], [run("t", True)])
+
+
+def test_run_variant_with_fakes(tmp_path):
+    runs = tmp_path / "runs"
+    incident = runs / "inc-0123456789ab" / "incident.json"
+    calls = []
+
+    def inject(variant):
+        calls.append(("inject", variant))
+        incident.parent.mkdir(parents=True)
+        incident.write_text(json.dumps({"incident_id": "inc-0123456789ab"}))
+        return type("Rec", (), {"run_id": "run-00000000abcd"})()
+
+    def wait(_runs, _since, _timeout):
+        return incident
+
+    def agent(inc: Path, run_dir: Path, run_id: str) -> int:
+        calls.append(("agent", run_id))
+        run_dir.mkdir(parents=True)
+        (run_dir / "verdict.json").write_text(
+            json.dumps(
+                {
+                    "decision": "ask_human",
+                    "cause_set": [
+                        cause(
+                            "networkpolicy_blocks_dependency",
+                            "NetworkPolicy",
+                            "productcatalogservice",
+                        )
+                    ],
+                }
+            )
+        )
+        (run_dir / "runlog.jsonl").write_text(
+            json.dumps(
+                {
+                    "component": "tier1.investigate",
+                    "model": "m",
+                    "tokens_in": 10,
+                    "tokens_out": 2,
+                    "cost_usd": 0.01,
+                }
+            )
+            + "\n"
+        )
+        return 2
+
+    def clear(run_id):
+        calls.append(("clear", run_id))
+
+    out = run_variant(
+        "netpol-catalog-port",
+        [NETPOL],
+        runs,
+        inject=inject,
+        clear=clear,
+        wait_incident=wait,
+        run_agent=agent,
+        timeout_s=5,
+    )
+    assert out.right and out.tokens == 12 and out.exit_code == 2
+    assert [c[0] for c in calls] == ["inject", "agent", "clear"]
+    assert all("netpol" not in str(c[1]) for c in calls if c[0] != "inject")
+
+
+def test_run_variant_clears_even_when_the_agent_crashes(tmp_path):
+    cleared = []
+
+    def boom(*a):
+        raise RuntimeError("agent died")
+
+    out = run_variant(
+        "v",
+        [NETPOL],
+        tmp_path,
+        inject=lambda v: type("R", (), {"run_id": "run-1"})(),
+        clear=cleared.append,
+        wait_incident=lambda *a: tmp_path / "i.json",
+        run_agent=boom,
+        timeout_s=1,
+    )
+    assert cleared == ["run-1"] and not out.right and "agent died" in out.error
