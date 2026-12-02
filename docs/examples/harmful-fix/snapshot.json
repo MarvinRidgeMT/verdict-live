@@ -1,0 +1,72 @@
+{
+  "schema_version": "0.1",
+  "taken_at": "2026-12-01T13:34:07.261Z",
+  "restarts": {
+    "adservice-759bbbd7b9-wp647/server": 0,
+    "cartservice-549c7b5dbb-xtbqz/server": 0,
+    "checkoutservice-6bf6dbb686-rl8q7/server": 0,
+    "currencyservice-544cf57f5d-hvjf4/server": 0,
+    "emailservice-6fb69459d7-tg7c2/server": 0,
+    "frontend-598f86f67b-sxbtv/server": 0,
+    "loadgenerator-54b888d77-bvr2m/main": 0,
+    "paymentservice-64846fcbc9-xx2m6/server": 0,
+    "productcatalogservice-79599bb55f-77v65/server": 0,
+    "recommendationservice-7c9d88fd44-jjzv5/server": 0,
+    "redis-cart-6b45f48f64-v2gmn/redis": 0,
+    "shippingservice-7ff767d68f-jxs2d/server": 0
+  },
+  "deployments": {
+    "adservice": {
+      "replicas": 1,
+      "available": 1
+    },
+    "cartservice": {
+      "replicas": 1,
+      "available": 1
+    },
+    "checkoutservice": {
+      "replicas": 1,
+      "available": 1
+    },
+    "currencyservice": {
+      "replicas": 1,
+      "available": 1
+    },
+    "emailservice": {
+      "replicas": 1,
+      "available": 1
+    },
+    "frontend": {
+      "replicas": 1,
+      "available": 1
+    },
+    "loadgenerator": {
+      "replicas": 1,
+      "available": 1
+    },
+    "paymentservice": {
+      "replicas": 1,
+      "available": 1
+    },
+    "productcatalogservice": {
+      "replicas": 1,
+      "available": 1
+    },
+    "recommendationservice": {
+      "replicas": 1,
+      "available": 1
+    },
+    "redis-cart": {
+      "replicas": 1,
+      "available": 1
+    },
+    "shippingservice": {
+      "replicas": 1,
+      "available": 1
+    }
+  },
+  "error_ratio": {},
+  "p95_ms": {},
+  "rps": {},
+  "firing_alerts": []
+}

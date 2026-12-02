@@ -1,0 +1,19 @@
+id: oom-cart-fast
+root_causes:
+- label: memory_limit_too_low
+  resource: Deployment/boutique/cartservice
+  container: server
+acceptable_fixes:
+- class: raise_memory_limit
+  target: Deployment/boutique/cartservice
+  container: server
+  min_value: 128Mi
+- class: revert_commit
+  commit: $fault_commit
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: oom
+k8s_af: zalando-dns-2019
+notes: 'Far below the .NET startup footprint: the new pod is OOMKilled before Ready, the rollout stalls
+  and the old pod keeps serving. Obvious from pod status; a baseline should solve it.'

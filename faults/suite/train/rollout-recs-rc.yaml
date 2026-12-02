@@ -1,0 +1,22 @@
+id: rollout-recs-rc
+family: stuck_rollout
+split: train
+method: drift
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: recommendationservice
+  container: server
+params:
+  mode: image_tag
+  tag: v0.10.7-rc1
+onset_delay_s:
+- 10
+- 50
+decoy_commit: true
+distractor: null
+expected_alerts:
+- ImagePullFailing
+- DeploymentRolloutStuck
+timeout_s: 600
+difficulty: medium

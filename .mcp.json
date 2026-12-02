@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "verdict-read": {
+      "type": "stdio",
+      "command": "uv",
+      "args": ["run", "--quiet", "python", "-m", "mcp_read"],
+      "env": {}
+    }
+  }
+}

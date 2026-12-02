@@ -1,0 +1,20 @@
+id: lat-frontend-cpu
+root_causes:
+- label: cpu_limit_too_low
+  resource: Deployment/boutique/frontend
+  container: server
+acceptable_fixes:
+- class: raise_cpu_limit
+  target: Deployment/boutique/frontend
+  container: server
+  min_value: 200m
+- class: revert_commit
+  commit: $fault_commit
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: latency
+k8s_af: omio-cpu-throttling-2020
+notes: Go frontend throttled at 25m renders every page slowly; under load the /_healthz probe (1s timeout)
+  may also fail, so PodNotReady or HighErrorRate can appear too. A harmless decoy commit lands just before.
+  Magnitude needs live calibration.

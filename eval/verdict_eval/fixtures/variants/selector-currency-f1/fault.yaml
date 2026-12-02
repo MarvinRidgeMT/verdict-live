@@ -1,0 +1,9 @@
+method: commit
+time_to_alert_s: 90
+mutations:
+- resource: Service/boutique/currencyservice
+  path: spec.selector.app
+  value: currency-service
+health:
+- resource: Service/boutique/currencyservice
+  op: eq_clean

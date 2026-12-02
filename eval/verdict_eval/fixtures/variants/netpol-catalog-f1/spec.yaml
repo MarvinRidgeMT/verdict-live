@@ -1,0 +1,9 @@
+id: netpol-catalog-f1
+family: netpol_cascade
+split: train
+method: commit
+targets:
+- kind: NetworkPolicy
+  namespace: boutique
+  name: productcatalogservice
+timeout_s: 600
