@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from agent.tier1.llm_port import LlmResult
+from agent.llm import LlmResult
 
 FIXTURES = Path(__file__).parent / "fixtures"
 INCIDENT_ID = "inc-0123456789ab"

@@ -13,6 +13,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from agent.runlog import RunLogger
 from agent.stop_rules.gatelog import GateLog
 from agent.tier1 import evidence_facts, prompts, taxonomy
 from agent.tier1.clock import Tier1Clock
@@ -58,6 +59,7 @@ class Tier1Context:
     graph: DepGraph
     settings: Tier1Settings
     gatelog: GateLog
+    run_log: RunLogger
     mcp_config: Path | None
     read_tools: tuple[str, ...] = field(default=READ_TOOLS)
 
@@ -120,7 +122,8 @@ def investigate(
             investigation_json_schema(),
             component="tier1.investigate",
             timeout_s=clock.remaining_s,
-            max_budget_usd=clock.remaining_usd,
+            run_log=ctx.run_log,
+            budget_usd=clock.remaining_usd,
         )
         clock.spend(result.cost_usd_list_equiv)
         clock.tick_turns(result.num_turns)

@@ -78,7 +78,9 @@ def test_relevant_refuting_check_refutes(ctx, runlog):
     out = challenge(ctx, llm, clock(), CAUSE, FixedTelemetry(3.2))
     assert out.refuted is True and out.accepted is True
     line = runlog_lines(runlog)[-1]
-    assert line["component"] == "tier1.skeptic" and line["extra"]["refuted"] is True
+    assert line["component"] == "tier1.skeptic" and line["extra"]["refuted"] == [
+        {"cause": "networkpolicy_blocks_dependency", "reason": out.reason}
+    ]
 
 
 def test_irrelevant_check_cannot_refute(ctx):

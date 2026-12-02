@@ -6,6 +6,7 @@ import pytest
 from agent.tier1.depgraph import DepGraph
 from agent.tier1.evidence_facts import (
     alerting_services,
+    decide_scores,
     facts_from_evidence_json,
     facts_from_incident,
     to_prompt,
@@ -57,14 +58,27 @@ def test_evidence_text_is_cleaned_and_fenced():
     assert rendered.startswith("<evidence") and rendered.rstrip().endswith("</evidence>")
 
 
+EVIDENCE = json.loads((ROOT / "contracts/examples/evidence.example.json").read_text())
+
+
+def test_evidence_json_v1_facts_map_subjects_to_services():
+    facts = facts_from_evidence_json(EVIDENCE, SERVICES)
+    assert len(facts) == len(EVIDENCE["facts"])
+    assert all(f.service == "cartservice" for f in facts)
+    assert facts[0].text.startswith("container.oom_killed: ")
+
+
 def test_evidence_json_reader_skips_bad_ids():
-    doc = {
-        "facts": [
-            {"evidence_id": "ev-0123456789ab", "text": "a"},
-            {"evidence_id": "nope", "text": "b"},
-        ]
+    doc = {"facts": [{"evidence_id": "nope", "kind": "x", "subject": {}, "text": "b"}]}
+    assert facts_from_evidence_json(doc, SERVICES) == []
+
+
+def test_decide_scores_from_fault_cause_facts():
+    scores = decide_scores(EVIDENCE, SERVICES)
+    assert ("memory_limit_too_low", "Deployment/boutique/cartservice") in {
+        (label, t) for label, t, _ in scores
     }
-    assert [f.text for f in facts_from_evidence_json(doc)] == ["a"]
+    assert all(0 <= p <= 1 for _, _, p in scores)
 
 
 def test_settings_defaults_without_config(tmp_path):

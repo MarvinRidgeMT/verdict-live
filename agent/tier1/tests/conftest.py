@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from agent.runlog import RunLogger
 from agent.stop_rules.gatelog import GateLog
 from agent.tier1.depgraph import DepGraph
 from agent.tier1.evidence_facts import EvidenceFact
@@ -45,5 +46,6 @@ def ctx(runlog) -> Tier1Context:
         graph=DepGraph.load_pinned(),
         settings=Tier1Settings(),
         gatelog=GateLog(runlog, RUN_ID, INCIDENT_ID),
+        run_log=RunLogger(runlog, RUN_ID, INCIDENT_ID),
         mcp_config=None,
     )

@@ -97,7 +97,7 @@ def test_investigate_only_read_tools_and_limits(ctx):
     assert all(t.startswith("mcp__verdict-read__") for t in call["allowed_tools"])
     assert not any(w in t for t in call["allowed_tools"] for w in ("patch", "apply", "write"))
     assert call["max_turns"] == 12
-    assert call["timeout_s"] == 420 and call["max_budget_usd"] == 1.5
+    assert call["timeout_s"] == 420 and call["budget_usd"] == 1.5
     assert call["json_schema"]["properties"]["hypotheses"]
 
 

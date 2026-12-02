@@ -135,15 +135,48 @@ def facts_from_incident(
     return facts
 
 
-def facts_from_evidence_json(doc: dict[str, Any]) -> list[EvidenceFact]:
-    """Tolerant reader for Abhinav's evidence.json: any list of {evidence_id, text, service?}."""
-    items = doc.get("facts") or doc.get("evidence") or []
+TARGET_KINDS = frozenset({"Deployment", "Service", "NetworkPolicy", "ConfigMap"})
+
+
+def _subject_service(subject: dict[str, Any], services: frozenset[str]) -> str | None:
+    name = str(subject.get("name", ""))
+    return name if name in services else service_from_name(name, services)
+
+
+def subject_target(subject: dict[str, Any], services: frozenset[str]) -> str | None:
+    """`Kind/namespace/name` for a fact's subject; a Pod maps to its service's Deployment."""
+    kind, ns = subject.get("kind"), subject.get("namespace") or "boutique"
+    if kind in TARGET_KINDS and subject.get("name"):
+        return f"{kind}/{ns}/{subject['name']}"
+    service = _subject_service(subject, services)
+    return f"Deployment/{ns}/{service}" if kind == "Pod" and service else None
+
+
+def facts_from_evidence_json(doc: dict[str, Any], services: frozenset[str]) -> list[EvidenceFact]:
+    """Facts from evidence.json v1.0 (`facts[]` with evidence_id, kind, subject, text)."""
     out = []
-    for item in items:
-        ev, text = str(item.get("evidence_id", "")), item.get("text") or item.get("summary")
-        if EVIDENCE_ID.match(ev) and text:
-            out.append(EvidenceFact(ev, _clip(text), item.get("service")))
+    for item in doc.get("facts") or []:
+        ev, text = str(item.get("evidence_id", "")), item.get("text")
+        if not (EVIDENCE_ID.match(ev) and text):
+            continue
+        service = _subject_service(item.get("subject") or {}, services)
+        out.append(EvidenceFact(ev, _clip(f"{item.get('kind')}: {text}"), service))
     return out[:MAX_FACTS]
+
+
+def decide_scores(
+    doc: dict[str, Any], services: frozenset[str]
+) -> list[tuple[str, str | None, float]]:
+    """(cause_label, target, p) from `class.fault_cause` facts: every label's probability."""
+    out: list[tuple[str, str | None, float]] = []
+    for item in doc.get("facts") or []:
+        if item.get("kind") != "class.fault_cause" or not isinstance(item.get("value"), dict):
+            continue
+        target = subject_target(item.get("subject") or {}, services)
+        for label, p in (item["value"].get("scores") or {}).items():
+            if isinstance(p, int | float) and 0 <= p <= 1:
+                out.append((str(label), target, float(p)))
+    return out
 
 
 def to_prompt(facts: list[EvidenceFact]) -> str:

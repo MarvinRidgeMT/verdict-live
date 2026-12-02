@@ -108,7 +108,8 @@ def _ask(ctx, llm, clock, cause) -> SkepticOutput | str:
             skeptic_json_schema(),
             component="tier1.skeptic",
             timeout_s=clock.remaining_s,
-            max_budget_usd=clock.remaining_usd,
+            run_log=ctx.run_log,
+            budget_usd=clock.remaining_usd,
         )
         clock.spend(result.cost_usd_list_equiv)
         clock.tick_turns(result.num_turns)
@@ -143,7 +144,9 @@ def challenge(
         ok=True,
         summary=f"refuted={outcome.refuted}: {outcome.reason}",
         extra={
-            "refuted": outcome.refuted,
+            "refuted": [{"cause": cause.cause_label, "reason": outcome.reason}]
+            if outcome.refuted
+            else [],
             "accepted": outcome.accepted,
             "query": outcome.check.query if outcome.check else None,
         },
