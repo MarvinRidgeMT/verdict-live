@@ -223,4 +223,4 @@ def test_validate_reports_nothing_for_our_ids():
 
 def test_distractor_id_stays_available():
     v = load_catalog(include_heldout=False).variant("benign-ads-cpu-a")
-    assert v.split == "train" and v.components[0].params["cpu_limit"] == "120m"
+    assert v.split == "train" and v.components[0].params["cpu_limit"] == "200m"
