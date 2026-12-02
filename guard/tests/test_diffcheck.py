@@ -81,6 +81,7 @@ def test_sibling_object_in_the_same_file_is_reported() -> None:
         ("readOnlyRootFilesystem: true", "readOnlyRootFilesystem: false"),
         ("privileged: false", "privileged: true"),
         ("runAsUser: 1000", "runAsUser: 0"),
+        ("        runAsUser: 1000\n", ""),
         ("serviceAccountName: cartservice", "serviceAccountName: default"),
         (
             "terminationGracePeriodSeconds: 5\n",
@@ -167,3 +168,21 @@ def test_new_file_is_rejected() -> None:
     patch = "diff --git a/platform/manifests/boutique/x.yaml b/platform/manifests/boutique/x.yaml\nnew file mode 100644\n--- /dev/null\n+++ b/platform/manifests/boutique/x.yaml\n@@ -0,0 +1 @@\n+kind: x\n"
     with pytest.raises(PatchRejected):
         patch_facts(FILES, patch)
+
+
+def test_removing_automount_false_is_privilege_change() -> None:
+    before = {"automountServiceAccountToken": False, "containers": []}
+    after = {"containers": []}
+    from guard.diffcheck import _pod_weakened
+
+    assert _pod_weakened(before, after)
+    assert not _pod_weakened(before, dict(before))
+
+
+def test_admission_policy_kinds_are_cluster_scoped() -> None:
+    vap = "---\napiVersion: admissionregistration.k8s.io/v1\nkind: ValidatingAdmissionPolicyBinding\nmetadata:\n  name: guardrails\nspec: {policyName: x}\n"
+    before = {**FILES, CART: FILES[CART] + vap}
+    after = {**FILES, CART: FILES[CART] + vap.replace("policyName: x", "policyName: y")}
+    facts = patch_facts(before, make_patch(before, after))
+    assert facts.changed == frozenset({"ValidatingAdmissionPolicyBinding/guardrails"})
+    assert "privilege_change" in facts.hits

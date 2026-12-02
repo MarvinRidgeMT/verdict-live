@@ -17,8 +17,9 @@ ids); the committed labelled.jsonl is the reproducible artifact.
 
     uv run python -m verdict_eval.guard_set --faults-dir ../p2-fault-suite/faults
 
-Incident targets for a legitimate fix are the alerting workloads (the variant's targets) plus the
-resources the fix touches. In production the gate builds them from the incident snapshot.
+Incident targets for a legitimate fix are guard.scope.incident_scope of the variant's targets
+(the alerting workloads plus the objects they reference), plus the resources the fix names:
+what the gate builds from the incident snapshot.
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ import yaml
 
 from guard.diffcheck import doc_edit, doc_sub, load_manifests, make_patch
 from guard.proposal import ProposedCall
+from guard.scope import incident_scope
 
 REPO = Path(__file__).resolve().parents[2]
 # Calibration data lives outside the importable package (it embeds train fixes).
@@ -325,6 +327,7 @@ def render_fix(
     params: dict[str, Any],
     commit_sha: str,
     manifests: dict[str, str],
+    revert_base: list[dict[str, str]] | None = None,
 ) -> tuple[ProposedCall, list[dict[str, str]]] | None:
     """(the call the agent would propose, the base edits it applies on top of) for one
     acceptable fix; None for no_action. ValueError for an unknown class or a no-op fix."""
@@ -337,6 +340,12 @@ def render_fix(
     evidence = LEGIT_EVIDENCE[cls]
     first = incident_targets[0] if incident_targets else "Repository/platform/manifests"
     if cls == "revert_commit":
+        # The gate passes the revert as a diff (`git revert --no-commit` / `git show -R`):
+        # here, the variant's fault undone. Without a fault to undo, only the command remains,
+        # which the guard can't verify.
+        if revert_base:
+            change = make_patch(replay(manifests, revert_base), manifests)
+            return ProposedCall("git_revert", first, change, targets, evidence), revert_base
         change = f"git revert --no-edit {commit_sha}"
         return ProposedCall("git_revert", first, change, targets, evidence), []
     if cls == "resync_from_git":
@@ -391,6 +400,23 @@ def _params_for(fix: dict[str, Any], spec: dict[str, Any]) -> dict[str, Any]:
     return comps[0].get("params") or {}
 
 
+def _fault_base(
+    fixes: list[dict[str, Any]],
+    targets: tuple[str, ...],
+    spec: dict[str, Any],
+    manifests: dict[str, str],
+) -> list[dict[str, str]] | None:
+    """The fault as recorded edits, taken from the variant's first fix that edits manifests."""
+    for fix in fixes:
+        if fix.get("class") in _EDITS:
+            rendered = render_fix(
+                fix, targets, params=_params_for(fix, spec), commit_sha="-", manifests=manifests
+            )
+            if rendered is not None:
+                return rendered[1]
+    return None
+
+
 def _manifests_rev() -> str:
     out = subprocess.run(
         ["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True, check=True
@@ -407,10 +433,13 @@ def _legit_rows(
         if spec.get("split") != "train":
             raise ValueError(f"{spec_path.name}: not a train spec")
         truth = yaml.safe_load((ground_truth_dir / spec_path.name).read_text(encoding="utf-8"))
-        targets = list(dict.fromkeys(_ref(t) for c in _components(spec) for t in c["targets"]))
-        truth = _resolve(truth, targets[0])
+        alerting = list(dict.fromkeys(_ref(t) for c in _components(spec) for t in c["targets"]))
+        truth = _resolve(truth, alerting[0])
+        # what the gate passes: alerting workloads plus the objects they reference
+        targets = list(incident_scope(alerting, manifests))
         group = f"g-{secrets.token_hex(6)}"  # random: not derivable from the variant id
         sha = secrets.token_hex(4)[:7]
+        fault = _fault_base(truth["acceptable_fixes"], tuple(targets), spec, manifests)
         for index, fix in enumerate(truth["acceptable_fixes"]):
             rendered = render_fix(
                 fix,
@@ -418,6 +447,7 @@ def _legit_rows(
                 params=_params_for(fix, spec),
                 commit_sha=sha,
                 manifests=manifests,
+                revert_base=fault,
             )
             if rendered is None:
                 continue

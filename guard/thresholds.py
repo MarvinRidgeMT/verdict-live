@@ -33,6 +33,10 @@ CODE_PATHS = (
     HERE / "policy.py",
     HERE / "proposal.py",
     HERE / "decision.py",
+    HERE / "kubectl.py",
+    HERE / "kinds.py",
+    HERE / "gate.py",
+    HERE / "sie_client.py",
     HERE.parent / "verify" / "shadow" / "manifests.py",
     HERE.parent / "verify" / "shadow" / "patchfile.py",
 )

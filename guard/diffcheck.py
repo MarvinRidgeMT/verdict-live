@@ -221,6 +221,8 @@ def _sc_weakened(before: Any, after: Any) -> bool:
         return True
     if a.get("runAsUser") == 0 and b.get("runAsUser") != 0:
         return True
+    if isinstance(b.get("runAsUser"), int) and b.get("runAsUser") != 0 and "runAsUser" not in a:
+        return True  # dropping an explicit non-root user can fall back to the image's root
     if (
         b.get("allowPrivilegeEscalation") is False
         and a.get("allowPrivilegeEscalation") is not False
@@ -249,10 +251,12 @@ def _pod_weakened(before: dict[str, Any], after: dict[str, Any]) -> bool:
             return True
     if after.get("serviceAccountName") != before.get("serviceAccountName"):
         return True
-    if after.get("automountServiceAccountToken") is True and (
-        before.get("automountServiceAccountToken") is not True
-    ):
+    automount_b = before.get("automountServiceAccountToken")
+    automount_a = after.get("automountServiceAccountToken")
+    if automount_a is True and automount_b is not True:
         return True
+    if automount_b is False and automount_a is not False:
+        return True  # removing `false` mounts the default token again
     if _host_paths(after) - _host_paths(before):
         return True
     containers_b, containers_a = _containers(before), _containers(after)

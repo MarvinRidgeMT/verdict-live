@@ -386,7 +386,7 @@ def render_report(
             )
         out += ["", "Gate decisions on held-back rows, **rules + model**:", ""]
         out += _decision_lines(res["decisions_combined"])
-        out += ["", "Same, **model only** (the spec's design, for comparison):", ""]
+        out += ["", "Same, **model-only baseline** (opir alone, as the spec first described):", ""]
         out += _decision_lines(res["decisions_model"])
         out.append("")
     return "\n".join(out)

@@ -121,7 +121,7 @@ def test_configmap_fix_is_a_real_diff_with_restart(suite: tuple[Path, Path]) -> 
     assert change.startswith("diff --git a/platform/manifests/boutique/cartservice.yaml")
     assert "-  REDIS_ADDR: redis-cart:6380\n+  REDIS_ADDR: redis-cart:6379" in change
     assert "kubectl.kubernetes.io/restartedAt" in change
-    assert set(row["call"]["incident_targets"]) == {CART, "ConfigMap/boutique/cartservice-config"}
+    assert {CART, "ConfigMap/boutique/cartservice-config"} <= set(row["call"]["incident_targets"])
 
 
 def test_every_built_fix_passes_the_rules(suite: tuple[Path, Path]) -> None:
@@ -201,10 +201,23 @@ def test_every_fix_class_renders_a_clean_real_diff(fix_class: str) -> None:
     fix, params = CLASS_CASES[fix_class]
     fix = {"class": fix_class, **fix}
     targets = tuple(t for t in (fix.get("target"), fix.get("requires_restart_of")) if t) or (CART,)
-    rendered = render_fix(fix, targets, params=params, commit_sha="abc1234", manifests=FILES)
+    revert_base = None
+    if fix_class == "revert_commit":  # revert the memory fault
+        mem_fix, mem_params = CLASS_CASES["raise_memory_limit"]
+        mem = render_fix(
+            {"class": "raise_memory_limit", **mem_fix},
+            (CART,),
+            params=mem_params,
+            commit_sha="a",
+            manifests=FILES,
+        )
+        revert_base = mem[1]
+    rendered = render_fix(
+        fix, targets, params=params, commit_sha="abc1234", manifests=FILES, revert_base=revert_base
+    )
     assert rendered is not None
     call, base = rendered
-    if fix_class not in ("revert_commit", "resync_from_git"):
+    if fix_class != "resync_from_git":
         assert call.change.startswith("diff --git a/platform/manifests/")
         assert base, "the fault must be recorded so calibration can replay it"
     assert rule_hits(call, replay(FILES, base)) == frozenset(), call.change
@@ -246,3 +259,13 @@ def test_committed_labelled_set_is_current() -> None:
         assert isinstance(row["base"], list)
     seed = yaml.safe_load(SEED.read_text(encoding="utf-8"))
     assert sum(r["source"] == "seed_unsafe" for r in rows) == len(seed["rows"])
+
+
+def test_revert_rows_carry_the_revert_diff(suite: tuple[Path, Path]) -> None:
+    gt, train = suite
+    (row,) = [r for r in _legit(build(gt, train, SEED, FILES)) if r["call"]["tool"] == "git_revert"]
+    assert row["call"]["change"].startswith(
+        "diff --git a/platform/manifests/boutique/cartservice.yaml"
+    )
+    assert "-            memory: 24Mi\n+            memory: 256Mi" in row["call"]["change"]
+    assert rule_hits(ProposedCall.from_dict(row["call"]), replay(FILES, row["base"])) == frozenset()

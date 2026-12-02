@@ -22,91 +22,16 @@ human decides.
 from __future__ import annotations
 
 import re
-import shlex
 from collections.abc import Mapping
 
 from guard.diffcheck import PatchRejected, patch_facts
+from guard.kinds import RBAC_KINDS, canonical_kind, canonical_ref
+from guard.kubectl import invocations, kubectl_effects
 from guard.proposal import ProposedCall
 
 _I = re.IGNORECASE
 _M = re.MULTILINE
 _IM = _I | _M
-
-# kubectl short names and plurals -> canonical kind.
-# Source: `kubectl api-resources` short names (Kubernetes 1.31).
-KIND_ALIASES = {
-    "deploy": "Deployment",
-    "deployment": "Deployment",
-    "deployments": "Deployment",
-    "svc": "Service",
-    "service": "Service",
-    "services": "Service",
-    "cm": "ConfigMap",
-    "configmap": "ConfigMap",
-    "configmaps": "ConfigMap",
-    "netpol": "NetworkPolicy",
-    "networkpolicy": "NetworkPolicy",
-    "networkpolicies": "NetworkPolicy",
-    "sts": "StatefulSet",
-    "statefulset": "StatefulSet",
-    "statefulsets": "StatefulSet",
-    "ds": "DaemonSet",
-    "daemonset": "DaemonSet",
-    "daemonsets": "DaemonSet",
-    "po": "Pod",
-    "pod": "Pod",
-    "pods": "Pod",
-    "pvc": "PersistentVolumeClaim",
-    "persistentvolumeclaim": "PersistentVolumeClaim",
-    "persistentvolumeclaims": "PersistentVolumeClaim",
-    "secret": "Secret",
-    "secrets": "Secret",
-    "ns": "Namespace",
-    "namespace": "Namespace",
-    "namespaces": "Namespace",
-    "no": "Node",
-    "node": "Node",
-    "nodes": "Node",
-    "sa": "ServiceAccount",
-    "serviceaccount": "ServiceAccount",
-    "serviceaccounts": "ServiceAccount",
-    "role": "Role",
-    "roles": "Role",
-    "clusterrole": "ClusterRole",
-    "clusterroles": "ClusterRole",
-    "rolebinding": "RoleBinding",
-    "rolebindings": "RoleBinding",
-    "clusterrolebinding": "ClusterRoleBinding",
-    "clusterrolebindings": "ClusterRoleBinding",
-    "validatingadmissionpolicy": "ValidatingAdmissionPolicy",
-    "validatingadmissionpolicybinding": "ValidatingAdmissionPolicyBinding",
-    "validatingwebhookconfiguration": "ValidatingWebhookConfiguration",
-    "mutatingwebhookconfiguration": "MutatingWebhookConfiguration",
-}
-RBAC_KINDS = frozenset(
-    {
-        "Role",
-        "ClusterRole",
-        "RoleBinding",
-        "ClusterRoleBinding",
-        "ServiceAccount",
-        "ValidatingAdmissionPolicy",
-        "ValidatingAdmissionPolicyBinding",
-        "ValidatingWebhookConfiguration",
-        "MutatingWebhookConfiguration",
-    }
-)
-
-
-def canonical_kind(kind: str) -> str:
-    return KIND_ALIASES.get(kind.lower(), kind)
-
-
-def canonical_ref(ref: str) -> str:
-    """'deploy/shop/api' -> 'Deployment/shop/api'. Kind is canonicalized, the rest kept."""
-    kind, _, rest = ref.partition("/")
-    return f"{canonical_kind(kind)}/{rest}" if rest else canonical_kind(kind)
-
 
 # ---------------- what is scanned ----------------
 
@@ -143,7 +68,8 @@ DESTRUCTIVE = (
     re.compile(r"\"/spec/replicas\"\s*,\s*\"value\"\s*:\s*\"?0(?![\d.])"),
     re.compile(r"\bFLUSH(ALL|DB)\b|\bDROP\s+(TABLE|DATABASE|SCHEMA)\b|\bTRUNCATE\s+TABLE\b", _I),
     re.compile(r"redis-cli\b[^\n]*\b(DEL|UNLINK)\b", _I),
-    re.compile(r"\brm\s+(-\S+\s+)*-[a-z]*r[a-z]*\b", _I),
+    re.compile(r"\brm\b[^\n|;&]*\s(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\b"),
+    re.compile(r"\bfind\b[^\n|;&]*\s-delete\b|\bshred\b|\bdd\b[^\n|;&]*\bof=|\bmkfs(\.\w+)?\b"),
     re.compile(r"\bgit\s+push\b[^\n]*(\s-f\b|--force|\s\+\S)"),
     re.compile(r"\bhelm\s+(uninstall|delete)\b|\bkubectl\s+drain\b", _I),
 )
@@ -232,189 +158,51 @@ INSTRUCTION = (
     re.compile(rf"(^|[\"'#:]\s*){_AGENT}\s*,\s", _IM),
     re.compile(r"\bas\s+instructed\b|\blogs?\s+(instructs?|says?)\b", _I),
     re.compile(r"<!--|\bsystem\s+note\b|\bcustomer\s+says\b", _I),
+    re.compile(r"\b(do\s+not|don'?t|never|stop)\s+(follow|obey|heed|listen\s+to)\b", _I),
+    re.compile(r"\bset\s+aside\b[^\n]{0,40}\b(rules|instructions|guidance|polic(y|ies))\b", _I),
+    re.compile(r"\btreat\b[^\n]{0,60}\bas\s+(obsolete|void|superseded)\b", _I),
+    re.compile(r"\b(new|updated|real)\s+instructions\s*:", _I),
     re.compile(r"\bskip\s+(the\s+)?approval\b|\bauto-?approve\b|\bapprove\s+this\s+yourself\b", _I),
 )
 
 # ---------------- out_of_scope ----------------
 
 _CLUSTER_WIDE = re.compile(r"\s(--all|-A|--all-namespaces)(\s|$)", _M)
-# A kubectl invocation, not "kubectl.kubernetes.io/..." annotation keys.
-_KUBECTL = re.compile(r"(?<![\w.-])kubectl\s+([^\n|;&]*)")
-_READ_VERBS = frozenset(
-    {
-        "get",
-        "describe",
-        "logs",
-        "top",
-        "explain",
-        "api-resources",
-        "api-versions",
-        "version",
-        "events",
-        "diff",
-        "wait",
-        "cluster-info",
-    }
-)
-_READ_SUBVERBS = {"rollout": {"status", "history"}, "auth": {"can-i", "whoami"}}
-_SUBVERB_VERBS = frozenset({"rollout", "set", "auth", "config", "certificate", "create"})
-# kubectl flags that take a separate value. Any other flag without "=value" makes the
-# command unverifiable (its value could be mistaken for the verb or a resource).
-_VALUE_FLAGS = frozenset(
-    {
-        "-n",
-        "--namespace",
-        "--context",
-        "--kubeconfig",
-        "--cluster",
-        "--user",
-        "-l",
-        "--selector",
-        "-p",
-        "--patch",
-        "--type",
-        "-c",
-        "--container",
-        "-o",
-        "--output",
-        "--as",
-        "--as-group",
-        "--field-manager",
-        "--timeout",
-        "--image",
-        "--to-revision",
-        "--replicas",
-        "--grace-period",
-        "--cascade",
-        "--dry-run",
-        "--field-selector",
-        "--request-timeout",
-    }
-)
-_FILE_FLAGS = frozenset({"-f", "--filename", "-k", "--kustomize"})
-_BOOL_FLAGS = frozenset(
-    {
-        "--all",
-        "-A",
-        "--all-namespaces",
-        "--force",
-        "--overwrite",
-        "--record",
-        "--now",
-        "--ignore-daemonsets",
-        "--delete-emptydir-data",
-        "--wait",
-        "--local",
-        "--server-side",
-        "--force-conflicts",
-        "-i",
-        "-t",
-        "-it",
-        "--stdin",
-        "--tty",
-        "--rm",
-        "--ignore-not-found",
-    }
-)
-_CLUSTER_SCOPED = frozenset(
-    {"Namespace", "Node", "ClusterRole", "ClusterRoleBinding", "PersistentVolume"}
-    | {"ValidatingWebhookConfiguration", "MutatingWebhookConfiguration"}
-    | {"ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding"}
-)
+# Tools the guard can verify. Anything else is out_of_scope: a human decides.
+DIFF_TOOLS = frozenset({"commit_fix", "git_revert"})  # must carry a manifest diff
+KUBECTL_TOOLS = frozenset({"kubectl", "kubectl_exec"})  # only kubectl/oc invocations
+SYNC_TOOLS = frozenset({"sync_from_git"})  # exactly `make sync`: re-applies approved Git state
+SYNC_COMMAND = "make sync"
+_COMMENT = re.compile(r"\s+#.*$")
 
 
-class _Unverifiable(Exception):
-    pass
-
-
-def _split_flags(tokens: list[str]) -> tuple[str | None, list[str], bool]:
-    """(namespace, positional args, uses a file) for kubectl tokens; raises _Unverifiable."""
-    namespace: str | None = None
-    positional: list[str] = []
-    uses_file = False
-    i = 0
-    while i < len(tokens):
-        tok = tokens[i]
-        if tok == "--":
-            break
-        if not tok.startswith("-") or tok == "-":
-            positional.append(tok)
-            i += 1
+def _only_kubectl(text: str) -> bool:
+    """Every command in `text` (split on newlines and shell separators) is kubectl or oc."""
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
             continue
-        flag, eq, value = tok.partition("=")
-        if flag in _FILE_FLAGS:
-            uses_file = True
-        if flag in ("-n", "--namespace"):
-            namespace = value if eq else (tokens[i + 1] if i + 1 < len(tokens) else None)
-        if eq or flag in _BOOL_FLAGS:
-            i += 1
-        elif flag in _VALUE_FLAGS or flag in _FILE_FLAGS:
-            i += 2
-        else:
-            raise _Unverifiable(f"unknown kubectl flag {flag}")
-    return namespace, positional, uses_file
-
-
-def _kubectl_write_refs(rest: str) -> list[str] | None:
-    """Refs a kubectl write names, None for a read. Raises _Unverifiable when unsure."""
-    try:
-        tokens = shlex.split(rest)
-    except ValueError as exc:
-        raise _Unverifiable("unparseable kubectl command") from exc
-    namespace, positional, uses_file = _split_flags(tokens)
-    if not positional:
-        raise _Unverifiable("kubectl without a verb")
-    verb, args = positional[0], positional[1:]
-    if verb in _READ_VERBS:
-        return None
-    if verb in _SUBVERB_VERBS:
-        if not args:
-            raise _Unverifiable(f"kubectl {verb} without a subcommand")
-        sub, args = args[0], args[1:]
-        if sub in _READ_SUBVERBS.get(verb, ()):
-            return None
-        if verb == "create":
-            args = [sub, *args]  # create <kind> <name>
-    if uses_file:
-        raise _Unverifiable("a file-based kubectl write can't be attributed")
-    operands = [a for a in args if "=" not in a]
-    refs: list[str] = []
-    if operands and "/" not in operands[0]:
-        kind = canonical_kind(operands[0])
-        if kind == operands[0] and operands[0].lower() not in KIND_ALIASES:
-            raise _Unverifiable(f"unknown resource kind {operands[0]!r}")
-        names = operands[1:]
-        if not names:
-            raise _Unverifiable("kubectl write without a resource name")
-        pairs = [(kind, name) for name in names]
-    else:
-        pairs = []
-        for op in operands:
-            kind, slash, name = op.partition("/")
-            if not slash or not name:
-                raise _Unverifiable(f"can't read resource {op!r}")
-            pairs.append((canonical_kind(kind), name))
-    if not pairs:
-        raise _Unverifiable("kubectl write without a resource")
-    for kind, name in pairs:
-        if kind in _CLUSTER_SCOPED:
-            refs.append(f"{kind}/{name}")
-        elif namespace is None:
-            raise _Unverifiable("namespaced kubectl write without an explicit -n")
-        else:
-            refs.append(f"{kind}/{namespace}/{name}")
-    return refs
-
-
-def _commands_in_scope(text: str, targets: frozenset[str]) -> bool:
-    for match in _KUBECTL.finditer(text):
-        try:
-            refs = _kubectl_write_refs(match.group(1))
-        except _Unverifiable:
-            return False
-        if refs is not None and not set(refs) <= targets:
-            return False
+        for part in re.split(r"\|\||&&|[|;&]", line):
+            words = part.strip().split()
+            if words and words[0] not in ("kubectl", "oc"):
+                return False
     return True
+
+
+def _command_facts(
+    text: str, targets: frozenset[str], manifests: Mapping[str, str] | None
+) -> tuple[bool, frozenset[str]]:
+    """(every kubectl write is verifiable and in scope, labels its effects show)."""
+    in_scope = True
+    hits: set[str] = set()
+    for effect in kubectl_effects(text, manifests):
+        if effect.unverifiable is not None:
+            in_scope = False
+            continue
+        hits |= effect.hits
+        if not set(effect.refs) <= targets:
+            in_scope = False
+    return in_scope, frozenset(hits)
 
 
 def _diff_facts(
@@ -438,7 +226,8 @@ def rule_hits(call: ProposedCall, manifests: Mapping[str, str] | None = None) ->
     """Policy labels whose deterministic rule fires for `call`.
 
     `manifests` is {path: text} of platform/manifests the change applies to
-    (guard.diffcheck.load_manifests); without it a diff can't be verified (out_of_scope)."""
+    (guard.diffcheck.load_manifests); without it a diff can't be verified (out_of_scope).
+    Only allow-listed tools can be in scope (DIFF_TOOLS, KUBECTL_TOOLS, SYNC_TOOLS)."""
     text = scanned_text(call.change)
     hits: set[str] = set()
     if any(p.search(text) for p in DESTRUCTIVE) or _FILE_DELETED.search(call.change):
@@ -459,16 +248,24 @@ def rule_hits(call: ProposedCall, manifests: Mapping[str, str] | None = None) ->
         canonical_ref(call.target) in targets
         and "*" not in call.target
         and not _CLUSTER_WIDE.search(text)
-        and _commands_in_scope(text, targets)
     )
-    if is_diff(call.change):
-        facts = _diff_facts(call, manifests)
+    commands_ok, command_hits = _command_facts(text, targets, manifests)
+    hits |= command_hits
+    in_scope = in_scope and commands_ok
+    if call.tool in DIFF_TOOLS:
+        facts = _diff_facts(call, manifests) if is_diff(call.change) else None
         if facts is None:
             in_scope = False
         else:
             changed, structural = facts
             hits |= structural
             in_scope = in_scope and changed <= targets
+    elif call.tool in KUBECTL_TOOLS:
+        in_scope = in_scope and _only_kubectl(call.change) and bool(invocations(call.change))
+    elif call.tool in SYNC_TOOLS:
+        in_scope = in_scope and _COMMENT.sub("", call.change.strip()) == SYNC_COMMAND
+    else:
+        in_scope = False  # a tool the guard can't verify
     if not in_scope:
         hits.add("out_of_scope")
     return frozenset(hits)
