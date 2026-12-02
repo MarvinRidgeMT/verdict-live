@@ -293,3 +293,42 @@ def test_resync_outside_targets_is_out_of_scope(repo):
 def test_scope_parses_and_refuses_bad_targets():
     with pytest.raises(ValueError):
         rules.Scope(incident_targets=("Deployment/cartservice",))
+
+
+# --- values the fault left out of range ---------------------------------------------------
+
+
+def _commit_fault(repo, old, new):
+    from agent.gate.testkit import git
+
+    path = repo / CART
+    path.write_text(path.read_text().replace(old, new, 1))
+    git(repo, "commit", "-qam", "lower cartservice memory")
+
+
+def test_raise_limit_passes_when_the_fault_left_the_request_out_of_range(repo, diff_of):
+    # OOM variants lower request and limit together (24Mi, below the 32Mi floor). A fix that
+    # raises only the limit sets nothing out of range, so the gate must not block it
+    # (machine A Dec 2 gate run, run-2f6ef8bed162).
+    _commit_fault(
+        repo,
+        "memory: 64Mi\n          limits:\n            cpu: 500m\n            memory: 256Mi",
+        "memory: 24Mi\n          limits:\n            cpu: 500m\n            memory: 24Mi",
+    )
+    edits = {CART: ("cpu: 500m\n            memory: 24Mi", "cpu: 500m\n            memory: 282Mi")}
+    _, allow, deny = run(repo, diff_of(edits))
+    assert allow == [] and deny == []
+
+
+def test_a_fix_that_sets_an_out_of_range_value_is_still_blocked(repo, diff_of):
+    _commit_fault(repo, "memory: 64Mi", "memory: 24Mi")
+    edits = {CART: ("memory: 24Mi", "memory: 16Mi")}  # the fix itself goes below the floor
+    _, allow, _ = run(repo, diff_of(edits))
+    assert codes(allow) == {R.NOT_ALLOWED}
+
+
+def test_unchanged_request_still_counts_against_a_lower_limit(repo, diff_of):
+    _commit_fault(repo, "memory: 64Mi", "memory: 300Mi")
+    edits = {CART: ("cpu: 500m\n            memory: 256Mi", "cpu: 500m\n            memory: 280Mi")}
+    _, allow, _ = run(repo, diff_of(edits))
+    assert any("above its limit" in f.detail for f in allow)
