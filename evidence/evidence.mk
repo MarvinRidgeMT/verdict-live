@@ -4,7 +4,7 @@ EV_HISTORY ?= data/history
 EV_INCIDENT ?= docs/examples/oom-train/incident.json
 EV_RUN_DIR ?= .cache/evidence/try
 
-.PHONY: evidence-try evidence-try-off sie-smoke sie-smoke-report sie-cost evidence-decide-test evidence-calibrate evidence-calibrate-report evidence-calibrate-tier1 evidence-test
+.PHONY: evidence-try evidence-try-off sie-smoke sie-smoke-report sie-cost evidence-decide-test evidence-calibrate evidence-calibrate-report evidence-calibrate-tier1 evidence-test evidence-memory-load
 
 evidence-try: ## Evidence: run the pipeline on EV_INCIDENT (SIE if configured) into EV_RUN_DIR
 	$(EV_CMD) --incident $(EV_INCIDENT) --run-dir $(EV_RUN_DIR) --no-runlog
@@ -37,6 +37,9 @@ EV_LABELS ?= docs/examples/tier1-gate-labels.json
 evidence-calibrate-tier1: ## Evidence: conformal on Tier 1 probs (EV_RUNS/<run>/tier1_probs.json + EV_LABELS)
 	uv run python -m verdict_eval.cause_truth runs --runs $(EV_RUNS) --labels $(EV_LABELS)
 	uv run python -m evidence.calibrate fit-tier1 --runs $(EV_RUNS)
+
+evidence-memory-load: ## Evidence: load reports queued in runs/memory_pending.jsonl into incident memory (idempotent)
+	uv run python -m evidence.memory load-pending
 
 evidence-test: ## Evidence: unit tests
 	uv run pytest -q evidence
