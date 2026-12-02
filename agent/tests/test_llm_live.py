@@ -21,6 +21,16 @@ SCHEMA = {
 
 
 def _client(cfg: dict) -> LlmClient:
+    """Route `api` (pre-registered) needs ANTHROPIC_API_KEY; set VERDICT_MODEL_ROUTE=plan to
+    use the Max-plan login instead."""
+    import os
+
+    from agent.llm import route_name
+
+    if route_name(cfg, os.environ) == "api" and not os.environ.get("ANTHROPIC_API_KEY"):
+        pytest.skip(
+            "route api: export ANTHROPIC_API_KEY (the eval key) or VERDICT_MODEL_ROUTE=plan"
+        )
     return LlmClient({**cfg, "effort": "low"})
 
 
@@ -37,7 +47,7 @@ def test_live_claude_p_auth_json_and_token_logging(cfg, run_log) -> None:
     assert lines and all(ln["model"] == cfg["model"] for ln in lines)
     for line in lines:
         validate_runlog_line(line)
-        assert line["extra"]["route"] == "claude_code"
+        assert line["extra"]["route"] in ("api", "plan")
     cache = f"{res.cache_read_tokens}/{res.cache_write_tokens}"
     print(
         f"\n[live] {res.model}: in {res.input_tokens} out {res.output_tokens} cache r/w {cache} "
@@ -61,3 +71,24 @@ def test_live_claude_cannot_read_repo_files(cfg, run_log) -> None:
         sentinel.unlink()
     assert secret not in json.dumps(res.json) and secret not in res.text
     assert not Path(sentinel).exists()
+
+
+def test_live_verdict_read_tools_reach_the_run_log(cfg, run_log) -> None:
+    """Needs the cluster and .mcp.json (P4): the model must be able to call verdict-read, and
+    the call must land in this run's log with a citable evidence id (S2's finding)."""
+    from agent.config import repo_path
+
+    mcp = REPO_ROOT / ".mcp.json"
+    if not mcp.is_file():
+        pytest.skip(".mcp.json not present")
+    if not repo_path(cfg["paths"]["reader_kubeconfig"]).is_file():
+        pytest.skip("no reader kubeconfig in this checkout (`make kubeconfigs`)")
+    res = _client(cfg).run_claude(
+        'Call the list_pods tool once, then return word="done".',
+        "Use the tools you are given. Answer with the requested JSON only.", max_turns=4,
+        allowed_tools=["mcp__verdict-read__list_pods"], mcp_config=mcp, json_schema=SCHEMA,
+        component="tier1.live_check", run_log=run_log, timeout_s=180,
+    )  # fmt: skip
+    assert res.ok, res.error
+    lines = [json.loads(ln) for ln in run_log.path.read_text().splitlines()]
+    assert any(ln["component"].startswith("mcp_read") for ln in lines), "no verdict-read call"

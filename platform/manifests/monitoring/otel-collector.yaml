@@ -107,6 +107,23 @@ spec:
     - {name: otlp-http, port: 4318, targetPort: 4318}
     - {name: metrics, port: 8889, targetPort: 8889}
 ---
+# OTLP for processes on the host (the agent's own spans, verdict_common.tracing).
+# kind publishes these NodePorts on 127.0.0.1 (platform/kind.yaml); `make urls` prints
+# the host ports. Separate from the ClusterIP Service so in-cluster clients are unchanged.
+apiVersion: v1
+kind: Service
+metadata:
+  name: otel-collector-host
+  labels:
+    app: otel-collector-host  # not app: otel-collector, so the ServiceMonitor never selects it
+spec:
+  type: NodePort
+  selector:
+    app: otel-collector
+  ports:
+    - {name: otlp-grpc, port: 4317, targetPort: 4317, nodePort: 30317}
+    - {name: otlp-http, port: 4318, targetPort: 4318, nodePort: 30318}
+---
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:

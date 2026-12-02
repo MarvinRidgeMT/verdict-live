@@ -26,7 +26,7 @@
       "kind": "class.fault_cause",
       "subject": { "kind": "Deployment", "name": "cartservice", "namespace": "boutique" },
       "text": "Fault-cause classifier: memory_limit_too_low (0.86) for Deployment boutique/cartservice.",
-      "value": { "label": "memory_limit_too_low", "scores": { "memory_limit_too_low": 0.86, "crashloop_env": 0.09, "bad_probe": 0.05 } },
+      "value": { "label": "memory_limit_too_low", "scores": { "memory_limit_too_low": 0.86, "missing_env_var": 0.09, "bad_probe": 0.05 } },
       "score": 0.86
     },
     {

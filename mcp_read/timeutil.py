@@ -1,6 +1,12 @@
 """Timestamp helpers shared by mcp_read and incident."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
+
+# Set only inside frozen_clock(): offline replays (ITBench snapshots) answer "the last N minutes"
+# relative to the snapshot's end, not the wall clock. Process-wide; one replay per process.
+_frozen_at: datetime | None = None
 
 
 def parse_ts(value: str | None) -> datetime | None:
@@ -39,7 +45,21 @@ def iso(dt: datetime | None) -> str | None:
 
 
 def now_utc() -> datetime:
-    return datetime.now(UTC)
+    return _frozen_at if _frozen_at is not None else datetime.now(UTC)
+
+
+@contextmanager
+def frozen_clock(at: datetime) -> Iterator[None]:
+    """Make now_utc() (and jaeger.now_s()) return ``at`` until the block exits."""
+    global _frozen_at
+    if at.tzinfo is None:
+        raise ValueError("frozen_clock needs a timezone-aware datetime")
+    previous = _frozen_at
+    _frozen_at = at.astimezone(UTC)
+    try:
+        yield
+    finally:
+        _frozen_at = previous
 
 
 def age(dt: datetime | None, now: datetime | None = None) -> str:

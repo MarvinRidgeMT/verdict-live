@@ -55,9 +55,9 @@
           "required": ["action", "patch", "target"],
           "properties": {
             "action": {
-              "description": "patch: apply `patch` via verify apply-and-check. revert: git-revert `revert_sha`. resync: re-apply `target` from Git HEAD.",
+              "description": "patch: apply `patch` via verify apply-and-check. revert: git-revert `revert_sha`. resync: re-apply `target` from Git HEAD. adopt: `patch` adds the live-only `target` to Git (one new file + one kustomization resources line), applied as a patch by apply-and-check.",
               "type": "string",
-              "enum": ["patch", "revert", "resync"]
+              "enum": ["patch", "revert", "resync", "adopt"]
             },
             "patch": { "description": "Unified diff against platform/manifests (empty for revert/resync).", "type": "string" },
             "patch_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
@@ -67,7 +67,7 @@
           },
           "allOf": [
             {
-              "if": { "properties": { "action": { "const": "patch" } } },
+              "if": { "properties": { "action": { "enum": ["patch", "adopt"] } } },
               "then": { "properties": { "patch": { "minLength": 1 } } }
             },
             {
@@ -113,6 +113,11 @@
             "at": { "oneOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }] },
             "patch_sha256": {
               "description": "The approval covers exactly this patch; apply refuses any other.",
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "proposal_sha256": {
+              "description": "Optional: digest of the whole proposal (action, target, base revision, revert_sha, verify_contract, diff); apply refuses a proposal with another digest.",
               "type": "string",
               "pattern": "^[0-9a-f]{64}$"
             }

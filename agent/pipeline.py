@@ -20,14 +20,15 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
+import yaml
 from jsonschema import Draft202012Validator, FormatChecker
 
 from agent import gate as gate_mod
 from agent import report, route, tier0, tier1
 from agent.apply import apply_and_check
-from agent.config import REPO_ROOT
+from agent.config import REPO_ROOT, repo_path
 from agent.evidence import EvidenceError, load_evidence
-from agent.llm import USAGE_LIMIT_MARK, LlmClient, UsageLimitError
+from agent.llm import USAGE_LIMIT_MARK, LlmClient, LlmInfraError, UsageLimitError, route_name
 from agent.runlog import RunLogger
 from agent.types import ApplyResult, Approval, Cause, GateResult, Proposal, RouteDecision
 from verdict_common.ids import is_valid_id, new_id
@@ -170,10 +171,23 @@ def run(
         )  # fmt: skip
         st.claims = _fact_claims(evidence)
         _investigate(st, incident, evidence, cfg, log, llm, environ, sie_on, deadline)
+        _keep_known_labels(st, cfg, log)
         if st.proposal is not None:
             _act(st, incident, args, cfg, log, environ, sie_on, ask, interactive, deadline)
     except EvidenceError as exc:
         st.error = f"evidence: {exc}"
+    except LlmInfraError as exc:  # out of API credit / no credential: infra, never exit 75
+        log.log(
+            component="tier1",
+            tier="1",
+            ok=False,
+            tool="claude",
+            result_summary=f"INFRA: {exc}",
+            extra={"failure": "infra"},
+        )
+        st.error = f"infra: {exc}"
+        verdict = _finish(st, incident, run_id, log, args.run_dir, decision="ask_human")
+        return Outcome(verdict, EXIT_INFRA)
     except UsageLimitError as exc:
         reset = f"{int(exc.retry_at)} " if exc.retry_at else ""
         log.log(
@@ -182,7 +196,7 @@ def run(
             ok=False,
             tool="claude",
             result_summary=f"{USAGE_LIMIT_MARK}{reset}{exc}",
-            extra={"route": "claude_code"},
+            extra={"route": _route(cfg, environ)},
         )
         st.error = f"USAGE_LIMIT: {exc}"
         verdict = _finish(st, incident, run_id, log, args.run_dir, decision="ask_human")
@@ -248,7 +262,7 @@ def _act(
     st.gate = gate_mod.check(st.proposal, incident, config=cfg, run_log=log, sie_on=sie_on)
     st.approval = gate_mod.approve(
         st.proposal, st.gate, policy=args.approval_policy, run_log=log, tier=st.tier, ask=ask,
-        interactive=interactive,
+        interactive=interactive, base_rev=_base_rev(incident),
     )  # fmt: skip
     if st.gate.decision != "allow" or st.approval.approved is not True:
         return
@@ -260,8 +274,50 @@ def _act(
     st.applied = apply_and_check(
         st.proposal, st.approval, incident_id=incident["incident_id"],
         incident_dir=args.incident.parent, run_dir=args.run_dir, config=cfg, run_log=log,
-        tier=st.tier, environ=environ, wall_s=wall,
+        tier=st.tier, environ=environ, wall_s=wall, base_rev=_base_rev(incident),
     )  # fmt: skip
+
+
+def known_labels(cfg: Mapping[str, Any]) -> set[str] | None:
+    """Labels from faults/causes.yaml (the public taxonomy); None when the file is absent."""
+    path = repo_path((cfg.get("paths") or {}).get("causes") or "faults/causes.yaml")
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return None
+    items = data.get("causes", []) if isinstance(data, dict) else data
+    return {str(i["label"]) if isinstance(i, dict) else str(i) for i in items or []}
+
+
+def _keep_known_labels(st: _State, cfg: Mapping[str, Any], log: RunLogger) -> None:
+    """Drop causes whose label isn't in the taxonomy (the eval can't score them) and say so."""
+    labels = known_labels(cfg)
+    if labels is None or not st.causes:
+        return
+    unknown = sorted({c.cause_label for c in st.causes if c.cause_label not in labels})
+    if not unknown:
+        return
+    st.causes = tuple(c for c in st.causes if c.cause_label in labels)
+    log.log(
+        component="labels",
+        tier=st.tier,
+        ok=False,
+        tool="labels.check",
+        args={"unknown": unknown},
+        result_summary=f"dropped cause labels not in faults/causes.yaml: {', '.join(unknown)}",
+        extra={"unknown_labels": unknown},
+    )
+
+
+def _route(cfg: Mapping[str, Any], environ: Mapping[str, str]) -> str:
+    try:
+        return route_name(cfg, environ)
+    except LlmInfraError:
+        return "unknown"
+
+
+def _base_rev(incident: Mapping[str, Any]) -> str | None:
+    return (incident.get("cluster") or {}).get("manifests_head")
 
 
 def _decide(st: _State) -> str:
@@ -430,6 +486,8 @@ def _approval(a: Approval) -> dict[str, Any]:
     }
     if a.patch_sha256:
         out["patch_sha256"] = a.patch_sha256
+    if a.proposal_sha256:
+        out["proposal_sha256"] = a.proposal_sha256
     return out
 
 

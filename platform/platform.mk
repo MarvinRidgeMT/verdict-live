@@ -4,7 +4,7 @@
 LOCK := scripts/with-cluster-lock
 N ?= 20
 
-.PHONY: cluster-up cluster-down sync status ram-check mem urls audit-tail \
+.PHONY: cluster-up cluster-down sync status ram-check mem urls otlp-forward audit-tail \
         monitoring render-monitoring tools netpol-test echo-receiver kubeconfigs measure
 
 cluster-up: ## Create the kind cluster and install the whole stack (idempotent, unattended)
@@ -27,6 +27,9 @@ mem: ## Memory of the kind node and every container
 
 urls: ## Print every UI and API the cluster publishes
 	scripts/urls.sh
+
+otlp-forward: ## Forward the collector's OTLP/HTTP to the host (only for clusters created before the 30318 mapping)
+	scripts/otlp-forward.sh
 
 audit-tail: ## Last N API audit entries (N=20)
 	scripts/audit-tail.sh $(N)

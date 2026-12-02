@@ -11,7 +11,9 @@ is applied and the result is a stub.
 from __future__ import annotations
 
 import json
+import os
 import re
+import shlex
 import subprocess
 import time
 from collections.abc import Mapping
@@ -23,7 +25,7 @@ import yaml
 from agent.config import REPO_ROOT
 from agent.runlog import RunLogger
 from agent.types import ApplyResult, Approval, Proposal
-from integration.config import ComponentUnavailable, render, resolve_mode
+from integration.config import ComponentUnavailable, module_available, render, resolve_mode
 from integration.config import load_config as load_integration_config
 from integration.steps import wait_or_kill
 
@@ -42,14 +44,24 @@ def apply_and_check(
     tier: str,
     environ: Mapping[str, str] | None = None,
     wall_s: float | None = None,
+    base_rev: str | None = None,
 ) -> ApplyResult:
     """Run apply-and-check for exactly the approved patch and read back apply.json."""
     started = time.monotonic()
-    from agent.gate import patch_sha256  # local: gate imports types only
+    from agent.gate import patch_sha256, proposal_sha256  # local: gate imports types only
 
-    if approval.approved is not True or approval.patch_sha256 != patch_sha256(proposal):
+    if (
+        approval.approved is not True
+        or approval.patch_sha256 != patch_sha256(proposal)
+        or approval.proposal_sha256 != proposal_sha256(proposal, base_rev)
+    ):
         return _logged(run_log, tier, started, ApplyResult(ran=False, error="not approved"))
-    if proposal.action != "patch":
+    if proposal.action == "resync":
+        return _resync(
+            proposal, incident_id=incident_id, incident_dir=incident_dir, config=config,
+            run_log=run_log, tier=tier, environ=environ, wall_s=wall_s, started=started,
+        )  # fmt: skip
+    if proposal.action not in ("patch", "adopt"):  # adopt = a patch apply-and-check adopts
         msg = f"{proposal.action} is not wired yet (P3 has no {proposal.action} entry point)"
         return _logged(run_log, tier, started, ApplyResult(ran=False, stub=True, error=msg))
     try:
@@ -94,7 +106,9 @@ def apply_and_check(
         else:
             res = ApplyResult(ran=True, error=f"apply-and-check exit {code}, no new apply.json")
         return _logged(run_log, tier, started, res)
-    problem = receipt_problem(receipt, incident_id, approval.patch_sha256, contract)
+    problem = receipt_problem(
+        receipt, incident_id, approval.patch_sha256, contract, _adopted_target(proposal)
+    )
     if problem:
         res = ApplyResult(ran=True, error=f"apply.json rejected: {problem}", path=str(out))
         return _logged(run_log, tier, started, res)
@@ -114,6 +128,106 @@ def apply_and_check(
         error=None if code == 0 else f"apply-and-check exit {code}",
     )
     return _logged(run_log, tier, started, res)
+
+
+RESYNC_CMD_ENV = "VERDICT_VERIFY_RESYNC_CMD"  # override (tests, e2e); same placeholders
+RESYNC_TEMPLATE = [
+    "{python}", "-m", "verify", "resync", "--incident", "{incident_id}", "--targets", "{target}",
+    "--as", "patcher", "--window", "{window_s}", "--timeout", "{timeout_s}",
+]  # fmt: skip
+
+
+def _resync(
+    proposal: Proposal,
+    *,
+    incident_id: str,
+    incident_dir: Path,
+    config: Mapping[str, Any],
+    run_log: RunLogger,
+    tier: str,
+    environ: Mapping[str, str] | None,
+    wall_s: float | None,
+    started: float,
+) -> ApplyResult:
+    """Re-apply one drifted object from Git HEAD as the patcher (P3 `verify resync`), then
+    verify. Nothing is committed and nothing can be reverted: live just goes back to Git."""
+    t = proposal.target or {}
+    target = f"{t.get('kind')}/{t.get('namespace')}/{t.get('name')}"
+    if not all(t.get(k) for k in ("kind", "namespace", "name")):
+        return _logged(
+            run_log, tier, started, ApplyResult(ran=False, error="resync needs a target")
+        )
+    contract = proposal.verify_contract or (config.get("apply") or {}).get("default_contract")
+    if contract:
+        bad = contract_problem(contract)
+        if bad:
+            return _logged(run_log, tier, started, ApplyResult(ran=False, error=bad))
+    env = dict(os.environ if environ is None else environ)
+    if env.get(RESYNC_CMD_ENV):
+        template = shlex.split(env[RESYNC_CMD_ENV])
+    elif module_available("verify"):
+        template = list(RESYNC_TEMPLATE) + (["--contract", "{contract}"] if contract else [])
+    else:
+        msg = "stub: verify resync not installed"
+        return _logged(run_log, tier, started, ApplyResult(ran=False, stub=True, error=msg))
+    acfg = config.get("apply") or {}
+    # verify writes <VERDICT_RUNS_DIR>/<incident_id>/resync.json: point it at our incident dir
+    env["VERDICT_RUNS_DIR"] = str(incident_dir.resolve().parent)
+    out = incident_dir / "resync.json"
+    argv = render(
+        template, incident_id=incident_id, target=target, contract=contract or "",
+        window_s=acfg.get("window_s", 120), timeout_s=acfg.get("timeout_s", 420), out=out,
+    )  # fmt: skip
+    _move_aside(out)
+    try:
+        proc = subprocess.Popen(argv, cwd=REPO_ROOT, start_new_session=True, env=env)
+        code = wait_or_kill(proc, wall_s if wall_s is not None else float(acfg.get("wall_s", 720)))
+    except OSError as exc:
+        return _logged(run_log, tier, started, ApplyResult(ran=False, error=str(exc)[:200]))
+    doc = _read_receipt(out)
+    if doc is None:
+        unknown = {"state_unknown": True} if code is None else {}
+        why = "killed at the wall clock; state unknown" if code is None else f"exit {code}"
+        res = ApplyResult(ran=True, error=f"verify resync {why}, no new resync.json", extra=unknown)
+        return _logged(run_log, tier, started, res)
+    problem = resync_problem(doc, incident_id, target, contract)
+    if problem:
+        res = ApplyResult(ran=True, error=f"resync.json rejected: {problem}", path=str(out))
+        return _logged(run_log, tier, started, res)
+    passed = doc["passed"] is True
+    verify = doc.get("verify") or {}
+    res = ApplyResult(
+        ran=True,
+        applied=bool(doc["applied"]),
+        outcome="verified" if passed else None,
+        verify_pass=passed,
+        verify_contract=verify.get("contract") or contract or "drift_free",
+        commit=None,
+        ended=doc.get("ended"),
+        path=str(out),
+        exit_code=code,
+        error=None if code == 0 else f"verify resync exit {code}; {'; '.join(doc['errors'])[:200]}",
+        extra={"action": "resync", "head": doc.get("head")},
+    )
+    return _logged(run_log, tier, started, res)
+
+
+def resync_problem(
+    doc: Mapping[str, Any], incident_id: str, target: str, contract: str | None
+) -> str | None:
+    """Why this resync.json can't be the receipt for re-syncing `target` for this incident."""
+    if doc.get("incident_id") != incident_id:
+        return f"incident_id {doc.get('incident_id')!r} is not {incident_id}"
+    if doc.get("identity") != "patcher":
+        return f"ran as {doc.get('identity')!r}, not the patcher"
+    if not isinstance(doc.get("passed"), bool) or not isinstance(doc.get("applied"), list):
+        return "passed/applied have the wrong types"
+    if doc["applied"] and doc["applied"] != [target]:
+        return f"re-synced {doc['applied']}, not exactly {target}"
+    verify = doc.get("verify")
+    if contract and isinstance(verify, dict) and verify.get("contract") not in (None, contract):
+        return f"verified contract {verify.get('contract')!r}, requested {contract!r}"
+    return None
 
 
 def _env(environ: Mapping[str, str] | None) -> dict[str, str] | None:
@@ -156,10 +270,26 @@ def _no_constants(name: str) -> Any:
     raise ValueError(f"non-finite number {name} in apply.json")
 
 
+def _adopted_target(proposal: Proposal) -> str | None:
+    """`Kind/namespace/name` an adopt must adopt (P3's adopted_objects format); None for patch."""
+    if proposal.action != "adopt":
+        return None
+    t = proposal.target or {}
+    return f"{t.get('kind')}/{t.get('namespace')}/{t.get('name')}"
+
+
 def receipt_problem(
-    receipt: Mapping[str, Any], incident_id: str, patch_sha: str | None, contract: str
+    receipt: Mapping[str, Any],
+    incident_id: str,
+    patch_sha: str | None,
+    contract: str,
+    adopt: str | None = None,
 ) -> str | None:
-    """Why this apply.json can't be the receipt for this incident's approved patch."""
+    """Why this apply.json can't be the receipt for this incident's approved patch. An adopt
+    must have adopted exactly its target; a plain patch must have adopted nothing."""
+    adopted = list(receipt.get("adopted_objects") or [])
+    if adopted != ([adopt] if adopt else []):
+        return f"adopted_objects {adopted} do not match the approved {adopt or 'patch'}"
     if receipt.get("incident_id") != incident_id:
         return f"incident_id {receipt.get('incident_id')!r} is not {incident_id}"
     if receipt.get("patch_sha256") != patch_sha:

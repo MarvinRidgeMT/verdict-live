@@ -11,9 +11,11 @@ A refusal is logged as component `gate`, ok=false, `BLOCKED:<rule id> <details>`
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import sys
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from typing import Any
 
 from agent.runlog import RunLogger
@@ -34,7 +36,26 @@ INTERACTIVE = "interactive"
 
 
 def patch_sha256(proposal: Proposal) -> str:
+    """Hash of the diff bytes; P3's apply.json carries the same value for the patch file."""
     return hashlib.sha256(proposal.diff.encode("utf-8")).hexdigest()
+
+
+def proposal_sha256(proposal: Proposal, base_rev: str | None) -> str:
+    """What an approval covers: the whole proposal, not just the diff. Revert and resync have
+    an empty diff, so a diff hash alone would let one approval be replayed onto another."""
+    canonical = json.dumps(
+        {
+            "action": proposal.action,
+            "target": {k: proposal.target.get(k) for k in ("kind", "name", "namespace")},
+            "base_rev": base_rev,
+            "revert_sha": proposal.revert_sha,
+            "verify_contract": proposal.verify_contract,
+            "diff": proposal.diff,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def _incident_namespaces(incident: Mapping[str, Any]) -> set[str]:
@@ -57,6 +78,8 @@ def floor_violations(proposal: Proposal, incident: Mapping[str, Any]) -> list[st
         problems.append(
             f"patch_outside_incident_namespace target {namespace} not in {sorted(incident_ns)}"
         )
+    if proposal.action == "adopt":
+        return problems + adopt_shape_problems(proposal)
     if proposal.action != "patch":
         return problems
     paths = _HEADER.findall(proposal.diff)
@@ -76,6 +99,26 @@ def floor_violations(proposal: Proposal, incident: Mapping[str, Any]) -> list[st
         if not rel.startswith(f"{MANIFESTS}{namespace}/") or ".." in rel.split("/"):
             problems.append(f"patch_outside_incident_namespace {rel}")
     return sorted(set(problems))
+
+
+def adopt_shape_problems(proposal: Proposal) -> list[str]:
+    """The only diff an adopt may carry (P3 apply-and-check, S3 gate): one NEW file
+    platform/manifests/<ns>/<kind-lower>-<name>.yaml and an edit of that dir's
+    kustomization.yaml. Content is judged by S3's gate and P3 against the live object."""
+    t = proposal.target or {}
+    ns, kind, name = t.get("namespace"), str(t.get("kind", "")).lower(), t.get("name")
+    new_file = f"{MANIFESTS}{ns}/{kind}-{name}.yaml"
+    kustomization = f"{MANIFESTS}{ns}/kustomization.yaml"
+    pairs = re.findall(r"^--- (\S+)\n\+\+\+ (\S+)", proposal.diff, re.MULTILINE)
+    strip = lambda p: p[2:] if p[:2] in ("a/", "b/") else p  # noqa: E731
+    files = {(strip(a), strip(b)) for a, b in pairs}
+    expected = {("/dev/null", new_file), (kustomization, kustomization)}
+    problems = []
+    if files != expected or re.search(r"^(rename|copy|deleted file)", proposal.diff, re.M):
+        problems.append(
+            f"create_outside_shadow adopt may only add {new_file} and edit {kustomization}"
+        )
+    return problems
 
 
 def check(
@@ -123,9 +166,12 @@ def approve(
     tier: str = "1",
     ask: Callable[[str], str] | None = None,
     interactive: bool | None = None,
+    base_rev: str | None = None,
 ) -> Approval:
-    """Apply the approval policy. Only an allowed gate result can ever be approved."""
+    """Apply the approval policy. Only an allowed gate result can ever be approved. The
+    approval is bound to `proposal_sha256(proposal, base_rev)`; apply checks it."""
     sha = patch_sha256(proposal)
+    digest = proposal_sha256(proposal, base_rev)
     now = utc_now_iso()
     if gate_result.decision != "allow":
         approval = Approval(policy, True, False, f"gate:{gate_result.decision}", now, sha)
@@ -137,13 +183,14 @@ def approve(
         approval = _interactive(proposal, sha, now, ask, interactive)
     else:
         raise ValueError(f"unknown approval policy {policy!r}")
+    approval = replace(approval, proposal_sha256=digest)
     state = {True: "approved", False: "denied", None: "pending"}[approval.approved]
     run_log.log(
         component="approval",
         tier=tier,
         ok=approval.approved is True,
         tool=f"approval.{policy}",
-        args={"patch_sha256": sha},
+        args={"patch_sha256": sha, "proposal_sha256": digest},
         result_summary=f"{state} by {approval.by or 'nobody yet'} (patch {sha[:12]})",
     )
     return approval

@@ -56,7 +56,7 @@ def answer(prompt: str) -> dict:
                     "evidence_ids": cited,
                 },
                 {
-                    "cause_label": "cpu_limit_too_low",  # a faults/causes.yaml label
+                    "cause_label": "cpu_limit_too_low",
                     "target": TARGET,
                     "score": 0.09,
                     "evidence_ids": cited + ["ev-ffffffffffff"],
@@ -76,7 +76,7 @@ def answer(prompt: str) -> dict:
     return {
         "cause_set": [
             {
-                "cause_label": "crashloop_env",
+                "cause_label": "missing_env_var",
                 "target": TARGET,
                 "score": 0.55,
                 "evidence_ids": list(ids.values())[:1],
@@ -100,15 +100,15 @@ def main() -> None:
         {
             "type": "system",
             "subtype": "init",
-            "apiKeySource": "none",
-            "model": "claude-opus-5-5",
+            "apiKeySource": "ANTHROPIC_API_KEY" if os.environ.get("ANTHROPIC_API_KEY") else "none",
+            "model": "claude-sonnet-5-5",
             "session_id": "fake-session",
         },
         {
             "type": "assistant",
             "message": {
                 "id": "msg_fake_1",
-                "model": "claude-opus-5-5",
+                "model": "claude-sonnet-5-5",
                 "usage": usage,
                 "content": [{"type": "text", "text": "ok"}],
             },
@@ -122,7 +122,7 @@ def main() -> None:
             "num_turns": 1,
             "session_id": "fake-session",
             "modelUsage": {
-                "claude-opus-5-5": {
+                "claude-sonnet-5-5": {
                     "inputTokens": 900,
                     "outputTokens": 120,
                     "cacheReadInputTokens": 0,

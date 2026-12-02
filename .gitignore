@@ -25,3 +25,4 @@ platform/audit/.policy-restart-pending
 results/oracle_selftest/
 .coverage
 eval/verdict_eval/baselines/holmes/.build/
+data/itbench/
