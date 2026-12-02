@@ -33,4 +33,5 @@ include evidence/evidence.mk
 include verdict_demo/demo.mk
 include eval/verdict_eval/baselines/holmes/holmes.mk
 
+include postmortem/postmortem.mk
 include guard/guard.mk

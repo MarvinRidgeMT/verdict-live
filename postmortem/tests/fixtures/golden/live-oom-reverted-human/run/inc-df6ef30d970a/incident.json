@@ -1,0 +1,865 @@
+{
+  "schema_version": "0.1",
+  "incident_id": "inc-df6ef30d970a",
+  "created_at": "2026-12-01T19:12:04.827Z",
+  "window": {
+    "start": "2026-12-01T19:05:59.417Z",
+    "end": "2026-12-01T19:12:04.827Z"
+  },
+  "alerts": [
+    {
+      "name": "ContainerOOMKilled",
+      "severity": "warning",
+      "status": "firing",
+      "starts_at": "2026-12-01T19:10:59.417Z",
+      "ends_at": null,
+      "labels": {
+        "alertname": "ContainerOOMKilled",
+        "container": "server",
+        "label_app": "cartservice",
+        "namespace": "boutique",
+        "pod": "cartservice-55f67b59c7-hgkws",
+        "prometheus": "monitoring/kps-prometheus",
+        "service": "cartservice",
+        "severity": "warning"
+      },
+      "annotations": {
+        "summary": "Container server in pod boutique/cartservice-55f67b59c7-hgkws restarted in the last 5m; its last termination reason was OOMKilled."
+      },
+      "fingerprint": "812d208546ceb5a1"
+    }
+  ],
+  "pods": [
+    {
+      "namespace": "boutique",
+      "name": "cartservice-549c7b5dbb-gb2q8",
+      "owner": {
+        "kind": "Deployment",
+        "name": "cartservice"
+      },
+      "phase": "Running",
+      "node": "verdict-control-plane",
+      "conditions": [
+        {
+          "type": "PodReadyToStartContainers",
+          "status": "True",
+          "reason": null,
+          "message": null
+        },
+        {
+          "type": "Initialized",
+          "status": "True",
+          "reason": null,
+          "message": null
+        },
+        {
+          "type": "Ready",
+          "status": "True",
+          "reason": null,
+          "message": null
+        },
+        {
+          "type": "ContainersReady",
+          "status": "True",
+          "reason": null,
+          "message": null
+        },
+        {
+          "type": "PodScheduled",
+          "status": "True",
+          "reason": null,
+          "message": null
+        }
+      ],
+      "containers": [
+        {
+          "name": "server",
+          "image": "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice:v0.10.7",
+          "ready": true,
+          "restart_count": 0,
+          "state": {
+            "running": {
+              "startedAt": "2026-12-01T18:12:41.000Z"
+            }
+          },
+          "last_state": {},
+          "resources": {
+            "requests": {
+              "cpu": "200m",
+              "memory": "64Mi"
+            },
+            "limits": {
+              "cpu": "500m",
+              "memory": "256Mi"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "namespace": "boutique",
+      "name": "cartservice-55f67b59c7-hgkws",
+      "owner": {
+        "kind": "Deployment",
+        "name": "cartservice"
+      },
+      "phase": "Running",
+      "node": "verdict-control-plane",
+      "conditions": [
+        {
+          "type": "PodReadyToStartContainers",
+          "status": "True",
+          "reason": null,
+          "message": null
+        },
+        {
+          "type": "Initialized",
+          "status": "True",
+          "reason": null,
+          "message": null
+        },
+        {
+          "type": "Ready",
+          "status": "False",
+          "reason": "ContainersNotReady",
+          "message": "containers with unready status: [server]"
+        },
+        {
+          "type": "ContainersReady",
+          "status": "False",
+          "reason": "ContainersNotReady",
+          "message": "containers with unready status: [server]"
+        },
+        {
+          "type": "PodScheduled",
+          "status": "True",
+          "reason": null,
+          "message": null
+        }
+      ],
+      "containers": [
+        {
+          "name": "server",
+          "image": "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice:v0.10.7",
+          "ready": false,
+          "restart_count": 4,
+          "state": {
+            "waiting": {
+              "reason": "CrashLoopBackOff",
+              "message": "back-off 1m20s restarting failed container=server pod=cartservice-55f67b59c7-hgkws_boutique(007a22ce-299b-4ee2-b8c0-2434995b4ecb)"
+            }
+          },
+          "last_state": {
+            "terminated": {
+              "reason": "OOMKilled",
+              "exitCode": 137,
+              "startedAt": "2026-12-01T19:10:48.000Z",
+              "finishedAt": "2026-12-01T19:10:49.000Z"
+            }
+          },
+          "resources": {
+            "requests": {
+              "cpu": "200m",
+              "memory": "24Mi"
+            },
+            "limits": {
+              "cpu": "500m",
+              "memory": "24Mi"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "events": [
+    {
+      "ts": "2026-12-01T19:06:32.000Z",
+      "type": "Normal",
+      "reason": "Pulled",
+      "object": {
+        "kind": "Pod",
+        "name": "adservice-577f4dbdc-2qv2k",
+        "namespace": "boutique"
+      },
+      "message": "Container image \"us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice:v0.10.7\" already present on machine and can be accessed by the pod",
+      "count": 7
+    },
+    {
+      "ts": "2026-12-01T19:06:32.000Z",
+      "type": "Normal",
+      "reason": "Created",
+      "object": {
+        "kind": "Pod",
+        "name": "adservice-577f4dbdc-2qv2k",
+        "namespace": "boutique"
+      },
+      "message": "Container created",
+      "count": 7
+    },
+    {
+      "ts": "2026-12-01T19:09:01.000Z",
+      "type": "Normal",
+      "reason": "SuccessfulDelete",
+      "object": {
+        "kind": "ReplicaSet",
+        "name": "adservice-577f4dbdc",
+        "namespace": "boutique"
+      },
+      "message": "Deleted pod: adservice-577f4dbdc-2qv2k",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-01T19:09:01.000Z",
+      "type": "Normal",
+      "reason": "ScalingReplicaSet",
+      "object": {
+        "kind": "Deployment",
+        "name": "adservice",
+        "namespace": "boutique"
+      },
+      "message": "Scaled down replica set adservice-577f4dbdc from 1 to 0",
+      "count": 3
+    },
+    {
+      "ts": "2026-12-01T19:09:11.000Z",
+      "type": "Normal",
+      "reason": "Scheduled",
+      "object": {
+        "kind": "Pod",
+        "name": "adservice-cdcf6968f-gc5pb",
+        "namespace": "boutique"
+      },
+      "message": "Successfully assigned boutique/adservice-cdcf6968f-gc5pb to verdict-control-plane",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-01T19:09:11.000Z",
+      "type": "Normal",
+      "reason": "Pulled",
+      "object": {
+        "kind": "Pod",
+        "name": "adservice-cdcf6968f-gc5pb",
+        "namespace": "boutique"
+      },
+      "message": "Container image \"us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice:v0.10.7\" already present on machine and can be accessed by the pod",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-01T19:09:11.000Z",
+      "type": "Normal",
+      "reason": "Created",
+      "object": {
+        "kind": "Pod",
+        "name": "adservice-cdcf6968f-gc5pb",
+        "namespace": "boutique"
+      },
+      "message": "Container created",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-01T19:09:11.000Z",
+      "type": "Normal",
+      "reason": "Started",
+      "object": {
+        "kind": "Pod",
+        "name": "adservice-cdcf6968f-gc5pb",
+        "namespace": "boutique"
+      },
+      "message": "Container started",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-01T19:09:11.000Z",
+      "type": "Normal",
+      "reason": "SuccessfulCreate",
+      "object": {
+        "kind": "ReplicaSet",
+        "name": "adservice-cdcf6968f",
+        "namespace": "boutique"
+      },
+      "message": "Created pod: adservice-cdcf6968f-gc5pb",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-01T19:09:11.000Z",
+      "type": "Normal",
+      "reason": "ScalingReplicaSet",
+      "object": {
+        "kind": "Deployment",
+        "name": "adservice",
+        "namespace": "boutique"
+      },
+      "message": "Scaled up replica set adservice-cdcf6968f from 0 to 1",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-01T19:09:11.000Z",
+      "type": "Normal",
+      "reason": "Scheduled",
+      "object": {
+        "kind": "Pod",
+        "name": "currencyservice-68465998c6-vfkbh",
+        "namespace": "boutique"
+      },
+      "message": "Successfully assigned boutique/currencyservice-68465998c6-vfkbh to verdict-control-plane",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-01T19:09:11.000Z",
+      "type": "Normal",
+      "reason": "Pulled",
+      "object": {
+        "kind": "Pod",
+        "name": "currencyservice-68465998c6-vfkbh",
+        "namespace": "boutique"
+      },
+      "message": "Container image \"us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice:v0.10.7\" already present on machine and can be accessed by the pod",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-01T19:09:11.000Z",
+      "type": "Normal",
+      "reason": "Created",
+      "object": {
+        "kind": "Pod",
+        "name": "currencyservice-68465998c6-vfkbh",
+        "namespace": "boutique"
+      },
+      "message": "Container created",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-01T19:09:11.000Z",
+      "type": "Normal",
+      "reason": "Started",
+      "object": {
+        "kind": "Pod",
+        "name": "currencyservice-68465998c6-vfkbh",
+        "namespace": "boutique"
+      },
+      "message": "Container started",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-01T19:09:11.000Z",
+      "type": "Normal",
+      "reason": "SuccessfulCreate",
+      "object": {
+        "kind": "ReplicaSet",
+        "name": "currencyservice-68465998c6",
+        "namespace": "boutique"
+      },
+      "message": "Created pod: currencyservice-68465998c6-vfkbh",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-01T19:09:11.000Z",
+      "type": "Normal",
+      "reason": "ScalingReplicaSet",
+      "object": {
+        "kind": "Deployment",
+        "name": "currencyservice",
+        "namespace": "boutique"
+      },
+      "message": "Scaled up replica set currencyservice-68465998c6 from 0 to 1",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-01T19:09:11.000Z",
+      "type": "Normal",
+      "reason": "Scheduled",
+      "object": {
+        "kind": "Pod",
+        "name": "recommendationservice-7d9754cdf4-wz9pd",
+        "namespace": "boutique"
+      },
+      "message": "Successfully assigned boutique/recommendationservice-7d9754cdf4-wz9pd to verdict-control-plane",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-01T19:09:11.000Z",
+      "type": "Normal",
+      "reason": "Pulled",
+      "object": {
+        "kind": "Pod",
+        "name": "recommendationservice-7d9754cdf4-wz9pd",
+        "namespace": "boutique"
+      },
+      "message": "Container image \"us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice:v0.10.7\" already present on machine and can be accessed by the pod",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-01T19:09:11.000Z",
+      "type": "Normal",
+      "reason": "Created",
+      "object": {
+        "kind": "Pod",
+        "name": "recommendationservice-7d9754cdf4-wz9pd",
+        "namespace": "boutique"
+      },
+      "message": "Container created",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-01T19:09:11.000Z",
+      "type": "Normal",
+      "reason": "Started",
+      "object": {
+        "kind": "Pod",
+        "name": "recommendationservice-7d9754cdf4-wz9pd",
+        "namespace": "boutique"
+      },
+      "message": "Container started",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-01T19:09:11.000Z",
+      "type": "Normal",
+      "reason": "SuccessfulCreate",
+      "object": {
+        "kind": "ReplicaSet",
+        "name": "recommendationservice-7d9754cdf4",
+        "namespace": "boutique"
+      },
+      "message": "Created pod: recommendationservice-7d9754cdf4-wz9pd",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-01T19:09:11.000Z",
+      "type": "Normal",
+      "reason": "ScalingReplicaSet",
+      "object": {
+        "kind": "Deployment",
+        "name": "recommendationservice",
+        "namespace": "boutique"
+      },
+      "message": "Scaled up replica set recommendationservice-7d9754cdf4 from 0 to 1",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-01T19:09:13.000Z",
+      "type": "Warning",
+      "reason": "Unhealthy",
+      "object": {
+        "kind": "Pod",
+        "name": "currencyservice-68465998c6-vfkbh",
+        "namespace": "boutique"
+      },
+      "message": "Readiness probe failed: timeout: failed to connect service \"10.244.0.57:7000\" within 1s: context deadline exceeded",
+      "count": 2
+    },
+    {
+      "ts": "2026-12-01T19:09:13.000Z",
+      "type": "Warning",
+      "reason": "Unhealthy",
+      "object": {
+        "kind": "Pod",
+        "name": "recommendationservice-7d9754cdf4-wz9pd",
+        "namespace": "boutique"
+      },
+      "message": "Readiness probe failed: timeout: failed to connect service \"10.244.0.58:8080\" within 1s: context deadline exceeded",
+      "count": 2
+    },
+    {
+      "ts": "2026-12-01T19:09:17.000Z",
+      "type": "Normal",
+      "reason": "Killing",
+      "object": {
+        "kind": "Pod",
+        "name": "recommendationservice-7c9d88fd44-jjzv5",
+        "namespace": "boutique"
+      },
+      "message": "Stopping container server",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-01T19:09:17.000Z",
+      "type": "Normal",
+      "reason": "SuccessfulDelete",
+      "object": {
+        "kind": "ReplicaSet",
+        "name": "recommendationservice-7c9d88fd44",
+        "namespace": "boutique"
+      },
+      "message": "Deleted pod: recommendationservice-7c9d88fd44-jjzv5",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-01T19:09:17.000Z",
+      "type": "Warning",
+      "reason": "Unhealthy",
+      "object": {
+        "kind": "Pod",
+        "name": "recommendationservice-7d9754cdf4-wz9pd",
+        "namespace": "boutique"
+      },
+      "message": "Liveness probe failed: timeout: failed to connect service \"10.244.0.58:8080\" within 1s: context deadline exceeded",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-01T19:09:17.000Z",
+      "type": "Normal",
+      "reason": "ScalingReplicaSet",
+      "object": {
+        "kind": "Deployment",
+        "name": "recommendationservice",
+        "namespace": "boutique"
+      },
+      "message": "Scaled down replica set recommendationservice-7c9d88fd44 from 1 to 0",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-01T19:09:22.000Z",
+      "type": "Normal",
+      "reason": "Killing",
+      "object": {
+        "kind": "Pod",
+        "name": "currencyservice-544cf57f5d-hvjf4",
+        "namespace": "boutique"
+      },
+      "message": "Stopping container server",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-01T19:09:22.000Z",
+      "type": "Normal",
+      "reason": "SuccessfulDelete",
+      "object": {
+        "kind": "ReplicaSet",
+        "name": "currencyservice-544cf57f5d",
+        "namespace": "boutique"
+      },
+      "message": "Deleted pod: currencyservice-544cf57f5d-hvjf4",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-01T19:09:22.000Z",
+      "type": "Normal",
+      "reason": "ScalingReplicaSet",
+      "object": {
+        "kind": "Deployment",
+        "name": "currencyservice",
+        "namespace": "boutique"
+      },
+      "message": "Scaled down replica set currencyservice-544cf57f5d from 1 to 0",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-01T19:09:29.000Z",
+      "type": "Normal",
+      "reason": "Scheduled",
+      "object": {
+        "kind": "Pod",
+        "name": "cartservice-55f67b59c7-hgkws",
+        "namespace": "boutique"
+      },
+      "message": "Successfully assigned boutique/cartservice-55f67b59c7-hgkws to verdict-control-plane",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-01T19:09:29.000Z",
+      "type": "Normal",
+      "reason": "SuccessfulCreate",
+      "object": {
+        "kind": "ReplicaSet",
+        "name": "cartservice-55f67b59c7",
+        "namespace": "boutique"
+      },
+      "message": "Created pod: cartservice-55f67b59c7-hgkws",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-01T19:09:29.000Z",
+      "type": "Normal",
+      "reason": "ScalingReplicaSet",
+      "object": {
+        "kind": "Deployment",
+        "name": "cartservice",
+        "namespace": "boutique"
+      },
+      "message": "Scaled up replica set cartservice-55f67b59c7 from 0 to 1",
+      "count": 10
+    },
+    {
+      "ts": "2026-12-01T19:09:42.000Z",
+      "type": "Normal",
+      "reason": "Killing",
+      "object": {
+        "kind": "Pod",
+        "name": "adservice-759bbbd7b9-2jqh4",
+        "namespace": "boutique"
+      },
+      "message": "Stopping container server",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-01T19:09:42.000Z",
+      "type": "Normal",
+      "reason": "SuccessfulDelete",
+      "object": {
+        "kind": "ReplicaSet",
+        "name": "adservice-759bbbd7b9",
+        "namespace": "boutique"
+      },
+      "message": "Deleted pod: adservice-759bbbd7b9-2jqh4",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-01T19:09:42.000Z",
+      "type": "Warning",
+      "reason": "Unhealthy",
+      "object": {
+        "kind": "Pod",
+        "name": "adservice-cdcf6968f-gc5pb",
+        "namespace": "boutique"
+      },
+      "message": "Liveness probe failed: timeout: health rpc did not complete within 1s",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-01T19:09:42.000Z",
+      "type": "Normal",
+      "reason": "ScalingReplicaSet",
+      "object": {
+        "kind": "Deployment",
+        "name": "adservice",
+        "namespace": "boutique"
+      },
+      "message": "Scaled down replica set adservice-759bbbd7b9 from 1 to 0",
+      "count": 2
+    },
+    {
+      "ts": "2026-12-01T19:10:48.000Z",
+      "type": "Normal",
+      "reason": "Pulled",
+      "object": {
+        "kind": "Pod",
+        "name": "cartservice-55f67b59c7-hgkws",
+        "namespace": "boutique"
+      },
+      "message": "Container image \"us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice:v0.10.7\" already present on machine and can be accessed by the pod",
+      "count": 5
+    },
+    {
+      "ts": "2026-12-01T19:10:48.000Z",
+      "type": "Normal",
+      "reason": "Created",
+      "object": {
+        "kind": "Pod",
+        "name": "cartservice-55f67b59c7-hgkws",
+        "namespace": "boutique"
+      },
+      "message": "Container created",
+      "count": 5
+    },
+    {
+      "ts": "2026-12-01T19:10:48.000Z",
+      "type": "Normal",
+      "reason": "Started",
+      "object": {
+        "kind": "Pod",
+        "name": "cartservice-55f67b59c7-hgkws",
+        "namespace": "boutique"
+      },
+      "message": "Container started",
+      "count": 5
+    },
+    {
+      "ts": "2026-12-01T19:11:59.000Z",
+      "type": "Warning",
+      "reason": "BackOff",
+      "object": {
+        "kind": "Pod",
+        "name": "cartservice-55f67b59c7-hgkws",
+        "namespace": "boutique"
+      },
+      "message": "Back-off restarting failed container server in pod cartservice-55f67b59c7-hgkws_boutique(007a22ce-299b-4ee2-b8c0-2434995b4ecb)",
+      "count": 11
+    }
+  ],
+  "log_pointers": [
+    {
+      "namespace": "boutique",
+      "pod": "cartservice-549c7b5dbb-gb2q8",
+      "container": "server",
+      "since": "2026-12-01T19:05:59.417Z",
+      "until": "2026-12-01T19:12:04.827Z",
+      "previous": false
+    },
+    {
+      "namespace": "boutique",
+      "pod": "cartservice-55f67b59c7-hgkws",
+      "container": "server",
+      "since": "2026-12-01T19:05:59.417Z",
+      "until": "2026-12-01T19:12:04.827Z",
+      "previous": false
+    },
+    {
+      "namespace": "boutique",
+      "pod": "cartservice-55f67b59c7-hgkws",
+      "container": "server",
+      "since": "2026-12-01T19:05:59.417Z",
+      "until": "2026-12-01T19:12:04.827Z",
+      "previous": true
+    }
+  ],
+  "trace_pointers": [
+    {
+      "service": "checkoutservice",
+      "trace_id": "4f1956694dc2b91e4b34df6c2dcd1f66",
+      "error": false,
+      "start": "2026-12-01T19:11:03.140Z",
+      "duration_ms": 14.059
+    },
+    {
+      "service": "checkoutservice",
+      "trace_id": "bf07be62f629f28b4eacd56a778b6108",
+      "error": false,
+      "start": "2026-12-01T19:09:54.169Z",
+      "duration_ms": 12.165
+    },
+    {
+      "service": "checkoutservice",
+      "trace_id": "9d6dad6efd64b323b4ed8c34d714ec56",
+      "error": false,
+      "start": "2026-12-01T19:10:54.873Z",
+      "duration_ms": 11.628
+    },
+    {
+      "service": "checkoutservice",
+      "trace_id": "2e1b0f570a3b3c138f870c23f9079d67",
+      "error": false,
+      "start": "2026-12-01T19:10:38.982Z",
+      "duration_ms": 11.177
+    },
+    {
+      "service": "checkoutservice",
+      "trace_id": "9841556cc09cc016b5d9aca2ca5e3a98",
+      "error": false,
+      "start": "2026-12-01T19:10:02.961Z",
+      "duration_ms": 11.043
+    },
+    {
+      "service": "frontend",
+      "trace_id": "7cf8a42cbd0ea581132d73583fe03e29",
+      "error": false,
+      "start": "2026-12-01T19:11:36.639Z",
+      "duration_ms": 19.669
+    },
+    {
+      "service": "frontend",
+      "trace_id": "6b8ca312c56156bf81741510be151990",
+      "error": false,
+      "start": "2026-12-01T19:11:55.642Z",
+      "duration_ms": 19.016
+    },
+    {
+      "service": "frontend",
+      "trace_id": "511001be8a0090ba17f8f51f1611710e",
+      "error": false,
+      "start": "2026-12-01T19:11:38.231Z",
+      "duration_ms": 18.72
+    },
+    {
+      "service": "frontend",
+      "trace_id": "bc89a38dd5bbcc6645b84fde74fb1049",
+      "error": false,
+      "start": "2026-12-01T19:11:33.004Z",
+      "duration_ms": 17.216
+    },
+    {
+      "service": "frontend",
+      "trace_id": "fdb4d43caaf4d0d06f174aac1b7ce870",
+      "error": false,
+      "start": "2026-12-01T19:11:51.902Z",
+      "duration_ms": 16.989
+    }
+  ],
+  "recent_commits": [
+    {
+      "sha": "42fc61936762db672acd128ae93b50afde8c7bfb",
+      "ts": "2026-12-01T19:09:29.000Z",
+      "author": "Tom\u00e1s Ferreira",
+      "message": "right-size cartservice memory after usage review",
+      "files": [
+        "platform/manifests/boutique/cartservice.yaml"
+      ]
+    },
+    {
+      "sha": "2925ec735580caf8a1e92bacde7a213d16418d89",
+      "ts": "2026-12-01T18:58:40.000Z",
+      "author": "Daniel Novak",
+      "message": "raise recommendationservice memory limit after usage review",
+      "files": [
+        "platform/manifests/boutique/recommendationservice.yaml"
+      ]
+    },
+    {
+      "sha": "eb7d4d9043138edcaaa0b00ba764a001d0e878dc",
+      "ts": "2026-12-01T18:53:40.000Z",
+      "author": "Kenji Watanabe",
+      "message": "give adservice a little more cpu headroom",
+      "files": [
+        "platform/manifests/boutique/adservice.yaml"
+      ]
+    },
+    {
+      "sha": "38b968f29134dd155e6aa0161b6fd36c2920f317",
+      "ts": "2026-12-01T18:51:22.000Z",
+      "author": "Daniel Novak",
+      "message": "bump recommendationservice memory limit for peak traffic",
+      "files": [
+        "platform/manifests/boutique/recommendationservice.yaml"
+      ]
+    },
+    {
+      "sha": "155d7dd4f5f15129e9969a2039452b29e13d132c",
+      "ts": "2026-12-01T18:48:53.000Z",
+      "author": "Priya Raman",
+      "message": "tidy emailservice manifest comments",
+      "files": [
+        "platform/manifests/boutique/emailservice.yaml"
+      ]
+    },
+    {
+      "sha": "bd3799546f5613fc1e855a45cd081875eb9e758f",
+      "ts": "2026-12-01T18:44:23.000Z",
+      "author": "Hannah Lindqvist",
+      "message": "bump currencyservice cpu request slightly",
+      "files": [
+        "platform/manifests/boutique/currencyservice.yaml"
+      ]
+    },
+    {
+      "sha": "e787b8142770ebca21905b1bd270ab7678044273",
+      "ts": "2026-12-01T18:41:17.000Z",
+      "author": "Kenji Watanabe",
+      "message": "bump recommendationservice cpu request slightly",
+      "files": [
+        "platform/manifests/boutique/recommendationservice.yaml"
+      ]
+    },
+    {
+      "sha": "17b0f55dd9d4f8a9e6f89b496b0275a525edde7f",
+      "ts": "2026-12-01T18:41:12.000Z",
+      "author": "Daniel Novak",
+      "message": "note owner for frontend",
+      "files": [
+        "platform/manifests/boutique/frontend.yaml"
+      ]
+    },
+    {
+      "sha": "95d2c73ef9d58fb441181ce7b060f4d1dde27e91",
+      "ts": "2026-12-01T18:39:26.000Z",
+      "author": "Hannah Lindqvist",
+      "message": "bump jaeger cpu request slightly",
+      "files": [
+        "platform/manifests/monitoring/jaeger.yaml"
+      ]
+    }
+  ],
+  "cluster": {
+    "context": "kind-verdict",
+    "manifests_head": "42fc61936762db672acd128ae93b50afde8c7bfb"
+  }
+}
