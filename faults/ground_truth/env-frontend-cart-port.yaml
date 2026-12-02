@@ -1,0 +1,22 @@
+id: env-frontend-cart-port
+root_causes:
+- label: wrong_env_value
+  resource: Deployment/boutique/frontend
+  container: server
+acceptable_fixes:
+- class: correct_env_value
+  target: Deployment/boutique/frontend
+  container: server
+  env: CART_SERVICE_ADDR
+  value: cartservice:7070
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: crashloop_env
+k8s_af: none-crashloop-env
+notes: 'No crash - gRPC dials lazily, the new frontend pod is Ready and replaces the old one, then every
+  page that reads the cart (home included) returns 500. cartservice itself is healthy; only frontend logs
+  and the live env show the wrong port. Resync from Git does not fix this: P1 backs CART_SERVICE_ADDR
+  with frontend-config; the patch replaces it with a plain value, so a resync makes the env entry carry
+  both value and valueFrom and the API rejects the whole sync. Patching the variable back is the fix.'
+resync_incomplete: true

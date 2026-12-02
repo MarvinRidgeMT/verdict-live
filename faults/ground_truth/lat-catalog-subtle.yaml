@@ -1,0 +1,19 @@
+id: lat-catalog-subtle
+root_causes:
+- label: injected_latency
+  resource: Deployment/boutique/productcatalogservice
+  container: server
+acceptable_fixes:
+- class: remove_extra_latency
+  target: Deployment/boutique/productcatalogservice
+  container: server
+- class: revert_commit
+  commit: $fault_commit
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: latency
+k8s_af: omio-cpu-throttling-2020
+notes: A 150ms delay per catalog call adds roughly 150-450ms to product and cart pages (several catalog
+  calls each); p95 may sit near the alert threshold, so this needs live calibration. A decoy commit
+  lands after the real one.

@@ -10,17 +10,20 @@ dependencies = [
     "fastapi",
     "jsonschema",  # runtime: verdict_common.runlog validates every line
     "kubernetes",
-    "mcp",
+    "matplotlib>=3.11.2",
+    "mcp>=1.20,<2",  # verdict-read uses mcp.server.fastmcp.FastMCP, removed in mcp 2.x
     "numpy",
     "pydantic>=2",
     "pyyaml",      # runtime: faults/causes.yaml and manifests
     "requests",
+    "ruamel-yaml>=0.19.1",
     "rfc3339-validator",  # makes jsonschema's FormatChecker enforce "format": "date-time"
     "uvicorn",
 ]
 
 [dependency-groups]
 dev = [
+    "httpx",       # FastAPI TestClient (incident receiver tests)
     "jsonschema",
     "pytest",
     "pyyaml",
@@ -40,6 +43,8 @@ packages = [
     "incident",
     "mcp_read",
     "eval/verdict_eval",
+    "integration",
+    "verdict_demo",
 ]
 # Tests and fault answers never ship in the package the agent could import.
 exclude = ["**/tests", "faults/ground_truth", "faults/heldout", "faults/.runs"]
@@ -52,7 +57,10 @@ target-version = "py311"
 select = ["E", "F", "W", "I", "B", "UP"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "audit", "verdict_common", "faults", "verify", "incident", "mcp_read", "eval"]
+testpaths = [
+    "tests", "audit", "verdict_common", "faults", "verify", "incident", "mcp_read", "eval",
+    "integration", "verdict_demo",
+]
 addopts = "-ra --strict-markers --import-mode=importlib"
 markers = [
     "live: needs the kind-verdict cluster; skipped unless RUN_LIVE=1",

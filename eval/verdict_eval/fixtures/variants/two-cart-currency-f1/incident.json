@@ -1,0 +1,109 @@
+{
+ "schema_version": "0.1",
+ "incident_id": "inc-000000000000",
+ "created_at": "2026-11-24T10:05:00.000Z",
+ "window": {
+  "start": "2026-11-24T09:58:00.000Z",
+  "end": "2026-11-24T10:05:00.000Z"
+ },
+ "alerts": [
+  {
+   "name": "ContainerOOMKilled",
+   "severity": "warning",
+   "status": "firing",
+   "starts_at": "2026-11-24T10:03:00.000Z",
+   "ends_at": null,
+   "labels": {
+    "alertname": "ContainerOOMKilled",
+    "namespace": "boutique",
+    "service": "cartservice"
+   },
+   "annotations": {
+    "summary": "ContainerOOMKilled on cartservice"
+   },
+   "fingerprint": "0000000000000000"
+  },
+  {
+   "name": "HighErrorRate",
+   "severity": "critical",
+   "status": "firing",
+   "starts_at": "2026-11-24T10:03:00.000Z",
+   "ends_at": null,
+   "labels": {
+    "alertname": "HighErrorRate",
+    "namespace": "boutique",
+    "service": "frontend"
+   },
+   "annotations": {
+    "summary": "HighErrorRate on frontend"
+   },
+   "fingerprint": "0000000000000001"
+  }
+ ],
+ "pods": [
+  {
+   "namespace": "boutique",
+   "name": "cartservice-7d9f8c-abcde",
+   "owner": {
+    "kind": "Deployment",
+    "name": "cartservice"
+   },
+   "phase": "Running",
+   "node": "verdict-control-plane",
+   "conditions": [
+    {
+     "type": "Ready",
+     "status": "False",
+     "reason": null,
+     "message": null
+    }
+   ],
+   "containers": [
+    {
+     "name": "server",
+     "image": "cartservice:v0.10.2",
+     "ready": false,
+     "restart_count": 2,
+     "state": {},
+     "last_state": {
+      "terminated": {
+       "reason": "OOMKilled",
+       "exitCode": 137
+      }
+     },
+     "resources": {
+      "requests": {},
+      "limits": {}
+     }
+    }
+   ]
+  }
+ ],
+ "events": [],
+ "log_pointers": [
+  {
+   "namespace": "boutique",
+   "pod": "cartservice-7d9f8c-abcde",
+   "container": "server",
+   "since": "2026-11-24T09:58:00.000Z",
+   "until": "2026-11-24T10:05:00.000Z",
+   "previous": true
+  }
+ ],
+ "trace_pointers": [],
+ "recent_commits": [
+  {
+   "sha": "4f1c2a9",
+   "ts": "2026-11-24T09:40:00Z",
+   "author": "Priya N.",
+   "message": "bump frontend replicas for weekend traffic",
+   "files": [
+    "platform/manifests/boutique/frontend.yaml"
+   ]
+  }
+ ],
+ "cluster": {
+  "context": "kind-verdict",
+  "manifests_head": "4f1c2a9"
+ }
+}

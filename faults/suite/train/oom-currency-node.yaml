@@ -1,0 +1,22 @@
+id: oom-currency-node
+family: oom
+split: train
+method: drift
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: currencyservice
+  container: server
+params:
+  memory_limit: 40Mi
+onset_delay_s:
+- 0
+- 45
+decoy_commit: false
+distractor: benign-ads-cpu-a
+expected_alerts:
+- ContainerOOMKilled
+- PodCrashLooping
+- HighErrorRate
+timeout_s: 600
+difficulty: hard

@@ -1,0 +1,20 @@
+id: lat-currency-cpu
+root_causes:
+- label: cpu_limit_too_low
+  resource: Deployment/boutique/currencyservice
+  container: server
+acceptable_fixes:
+- class: raise_cpu_limit
+  target: Deployment/boutique/currencyservice
+  container: server
+  min_value: 200m
+- class: revert_commit
+  commit: $fault_commit
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: latency
+k8s_af: omio-cpu-throttling-2020
+notes: The Node.js event loop is throttled at 30m; the frontend converts a price for every product on
+  every page, so frontend p95 rises (HighErrorRate possible if calls hit deadlines; slow probes may
+  briefly cause PodNotReady). Magnitude needs live calibration.

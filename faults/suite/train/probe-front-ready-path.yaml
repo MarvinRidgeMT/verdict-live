@@ -1,0 +1,23 @@
+id: probe-front-ready-path
+family: bad_probe
+split: train
+method: drift
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: frontend
+  container: server
+params:
+  probe: readiness
+  set:
+    path: /healthz
+onset_delay_s:
+- 0
+- 45
+decoy_commit: false
+distractor: null
+expected_alerts:
+- PodNotReady
+- DeploymentRolloutStuck
+timeout_s: 600
+difficulty: medium

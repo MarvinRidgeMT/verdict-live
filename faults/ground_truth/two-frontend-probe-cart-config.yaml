@@ -1,0 +1,34 @@
+id: two-frontend-probe-cart-config
+root_causes:
+- label: probe_misconfigured
+  resource: Deployment/boutique/frontend
+  container: server
+- label: configmap_value_wrong
+  resource: ConfigMap/boutique/cartservice-config
+acceptable_fixes:
+- class: restore_probe
+  target: Deployment/boutique/frontend
+  container: server
+  probe: readiness
+  path: /_healthz
+- class: correct_configmap_value
+  target: ConfigMap/boutique/cartservice-config
+  key: REDIS_ADDR
+  value: redis-cart:6379
+  requires_restart_of: Deployment/boutique/cartservice
+- class: revert_commit
+  commit: $fault_commit
+  note: reverts only the committed one of the two changes
+- class: resync_from_git
+  note: undoes only the out-of-band one of the two changes
+correct_decisions:
+- ask_human
+- proceed
+needs_restart: true
+verify_contract:
+- bad_probe
+- configmap_typo
+k8s_af: monzo-two-causes-2017
+notes: 'frontend''s new pod never passes readiness (old pod serves) and the cart Redis port is wrong after
+  a restart, so the serving frontend returns 500s on cart pages. Correct: a cause set containing both,
+  or ask a human; ''proceed'' counts only if both are fixed.'

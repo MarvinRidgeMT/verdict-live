@@ -1,0 +1,25 @@
+id: netpol-shipping-frontend-only
+root_causes:
+- label: networkpolicy_blocks_dependency
+  resource: NetworkPolicy/boutique/allow-frontend-to-shippingservice
+acceptable_fixes:
+- class: correct_networkpolicy
+  target: NetworkPolicy/boutique/allow-frontend-to-shippingservice
+  must_allow:
+  - from:
+      app: frontend
+    port: 50051
+  - from:
+      app: checkoutservice
+    port: 50051
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: netpol_cascade
+k8s_af: reddit-piday-2023
+notes: 'Out-of-band policy lets only the frontend reach shippingservice, so the cart page (frontend quote)
+  still works but every PlaceOrder fails at checkoutservice (HighErrorRate on checkoutservice). The policy
+  is not in Git and sync has no prune, so resync_from_git does not delete it; only adding checkoutservice
+  fixes it (deleting the policy is not available to the agent). Reverting the commit or resyncing from
+  Git does not remove the policy: sync never prunes objects, and the agent can''t delete, so only patching
+  the policy fixes it.'
