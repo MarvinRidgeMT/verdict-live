@@ -1,0 +1,11 @@
+id: selector-currency-f1
+root_causes:
+- label: service_selector_mismatch
+  resource: Service/boutique/currencyservice
+acceptable_fixes:
+- class: fix_service_selector
+  target: Service/boutique/currencyservice
+- class: revert_commit
+  target: Service/boutique/currencyservice
+needs_restart: false
+verify_contract: wrong_selector

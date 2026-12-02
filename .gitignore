@@ -18,3 +18,5 @@ results/e2e/
 .tools/
 platform/audit/.policy-in-use.yaml
 platform/audit/.policy-restart-pending
+results/oracle_selftest/
+.coverage

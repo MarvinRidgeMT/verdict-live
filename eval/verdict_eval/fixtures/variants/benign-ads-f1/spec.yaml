@@ -1,0 +1,9 @@
+id: benign-ads-f1
+family: benign_noise
+split: train
+method: drift
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: adservice
+timeout_s: 600
