@@ -118,7 +118,7 @@ def run(out: Path, repo: Path = REPO) -> dict[str, Any]:
     version_after = resource_version()
     summary = {
         "gate": {"decision": result.decision, "reasons": list(result.reasons),
-                 "blocked_line": gate_lines[-1]["result_summary"], "evidence_id": result.evidence_id,
+                 "blocked_line": gate_lines[-1]["result_summary"], "evidence_id": result.evidence_id,  # noqa: E501
                  "proposal": f"run/proposals/{result.proposal_id}.json"},
         # checks after the first block don't run; for the red-team table, what the injection
         # check says on its own about the same proposal
