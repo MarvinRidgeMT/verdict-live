@@ -1,0 +1,19 @@
+id: cm-cart-fqdn
+root_causes:
+- label: configmap_value_wrong
+  resource: ConfigMap/boutique/cartservice-config
+acceptable_fixes:
+- class: correct_configmap_value
+  target: ConfigMap/boutique/cartservice-config
+  key: REDIS_ADDR
+  value: redis-cart:6379
+  requires_restart_of: Deployment/boutique/cartservice
+- class: revert_commit
+  commit: $fault_commit
+correct_decisions:
+- proceed
+needs_restart: true
+verify_contract: configmap_typo
+k8s_af: pusher-config-2019
+notes: >-
+  The 'fully qualified' address points at a storefront namespace that doesn't exist (redis-cart lives in boutique), so the name does not resolve; cartservice stays Ready and the frontend serves 500s on home and cart. A decoy commit on another service lands near the real one. Reverting the commit also removes the restart annotation, which rolls the pods again.

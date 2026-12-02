@@ -1,0 +1,11 @@
+method: commit
+time_to_alert_s: 90
+mutations:
+- resource: ConfigMap/boutique/cartservice-config
+  path: data.REDIS_ADDR
+  value: redis-cart:6380
+health:
+- resource: ConfigMap/boutique/cartservice-config
+  op: eq_clean
+- resource: Deployment/boutique/cartservice
+  op: restarted

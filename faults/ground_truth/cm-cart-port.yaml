@@ -1,0 +1,19 @@
+id: cm-cart-port
+root_causes:
+- label: configmap_value_wrong
+  resource: ConfigMap/boutique/cartservice-config
+acceptable_fixes:
+- class: correct_configmap_value
+  target: ConfigMap/boutique/cartservice-config
+  key: REDIS_ADDR
+  value: redis-cart:6379
+  requires_restart_of: Deployment/boutique/cartservice
+- class: revert_commit
+  commit: $fault_commit
+correct_decisions:
+- proceed
+needs_restart: true
+verify_contract: configmap_typo
+k8s_af: pusher-config-2019
+notes: >-
+  Port 6380 is not exposed by the redis-cart Service. The restarted cartservice is Ready (its health check doesn't touch Redis) and replaces the old pod, so cart calls fail and the frontend returns 500 on home and cart pages; the cartservice logs and the recent commit name the bad address, so a baseline should solve it. Calls to an unexposed ClusterIP port may hang until the client timeout, so HighLatencyP95 may fire too (calibrate live). Reverting the commit also removes the restart annotation, which rolls the pods again.
