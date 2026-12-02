@@ -1,0 +1,22 @@
+id: sel-payment-rename
+family: wrong_selector
+split: train
+method: drift
+targets:
+- kind: Service
+  namespace: boutique
+  name: paymentservice
+params:
+  mode: set
+  selector:
+    app: payment-service
+onset_delay_s:
+- 10
+- 60
+decoy_commit: false
+distractor: null
+expected_alerts:
+- ServiceNoEndpoints
+- HighErrorRate
+timeout_s: 600
+difficulty: medium

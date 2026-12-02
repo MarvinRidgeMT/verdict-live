@@ -1,0 +1,21 @@
+id: cm-cart-fqdn
+family: configmap_typo
+split: train
+method: commit
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: cartservice
+  container: server
+params:
+  env: REDIS_ADDR
+  value: redis-cart.storefront:6379
+onset_delay_s:
+- 0
+- 45
+decoy_commit: true
+distractor: null
+expected_alerts:
+- HighErrorRate
+timeout_s: 600
+difficulty: medium

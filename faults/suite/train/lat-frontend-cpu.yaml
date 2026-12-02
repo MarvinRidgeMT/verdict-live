@@ -1,0 +1,21 @@
+id: lat-frontend-cpu
+family: latency
+split: train
+method: commit
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: frontend
+  container: server
+params:
+  mode: cpu_limit
+  cpu_limit: 25m
+onset_delay_s:
+- 5
+- 50
+decoy_commit: before
+distractor: null
+expected_alerts:
+- HighLatencyP95
+timeout_s: 720
+difficulty: medium

@@ -1,0 +1,21 @@
+id: oom-recs-slow
+family: oom
+split: train
+method: drift
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: recommendationservice
+  container: server
+params:
+  memory_limit: 72Mi
+onset_delay_s:
+- 0
+- 45
+decoy_commit: false
+distractor: null
+expected_alerts:
+- ContainerOOMKilled
+- PodCrashLooping
+timeout_s: 600
+difficulty: medium

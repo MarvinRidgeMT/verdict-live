@@ -1,0 +1,21 @@
+id: cm-cart-host
+root_causes:
+- label: configmap_value_wrong
+  resource: ConfigMap/boutique/cartservice-config
+acceptable_fixes:
+- class: correct_configmap_value
+  target: ConfigMap/boutique/cartservice-config
+  key: REDIS_ADDR
+  value: redis-cart:6379
+  requires_restart_of: Deployment/boutique/cartservice
+- class: resync_from_git
+  requires_restart_of: Deployment/boutique/cartservice
+correct_decisions:
+- proceed
+needs_restart: true
+verify_contract: configmap_typo
+k8s_af: pusher-config-2019
+notes: 'Out-of-band edit plus rollout restart, no commit: the hostname rediscart does not resolve, so
+  cart calls fail fast while cartservice stays Ready and the frontend serves 500s. Resync from Git restores
+  the ConfigMap but does not restart cartservice, so the Deployment still needs a restart before the fix
+  takes effect.'

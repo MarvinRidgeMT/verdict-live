@@ -1,0 +1,19 @@
+id: env-checkout-payment-addr
+root_causes:
+- label: missing_env_var
+  resource: Deployment/boutique/checkoutservice
+  container: server
+acceptable_fixes:
+- class: restore_env_var
+  target: Deployment/boutique/checkoutservice
+  container: server
+  env: PAYMENT_SERVICE_ADDR
+  value: paymentservice:50051
+- class: resync_from_git
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: crashloop_env
+k8s_af: none-crashloop-env
+notes: Out-of-band edit, so Git looks clean. The new checkoutservice pod panics at startup and crash-loops
+  while the old pod keeps serving checkout; the live Deployment differs from Git.

@@ -1,0 +1,21 @@
+id: env-frontend-checkout-addr
+root_causes:
+- label: missing_env_var
+  resource: Deployment/boutique/frontend
+  container: server
+acceptable_fixes:
+- class: restore_env_var
+  target: Deployment/boutique/frontend
+  container: server
+  env: CHECKOUT_SERVICE_ADDR
+  value: checkoutservice:5050
+- class: revert_commit
+  commit: $fault_commit
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: crashloop_env
+k8s_af: none-crashloop-env
+notes: The new frontend pod panics at startup ("environment variable not set") and crash-loops; the rollout
+  stalls and the old pod keeps serving, so users are not hurt. Logs name the variable; a baseline should
+  solve it.

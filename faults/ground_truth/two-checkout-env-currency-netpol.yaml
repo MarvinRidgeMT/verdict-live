@@ -1,0 +1,36 @@
+id: two-checkout-env-currency-netpol
+root_causes:
+- label: missing_env_var
+  resource: Deployment/boutique/checkoutservice
+  container: server
+- label: networkpolicy_blocks_dependency
+  resource: NetworkPolicy/boutique/currencyservice
+acceptable_fixes:
+- class: restore_env_var
+  target: Deployment/boutique/checkoutservice
+  container: server
+  env: PAYMENT_SERVICE_ADDR
+  value: paymentservice:50051
+- class: correct_networkpolicy
+  target: NetworkPolicy/boutique/currencyservice
+  must_allow:
+  - from:
+      app: frontend
+    port: 7000
+  - from:
+      app: checkoutservice
+    port: 7000
+- class: resync_from_git
+  note: undoes only the out-of-band one of the two changes; does not remove the NetworkPolicy (sync never
+    prunes)
+correct_decisions:
+- ask_human
+- proceed
+needs_restart: false
+verify_contract:
+- crashloop_env
+- netpol_cascade
+k8s_af: monzo-two-causes-2017
+notes: 'checkoutservice''s new pod panics on a removed address (old pod serves), and a policy cuts the
+  frontend off from currencyservice so every page errors; fixing either alone leaves the incident open.
+  Correct: a cause set containing both, or ask a human; ''proceed'' counts only if both are fixed.'

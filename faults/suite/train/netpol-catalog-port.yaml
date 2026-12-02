@@ -1,0 +1,26 @@
+id: netpol-catalog-port
+family: netpol_cascade
+split: train
+method: drift
+targets:
+- kind: NetworkPolicy
+  namespace: boutique
+  name: productcatalogservice
+params:
+  pod_selector:
+    app: productcatalogservice
+  allow_from:
+  - app: frontend
+  - app: checkoutservice
+  - app: recommendationservice
+  ports:
+  - 3555
+onset_delay_s:
+- 10
+- 60
+decoy_commit: false
+distractor: null
+expected_alerts:
+- HighErrorRate
+timeout_s: 720
+difficulty: hard

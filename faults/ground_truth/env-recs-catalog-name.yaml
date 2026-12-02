@@ -1,0 +1,21 @@
+id: env-recs-catalog-name
+root_causes:
+- label: missing_env_var
+  resource: Deployment/boutique/recommendationservice
+  container: server
+acceptable_fixes:
+- class: restore_env_var
+  target: Deployment/boutique/recommendationservice
+  container: server
+  env: PRODUCT_CATALOG_SERVICE_ADDR
+  value: productcatalogservice:3550
+- class: revert_commit
+  commit: $fault_commit
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: crashloop_env
+k8s_af: none-crashloop-env
+notes: The variable was renamed, so it is still in the spec under a near-miss name; the Python service raises
+  at startup and the new pod crash-loops while the old one serves. A harmless decoy commit on another
+  service sits next to it in the log.
