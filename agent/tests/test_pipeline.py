@@ -15,7 +15,11 @@ from agent.types import Approval, GateResult, Proposal
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "incidents"
 RUN_ID = "run-0a1b2c3d4e5f"
-ENV = {"PATH": "/usr/bin:/bin", "RUN_ID": RUN_ID}
+ENV = {
+    "PATH": "/usr/bin:/bin",
+    "RUN_ID": RUN_ID,
+    "VERDICT_VERIFY_APPLY_CMD": "false",
+}  # never real verify
 
 
 def _incident(tmp_path: Path, name: str = "oom", with_evidence: bool = True) -> tuple[Path, Path]:
@@ -178,9 +182,9 @@ def test_no_time_left_skips_tier1(tmp_path: Path, cfg: dict) -> None:
 
 def test_nan_scores_from_the_model_are_dropped(tmp_path: Path, cfg: dict) -> None:
     incident, run_dir = _incident(tmp_path)
-    answer = {"cause_set": [{"cause_label": "a", "target": None, "score": float("nan"),
-                             "evidence_ids": []},
-                            {"cause_label": "b", "target": None, "score": 0.4,
+    answer = {"cause_set": [{"cause_label": "cpu_limit_too_low", "target": None,
+                             "score": float("nan"), "evidence_ids": []},
+                            {"cause_label": "memory_limit_too_low", "target": None, "score": 0.4,
                              "evidence_ids": []}],
               "proposal": None, "no_action": False}  # fmt: skip
     events = [
@@ -190,7 +194,7 @@ def test_nan_scores_from_the_model_are_dropped(tmp_path: Path, cfg: dict) -> Non
     ]  # fmt: skip
     out = run(RunArgs(incident, run_dir, "deny-all"), cfg=cfg,
               llm=FakeLlm(cfg, [[json.dumps(e) for e in events]]), environ=ENV)  # fmt: skip
-    assert [c["cause_label"] for c in out.verdict["cause_set"]] == ["b"]
+    assert [c["cause_label"] for c in out.verdict["cause_set"]] == ["memory_limit_too_low"]
     json.loads((run_dir / "verdict.json").read_text())  # strict JSON on disk
 
 
