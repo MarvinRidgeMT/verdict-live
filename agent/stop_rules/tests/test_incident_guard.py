@@ -8,7 +8,10 @@ from agent.stop_rules.reasons import Reason
 from agent.stop_rules.tests.factories import INCIDENT_ID, RUN_ID
 from agent.types import ApplyResult
 
-VERIFIED = ApplyResult(ran=True, applied=True, outcome="verified", verify_pass=True, exit_code=0)
+VERIFIED = ApplyResult(
+    ran=True, applied=True, outcome="verified", verify_pass=True, exit_code=0, signed=True
+)
+UNSIGNED = ApplyResult(ran=True, applied=True, outcome="verified", verify_pass=True, exit_code=0)
 REVERTED = ApplyResult(ran=True, applied=True, outcome="reverted", verify_pass=False, exit_code=0)
 KILLED = ApplyResult(ran=True, applied=True, outcome=None, verify_pass=None, exit_code=None)
 NOT_RUN = ApplyResult(ran=False)
@@ -82,3 +85,11 @@ def test_trusted_rejection_releases_the_claim(tmp_path):
     assert claim_write(tmp_path, INCIDENT_ID, log(tmp_path), "1") is None
     record_apply(tmp_path, INCIDENT_ID, REJECTED)
     assert claim_write(tmp_path, INCIDENT_ID, log(tmp_path), "1") is None
+
+
+def test_an_unsigned_pass_does_not_resolve_the_incident(tmp_path):
+    """ADD-06: an unsigned 'verified' result is not trusted, so writes stay blocked."""
+    record_apply(tmp_path, INCIDENT_ID, UNSIGNED)
+    assert claim_write(tmp_path, INCIDENT_ID, log(tmp_path), "1") is (
+        Reason.ONE_CHANGE_PER_VERIFY_CYCLE
+    )
