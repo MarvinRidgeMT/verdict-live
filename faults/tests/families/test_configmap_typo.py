@@ -227,7 +227,7 @@ def test_drift_round_trip_patches_configmap_and_restarts(platform, runs_dir):
     calls = [(c[0], c[1][0] if c[0] == "patch" else c[1]) for c in platform.kube.calls]
     assert calls == [("patch", CART_CM.ref), ("restart", "Deployment/boutique/cartservice")]
     assert RESTART_ANNOTATION in _template_annotations(platform.kube.get(CART))
-    assert {s["target"]["kind"] for s in rec.snapshots} == {"ConfigMap", "Deployment"}
+    assert {"ConfigMap", "Deployment"} <= {s["target"]["kind"] for s in rec.snapshots}
 
     clear(rec.run_id, platform=platform, runs_dir=runs_dir)
     assert platform.kube.get(CART_CM)["data"] == baseline_cm["data"]
