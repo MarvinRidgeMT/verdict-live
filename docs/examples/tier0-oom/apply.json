@@ -1,0 +1,30 @@
+{
+  "schema_version": "0.1",
+  "incident_id": "inc-3ed24cc3fbe6",
+  "contract": "oom",
+  "identity": "patcher",
+  "outcome": "verified",
+  "applied": true,
+  "verified": true,
+  "reverted": false,
+  "back_to_prefix_state": null,
+  "commit": "12dc428456db1896d526d67c8cca3a2e575d764b",
+  "revert_commit": null,
+  "changed_objects": [
+    "Deployment/boutique/cartservice"
+  ],
+  "restart_bumped": [],
+  "refusals": [],
+  "apply_errors": [],
+  "verify": {
+    "contract": "oom",
+    "pass": true,
+    "failed_checks": [],
+    "reason": null,
+    "path": "/private/tmp/claude-501/-Users-anishmeruva-verdict-live--claude-worktrees-s1-tier0-playbooks-5103ef/c5b71f81-8c64-474e-82e4-17da2236998a/scratchpad/t0gate/runs/inc-3ed24cc3fbe6/verify.json"
+  },
+  "undo": null,
+  "patch_sha256": "3182cd262dbc022b727784d80304a1048b23cdd45c92f2730750726dcf69faf6",
+  "started": "2026-12-02T01:17:40.035Z",
+  "ended": "2026-12-02T01:20:12.130Z"
+}
