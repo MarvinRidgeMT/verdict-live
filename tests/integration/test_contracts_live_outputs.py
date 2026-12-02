@@ -53,6 +53,8 @@ def _fake_agent_config(root: Path) -> Path:
     cfg = yaml.safe_load((REPO / "agent" / "config.yaml").read_text())
     cfg["model_route"]["claude_bin"] = str(FAKE_CLAUDE)
     cfg["model_route"]["route"] = "plan"  # no API key in CI; the fake reports apiKeySource none
+    # Never let this offline check read the live cluster (Tier 1's telemetry and verdict-read).
+    cfg["paths"]["reader_kubeconfig"] = str(root / "no-reader.kubeconfig")
     path = root / "agent-test-config.yaml"
     path.write_text(yaml.safe_dump(cfg))
     return path

@@ -1,0 +1,16 @@
+{
+ "tier1-gate-run-e157c188ea95": {
+  "split": "train",
+  "variant": "two-checkout-env-currency-netpol",
+  "causes": [
+   {
+    "cause_label": "missing_env_var",
+    "target": "Deployment/boutique/checkoutservice"
+   },
+   {
+    "cause_label": "networkpolicy_blocks_dependency",
+    "target": "NetworkPolicy/boutique/currencyservice"
+   }
+  ]
+ }
+}

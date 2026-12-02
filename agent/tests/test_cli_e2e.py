@@ -32,6 +32,8 @@ def fake_config(tmp_path: Path) -> Path:
     cfg = yaml.safe_load(DEFAULT_CONFIG_PATH.read_text())
     cfg["model_route"]["claude_bin"] = str(FIXTURES / "fake_claude.py")
     cfg["retry"]["backoff_s"] = [0]
+    # Never let a unit test read the live cluster (Tier 1's telemetry and verdict-read).
+    cfg["paths"]["reader_kubeconfig"] = str(tmp_path / "no-reader.kubeconfig")
     path = tmp_path / "agent-test.yaml"
     path.write_text(yaml.safe_dump(cfg))
     return path
@@ -98,7 +100,8 @@ def test_oom_with_failing_apply_asks_a_human(tmp_path: Path, fake_config: Path) 
     assert "ev-ffffffffffff" not in json.dumps(verdict)  # model citations are checked
     assert verdict["fix"]["action"] == "patch"
     assert verdict["approval"]["approved"] is True
-    assert verdict["frontier_tokens"] == 900 + 120 + 2500
+    # Tier 1 made three calls: investigation, Skeptic, fix
+    assert verdict["frontier_tokens"] == 3 * (900 + 120 + 2500)
     assert verdict["cost_usd_list_equiv"] > 0
     components = [ln["component"] for ln in lines]
     for c in (
@@ -137,6 +140,33 @@ def test_oom_with_passing_apply_is_fixed(tmp_path: Path, fake_config: Path) -> N
     assert "+            memory: " in patch
 
 
+def test_second_run_after_a_verified_fix_is_frozen(tmp_path: Path, fake_config: Path) -> None:
+    """ADD-07 rule 2 across runs: once verify passed, the incident takes no more writes."""
+    incident, run_dir = _setup(tmp_path, "oom")
+    receipt = {
+        "outcome": "verified",
+        "applied": True,
+        "commit": "a41c9e07",
+        "contract": "oom",
+        "verify": {"contract": "oom", "pass": True},
+        "ended": "2026-12-03T14:17:05.884Z",
+    }
+    env = _env(VERDICT_VERIFY_APPLY_CMD=_apply_writer(receipt))
+    assert _agent(incident, run_dir, fake_config, env=env).returncode == 0
+    second = run_dir.parent / "run-0b1c2d3e4f5a"
+    proc = _agent(incident, second, fake_config, env={**env, "RUN_ID": "run-0b1c2d3e4f5a"})
+    assert proc.returncode == 2, proc.stderr
+    verdict = json.loads((second / "verdict.json").read_text())
+    assert contract_errors("verdict", verdict) == []
+    lines = [json.loads(ln) for ln in (second / "runlog.jsonl").read_text().splitlines()]
+    assert verdict["decision"] == "ask_human" and "incident_resolved" in verdict["error"]
+    assert [
+        ln["extra"]["reason"]
+        for ln in lines
+        if ln["component"] == "gate" and not ln["ok"] and (ln.get("extra") or {}).get("reason")
+    ] == ["incident_resolved"]
+
+
 def test_oom_with_failed_verify_is_unverified(tmp_path: Path, fake_config: Path) -> None:
     incident, run_dir = _setup(tmp_path, "oom")
     receipt = {"outcome": "reverted", "applied": True, "verify": {"pass": False}}
@@ -162,7 +192,9 @@ def test_benign_is_no_action(tmp_path: Path, fake_config: Path) -> None:
     proc = _agent(incident, run_dir, fake_config)
     assert proc.returncode == 0, proc.stderr
     verdict, _ = _check_outputs(run_dir)
-    assert (verdict["decision"], verdict["fix"], verdict["cause_set"]) == ("no_action", None, [])
+    assert (verdict["decision"], verdict["fix"]) == ("no_action", None)
+    # Tier 1 names the cause behind no_action (benign noise), with its evidence
+    assert [c["cause_label"] for c in verdict["cause_set"]] == ["benign_noise"]
 
 
 def test_deny_all_never_applies(tmp_path: Path, fake_config: Path) -> None:

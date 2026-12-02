@@ -1,0 +1,35 @@
+{
+ "variant": "two-checkout-env-currency-netpol",
+ "run_id": "run-e157c188ea95",
+ "incident_id": "inc-6f7bfb0b2419",
+ "decision": "ask_human",
+ "causes": [
+  [
+   "missing_env_var",
+   "checkoutservice"
+  ],
+  [
+   "networkpolicy_blocks_dependency",
+   "currencyservice"
+  ]
+ ],
+ "right": true,
+ "tokens": 1135,
+ "cost_usd": 0.050485,
+ "skeptic_refuted": false,
+ "self_corrected": false,
+ "seconds": 233.0,
+ "exit_code": 2,
+ "error": "",
+ "truth": [
+  {
+   "label": "missing_env_var",
+   "resource": "Deployment/boutique/checkoutservice",
+   "container": "server"
+  },
+  {
+   "label": "networkpolicy_blocks_dependency",
+   "resource": "NetworkPolicy/boutique/currencyservice"
+  }
+ ]
+}

@@ -1,0 +1,82 @@
+{
+  "schema_version": "1.0",
+  "incident_id": "inc-252b92d675c6",
+  "run_id": "run-47611b421221",
+  "tier": "1",
+  "decision": "ask_human",
+  "cause_set": [
+    {
+      "cause_label": "memory_limit_too_low",
+      "target": {
+        "kind": "Deployment",
+        "namespace": "boutique",
+        "name": "cartservice"
+      },
+      "score": 0.5,
+      "evidence_ids": [
+        "ev-d01becca3328"
+      ]
+    },
+    {
+      "cause_label": "service_selector_mismatch",
+      "target": {
+        "kind": "Service",
+        "namespace": "boutique",
+        "name": "cartservice"
+      },
+      "score": 0.5,
+      "evidence_ids": [
+        "ev-d01becca3328"
+      ]
+    }
+  ],
+  "coverage_level": 0.9,
+  "fix": null,
+  "gate": null,
+  "approval": null,
+  "verify": null,
+  "verify_evidence_id": null,
+  "claims": [
+    {
+      "text": "Alert HighErrorRate (critical) firing since 2026-12-02T05:47:08.462Z.",
+      "evidence_ids": [
+        "ev-bfefd5ab7d29"
+      ]
+    },
+    {
+      "text": "First log line containing 'error' in frontend-598f86f67b-wr5w6/server: {\"error\":\"could not retrieve cart: rpc error: code = Unavailable desc = connection error: desc = \\\"transport: Error while dialing: dial tcp 10.96.219.236:7070: i/o timeout\\\"\",\"http.req.id\":\"480db17a-158a-4ebb-bbf4-9ff950d38f20\",\"http.req.method\":\"GET\",\"http.req.path\":\"/product/66VCHSJNUP\",\"message\":\"request error\",\"session\":\"76ddfeb2-05c2-474d-8288-b2772a8e5c6b\",\"severity\":\"error\",\"timestamp\":\"2026-12-02T05:42:12.128347876Z\"}",
+      "evidence_ids": [
+        "ev-d01becca3328"
+      ]
+    }
+  ],
+  "frontier_tokens": 11981,
+  "cost_usd_list_equiv": 0.054796,
+  "time_to_healthy_s": null,
+  "evidence_ids": [
+    "ev-d01becca3328",
+    "ev-bfefd5ab7d29",
+    "ev-46c9cd60d4b9"
+  ],
+  "outcome": {
+    "applied": false,
+    "claimed_fixed": false,
+    "commit": null
+  },
+  "route": {
+    "tier": "1",
+    "rule": "stub_no_router",
+    "cause_label": null,
+    "sie_class": null,
+    "sie_score": null,
+    "threshold": 0.8,
+    "memory_hit": false,
+    "evidence_ids": [
+      "ev-46c9cd60d4b9"
+    ],
+    "reasons": [
+      "router stub (S0)"
+    ]
+  },
+  "error": "2 causes in the conformal set: a human decides"
+}

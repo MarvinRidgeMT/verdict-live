@@ -1,0 +1,83 @@
+{
+  "schema_version": "1.0",
+  "incident_id": "inc-524036393138",
+  "run_id": "run-9e6e694c44cb",
+  "tier": "1",
+  "decision": "ask_human",
+  "cause_set": [
+    {
+      "cause_label": "missing_env_var",
+      "target": {
+        "kind": "Deployment",
+        "namespace": "boutique",
+        "name": "checkoutservice"
+      },
+      "score": 0.909969,
+      "evidence_ids": [
+        "ev-17dfa5e43b99",
+        "ev-5d97c2ef020a",
+        "ev-c778fc3cd9f5",
+        "ev-e8b7c57ec418"
+      ]
+    },
+    {
+      "cause_label": "networkpolicy_blocks_dependency",
+      "target": {
+        "kind": "NetworkPolicy",
+        "namespace": "boutique",
+        "name": "currencyservice"
+      },
+      "score": 0.334759,
+      "evidence_ids": [
+        "ev-905bbf34d9ab"
+      ]
+    }
+  ],
+  "coverage_level": 0.9,
+  "fix": null,
+  "gate": null,
+  "approval": null,
+  "verify": null,
+  "verify_evidence_id": null,
+  "claims": [
+    {
+      "text": "Alert PodNotReady (warning) firing since 2026-12-02T16:46:44.417Z.",
+      "evidence_ids": [
+        "ev-bb51a11537e5"
+      ]
+    }
+  ],
+  "frontier_tokens": 35100,
+  "cost_usd_list_equiv": 0.032056,
+  "time_to_healthy_s": null,
+  "evidence_ids": [
+    "ev-17dfa5e43b99",
+    "ev-5d97c2ef020a",
+    "ev-c778fc3cd9f5",
+    "ev-e8b7c57ec418",
+    "ev-905bbf34d9ab",
+    "ev-bb51a11537e5",
+    "ev-6f0f3eed2b2f"
+  ],
+  "outcome": {
+    "applied": false,
+    "claimed_fixed": false,
+    "commit": null
+  },
+  "route": {
+    "tier": "1",
+    "rule": "stub_no_router",
+    "cause_label": null,
+    "sie_class": null,
+    "sie_score": null,
+    "threshold": 0.8,
+    "memory_hit": false,
+    "evidence_ids": [
+      "ev-6f0f3eed2b2f"
+    ],
+    "reasons": [
+      "router stub (S0)"
+    ]
+  },
+  "error": "2 causes in the conformal set: a human decides"
+}

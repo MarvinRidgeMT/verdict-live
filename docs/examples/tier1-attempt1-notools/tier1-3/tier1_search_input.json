@@ -1,0 +1,96 @@
+{
+ "alerting": [
+  "checkoutservice"
+ ],
+ "n_evidence": 1,
+ "candidates": [
+  {
+   "cause_label": "networkpolicy_blocks_dependency",
+   "target": "NetworkPolicy/boutique/paymentservice",
+   "service": "paymentservice",
+   "supporting": [
+    "ev-72b9308bbdf4"
+   ],
+   "contradicting": [],
+   "checks": [
+    "false",
+    "unknown"
+   ],
+   "decide_score": null,
+   "source": "hypothesis"
+  },
+  {
+   "cause_label": "service_selector_mismatch",
+   "target": "Service/boutique/paymentservice",
+   "service": "paymentservice",
+   "supporting": [
+    "ev-72b9308bbdf4"
+   ],
+   "contradicting": [],
+   "checks": [
+    "false",
+    "false"
+   ],
+   "decide_score": null,
+   "source": "hypothesis"
+  },
+  {
+   "cause_label": "networkpolicy_blocks_dependency",
+   "target": "NetworkPolicy/boutique/emailservice",
+   "service": "emailservice",
+   "supporting": [
+    "ev-72b9308bbdf4"
+   ],
+   "contradicting": [],
+   "checks": [
+    "false"
+   ],
+   "decide_score": null,
+   "source": "hypothesis"
+  },
+  {
+   "cause_label": "service_selector_mismatch",
+   "target": "Service/boutique/emailservice",
+   "service": "emailservice",
+   "supporting": [
+    "ev-72b9308bbdf4"
+   ],
+   "contradicting": [],
+   "checks": [
+    "false",
+    "false"
+   ],
+   "decide_score": null,
+   "source": "hypothesis"
+  },
+  {
+   "cause_label": "memory_limit_too_low",
+   "target": "Deployment/boutique/paymentservice",
+   "service": "paymentservice",
+   "supporting": [
+    "ev-72b9308bbdf4"
+   ],
+   "contradicting": [],
+   "checks": [
+    "false"
+   ],
+   "decide_score": null,
+   "source": "hypothesis"
+  },
+  {
+   "cause_label": "wrong_env_value",
+   "target": "Deployment/boutique/checkoutservice",
+   "service": "checkoutservice",
+   "supporting": [
+    "ev-72b9308bbdf4"
+   ],
+   "contradicting": [],
+   "checks": [
+    "false",
+    "false"
+   ],
+   "decide_score": null,
+   "source": "hypothesis"
+  }
+ ]
+}

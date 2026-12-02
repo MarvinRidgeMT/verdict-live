@@ -30,6 +30,7 @@ from agent.config import REPO_ROOT, repo_path
 from agent.evidence import EvidenceError, load_evidence
 from agent.llm import USAGE_LIMIT_MARK, LlmClient, LlmInfraError, UsageLimitError, route_name
 from agent.runlog import RunLogger
+from agent.stop_rules import incident_guard
 from agent.types import ApplyResult, Approval, Cause, GateResult, Proposal, RouteDecision
 from verdict_common.ids import is_valid_id, new_id
 
@@ -278,12 +279,18 @@ def _act(
     if remaining < MIN_APPLY_S:
         st.error = f"approved fix not applied: no time left ({max(0, remaining):.0f}s)"
         return
+    refused = incident_guard.claim_write(args.incident.parent, incident["incident_id"], log,
+                                         st.tier)  # fmt: skip
+    if refused is not None:  # ADD-07: frozen after success / one change per verify cycle
+        st.error = f"approved fix not applied: {refused.value}"
+        return
     wall = min(float((cfg.get("apply") or {}).get("wall_s", 720)), remaining)
     st.applied = apply_and_check(
         st.proposal, st.approval, incident_id=incident["incident_id"],
         incident_dir=args.incident.parent, run_dir=args.run_dir, config=cfg, run_log=log,
         tier=st.tier, environ=environ, wall_s=wall, base_rev=_base_rev(incident),
     )  # fmt: skip
+    incident_guard.record_apply(args.incident.parent, incident["incident_id"], st.applied)
 
 
 def known_labels(cfg: Mapping[str, Any]) -> set[str] | None:
@@ -306,6 +313,9 @@ def _keep_known_labels(st: _State, cfg: Mapping[str, Any], log: RunLogger) -> No
     if not unknown:
         return
     st.causes = tuple(c for c in st.causes if c.cause_label in labels)
+    if st.proposal is not None and st.proposal.cause_label not in labels:
+        st.proposal = None  # never apply a fix for a cause the eval can't name
+        st.error = st.error or f"proposal dropped: cause label {unknown} not in causes.yaml"
     log.log(
         component="labels",
         tier=st.tier,
