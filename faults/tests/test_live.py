@@ -43,9 +43,20 @@ NOT_BENIGN = {"HighErrorRate", "HighLatencyP95", "DeploymentRolloutStuck", "PodN
 BENIGN_WATCH_S = 120  # keep watching after the expected alert, to catch a late SLO alert
 
 
+LOCK_GAP_S = 30  # other sessions poll the lock every second; give them a real turn
+
+
+@pytest.fixture
+def lock_gap() -> None:
+    """Leave the lock free for a while before each variant. `locked_cluster` releases it at the
+    end of a test, but the next test would re-take it within milliseconds and starve every
+    other session waiting on the cluster."""
+    time.sleep(LOCK_GAP_S)
+
+
 @pytest.mark.live
 @pytest.mark.parametrize("variant_id", LIVE_IDS)
-def test_round_trip(variant_id, locked_cluster):
+def test_round_trip(variant_id, lock_gap, locked_cluster):
     """`locked_cluster` holds the cluster lock for the whole round-trip (inject and clear
     re-enter it), so no other session's change can land while we wait for the alert."""
     v = CATALOG.variant(variant_id)
