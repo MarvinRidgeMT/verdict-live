@@ -142,7 +142,7 @@ def mem(dep: str) -> str:
 def incident(alerts: list[tuple[str, str, str]], pods: list[dict], events: list[dict]) -> dict:
     return {
         "schema_version": "0.1",
-        "incident_id": "inc-placeholder",
+        "incident_id": "inc-000000000000",  # replaced with a fresh id at run time
         "created_at": "2026-11-24T10:05:00.000Z",
         "window": {"start": "2026-11-24T09:58:00.000Z", "end": "2026-11-24T10:05:00.000Z"},
         "alerts": [
@@ -154,7 +154,7 @@ def incident(alerts: list[tuple[str, str, str]], pods: list[dict], events: list[
                 "ends_at": None,
                 "labels": {"alertname": n, "namespace": NS, "service": svc},
                 "annotations": {"summary": f"{n} on {svc}"},
-                "fingerprint": f"fp{i:04d}",
+                "fingerprint": f"{i:016x}",
             }
             for i, (n, sev, svc) in enumerate(alerts)
         ],

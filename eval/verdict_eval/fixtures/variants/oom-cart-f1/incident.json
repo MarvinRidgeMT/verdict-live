@@ -1,6 +1,6 @@
 {
  "schema_version": "0.1",
- "incident_id": "inc-placeholder",
+ "incident_id": "inc-000000000000",
  "created_at": "2026-11-24T10:05:00.000Z",
  "window": {
   "start": "2026-11-24T09:58:00.000Z",
@@ -21,7 +21,7 @@
    "annotations": {
     "summary": "ContainerOOMKilled on cartservice"
    },
-   "fingerprint": "fp0000"
+   "fingerprint": "0000000000000000"
   },
   {
    "name": "HighErrorRate",
@@ -37,7 +37,7 @@
    "annotations": {
     "summary": "HighErrorRate on frontend"
    },
-   "fingerprint": "fp0001"
+   "fingerprint": "0000000000000001"
   }
  ],
  "pods": [

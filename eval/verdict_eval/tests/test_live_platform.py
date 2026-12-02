@@ -43,7 +43,10 @@ def test_strategic_patch_merges_named_lists_and_deletes():
     assert p["data"] == {"REDIS_ADDR": "redis-cart:6379"}
 
 
-def test_suite_ground_truth_causes_and_incident_log(tmp_path):
+def test_suite_ground_truth_causes_and_incident_log(tmp_path, monkeypatch):
+    # The folder fallback (used when P2's faults package isn't importable). Now that faults/
+    # is on the branch, force the fallback so the test reads its own temp suite.
+    monkeypatch.setattr(LivePlatform, "_catalog", lambda self, include_heldout: None)
     (tmp_path / "suite/train").mkdir(parents=True)
     (tmp_path / "gt").mkdir()
     (tmp_path / "suite/train/oom-x.yaml").write_text(
