@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 from agent.stop_rules.gate import GateState, StopRuleGate, VerifyOutcome, VerifyRecord
@@ -188,9 +189,10 @@ def test_unparseable_started_fails_closed_instead_of_raising(gate_log) -> None:
 # --- Codex round 1: an untrustworthy verify must not open a new cycle -----------------
 
 
-def _write_then_verify(gate: StopRuleGate, result: dict, **kw) -> VerifyRecord:
+def _write_then_verify(gate: StopRuleGate, make_result: Callable[[], dict], **kw) -> VerifyRecord:
     gate.check("patch_deployment", {})
     gate.record_write()
+    result = make_result()  # built after the write, so `started` is never before it
     rec = VerifyRecord.from_result(
         result, INCIDENT_ID, evidence_id="ev-00000000000a", not_before=gate.last_write_at, **kw
     )
@@ -201,7 +203,7 @@ def _write_then_verify(gate: StopRuleGate, result: dict, **kw) -> VerifyRecord:
 def test_wrong_incident_verify_is_invalid_and_keeps_writes_blocked(gate_log, refusals) -> None:
     gate = _gate(gate_log)
 
-    rec = _write_then_verify(gate, make_verify(False, incident_id=OTHER_INCIDENT_ID))
+    rec = _write_then_verify(gate, lambda: make_verify(False, incident_id=OTHER_INCIDENT_ID))
 
     assert rec.outcome is VerifyOutcome.INVALID
     assert gate.state is GateState.AWAITING_VERIFY
@@ -230,7 +232,7 @@ def test_malformed_stale_or_unsigned_verify_is_invalid(gate_log) -> None:
 def test_valid_failing_verify_is_fail(gate_log) -> None:
     gate = _gate(gate_log)
 
-    rec = _write_then_verify(gate, make_verify(False))
+    rec = _write_then_verify(gate, lambda: make_verify(False))
 
     assert rec.outcome is VerifyOutcome.FAIL
     assert gate.state is GateState.INVESTIGATING
