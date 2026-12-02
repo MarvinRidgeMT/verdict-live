@@ -1,4 +1,4 @@
-id: benign-ads-cpu-c
+id: benign-ads-off-c
 family: benign_noise
 split: train
 method: commit
@@ -8,8 +8,7 @@ targets:
   name: adservice
   container: server
 params:
-  mode: cpu_limit
-  cpu_limit: 135m
+  mode: scale_to_zero
 onset_delay_s:
 - 0
 - 40
@@ -17,5 +16,6 @@ decoy_commit: after
 distractor: null
 expected_alerts:
 - DependencyErrorRate
-timeout_s: 600
-difficulty: hard
+- ServiceNoEndpoints
+timeout_s: 480
+difficulty: medium

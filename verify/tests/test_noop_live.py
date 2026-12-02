@@ -50,6 +50,14 @@ NOOP_SHOULD_PASS = frozenset({"benign_noise"})
 HEALTH_WAIT_S = 300
 
 
+def _clear_if_started(run_id: str) -> None:
+    """Clear the run if inject got far enough to record it (it may have refused first)."""
+    from faults import records
+
+    if records.record_path(run_id).exists():
+        faults.clear(run_id)
+
+
 def _wait_until_green() -> None:
     """Under the lock, give the cluster a few minutes to finish settling from whoever held
     the lock before (seen live: a family refused because a pod was still restarting)."""
@@ -104,13 +112,16 @@ def test_noop_after_injection(
     try:
         _wait_until_green()
         write_snapshot(config.run_dir(incident_id) / "snapshot.json")
-        rec = faults.inject(VARIANTS[family])
+        # Our own run id, so a half-finished inject (Ctrl-C / SIGTERM mid-inject, seen
+        # live) is still cleared: faults.clear handles any state, including "injecting".
+        run_id = new_id("run")
         try:
-            gt = faults.resolved_ground_truth(rec.run_id)
+            faults.inject(VARIANTS[family], run_id=run_id)
+            gt = faults.resolved_ground_truth(run_id)
             targets = tuple(c.resource for c in gt.root_causes if "/" in c.resource)
             result = run(contract, incident_id, targets)
         finally:
-            faults.clear(rec.run_id)
+            _clear_if_started(run_id)
         line |= {
             "pass": result.passed,
             "failed_checks": result.failed_checks,

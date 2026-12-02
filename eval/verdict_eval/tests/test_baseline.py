@@ -18,7 +18,7 @@ CFG = with_overrides(
     {
         "paths.causes": str(FIXTURES_DIR / "causes.yaml"),
         "prices": {
-            "claude-opus-5-5": {"input": 4, "output": 20, "cache_write": 5, "cache_read": 0.2}
+            "claude-sonnet-5-5": {"input": 4, "output": 20, "cache_write": 5, "cache_read": 0.2}
         },
     },
 )
@@ -105,7 +105,7 @@ def test_tool_calls_executed_and_returned_in_one_message(tmp_path):
         "tu2",
     ]
     first = client.calls[0]
-    assert first["model"] == "claude-opus-5-5" and first["system"] == "SYS"
+    assert first["model"] == "claude-sonnet-5-5" and first["system"] == "SYS"
     assert first["output_config"] == {"effort": "high"}
     assert first["cache_control"] == {"type": "ephemeral"}
     assert "temperature" not in first

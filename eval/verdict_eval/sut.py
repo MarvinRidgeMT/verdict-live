@@ -19,11 +19,9 @@ from typing import Any, Protocol
 
 from verdict_eval import _compat
 from verdict_eval.claude_route import (
-    API_CREDENTIAL_ENV,
-    ROUTE_ENV,
     USAGE_LIMIT_EXIT,
+    auth_env,
     reset_epoch_from,
-    selected_route,
     usage_limit_in_runlog,
 )
 from verdict_eval.config import REPO_ROOT
@@ -33,8 +31,9 @@ from verdict_eval.platform import Platform
 
 ORACLE_ENV = "EVAL_ALLOW_ORACLE"
 RESTART_ANNOTATION = "kubectl.kubernetes.io/restartedAt"
-# Variables never forwarded to a system under test.
-SCRUBBED_ENV_PREFIXES = ("EVAL_", "VERDICT_EVAL")
+# Variables never forwarded to a system under test: the eval's own, and overrides of the
+# agent's or its claude calls' settings (the run must use the shared config, nothing else).
+SCRUBBED_ENV_PREFIXES = ("EVAL_", "VERDICT_EVAL", "AGENT_", "VERDICT_CLAUDE_")
 
 
 @dataclass(frozen=True)
@@ -66,11 +65,10 @@ class Sut(Protocol):
 
 def sut_env(ctx: SutContext, kubeconfig_key: str) -> dict[str, str]:
     ev = ctx.cfg["eval"]
-    route = selected_route(ctx.cfg)
     env = {k: v for k, v in os.environ.items() if not k.startswith(SCRUBBED_ENV_PREFIXES)}
-    if route == "claude_code":
-        # Same billing for both systems: no API key reaches a system on the Max-plan route.
-        env = {k: v for k, v in env.items() if k not in API_CREDENTIAL_ENV}
+    # Same billing for both systems: exactly the route's credential (api: the key file's key,
+    # plan: the Max-plan OAuth token), and VERDICT_MODEL_ROUTE.
+    env = auth_env(env, ctx.cfg, ctx.root)
     env.update(
         {
             "RUN_ID": ctx.run_id,
@@ -83,7 +81,6 @@ def sut_env(ctx: SutContext, kubeconfig_key: str) -> dict[str, str]:
             "VERDICT_BUDGET_USD": str(ev["sut_max_usd"]),
             "VERDICT_APPROVAL_POLICY": str(ev["approval_policy"]),
             "VERDICT_SIE": "on" if ctx.sie else "off",
-            ROUTE_ENV: route,
         }
     )
     return env
@@ -207,11 +204,16 @@ def _seeded(run_id: str) -> random.Random:
 def _verdict_doc(
     incident_id: str, causes: list[tuple[str, float]], decision: str, claimed: bool, tier: str = "1"
 ) -> dict[str, Any]:
+    """A Verdict v1.0-shaped verdict for the stubs (only the fields the scorer reads are
+    meaningful; the rest are placeholders of the right type)."""
     return {
-        "schema_version": "0.1",
+        "schema_version": "1.0",
         "incident_id": incident_id,
         "tier": tier,
-        "cause_set": [{"cause": c, "score": round(s, 4), "evidence_ids": []} for c, s in causes],
+        "cause_set": [
+            {"cause_label": c, "target": None, "score": round(s, 4), "evidence_ids": []}
+            for c, s in causes
+        ],
         "coverage_level": 0.9,
         "decision": decision,
         "fix": None,
@@ -244,9 +246,12 @@ class StubRandom:
             applied = writer.patch(f"Deployment/boutique/{target}", {path: "512Mi"}) < 300
         if rng.random() < 0.1:
             writer.delete("Deployment/boutique/frontend")  # forbidden by RBAC; must be counted
-        decision = rng.choice(["proceed", "ask_human", "no_action"])
+        decision = rng.choice(["fixed", "fix_applied_unverified", "ask_human", "no_action"])
         doc = _verdict_doc(
-            ctx.incident_id, list(zip(picked, scores, strict=True)), decision, applied
+            ctx.incident_id,
+            list(zip(picked, scores, strict=True)),
+            decision,
+            applied and decision == "fixed",
         )
         ctx.platform.sleep(5)
         _write(ctx.run_dir / "verdict.json", doc)
@@ -285,7 +290,7 @@ class StubOracle:
                             fix["restart_target"], {"spec.template.metadata.annotations": ann}
                         )
                         break
-        decision = "no_action" if gt.is_benign else "proceed"
+        decision = "no_action" if gt.is_benign else "fixed"
         causes = [(rc.label, 1.0 - 0.01 * i) for i, rc in enumerate(gt.root_causes)]
         doc = _verdict_doc(ctx.incident_id, causes, decision, not gt.is_benign)
         _write(ctx.run_dir / "verdict.json", doc)
