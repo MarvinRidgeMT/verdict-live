@@ -318,6 +318,7 @@ def _summarize(
         "n_scored": len(scored),
         "approval_policies": sorted({str(r.get("approval_policy")) for r in all_rows}),
         "model_routes": sorted({str(r.get("model_route")) for r in all_rows}),
+        "by_machine": _by_machine(scored),
         "overall": overall,
         "per_family": per_family,
         "paired": paired,
@@ -410,6 +411,30 @@ def _fmt_diff(e: dict | None, kind: str) -> str:
     return f"{e['mean']:+.3g} [{e['lo']:+.3g}, {e['hi']:+.3g}] ({e['n_variants']} variants)"
 
 
+def _by_machine(scored: list[dict[str, Any]]) -> dict[str, Any]:
+    """Per-machine timing, only when runs came from more than one machine (M1), so a slower
+    laptop shows up instead of hiding in the means. Descriptive only."""
+    machines = sorted({str(r.get("machine")) for r in scored})
+    if len(machines) < 2:
+        return {}
+    out: dict[str, Any] = {}
+    for m in machines:
+        for system in sorted({r["system"] for r in scored}):
+            rows = [r for r in scored if str(r.get("machine")) == m and r["system"] == system]
+            healthy = sorted(float(r["time_to_healthy_s"]) for r in rows if r.get("healthy"))
+            out.setdefault(m, {})[system] = {
+                "runs": len(rows),
+                "healthy": len(healthy),
+                "time_to_healthy_median_s": healthy[len(healthy) // 2] if healthy else None,
+                "wall_time_mean_s": (
+                    round(sum(float(r.get("wall_time_s") or 0) for r in rows) / len(rows), 1)
+                    if rows
+                    else None
+                ),
+            }
+    return out
+
+
 def render_markdown(s: dict[str, Any]) -> str:
     systems = s["systems"]
     L = [
@@ -464,6 +489,21 @@ def render_markdown(s: dict[str, Any]) -> str:
             f"{c['blocked_by_gate']} | {c['false_claims']} | {c['never_healthy']} | "
             f"{e['infra_error']}, {e.get('usage_limit', 0)} / {e['no_incident']} |"
         )
+    if s.get("by_machine"):
+        L += [
+            "",
+            "## Timing by machine (descriptive)",
+            "",
+            "| machine | system | runs | healthy | median time to healthy (s) "
+            "| mean SUT wall time (s) |",
+            "|---|---|---|---|---|---|",
+        ]
+        for m, per in s["by_machine"].items():
+            for x, t in per.items():
+                L.append(
+                    f"| {m} | {x} | {t['runs']} | {t['healthy']} | "
+                    f"{t['time_to_healthy_median_s']} | {t['wall_time_mean_s']} |"
+                )
     L += [
         "",
         "## Pre-registered hypotheses",

@@ -3,7 +3,14 @@
 run       --systems verdict,baseline --split heldout --n 5 [--families ...] [--variants ...]
           [--resume] [--dry-run] [--fixtures] [--sie off] [--seed N] [--results-dir DIR]
           [--model-route claude_code|api] [--ignore-plan-limits]
+          [--shard eval/shards/heldout-2.json:B]
 budget    --split heldout --n 5 --systems verdict,baseline [--model-route ...]
+plan-shards --split heldout --machines 2 --seed 20261207 --out eval/shards/heldout-2.json
+machine-manifest [--split heldout] [--shard FILE]   print this machine's manifest (JSON)
+prereg-lock --shard FILE      write prereg.lock.json (hashes of the files that fix the design)
+check-machines DIR DIR...     the machines' manifests must match (CPU/RAM only warn)
+merge DIR DIR... --out DIR [--allow-missing]
+pack DIR [--runs-dir runs] [--out DIR]    unpack TARBALL [--dest .]
 report    [--results-dir DIR] [--allow-oracle]
 validate  checks prices, ground-truth fix classes and the baseline prompt before a real run
 """
@@ -29,6 +36,7 @@ from verdict_eval.budget import (
 )
 from verdict_eval.claude_route import ROUTES, route_settings
 from verdict_eval.config import (
+    DEFAULT_CONFIG,
     REPO_ROOT,
     ConfigError,
     load_config,
@@ -37,6 +45,7 @@ from verdict_eval.config import (
     with_overrides,
 )
 from verdict_eval.fixmatch import KNOWN_CLASSES
+from verdict_eval.machine import check_lock, collect_manifest, write_manifest
 from verdict_eval.models import Variant
 
 
@@ -150,6 +159,26 @@ def cmd_run(args: argparse.Namespace, cfg: dict) -> int:
     if not variants:
         print(f"no {args.split} variants found", file=sys.stderr)
         return 2
+    config_path = Path(args.config) if args.config else DEFAULT_CONFIG
+    shard, shard_path = None, None
+    if args.shard:
+        try:
+            shard, shard_path, machines = _load_run_shard(args, variants, int(seed))
+        except ConfigError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        if results.name != f"machine-{shard.machine}":
+            results = results / f"machine-{shard.machine}"
+        max_usd = max_usd / machines  # each machine gets its share of MAX_USD
+    if not args.fixtures and args.split == "heldout":
+        problems = check_lock(config_path, shard_path)
+        if problems:
+            print(
+                "held-out run refused: the design changed since pre-registration", file=sys.stderr
+            )
+            for msg in problems:
+                print(f"  ! {msg}", file=sys.stderr)
+            return 2
     if not args.fixtures:
         runs = [(s, v.family) for v in variants for s in systems for _ in range(args.n)]
         fit = plan_fit(cfg, *plan_totals(cfg, runs))
@@ -163,12 +192,151 @@ def cmd_run(args: argparse.Namespace, cfg: dict) -> int:
             return 2
     runner = Runner(cfg, platform, results, runs_dir, max_usd=max_usd)
     signal.signal(signal.SIGTERM, _sigterm_as_interrupt)
-    plan = runner.load_or_create_plan(variants, systems, args.n, int(seed), resume=args.resume)
-    rows = runner.run(plan)
+    plan = runner.load_or_create_plan(
+        variants, systems, args.n, int(seed), resume=args.resume, shard=shard
+    )
+
+    def manifest() -> dict:
+        return collect_manifest(
+            cfg,
+            split=args.split,
+            config_path=config_path,
+            shard_path=shard_path,
+            live=not args.fixtures,
+        )
+
+    write_manifest(results, "start", manifest())
+    try:
+        rows = runner.run(plan)
+    finally:
+        write_manifest(results, "end", manifest())
     print(
         f"finished {len(rows)} runs; frontier spend ${runner.spent_usd():.2f} (API list-price "
         f"equivalent); results in {results}"
     )
+    return 0
+
+
+def _load_run_shard(args: argparse.Namespace, variants: list, seed: int) -> tuple:
+    from verdict_eval.runner import Shard
+    from verdict_eval.shards import (
+        check_shard_matches,
+        load_shard,
+        parse_shard_arg,
+        shard_sha256,
+        shard_variants,
+    )
+
+    path, machine = parse_shard_arg(args.shard)
+    plan = load_shard(path)
+    problems = check_shard_matches(
+        plan, split=args.split, seed=seed, variant_ids={v.id for v in variants}
+    )
+    if problems:
+        raise ConfigError("shard plan does not match this run:\n  " + "\n  ".join(problems))
+    shard = Shard(machine, frozenset(shard_variants(plan, machine)), shard_sha256(path))
+    return shard, path, len(plan["machines"])
+
+
+def cmd_plan_shards(args: argparse.Namespace, cfg: dict) -> int:
+    from verdict_eval.fixture_platform import FixturePlatform
+    from verdict_eval.platform import LivePlatform
+    from verdict_eval.shards import plan_shards, write_plan
+
+    platform = FixturePlatform(Path(tempfile.mkdtemp())) if args.fixtures else LivePlatform(cfg)
+    variants = platform.list_variants(args.split)
+    if not variants:
+        print(f"no {args.split} variants found (held-out files on this machine?)", file=sys.stderr)
+        return 2
+    seed = args.seed if args.seed is not None else cfg["eval"]["run_order_seed"]
+    plan = plan_shards(variants, args.machines, int(seed), cfg, args.split)
+    write_plan(plan, Path(args.out))
+    for m in plan["machines"]:
+        print(
+            f"machine {m}: {len(plan['assignment'][m])} variants, "
+            f"~{plan['expected_hours'][m]:.1f} h"
+        )
+    print(f"wrote {args.out}")
+    return 0
+
+
+def cmd_machine_manifest(args: argparse.Namespace, cfg: dict) -> int:
+    import json
+
+    shard_path = Path(args.shard.rpartition(":")[0] or args.shard) if args.shard else None
+    m = collect_manifest(cfg, split=args.split, shard_path=shard_path)
+    print(json.dumps(m, indent=2, sort_keys=True))
+    return 0
+
+
+def cmd_prereg_lock(args: argparse.Namespace, cfg: dict) -> int:
+    from verdict_eval.machine import LOCK_FILE, write_lock
+
+    config_path = Path(args.config) if args.config else DEFAULT_CONFIG
+    data = write_lock(config_path, Path(args.shard) if args.shard else None)
+    print(f"wrote {LOCK_FILE}: " + ", ".join(f"{k}={str(v)[:12]}" for k, v in data.items()))
+    return 0
+
+
+def cmd_check_machines(args: argparse.Namespace, cfg: dict) -> int:
+    from verdict_eval.machines import MachinesError, check_machines
+
+    try:
+        errors, warnings = check_machines([Path(d) for d in args.dirs])
+    except MachinesError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    for w in warnings:
+        print(f"  warning: {w}")
+    for e in errors:
+        print(f"  ! {e}")
+    print("machines equivalent" if not errors else f"{len(errors)} difference(s): do not merge")
+    return 0 if not errors else 1
+
+
+def cmd_merge(args: argparse.Namespace, cfg: dict) -> int:
+    from verdict_eval.machines import MachinesError, merge
+
+    try:
+        info = merge([Path(d) for d in args.dirs], Path(args.out), allow_missing=args.allow_missing)
+    except MachinesError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    print(
+        f"merged {info['rows']} rows from machines {info['machines']} into {args.out}; "
+        f"{info['missing']} planned runs missing"
+    )
+    return 0
+
+
+def cmd_pack(args: argparse.Namespace, cfg: dict) -> int:
+    from verdict_eval.claude_route import read_api_key
+    from verdict_eval.machines import MachinesError, pack
+
+    secrets = []
+    try:
+        secrets.append(read_api_key(cfg, REPO_ROOT))
+    except ConfigError:
+        pass
+    runs_dir = Path(args.runs_dir) if args.runs_dir else REPO_ROOT / cfg["paths"]["runs_dir"]
+    try:
+        out = pack(Path(args.dir), runs_dir, Path(args.out), tuple(secrets))
+    except MachinesError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    print(f"wrote {out} and {out}.sha256")
+    return 0
+
+
+def cmd_unpack(args: argparse.Namespace, cfg: dict) -> int:
+    from verdict_eval.machines import MachinesError, unpack
+
+    try:
+        names = unpack(Path(args.tarball), Path(args.dest))
+    except MachinesError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    print(f"unpacked {len(names)} files into {args.dest} (hashes checked)")
     return 0
 
 
@@ -282,6 +450,11 @@ def main(argv: list[str] | None = None) -> int:
         )
         if name == "run":
             p.add_argument(
+                "--shard",
+                help="FILE:MACHINE from plan-shards: run only that machine's variants, in the "
+                "pre-registered order; results go to <results-dir>/machine-<MACHINE>",
+            )
+            p.add_argument(
                 "--ignore-plan-limits",
                 action="store_true",
                 help="start even if the pre-flight says the plan exceeds a week of usage",
@@ -301,15 +474,50 @@ def main(argv: list[str] | None = None) -> int:
     rp.add_argument("--results-dir")
     rp.add_argument("--allow-oracle", action="store_true")
     sub.add_parser("validate")
+    ps = sub.add_parser("plan-shards")
+    ps.add_argument("--split", default="heldout", choices=["train", "heldout"])
+    ps.add_argument("--machines", type=int, default=2)
+    ps.add_argument("--seed", type=int)
+    ps.add_argument("--out", required=True)
+    ps.add_argument("--fixtures", action="store_true", help="plan the recorded fixture variants")
+    mm = sub.add_parser("machine-manifest")
+    mm.add_argument("--split", default="heldout", choices=["train", "heldout"])
+    mm.add_argument("--shard")
+    pl = sub.add_parser("prereg-lock")
+    pl.add_argument("--shard", help="the shard plan file to pre-register")
+    cm = sub.add_parser("check-machines")
+    cm.add_argument("dirs", nargs="+")
+    mg = sub.add_parser("merge")
+    mg.add_argument("dirs", nargs="+")
+    mg.add_argument("--out", required=True)
+    mg.add_argument("--allow-missing", action="store_true")
+    pk = sub.add_parser("pack")
+    pk.add_argument("dir")
+    pk.add_argument("--runs-dir")
+    pk.add_argument("--out", default=".")
+    up = sub.add_parser("unpack")
+    up.add_argument("tarball")
+    up.add_argument("--dest", default=".")
     args = ap.parse_args(argv)
     cfg = load_config(args.config)
     if getattr(args, "n", 0) is None:
         args.n = int(cfg["eval"]["n_repeats"])
     if getattr(args, "model_route", None):
         cfg = with_overrides(cfg, {"model_route.route": args.model_route})
-    return {"run": cmd_run, "budget": cmd_budget, "report": cmd_report, "validate": cmd_validate}[
-        args.cmd
-    ](args, cfg)
+    commands = {
+        "run": cmd_run,
+        "budget": cmd_budget,
+        "report": cmd_report,
+        "validate": cmd_validate,
+        "plan-shards": cmd_plan_shards,
+        "machine-manifest": cmd_machine_manifest,
+        "prereg-lock": cmd_prereg_lock,
+        "check-machines": cmd_check_machines,
+        "merge": cmd_merge,
+        "pack": cmd_pack,
+        "unpack": cmd_unpack,
+    }
+    return commands[args.cmd](args, cfg)
 
 
 if __name__ == "__main__":
