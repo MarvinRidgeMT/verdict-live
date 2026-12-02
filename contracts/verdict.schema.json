@@ -55,9 +55,9 @@
           "required": ["action", "patch", "target"],
           "properties": {
             "action": {
-              "description": "patch: apply `patch` via verify apply-and-check. revert: git-revert `revert_sha`. resync: re-apply `target` from Git HEAD.",
+              "description": "patch: apply `patch` via verify apply-and-check. revert: git-revert `revert_sha`. resync: re-apply `target` from Git HEAD. adopt: `patch` adds exactly one new manifest for `target` (live but not in Git) plus one kustomization line (S3 gate).",
               "type": "string",
-              "enum": ["patch", "revert", "resync"]
+              "enum": ["patch", "revert", "resync", "adopt"]
             },
             "patch": { "description": "Unified diff against platform/manifests (empty for revert/resync).", "type": "string" },
             "patch_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
@@ -67,7 +67,7 @@
           },
           "allOf": [
             {
-              "if": { "properties": { "action": { "const": "patch" } } },
+              "if": { "properties": { "action": { "enum": ["patch", "adopt"] } } },
               "then": { "properties": { "patch": { "minLength": 1 } } }
             },
             {

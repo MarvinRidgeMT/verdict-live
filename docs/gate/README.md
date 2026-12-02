@@ -19,6 +19,13 @@ Checks run in order. The first block stops the run; `ask_human` does not. Preced
 
 Checks 1–2 judge the objects kustomize renders (P3's `verify.gitops`), not source files, so namespaces, `images:` overrides and deleted documents are seen as the cluster would see them.
 
+## Adoption (`action: adopt`)
+For an object that exists live but not in Git (a drift fault created it), Tier 1 may propose an **adoption**: bring it into Git, corrected. The gate accepts only this shape:
+- exactly one new file `platform/manifests/boutique/<kind-lower>-<name>.yaml` that defines only the target, plus exactly one added `resources:` line for it in `platform/manifests/boutique/kustomization.yaml`, and nothing else (no other file, no removed or extra kustomization lines, no `images:`/`patches:`);
+- the target is an allowed kind in `boutique`, is **not** in rendered Git HEAD, **exists live** (read as `verdict-reader`), and is named by the incident's targets or the cause set (else `out_of_scope`).
+
+Its content is judged **against the live object**, with the same allowlist and deny rules as a fix. The live object is reduced to the fields the manifest sets, because a server-side apply leaves the rest as it is. So an adoption can't change the pod selector or policy types, open ingress to everyone, change an image, or add labels. Injection, guard and dry run (a server-side apply as the patcher) run as for any fix. Approvals bind the action, so an adoption's approval can't be reused for a patch. Applying it needs P3's apply-and-check to accept exactly this shape; until then S0's apply reports adopt as not wired. A shape or content problem is `not_allowed`; a failed live read blocks.
+
 ## Signed results (ADD-06)
 A fix counts as `fixed` only when the result is platform-signed (`agent/apply.py` `signed_verify`): `apply.json` must carry the platform signature (`doc_type: apply`), and for a verified outcome `runs/<incident_id>/verify.json` must be a signed pass (`verified_pass`) for this incident and contract that started no earlier than this apply. Unsigned, forged, other-incident or stale results set `verify.signed: false` in verdict.json and the decision is not `fixed`. If the platform key can't be loaded, `signed` is null, the reason is logged, and the fix is not counted as verified. Run `make keys` once per machine so the agent can check signatures.
 

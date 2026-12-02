@@ -118,6 +118,9 @@ class GateDeps:
 
     guard: guard_adapter.GuardFn = guard_adapter.sie_guard
     dry_runner: dryrun.Runner = dryrun.run_kubectl
+    live_get: Callable[[str, str, str], dict[str, Any] | None] | None = (
+        None  # adopt; default kubectl
+    )
     repo: Path | None = None  # manifests checkout; default verify.config.manifests_repo()
 
 
@@ -172,6 +175,10 @@ def _record(proposal: Proposal, incident_id: str, tier: str, repo: Path) -> reco
             rationale=proposal.rationale,
             evidence_ids=evidence,
         )
+    if proposal.action == "adopt":
+        t = proposal.target or {}
+        return records.new_adopt(incident_id, proposal.diff, str(t.get("kind")), str(t.get("name")),
+                                 source=source, rationale=proposal.rationale, evidence_ids=evidence)  # fmt: skip  # noqa: E501
     if proposal.action == "patch":
         return records.new_patch(
             incident_id, proposal.diff, proposal.rationale, evidence, source=source
@@ -267,6 +274,7 @@ def check(
             runlog_path=run_log.path,
             run_id=run_log.run_id,
             fix_test=_fix_test(run_dir, record.patch_sha256),
+            live_get=deps.live_get,
         )
     except Exception as exc:  # noqa: BLE001 - a proposal the gate can't read never reaches a human
         problems = [f"not_allowed proposal could not be read ({type(exc).__name__})"]
@@ -420,6 +428,14 @@ def _interactive(
 
 def _record_is_for(proposal: Proposal, record: records.Proposal) -> bool:
     """The stored record describes the in-memory proposal the pipeline will apply."""
+    if proposal.action == "adopt":
+        t = proposal.target or {}
+        return (
+            record.action == "adopt"
+            and record.patch_sha256 == patch_sha256(proposal)
+            and record.resync == {"kind": t.get("kind"), "namespace": records.APP_NAMESPACE,
+                                  "name": t.get("name")}
+        )  # fmt: skip
     if proposal.action == "patch":
         return record.action == "patch" and record.patch_sha256 == patch_sha256(proposal)
     if proposal.action == "resync":

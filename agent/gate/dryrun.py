@@ -70,7 +70,7 @@ def requests_for(analysis: Analysis, base: list[str]) -> list[tuple[str, list[st
                 "--dry-run=server",
             ]
             out.append((change.label, argv, None))
-        elif change.op == "resync":
+        elif change.op in ("resync", "adopt"):
             argv = [
                 *base,
                 "apply",
@@ -132,3 +132,20 @@ def check(
         if status == R.BLOCK:
             break
     return CheckOutcome(worst[0], worst[1], "; ".join(notes)[:500])
+
+
+def kubectl_live_get(kind: str, namespace: str, name: str) -> dict[str, Any] | None:
+    """The live object as verdict-reader sees it (for `adopt`); None if it doesn't exist.
+    Any other failure raises, and the gate's rule checks block on it (fail closed)."""
+    user = config.SERVICE_ACCOUNT_USERS["reader"]
+    argv = ["kubectl", "--context", config.ADMIN_CONTEXT, f"--as={user}", "get", kind.lower(),
+            name, "-n", namespace, "-o", "json"]  # fmt: skip
+    proc = run_kubectl(argv, None)
+    if proc.returncode != 0:
+        if "notfound" in (proc.stderr or "").lower().replace(" ", ""):
+            return None
+        raise RuntimeError("live read failed")
+    doc = json.loads(proc.stdout)
+    if not isinstance(doc, dict):
+        raise RuntimeError("live read returned no object")
+    return doc

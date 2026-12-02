@@ -277,7 +277,7 @@ def allowlist_findings(analysis: Analysis, *, image_revert: bool = False) -> lis
     for change in analysis.changes:
         if change.op == "create":
             out.append(Finding(R.NOT_ALLOWED, f"would create {change.label}"))
-        elif change.op == "modify":
+        elif change.op in ("modify", "adopt"):  # adopt: judged against the live object
             out += [
                 Finding(R.NOT_ALLOWED, f"{change.label}: {r}")
                 for r in _modify_findings(change, image_revert)
@@ -331,7 +331,7 @@ def deny_findings(analysis: Analysis, scope: Scope, *, image_revert: bool = Fals
             out.append(ns)
         # A revert restores images from Git history; anything else that changes one is denied.
         if (
-            change.op == "modify"
+            change.op in ("modify", "adopt")
             and not image_revert
             and _images(change.before) != _images(change.after)
         ):

@@ -30,7 +30,7 @@ OBJECT_NAME = re.compile(r"^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$")
 RESYNC_KINDS = frozenset({"Deployment", "ConfigMap", "Service", "NetworkPolicy"})
 APP_NAMESPACE = "boutique"
 SOURCES = frozenset({"tier0", "tier1"})
-ACTIONS = frozenset({"patch", "resync"})
+ACTIONS = frozenset({"patch", "resync", "adopt"})
 MAX_DIFF_BYTES = 256 * 1024
 MAX_RATIONALE_CHARS = 4000
 MAX_EVIDENCE_IDS = 50
@@ -152,7 +152,7 @@ class Proposal:
             raise ValueError("unknown proposal action")
         fields["evidence_ids"] = _check_evidence_ids(fields["evidence_ids"] or [])
         if (
-            fields["action"] == "patch"
+            fields["action"] in ("patch", "adopt")
             and sha256_text(fields["diff"] or "") != fields["patch_sha256"]
         ):
             raise ValueError("proposal record's diff does not match its patch_sha256")
@@ -182,6 +182,24 @@ def new_patch(
         created_at=utc_now(),
         patch_sha256=sha256_text(diff),
     )
+
+
+def new_adopt(
+    incident_id: str,
+    diff: str,
+    kind: str,
+    name: str,
+    *,
+    source: str,
+    rationale: str = "",
+    evidence_ids: list[str] | None = None,
+) -> Proposal:
+    """Adopt one live-only object into Git: the diff adds its manifest and one kustomization
+    line. The target rides in `resync` (kind/namespace/name), as a resync's does."""
+    base = new_resync(incident_id, kind, name, source=source, rationale=rationale,
+                      evidence_ids=evidence_ids)  # fmt: skip
+    patch = new_patch(incident_id, diff, rationale, list(evidence_ids or []), source=source)
+    return replace(base, action="adopt", diff=diff, patch_sha256=patch.patch_sha256)
 
 
 def new_resync(

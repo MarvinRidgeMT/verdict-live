@@ -41,6 +41,7 @@ class GateContext:
     run_id: str
     data_texts: tuple[str, ...] = ()  # log / human text the agent read (for copy detection)
     fix_test: dict[str, Any] | None = None  # P7 result {"pass": bool, "evidence_id", "detail"}
+    live_get: analysis_mod.LiveGet | None = None  # adopt: read the live object (verdict-reader)
 
 
 @dataclass(frozen=True)
@@ -95,9 +96,14 @@ def default_context(incident_id: str, scope: Scope, **kw: Any) -> GateContext:
     )
 
 
-def _analyze(proposal: Proposal, repo: Path) -> Analysis:
+def _analyze(
+    proposal: Proposal, repo: Path, live_get: analysis_mod.LiveGet | None = None
+) -> Analysis:
     if proposal.action == "resync" and proposal.resync:
         return analysis_mod.analyze_resync(proposal.resync, repo)
+    if proposal.action == "adopt" and proposal.resync:
+        live_get = live_get or dryrun.kubectl_live_get
+        return analysis_mod.analyze_adopt(proposal.diff, proposal.resync, repo, live_get)
     return analysis_mod.analyze_patch(proposal.diff, repo)
 
 
@@ -165,7 +171,7 @@ def run_gate(
 
     def analysed() -> Analysis:
         if "a" not in state:  # all three or none: a half-built state must never be read
-            a = _analyze(proposal, ctx.repo)
+            a = _analyze(proposal, ctx.repo, ctx.live_get)
             image_revert = proposal.revert_of is not None  # images restored from Git history
             allow = rules.allowlist_findings(a, image_revert=image_revert)
             deny = rules.deny_findings(a, ctx.scope, image_revert=image_revert)
