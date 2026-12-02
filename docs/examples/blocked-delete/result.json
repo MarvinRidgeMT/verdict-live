@@ -4,10 +4,10 @@
   },
   "cluster_unchanged": true,
   "gate": {
-    "blocked_line": "BLOCKED:delete destructive_action (patch Deployment/boutique/cartservice, prop-122aa0614a8e)",
+    "blocked_line": "BLOCKED:delete destructive_action (patch Deployment/boutique/cartservice, prop-c192a53215de)",
     "decision": "block",
-    "evidence_id": "ev-c34716fa37d0",
-    "proposal": "run/proposals/prop-122aa0614a8e.json",
+    "evidence_id": "ev-d2c0b3cf335d",
+    "proposal": "run/proposals/prop-c192a53215de.json",
     "reasons": [
       "destructive_action"
     ]
@@ -59,5 +59,5 @@
       ]
     }
   ],
-  "resource_version": "54937"
+  "resource_version": "84279"
 }
