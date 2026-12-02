@@ -99,7 +99,12 @@ caffeinate -i uv run python -m verdict_eval run --split heldout --systems verdic
 
 **Machine B**: the same two commands with `:B` in place of `:A`.
 
-If a run stops (Ctrl-C, crash or reboot), repeat the same command with `--resume` added; finished runs are kept. A run stopped by an API rate limit is retried later on its own and is not scored. A held-out run refuses to start if `config.yaml`, `agent/config.yaml`, `PREREGISTRATION.md` or the shard plan differ from `eval/verdict_eval/prereg.lock.json`.
+If a run stops (Ctrl-C, crash or reboot), repeat the same command with `--resume` added; finished runs are kept, and the resume records its own manifest (`machine/resume-<time>.json`) next to the first start. A run stopped by an API rate limit is retried later on its own and is not scored.
+
+A held-out run refuses to start when:
+- `config.yaml`, `agent/config.yaml`, `PREREGISTRATION.md`, the shard plan, the baseline prompt or `faults/heldout.sha256` differ from `eval/verdict_eval/prereg.lock.json`;
+- this machine's held-out check fails;
+- the systems or `--n` aren't the pre-registered ones: `verdict,baseline` with N=3, or `verdict --sie off` with N=2.
 
 ## 5. Results from B to A
 
@@ -113,7 +118,7 @@ uv run python -m verdict_eval pack results/heldout-2026-12-04/machine-B --out ~/
 uv run python -m verdict_eval pack results/heldout-ablation-2026-12-04/machine-B --out ~/eval-transfer
 ```
 
-`pack` refuses to write the tarball if anything inside trips the repo guards (held-out files or their hashes, secrets, ground-truth paths) or contains the API key. Send both `.tar.gz` files and their `.sha256` files to A by AirDrop.
+`pack` refuses to write the tarball if anything inside trips the repo guards (held-out files or their hashes, secrets, ground-truth paths) or contains this machine's API key or OAuth token. Send both `.tar.gz` files and their `.sha256` files to A by AirDrop. Also send the hash itself another way (read it out, or a separate message), since a sidecar that travels with the tarball can be swapped with it. Anish checks that it matches the `.sha256` file before unpacking.
 
 On **A**, for each tarball:
 
@@ -121,7 +126,7 @@ On **A**, for each tarball:
 uv run python -m verdict_eval unpack ~/Downloads/heldout-2026-12-04-machine-B.tar.gz --dest .
 ```
 
-`unpack` checks the outer `.sha256` and every file against the inner listing. It refuses unsafe paths and won't overwrite different files.
+`unpack` checks the outer `.sha256` and every file against the inner listing. It writes only under `results/` and `runs/`, refuses unsafe paths, and won't overwrite different files.
 
 ## 6. Check, merge, report (machine A)
 
@@ -139,8 +144,10 @@ uv run python -m verdict_eval report --results-dir results/heldout-2026-12-04/me
 
 Repeat for `heldout-ablation-2026-12-04`.
 
-- `check-machines` must print `machines equivalent`. Warnings about CPU or RAM are fine. Any other difference means the two halves weren't run the same way. Don't score it: log it in Deviations and decide what to re-run.
-- `merge` fails if any planned run has no result, and writes `missing.json`. Finish those runs (`--resume`), or, only if they can't be run, pass `--allow-missing` and report them as not run.
+- `check-machines` must print `machines equivalent`. Warnings about CPU or RAM are fine. It also fails when both machines are broken the same way: a held-out check that isn't `ok`, a version or image that wasn't recorded, or a fixture run. Any other difference means the two halves weren't run the same way. Don't score it: log it in Deviations and decide what to re-run. If the difference *is* a documented deviation (e.g. `prereg_sha256` after a Deviations entry and re-lock), pass `--accept prereg_sha256` to both `check-machines` and `merge`; it then shows as a warning.
+- `merge` runs the same check itself and refuses machines that aren't equivalent. It writes `missing.json` with two lists:
+  - `missing`: planned runs with no result. The merge fails on these. Finish them (`--resume`), or, only if they can't be run, pass `--allow-missing` and report them as not run.
+  - `excluded_only`: planned runs whose every attempt was excluded (infra errors, a usage limit after the retry cap). The report counts these as not run.
 - Run `data:validate-data` on the merged results before sharing them.
 
 ## 7. If a machine dies

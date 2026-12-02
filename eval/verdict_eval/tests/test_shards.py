@@ -174,3 +174,14 @@ def test_prereg_lock_detects_a_changed_shard_plan(tmp_path):
     path.write_text(path.read_text().replace('"seed": 7', '"seed": 8'))
     assert any("shard_sha256" in p for p in check_lock(cfg_file, path, lock=lock))
     assert check_lock(cfg_file, path, lock=tmp_path / "nope.json")  # missing lock refuses
+
+
+def test_heldout_shard_run_pins_n_and_systems():
+    from verdict_eval.__main__ import _pinned_design
+
+    plan = {"n_repeats": 3, "n_repeats_ablation": 2}
+    assert _pinned_design(plan, ["verdict", "baseline"], 3) == []
+    assert _pinned_design(plan, ["verdict_sie_off"], 2) == []
+    assert _pinned_design(plan, ["verdict", "baseline"], 1)
+    assert _pinned_design(plan, ["verdict_sie_off"], 3)
+    assert _pinned_design(plan, ["baseline"], 3)

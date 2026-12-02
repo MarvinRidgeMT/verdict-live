@@ -25,6 +25,8 @@ from verdict_eval.config import DEFAULT_CONFIG, PACKAGE_DIR, REPO_ROOT, tier1_se
 
 LOCK_FILE = PACKAGE_DIR / "prereg.lock.json"
 PREREG_FILE = PACKAGE_DIR / "PREREGISTRATION.md"
+PROMPT_FILE = PACKAGE_DIR / "baseline" / "PROMPT.md"
+HELDOUT_HASHES = REPO_ROOT / "faults" / "heldout.sha256"
 KIND_NODE = "verdict-control-plane"
 KUBE_CONTEXT = "kind-verdict"
 FIXTURE = "fixture"
@@ -37,12 +39,16 @@ TOOL_COMMANDS = {
 }
 # Fields that must be identical on every machine (and at start and end of a run).
 MUST_MATCH = (
+    "mode",
+    "split",
     "git_sha",
     "git_dirty",
     "config_sha256",
     "agent_config_sha256",
     "prereg_sha256",
     "shard_sha256",
+    "prompt_sha256",
+    "heldout_hashes_sha256",
     "model",
     "route",
     "heldout_check",
@@ -101,7 +107,7 @@ def image_digests(probe: Probe) -> dict[str, list[str]] | None:
     digests: dict[str, set[str]] = {}
     for line in out.splitlines():
         image, _, image_id = line.partition("\t")
-        if image:
+        if image and image_id:  # a container still pulling has no image ID yet
             digests.setdefault(image, set()).add(image_id)
     return {k: sorted(v) for k, v in sorted(digests.items())}
 
@@ -141,12 +147,16 @@ def collect_manifest(
     dirty = probe(["git", "-C", str(root), "status", "--porcelain", "--untracked-files=no"])
     manifest: dict[str, Any] = {
         "recorded_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "mode": "live" if live else FIXTURE,
+        "split": split,
         "git_sha": git,
         "git_dirty": bool(dirty),
         "config_sha256": sha256_file(config_path),
         "agent_config_sha256": sha256_file(root / "agent" / "config.yaml"),
         "prereg_sha256": sha256_file(PREREG_FILE),
         "shard_sha256": sha256_file(shard_path),
+        "prompt_sha256": sha256_file(PROMPT_FILE),
+        "heldout_hashes_sha256": sha256_file(root / "faults" / "heldout.sha256"),
         "model": tier1_settings(cfg)["model"],
         "route": route_settings(cfg)["route"],
         "python": platform.python_version(),
@@ -172,7 +182,13 @@ def collect_manifest(
 
 
 def write_manifest(results_dir: Path, which: str, manifest: dict[str, Any]) -> Path:
-    out = Path(results_dir) / "machine" / f"{which}.json"
+    """machine/<which>.json. A second "start" (a --resume) is kept as resume-<time>.json, so
+    the first start is never overwritten and every segment is compared."""
+    folder = Path(results_dir) / "machine"
+    out = folder / f"{which}.json"
+    if which == "start" and out.exists():
+        stamp = str(manifest.get("recorded_at") or "").replace(":", "")
+        out = folder / f"resume-{stamp or 'unknown'}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     return out
@@ -182,11 +198,15 @@ def write_manifest(results_dir: Path, which: str, manifest: dict[str, Any]) -> P
 
 
 def lock_hashes(config_path: Path, shard_path: Path | None, root: Path = REPO_ROOT) -> dict:
+    """The files that fix the design: config, agent config, pre-registration, shard plan,
+    the baseline's prompt and the held-out hash list."""
     return {
         "config_sha256": sha256_file(config_path),
         "agent_config_sha256": sha256_file(root / "agent" / "config.yaml"),
         "prereg_sha256": sha256_file(PREREG_FILE),
         "shard_sha256": sha256_file(shard_path),
+        "prompt_sha256": sha256_file(PROMPT_FILE),
+        "heldout_hashes_sha256": sha256_file(root / "faults" / "heldout.sha256"),
     }
 
 

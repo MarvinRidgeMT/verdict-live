@@ -234,6 +234,13 @@ def test_api_route_reads_key_file_only(tmp_path):
     assert "CLAUDE_CODE_OAUTH_TOKEN" not in env and env["VERDICT_MODEL_ROUTE"] == "api"
 
 
+def test_billing_reroutes_never_reach_the_system(tmp_path):
+    base = {"ANTHROPIC_BASE_URL": "https://proxy", "CLAUDE_CODE_USE_BEDROCK": "1", "PATH": "/bin"}
+    env = child_env(base, API, config_dir=tmp_path, root=tmp_path)
+    assert "ANTHROPIC_BASE_URL" not in env and "CLAUDE_CODE_USE_BEDROCK" not in env
+    assert env["PATH"] == "/bin"
+
+
 def test_claude_code_is_another_name_for_plan():
     cfg = with_overrides(API, {"model_route.route": "claude_code"})
     assert route_settings(cfg)["route"] == "plan"

@@ -44,6 +44,18 @@ MCP_SERVER = "verdict-read"
 # Never forwarded on the claude_code route: either one would silently switch billing to the
 # API (the docs give both precedence over CLAUDE_CODE_OAUTH_TOKEN).
 API_CREDENTIAL_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+# Never forwarded either: they send calls (and their billing) somewhere else while
+# apiKeySource still looks right.
+REROUTE_ENV = (
+    "ANTHROPIC_BASE_URL",
+    "ANTHROPIC_BEDROCK_BASE_URL",
+    "ANTHROPIC_VERTEX_BASE_URL",
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+    "CLAUDE_CODE_USE_FOUNDRY",
+    "ANTHROPIC_MODEL",
+    "ANTHROPIC_SMALL_FAST_MODEL",
+)
 
 _LIMIT_RE = re.compile(
     r"hit your (?:session|weekly|opus|sonnet|fable|usage) limit|usage limit|rate[ _-]?limit",
@@ -154,7 +166,7 @@ def auth_env(base: Mapping[str, str], cfg: dict[str, Any], root: Path) -> dict[s
     and no API credential."""
     route = selected_route(cfg)
     oauth = str(route_settings(cfg).get("oauth_token_env") or "CLAUDE_CODE_OAUTH_TOKEN")
-    drop = (*API_CREDENTIAL_ENV, "CLAUDE_CODE_OAUTH_TOKEN", oauth)
+    drop = (*API_CREDENTIAL_ENV, *REROUTE_ENV, "CLAUDE_CODE_OAUTH_TOKEN", oauth)
     env = {k: v for k, v in base.items() if k not in drop}
     if route == "plan":
         if not base.get(oauth):

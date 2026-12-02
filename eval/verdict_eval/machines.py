@@ -17,10 +17,11 @@ from typing import Any
 
 from verdict_eval import _compat
 from verdict_eval.config import REPO_ROOT
-from verdict_eval.machine import MUST_MATCH, WARN_ONLY
+from verdict_eval.machine import FIXTURE, MUST_MATCH, WARN_ONLY
 
 PLAN_KEYS = ("model_route", "systems", "n", "seed", "variants")
 MANIFEST_NAME = "MANIFEST.sha256"
+ALLOWED_TOPS = ("results", "runs")  # the only places unpack may write
 
 
 class MachinesError(RuntimeError):
@@ -31,35 +32,74 @@ class MachinesError(RuntimeError):
 
 
 def _manifests(machine_dir: Path) -> dict[str, dict[str, Any]]:
+    """start, end and any resume-*.json manifests of a result set."""
+    folder = Path(machine_dir) / "machine"
     out = {}
     for which in ("start", "end"):
-        f = Path(machine_dir) / "machine" / f"{which}.json"
+        f = folder / f"{which}.json"
         if not f.exists():
-            raise MachinesError(f"{f} is missing: was this result set made by `run --shard`?")
+            raise MachinesError(
+                f"{f} is missing: was this result set made by `run`, and did it finish?"
+            )
         out[which] = json.loads(f.read_text())
+    for f in sorted(folder.glob("resume-*.json")):
+        out[f.stem] = json.loads(f.read_text())
     return out
 
 
-def check_machines(dirs: list[Path]) -> tuple[list[str], list[str]]:
-    """(errors, warnings). Errors: any difference in the fields that must match (code, config
-    and pre-registration hashes, shard plan, model, route, held-out check, tool versions,
-    node image, image digests), between machines or between a run's start and end. Warnings:
-    host differences (CPU, RAM, OS)."""
+def _machine_label(machine_dir: Path) -> str | None:
+    plan = Path(machine_dir) / "raw" / "plan.json"
+    if not plan.exists():
+        return None
+    return (json.loads(plan.read_text()).get("shard") or {}).get("machine")
+
+
+def _validity(name: str, m: dict[str, Any], allow_fixture: bool) -> list[str]:
+    """Problems with one manifest on its own: equal-but-broken machines must not pass."""
+    if m.get("mode") == FIXTURE or m.get("image_digests") == FIXTURE:
+        return [] if allow_fixture else [f"{name}: a fixture run, not a real machine"]
+    out = []
+    if m.get("split") == "heldout" and m.get("heldout_check") != "ok":
+        out.append(f"{name}: held-out check is {m.get('heldout_check')!r}, not 'ok'")
+    for key in ("git_sha", "node_image", "model", "route"):
+        if not m.get(key):
+            out.append(f"{name}: {key} was not recorded (probe failed)")
+    if not m.get("image_digests"):
+        out.append(f"{name}: image digests were not recorded (probe failed)")
+    missing_tools = sorted(k for k, v in (m.get("tools") or {}).items() if not v)
+    if missing_tools or not m.get("tools"):
+        out.append(f"{name}: tool versions not recorded: {missing_tools or 'all'}")
+    return out
+
+
+def check_machines(
+    dirs: list[Path], accept: tuple[str, ...] = (), allow_fixture: bool = False
+) -> tuple[list[str], list[str]]:
+    """(errors, warnings).
+
+    Errors: a manifest that is broken on its own (held-out check not ok, a probe that recorded
+    nothing, a fixture run); the same machine twice or an unlabelled result set; any difference
+    in the fields that must match, between machines or between a run's start, resumes and end.
+    Warnings: host differences (CPU, RAM, OS), and differences in fields named in `accept`
+    (a documented deviation, e.g. a re-lock after a Deviations entry)."""
     if len(dirs) < 2:
         raise MachinesError("check-machines needs at least two result sets")
+    errors, warnings = [], []
+    labels = [_machine_label(Path(d)) for d in dirs]
+    if None in labels:
+        errors.append("a result set has no shard machine label (was it run with --shard?)")
+    dupes = sorted({x for x in labels if x is not None and labels.count(x) > 1})
+    if dupes:
+        errors.append(f"machine(s) {dupes} appear more than once")
     records = [(f"{Path(d).name}/{w}", m) for d in dirs for w, m in _manifests(Path(d)).items()]
     ref_name, ref = records[0]
-    errors, warnings = [], []
     for name, m in records:
-        for key in MUST_MATCH:
-            if m.get(key) != ref.get(key):
-                errors.append(
-                    f"{key}: {name} has {_short(m.get(key))}, {ref_name} has {_short(ref.get(key))}"
-                )
-        for key in WARN_ONLY:
-            if m.get(key) != ref.get(key):
-                warnings.append(f"{key}: {name} has {m.get(key)}, {ref_name} has {ref.get(key)}")
-    for name, m in records:
+        errors += _validity(name, m, allow_fixture)
+        for key in (*MUST_MATCH, *WARN_ONLY):
+            if m.get(key) == ref.get(key):
+                continue
+            msg = f"{key}: {name} has {_short(m.get(key))}, {ref_name} has {_short(ref.get(key))}"
+            (warnings if key in WARN_ONLY or key in accept else errors).append(msg)
         if m.get("git_dirty"):
             errors.append(f"git_dirty: {name} ran with uncommitted changes")
     return sorted(set(errors)), sorted(set(warnings))
@@ -86,13 +126,26 @@ def _load(machine_dir: Path) -> dict[str, Any]:
     }
 
 
-def merge(dirs: list[Path], out: Path, *, allow_missing: bool = False) -> dict[str, Any]:
+def merge(
+    dirs: list[Path],
+    out: Path,
+    *,
+    allow_missing: bool = False,
+    check: bool = True,
+    accept: tuple[str, ...] = (),
+) -> dict[str, Any]:
     """Merge machine result sets into `out/raw/` so `report --results-dir out` works unchanged.
 
     Refuses: different plans (systems, N, seed, variant set, route, shard plan), the same
     machine twice, and any run id that appears in two sets. Every run row is kept as it is,
     infra_error included. Planned (system, variant, repeat) with no row at all are listed in
     `missing.json`; the merge fails on them unless `allow_missing`."""
+    if check and len(dirs) > 1:
+        errors, _ = check_machines([Path(d) for d in dirs], accept)
+        if errors:
+            raise MachinesError(
+                "machines are not equivalent (run check-machines):\n  " + "\n  ".join(errors[:20])
+            )
     sets = [_load(Path(d)) for d in dirs]
     ref = sets[0]["plan"]
     machines, seen_ids = [], {}
@@ -124,9 +177,23 @@ def merge(dirs: list[Path], out: Path, *, allow_missing: bool = False) -> dict[s
     missing = [
         {"system": s, "variant_id": v, "repeat": r} for s, v, r in expected if (s, v, r) not in done
     ]
+    # Planned runs whose every attempt was excluded (infra_error, usage limit after the cap):
+    # present in the rows, but reported as not run.
+    excluded = {
+        k
+        for k in done
+        if all(
+            r.get("scored") is False
+            for r in rows
+            if (r["system"], r["variant_id"], r["repeat"]) == k
+        )
+    }
+    unresolved = [{"system": s, "variant_id": v, "repeat": r} for s, v, r in sorted(excluded)]
     raw = Path(out) / "raw"
     raw.mkdir(parents=True, exist_ok=True)
-    (Path(out) / "missing.json").write_text(json.dumps(missing, indent=2) + "\n")
+    (Path(out) / "missing.json").write_text(
+        json.dumps({"missing": missing, "excluded_only": unresolved}, indent=2) + "\n"
+    )
     if missing and not allow_missing:
         raise MachinesError(
             f"{len(missing)} planned runs have no result (listed in {out}/missing.json); "
@@ -141,7 +208,12 @@ def merge(dirs: list[Path], out: Path, *, allow_missing: bool = False) -> dict[s
     (raw / "plan.json").write_text(json.dumps(merged_plan, indent=2) + "\n")
     machine_info = {str(s["dir"].name): _manifests_or_none(s["dir"]) for s in sets}
     (Path(out) / "machines.json").write_text(json.dumps(machine_info, indent=2) + "\n")
-    return {"rows": len(rows), "machines": machines, "missing": len(missing)}
+    return {
+        "rows": len(rows),
+        "machines": machines,
+        "missing": len(missing),
+        "excluded_only": len(unresolved),
+    }
 
 
 def _order_key(rec: dict[str, Any]) -> tuple:
@@ -255,6 +327,8 @@ def unpack(tar_path: Path, dest: Path) -> list[str]:
             parts = PurePosixPath(m.name).parts
             if not m.isfile() or m.name.startswith("/") or ".." in parts:
                 raise MachinesError(f"unsafe archive member {m.name!r}")
+            if m.name != MANIFEST_NAME and parts[0] not in ALLOWED_TOPS:
+                raise MachinesError(f"unexpected archive member {m.name!r} (only results/, runs/)")
         data = {m.name: tar.extractfile(m).read() for m in members}  # type: ignore[union-attr]
     listing = data.pop(MANIFEST_NAME, None)
     if listing is None:
@@ -277,8 +351,11 @@ def unpack(tar_path: Path, dest: Path) -> list[str]:
         raise MachinesError(
             f"{len(clashes)} files already exist with other content, e.g. {clashes[0]}"
         )
+    root = Path(dest).resolve()
     for name, blob in data.items():
-        target = Path(dest) / name
+        target = (root / name).resolve()
+        if not target.is_relative_to(root):
+            raise MachinesError(f"{name} would land outside {root}")
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(blob)
     return sorted(data)

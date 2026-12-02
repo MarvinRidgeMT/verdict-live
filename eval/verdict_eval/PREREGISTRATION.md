@@ -106,9 +106,12 @@ The held-out eval runs on two laptops (Anish's, machine A; Sid's, machine B), ea
   - it holds opaque variant ids only.
   Its SHA-256 is in `prereg.lock.json`: `[from prereg-lock]`.
 - **Run order:** each machine runs the pre-registered run order (seed 20261207) filtered to its own variants: `run --split heldout --shard eval/shards/heldout-2.json:<A|B> --results-dir results/<set>`. Results go to `results/<set>/machine-<A|B>/`.
-- **Locked design:** `prereg.lock.json`, committed with this file, holds the SHA-256 of `config.yaml`, `agent/config.yaml`, this file and the shard plan. A held-out run refuses to start if any of them differs.
+- **Locked design:** `prereg.lock.json`, committed with this file, holds the SHA-256 of six files: `config.yaml`, `agent/config.yaml`, this file, the shard plan, the baseline prompt (`baseline/PROMPT.md`) and `faults/heldout.sha256`. A held-out run refuses to start when:
+  - any of these hashes differs;
+  - the machine's held-out check fails;
+  - the systems and N aren't the pre-registered ones: Verdict + baseline with N=3, or Verdict with SIE off with N=2.
 - **Same route and model:** both machines use `api` and `claude-sonnet-5-5`, with each machine's own key in the same Console org. Never mixed.
-- **Equivalence check** (`check-machines`, must pass before scoring). Every result set records a machine manifest at the start and at the end of its run. The check fails on any difference between machines, or between a machine's start and end, in:
+- **Equivalence check** (`check-machines`, must pass before scoring; `merge` runs it too). Every result set records a machine manifest at the start of its run, at each resume, and at the end. The check fails when a manifest is broken on its own: a held-out check that isn't `ok`, a version, image or commit that wasn't recorded, a fixture run, or the same machine twice. It also fails on any difference between machines, or between a machine's start, resumes and end, in:
   - git SHA (and a dirty tree);
   - the four hashes above;
   - model and route;
@@ -116,11 +119,11 @@ The held-out eval runs on two laptops (Anish's, machine A; Sid's, machine B), ea
   - Python and tool versions;
   - the kind node image;
   - the image digests running in the cluster.
-  CPU, RAM and OS differences only warn. The report adds a per-machine timing table (time to healthy, SUT wall time), so a slower laptop shows up.
+  CPU, RAM and OS differences only warn. A difference that is a documented deviation (e.g. a re-lock after a Deviations entry) is accepted by name (`--accept <field>`) and shows as a warning. The report adds a per-machine timing table (time to healthy, SUT wall time), so a slower laptop shows up.
 - **Merge rules** (`merge`):
   - It refuses different plans, the same machine twice, and any run id present in both.
   - Every row is kept as it is, `infra_error` included.
-  - Planned (system, variant, repeat) with no row are listed and reported as not run; they are never silently dropped.
+  - Planned (system, variant, repeat) with no row, or with only excluded attempts, are listed in `missing.json` and reported as not run; they are never silently dropped. A planned run with no row at all fails the merge unless it is explicitly allowed.
   - `report` then runs on the merged set unchanged.
 - **Transfer:** machine B's results come to machine A with `pack` / `unpack`: a tarball with an inner SHA-256 listing and an outer `.sha256`. The repo guards (no held-out files or their hashes, no secrets, no ground-truth paths) run before packing. Held-out files go to machine B off Git, encrypted, and are checked with `make heldout-verify` on arrival.
 - **If one machine dies:** the other machine runs the remaining variants of that shard (`--shard …:<dead machine>`) in its own results folder, which is then merged as that machine. This is logged in Deviations with what was moved and when. Runs already finished on the dead machine are kept if its result set can be packed; otherwise they are re-run.

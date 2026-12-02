@@ -205,11 +205,22 @@ def cmd_run(args: argparse.Namespace, cfg: dict) -> int:
             live=not args.fixtures,
         )
 
-    write_manifest(results, "start", manifest())
+    start = manifest()
+    write_manifest(results, "start", start)
+    if not args.fixtures and args.split == "heldout" and start.get("heldout_check") != "ok":
+        print(
+            f"held-out check failed on this machine: {start.get('heldout_check')} "
+            "(run `make heldout-verify`)",
+            file=sys.stderr,
+        )
+        return 2
     try:
         rows = runner.run(plan)
     finally:
-        write_manifest(results, "end", manifest())
+        try:
+            write_manifest(results, "end", manifest())
+        except Exception as exc:  # never hide the run's own error; check-machines will flag it
+            print(f"could not write the end manifest: {exc}", file=sys.stderr)
     print(
         f"finished {len(rows)} runs; frontier spend ${runner.spent_usd():.2f} (API list-price "
         f"equivalent); results in {results}"
@@ -232,10 +243,31 @@ def _load_run_shard(args: argparse.Namespace, variants: list, seed: int) -> tupl
     problems = check_shard_matches(
         plan, split=args.split, seed=seed, variant_ids={v.id for v in variants}
     )
+    if args.split == "heldout":
+        problems += _pinned_design(plan, _systems(args.systems, args.sie), int(args.n))
     if problems:
         raise ConfigError("shard plan does not match this run:\n  " + "\n  ".join(problems))
     shard = Shard(machine, frozenset(shard_variants(plan, machine)), shard_sha256(path))
     return shard, path, len(plan["machines"])
+
+
+HEADLINE_SYSTEMS = {"verdict", "baseline"}
+ABLATION_SYSTEMS = {"verdict_sie_off"}
+
+
+def _pinned_design(plan: dict, systems: list[str], n: int) -> list[str]:
+    """A held-out shard run is the headline (Verdict + baseline, N = n_repeats) or the
+    ablation (Verdict with SIE off, N = n_repeats_ablation), exactly as pre-registered."""
+    if set(systems) == HEADLINE_SYSTEMS:
+        want = int(plan["n_repeats"])
+    elif set(systems) == ABLATION_SYSTEMS:
+        want = int(plan["n_repeats_ablation"])
+    else:
+        return [
+            f"held-out systems must be {sorted(HEADLINE_SYSTEMS)} or "
+            f"{sorted(ABLATION_SYSTEMS)} (--sie off), not {sorted(systems)}"
+        ]
+    return [] if n == want else [f"--n {n} differs from the pre-registered N={want}"]
 
 
 def cmd_plan_shards(args: argparse.Namespace, cfg: dict) -> int:
@@ -282,7 +314,7 @@ def cmd_check_machines(args: argparse.Namespace, cfg: dict) -> int:
     from verdict_eval.machines import MachinesError, check_machines
 
     try:
-        errors, warnings = check_machines([Path(d) for d in args.dirs])
+        errors, warnings = check_machines([Path(d) for d in args.dirs], tuple(args.accept))
     except MachinesError as exc:
         print(str(exc), file=sys.stderr)
         return 2
@@ -298,13 +330,19 @@ def cmd_merge(args: argparse.Namespace, cfg: dict) -> int:
     from verdict_eval.machines import MachinesError, merge
 
     try:
-        info = merge([Path(d) for d in args.dirs], Path(args.out), allow_missing=args.allow_missing)
+        info = merge(
+            [Path(d) for d in args.dirs],
+            Path(args.out),
+            allow_missing=args.allow_missing,
+            accept=tuple(args.accept),
+        )
     except MachinesError as exc:
         print(str(exc), file=sys.stderr)
         return 1
     print(
         f"merged {info['rows']} rows from machines {info['machines']} into {args.out}; "
-        f"{info['missing']} planned runs missing"
+        f"{info['missing']} planned runs missing, {info['excluded_only']} with only excluded "
+        "attempts (both listed in missing.json)"
     )
     return 0
 
@@ -317,7 +355,11 @@ def cmd_pack(args: argparse.Namespace, cfg: dict) -> int:
     try:
         secrets.append(read_api_key(cfg, REPO_ROOT))
     except ConfigError:
-        pass
+        print("warning: no API key file here; the pack isn't scanned for the key", file=sys.stderr)
+    token_env = str(route_settings(cfg).get("oauth_token_env") or "CLAUDE_CODE_OAUTH_TOKEN")
+    for name in sorted({token_env, "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"}):
+        if os.environ.get(name):
+            secrets.append(os.environ[name])
     runs_dir = Path(args.runs_dir) if args.runs_dir else REPO_ROOT / cfg["paths"]["runs_dir"]
     try:
         out = pack(Path(args.dir), runs_dir, Path(args.out), tuple(secrets))
@@ -485,10 +527,16 @@ def main(argv: list[str] | None = None) -> int:
     mm.add_argument("--shard")
     pl = sub.add_parser("prereg-lock")
     pl.add_argument("--shard", help="the shard plan file to pre-register")
+    accept_help = (
+        "a must-match field whose difference is a documented deviation (warn, don't fail); "
+        "repeatable, e.g. --accept prereg_sha256 after a Deviations entry and re-lock"
+    )
     cm = sub.add_parser("check-machines")
     cm.add_argument("dirs", nargs="+")
+    cm.add_argument("--accept", action="append", default=[], help=accept_help)
     mg = sub.add_parser("merge")
     mg.add_argument("dirs", nargs="+")
+    mg.add_argument("--accept", action="append", default=[], help=accept_help)
     mg.add_argument("--out", required=True)
     mg.add_argument("--allow-missing", action="store_true")
     pk = sub.add_parser("pack")
