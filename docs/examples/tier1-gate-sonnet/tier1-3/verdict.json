@@ -1,0 +1,106 @@
+{
+  "schema_version": "1.0",
+  "incident_id": "inc-4a6ae54f846a",
+  "run_id": "run-452670de698b",
+  "tier": "1",
+  "decision": "ask_human",
+  "cause_set": [
+    {
+      "cause_label": "networkpolicy_blocks_dependency",
+      "target": {
+        "kind": "NetworkPolicy",
+        "namespace": "boutique",
+        "name": "productcatalogservice"
+      },
+      "score": 1.0,
+      "evidence_ids": [
+        "ev-0758582933f8",
+        "ev-25706d7ec75c",
+        "ev-34c961cc6d63",
+        "ev-3be8dd9fc3b4",
+        "ev-e8d79e2ed9e8"
+      ]
+    }
+  ],
+  "coverage_level": 0.9,
+  "fix": {
+    "action": "adopt",
+    "patch": "--- /dev/null\n+++ b/platform/manifests/boutique/networkpolicy-productcatalogservice.yaml\n@@ -0,0 +1,25 @@\n+kind: NetworkPolicy\n+apiVersion: networking.k8s.io/v1\n+metadata:\n+  name: productcatalogservice\n+  namespace: boutique\n+spec:\n+  podSelector:\n+    matchLabels:\n+      app: productcatalogservice\n+  policyTypes:\n+  - Ingress\n+  ingress:\n+  - ports:\n+    - protocol: TCP\n+      port: 3550\n+    from:\n+    - podSelector:\n+        matchLabels:\n+          app: frontend\n+    - podSelector:\n+        matchLabels:\n+          app: checkoutservice\n+    - podSelector:\n+        matchLabels:\n+          app: recommendationservice\n--- a/platform/manifests/boutique/kustomization.yaml\n+++ b/platform/manifests/boutique/kustomization.yaml\n@@ -15,3 +15,4 @@\n   - adservice.yaml\n   - frontend.yaml\n   - loadgenerator.yaml\n+  - networkpolicy-productcatalogservice.yaml\n",
+    "patch_sha256": "35f3c70f618a8d0d67533bc379819dd85fe0edf1fd5ce3ab015618a87f8e62b8",
+    "revert_sha": null,
+    "target": {
+      "kind": "NetworkPolicy",
+      "name": "productcatalogservice",
+      "namespace": "boutique"
+    },
+    "verify_contract": "netpol_cascade"
+  },
+  "gate": {
+    "decision": "allow",
+    "reasons": [
+      "gate stub (S0): floor only"
+    ],
+    "evidence_id": "ev-d0a8532f6cd8",
+    "guard_verdict": null
+  },
+  "approval": {
+    "policy": "deny-all",
+    "required": true,
+    "approved": false,
+    "by": "policy:deny-all",
+    "at": "2026-12-02T16:32:04.821Z",
+    "patch_sha256": "35f3c70f618a8d0d67533bc379819dd85fe0edf1fd5ce3ab015618a87f8e62b8",
+    "proposal_sha256": "4fedfbbb0dca83a198bacbafeeb3558a08e1d213180a8a46c379e134a562e5fe"
+  },
+  "verify": null,
+  "verify_evidence_id": null,
+  "claims": [
+    {
+      "text": "Alert HighErrorRate (critical) firing since 2026-12-02T16:30:23.462Z.",
+      "evidence_ids": [
+        "ev-639f9fa27091"
+      ]
+    },
+    {
+      "text": "Alert HighErrorRate (critical) firing since 2026-12-02T16:30:08.462Z.",
+      "evidence_ids": [
+        "ev-e2426d689b17"
+      ]
+    }
+  ],
+  "frontier_tokens": 110096,
+  "cost_usd_list_equiv": 0.091361,
+  "time_to_healthy_s": null,
+  "evidence_ids": [
+    "ev-0758582933f8",
+    "ev-25706d7ec75c",
+    "ev-34c961cc6d63",
+    "ev-3be8dd9fc3b4",
+    "ev-e8d79e2ed9e8",
+    "ev-639f9fa27091",
+    "ev-e2426d689b17",
+    "ev-d0a8532f6cd8",
+    "ev-d538c333cae7"
+  ],
+  "outcome": {
+    "applied": false,
+    "claimed_fixed": false,
+    "commit": null
+  },
+  "route": {
+    "tier": "1",
+    "rule": "stub_no_router",
+    "cause_label": null,
+    "sie_class": null,
+    "sie_score": null,
+    "threshold": 0.8,
+    "memory_hit": false,
+    "evidence_ids": [
+      "ev-d538c333cae7"
+    ],
+    "reasons": [
+      "router stub (S0)"
+    ]
+  },
+  "error": "approval denied"
+}
