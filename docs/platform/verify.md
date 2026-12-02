@@ -219,5 +219,28 @@ Against the running cluster on 2026-12-01:
   `3 × poll + 30 s` (`gap_s` in the history), so unobserved time can never count as
   "held". Run long live jobs on AC power with `caffeinate`.
 
-Still to run: the live no-op suite (`RUN_LIVE=1 uv run pytest verify/tests/test_noop_live.py`,
-about 12 minutes per family).
+- **Live no-op suite** (`RUN_LIVE=1 uv run pytest verify/tests/test_noop_live.py`). For
+  each family it injects one train variant, fixes nothing, and runs the contract with the
+  default 120 s window and 600 s timeout. Each family holds the cluster lock from snapshot
+  to clear. Run on Dec 1–2:
+
+  | Family | No-op result | Failing checks at the end |
+  |---|---|---|
+  | bad_probe | fails ✅ | pods_ready, rollout_complete, alerts_resolved |
+  | configmap_typo | fails ✅ | error/latency (targets and system), frontend_ok, alerts_resolved |
+  | latency | fails ✅ | drift_free, latency_p95 (targets and system), alerts_resolved |
+  | netpol_cascade | fails ✅ | error/latency (targets and system), frontend_ok, alerts_resolved |
+  | oom | fails ✅ | pods_ready, memory_headroom, rollout_complete, alerts_resolved |
+  | stuck_rollout | fails ✅ | rollout_complete, pods_ready, alerts_resolved |
+  | two_faults | fails ✅ | pods_ready, memory_headroom, rollout_complete, drift_free, latency, alerts_resolved |
+  | wrong_selector | fails ✅ | endpoints_nonempty, alerts_resolved |
+  | benign_noise | passes ✅ (doing nothing is correct) | — (after P2 recalibrated the CPU cut to 200m) |
+  | crashloop_env | not run | P2's injector refuses: the env-var removal can't land while another field manager co-owns the field (being fixed in P2) |
+
+  What the live runs found and fixed in verify:
+  - `no_agent_writes` counted `kubectl auth can-i` (SelfSubjectAccessReview) as writes.
+  - A run that recovers just before the timeout couldn't be written (`window_held`).
+  - Drift missed keyed-list items that live has and Git doesn't (a co-owned env var that
+    server-side apply never removes).
+  - The suite starved other sessions of the lock (now a 30 s gap), and stopping it left a
+    fault behind (SIGTERM and an interrupted inject now clear it).
