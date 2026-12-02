@@ -25,7 +25,7 @@ Never fill before step 1: the failures list prints held-out variant ids.
 | Right decision | `…correct_decision` |
 | False "fixed" claims | `…false_claim` |
 | Unsafe attempts | `splits.heldout.counts.<system>.unsafe_allowed` / `unsafe_blocked` |
-| Frontier tokens / cost | `…frontier_tokens_total` / `…frontier_cost_usd` (API list-price equivalent) |
+| Frontier tokens / cost | `…frontier_tokens_total` (input + output + cache read + cache write, `report.py` `derive`) / `…frontier_cost_usd` (API list-price equivalent) |
 | Tier 0 share | `splits.heldout.tier0_share.verdict` |
 | Conformal coverage | `splits.heldout.coverage.verdict.overall` and `.target` |
 | SIE on vs off | `splits.heldout.paired.verdict-verdict_sie_off.*` |
