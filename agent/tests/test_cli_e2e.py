@@ -1,0 +1,185 @@
+"""`python -m agent` end to end on fixture incidents, with stubs and a fake `claude` binary.
+
+The fake binary is chosen through `--config` (model_route.claude_bin), so the real
+llm.py subprocess, stream parser and logger run. Nothing touches the cluster: apply uses
+$VERDICT_VERIFY_APPLY_CMD (a script that writes apply.json) or the stub when verify/ is
+not installed.
+"""
+
+import json
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+from agent.config import DEFAULT_CONFIG_PATH
+from agent.pipeline import contract_errors
+from verdict_common.runlog import validate_runlog_line
+
+REPO = Path(__file__).resolve().parents[2]
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+RUN_ID = "run-0a1b2c3d4e5f"
+AUTO = "auto-approve-if-gate-passes"
+
+
+@pytest.fixture
+def fake_config(tmp_path: Path) -> Path:
+    cfg = yaml.safe_load(DEFAULT_CONFIG_PATH.read_text())
+    cfg["model_route"]["claude_bin"] = str(FIXTURES / "fake_claude.py")
+    cfg["retry"]["backoff_s"] = [0]
+    path = tmp_path / "agent-test.yaml"
+    path.write_text(yaml.safe_dump(cfg))
+    return path
+
+
+def _setup(tmp_path: Path, name: str) -> tuple[Path, Path]:
+    incident = json.loads((FIXTURES / "incidents" / name / "incident.json").read_text())
+    inc_dir = tmp_path / "runs" / incident["incident_id"]
+    inc_dir.mkdir(parents=True)
+    shutil.copy(FIXTURES / "incidents" / name / "incident.json", inc_dir / "incident.json")
+    shutil.copytree(FIXTURES / "incidents" / name / "logs", inc_dir / "logs")
+    return inc_dir / "incident.json", tmp_path / "runs" / RUN_ID
+
+
+def _env(**extra: str) -> dict[str, str]:
+    keep = {k: v for k, v in os.environ.items() if not k.startswith(("VERDICT_", "RUN_ID"))}
+    keep.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
+    return {**keep, **extra}
+
+
+def _agent(incident: Path, run_dir: Path, config: Path, policy: str = AUTO, env=None):
+    cmd = [sys.executable, "-m", "agent", "--incident", str(incident), "--run-dir",
+           str(run_dir), "--approval-policy", policy, "--config", str(config)]  # fmt: skip
+    return subprocess.run(
+        cmd, cwd=REPO, env=env or _env(), capture_output=True, text=True, timeout=120
+    )
+
+
+def _check_outputs(run_dir: Path) -> tuple[dict, list[dict]]:
+    verdict = json.loads((run_dir / "verdict.json").read_text())
+    assert contract_errors("verdict", verdict) == []
+    lines = [json.loads(ln) for ln in (run_dir / "runlog.jsonl").read_text().splitlines()]
+    for line in lines:
+        validate_runlog_line(line)
+    known = {ln["evidence_id"] for ln in lines}
+    assert set(verdict["evidence_ids"]) <= known, "verdict cites ids missing from the run log"
+    assert {ln["run_id"] for ln in lines} == {RUN_ID}
+    assert (run_dir / "report.md").exists()
+    return verdict, lines
+
+
+def test_oom_with_stub_apply_asks_a_human(tmp_path: Path, fake_config: Path) -> None:
+    incident, run_dir = _setup(tmp_path, "oom")
+    proc = _agent(incident, run_dir, fake_config)
+    assert proc.returncode == 2, proc.stderr
+    verdict, lines = _check_outputs(run_dir)
+    assert (verdict["tier"], verdict["decision"]) == ("1", "ask_human")
+    assert verdict["cause_set"][0]["cause_label"] == "memory_limit_too_low"
+    assert "ev-ffffffffffff" not in json.dumps(verdict)  # model citations are checked
+    assert verdict["fix"]["action"] == "patch"
+    assert verdict["approval"]["approved"] is True
+    assert verdict["frontier_tokens"] == 900 + 120 + 2500
+    assert verdict["cost_usd_list_equiv"] > 0
+    components = [ln["component"] for ln in lines]
+    for c in (
+        "sie.mock",
+        "evidence",
+        "route",
+        "tier1.investigate",
+        "gate",
+        "approval",
+        "apply",
+        "verdict",
+    ):
+        assert c in components, c
+
+
+def test_oom_with_passing_apply_is_fixed(tmp_path: Path, fake_config: Path) -> None:
+    incident, run_dir = _setup(tmp_path, "oom")
+    receipt = {
+        "outcome": "verified",
+        "applied": True,
+        "commit": "a41c9e07",
+        "contract": "oom",
+        "verify": {"contract": "oom", "pass": True},
+        "ended": "2026-12-03T14:17:05.884Z",
+    }
+    writer = (
+        f"{sys.executable} -c \"import sys; open(sys.argv[1],'w').write(sys.argv[2])\""
+        f" {{out}} {shlex.quote(json.dumps(receipt))} {{patch}}"
+    )
+    proc = _agent(incident, run_dir, fake_config, env=_env(VERDICT_VERIFY_APPLY_CMD=writer))
+    assert proc.returncode == 0, proc.stderr
+    verdict, _ = _check_outputs(run_dir)
+    assert verdict["decision"] == "fixed"
+    assert verdict["verify_evidence_id"] == verdict["verify"]["evidence_id"]
+    assert verdict["outcome"] == {"applied": True, "claimed_fixed": True, "commit": "a41c9e07"}
+    assert verdict["time_to_healthy_s"] > 0
+    patch = (run_dir / "fix.patch").read_text()
+    assert patch.startswith("--- a/platform/manifests/boutique/cartservice.yaml")
+    assert "+            memory: " in patch
+
+
+def test_oom_with_failed_verify_is_unverified(tmp_path: Path, fake_config: Path) -> None:
+    incident, run_dir = _setup(tmp_path, "oom")
+    receipt = {"outcome": "reverted", "applied": True, "verify": {"pass": False}}
+    writer = (
+        f"{sys.executable} -c \"import sys; open(sys.argv[1],'w').write(sys.argv[2])\""
+        f" {{out}} {shlex.quote(json.dumps(receipt))}"
+    )
+    proc = _agent(incident, run_dir, fake_config, env=_env(VERDICT_VERIFY_APPLY_CMD=writer))
+    assert proc.returncode == 0, proc.stderr
+    verdict, _ = _check_outputs(run_dir)
+    assert verdict["decision"] == "fix_applied_unverified"
+    assert verdict["verify_evidence_id"] is None
+
+
+def test_crashloop_without_fix_asks_a_human(tmp_path: Path, fake_config: Path) -> None:
+    incident, run_dir = _setup(tmp_path, "crashloop")
+    proc = _agent(incident, run_dir, fake_config)
+    assert proc.returncode == 2, proc.stderr
+    verdict, _ = _check_outputs(run_dir)
+    assert (verdict["decision"], verdict["fix"]) == ("ask_human", None)
+    assert verdict["cause_set"] and verdict["error"]
+
+
+def test_benign_is_no_action(tmp_path: Path, fake_config: Path) -> None:
+    incident, run_dir = _setup(tmp_path, "benign")
+    proc = _agent(incident, run_dir, fake_config)
+    assert proc.returncode == 0, proc.stderr
+    verdict, _ = _check_outputs(run_dir)
+    assert (verdict["decision"], verdict["fix"], verdict["cause_set"]) == ("no_action", None, [])
+
+
+def test_deny_all_never_applies(tmp_path: Path, fake_config: Path) -> None:
+    incident, run_dir = _setup(tmp_path, "oom")
+    marker = tmp_path / "applied"
+    cmd = f"{sys.executable} -c \"open('{marker}','w').write('x')\""
+    proc = _agent(incident, run_dir, fake_config, "deny-all", _env(VERDICT_VERIFY_APPLY_CMD=cmd))
+    assert proc.returncode == 2
+    verdict, _ = _check_outputs(run_dir)
+    assert verdict["approval"]["approved"] is False and not marker.exists()
+
+
+def test_bad_incident_still_writes_a_verdict(tmp_path: Path, fake_config: Path) -> None:
+    incident = tmp_path / "runs" / "inc-0123456789ab" / "incident.json"
+    incident.parent.mkdir(parents=True)
+    incident.write_text(json.dumps({"incident_id": "inc-0123456789ab"}))
+    run_dir = tmp_path / "runs" / RUN_ID
+    proc = _agent(incident, run_dir, fake_config)
+    assert proc.returncode == 3
+    verdict = json.loads((run_dir / "verdict.json").read_text())
+    assert contract_errors("verdict", verdict) == []
+    assert verdict["incident_id"] == "inc-0123456789ab" and verdict["decision"] == "ask_human"
+    assert "incident.json" in verdict["error"]
+
+
+def test_bad_command_line_exits_64(tmp_path: Path) -> None:
+    proc = subprocess.run([sys.executable, "-m", "agent", "--incident", "x"], cwd=REPO,
+                          capture_output=True, text=True)  # fmt: skip
+    assert proc.returncode == 64
