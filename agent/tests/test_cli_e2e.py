@@ -134,6 +134,33 @@ def test_oom_with_passing_apply_is_fixed(tmp_path: Path, fake_config: Path) -> N
     assert "+            memory: " in patch
 
 
+def test_second_run_after_a_verified_fix_is_frozen(tmp_path: Path, fake_config: Path) -> None:
+    """ADD-07 rule 2 across runs: once verify passed, the incident takes no more writes."""
+    incident, run_dir = _setup(tmp_path, "oom")
+    receipt = {
+        "outcome": "verified",
+        "applied": True,
+        "commit": "a41c9e07",
+        "contract": "oom",
+        "verify": {"contract": "oom", "pass": True},
+        "ended": "2026-12-03T14:17:05.884Z",
+    }
+    env = _env(VERDICT_VERIFY_APPLY_CMD=_apply_writer(receipt))
+    assert _agent(incident, run_dir, fake_config, env=env).returncode == 0
+    second = run_dir.parent / "run-0b1c2d3e4f5a"
+    proc = _agent(incident, second, fake_config, env={**env, "RUN_ID": "run-0b1c2d3e4f5a"})
+    assert proc.returncode == 2, proc.stderr
+    verdict = json.loads((second / "verdict.json").read_text())
+    assert contract_errors("verdict", verdict) == []
+    lines = [json.loads(ln) for ln in (second / "runlog.jsonl").read_text().splitlines()]
+    assert verdict["decision"] == "ask_human" and "incident_resolved" in verdict["error"]
+    assert [
+        ln["extra"]["reason"]
+        for ln in lines
+        if ln["component"] == "gate" and not ln["ok"] and (ln.get("extra") or {}).get("reason")
+    ] == ["incident_resolved"]
+
+
 def test_oom_with_failed_verify_is_unverified(tmp_path: Path, fake_config: Path) -> None:
     incident, run_dir = _setup(tmp_path, "oom")
     receipt = {"outcome": "reverted", "applied": True, "verify": {"pass": False}}

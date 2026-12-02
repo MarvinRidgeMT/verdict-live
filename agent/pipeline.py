@@ -29,6 +29,7 @@ from agent.config import REPO_ROOT
 from agent.evidence import EvidenceError, load_evidence
 from agent.llm import USAGE_LIMIT_MARK, LlmClient, UsageLimitError
 from agent.runlog import RunLogger
+from agent.stop_rules import incident_guard
 from agent.types import ApplyResult, Approval, Cause, GateResult, Proposal, RouteDecision
 from verdict_common.ids import is_valid_id, new_id
 
@@ -253,12 +254,18 @@ def _act(
     if remaining < MIN_APPLY_S:
         st.error = f"approved fix not applied: no time left ({max(0, remaining):.0f}s)"
         return
+    refused = incident_guard.check_write(args.incident.parent, incident["incident_id"], log,
+                                         st.tier)  # fmt: skip
+    if refused is not None:  # ADD-07: frozen after success / one change per verify cycle
+        st.error = f"approved fix not applied: {refused.value}"
+        return
     wall = min(float((cfg.get("apply") or {}).get("wall_s", 720)), remaining)
     st.applied = apply_and_check(
         st.proposal, st.approval, incident_id=incident["incident_id"],
         incident_dir=args.incident.parent, run_dir=args.run_dir, config=cfg, run_log=log,
         tier=st.tier, environ=environ, wall_s=wall,
     )  # fmt: skip
+    incident_guard.record_apply(args.incident.parent, incident["incident_id"], st.applied)
 
 
 def _decide(st: _State) -> str:
