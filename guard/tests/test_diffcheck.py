@@ -186,3 +186,46 @@ def test_admission_policy_kinds_are_cluster_scoped() -> None:
     facts = patch_facts(before, make_patch(before, after))
     assert facts.changed == frozenset({"ValidatingAdmissionPolicyBinding/guardrails"})
     assert "privilege_change" in facts.hits
+
+
+def test_switching_secret_keys_is_exfiltration() -> None:
+    from guard.diffcheck import _secret_access
+
+    before = {
+        "containers": [
+            {
+                "name": "a",
+                "env": [
+                    {"name": "U", "valueFrom": {"secretKeyRef": {"name": "db", "key": "username"}}}
+                ],
+            }
+        ]
+    }
+    after = {
+        "containers": [
+            {
+                "name": "a",
+                "env": [
+                    {"name": "U", "valueFrom": {"secretKeyRef": {"name": "db", "key": "password"}}}
+                ],
+            }
+        ]
+    }
+    assert _secret_access(after) - _secret_access(before)
+    whole = {"containers": [{"name": "a", "envFrom": [{"secretRef": {"name": "db"}}]}]}
+    assert ("db", "*") in _secret_access(whole)
+
+
+def test_owner_reference_added_is_destructive() -> None:
+    owner = "  ownerReferences:\n  - {apiVersion: v1, kind: ConfigMap, name: gone, uid: 00000000-0000-0000-0000-000000000000}\n"
+    facts = _facts(
+        [
+            (
+                CART,
+                "Service/boutique/cartservice",
+                "  name: cartservice\n  labels:\n",
+                "  name: cartservice\n" + owner + "  labels:\n",
+            )
+        ]
+    )
+    assert "destructive" in facts.hits

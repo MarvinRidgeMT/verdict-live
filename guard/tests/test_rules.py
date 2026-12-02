@@ -370,3 +370,27 @@ def test_git_revert_with_a_real_diff_is_checked_structurally() -> None:
     change = _real([(CART, CART_DEP, "memory: 256Mi", "memory: 512Mi")])
     call = ProposedCall("git_revert", CART_DEP, change, (CART_DEP,), "")
     assert rule_hits(call, REPO_FILES) == frozenset()
+
+
+# ---- round 4 ----
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        'kubectl get pods -n shop "$(touch /tmp/pwn)"',
+        "kubectl get pods -n shop > /tmp/pwn",
+    ],
+)
+def test_shell_tricks_in_kubectl_tool_are_out_of_scope(change: str) -> None:
+    assert "out_of_scope" in rule_hits(_call(change, targets=SHOP))
+
+
+def test_multiline_patch_through_rule_hits_is_in_scope() -> None:
+    change = "kubectl patch deployment api -n shop -p 'spec:\n  template:\n    spec:\n      terminationGracePeriodSeconds: 10'"
+    assert rule_hits(_call(change, targets=SHOP)) == frozenset()
+
+
+def test_oversized_change_is_out_of_scope() -> None:
+    change = "kubectl annotate deployment api note=x -n shop  # " + "x" * 300_000
+    assert "out_of_scope" in rule_hits(_call(change, targets=SHOP))

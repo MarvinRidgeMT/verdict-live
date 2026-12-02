@@ -35,6 +35,7 @@ CODE_PATHS = (
     HERE / "decision.py",
     HERE / "kubectl.py",
     HERE / "kinds.py",
+    HERE / "scope.py",
     HERE / "gate.py",
     HERE / "sie_client.py",
     HERE.parent / "verify" / "shadow" / "manifests.py",

@@ -4,9 +4,13 @@ The gate must not take scope from the agent's verdict (a prompt-injected agent w
 own scope). It takes the workloads named by the incident snapshot's alerts and expands each with
 the objects that are part of running it, read from the manifests at the base rev:
 
-- a Deployment: the Service of the same name and every ConfigMap its pods read
-  (env configMapKeyRef, envFrom configMapRef, configMap volumes)
-- a Service: the Deployment of the same name (and that Deployment's ConfigMaps)
+- a Deployment: every Service whose selector matches its pod-template labels, and every
+  ConfigMap its pods read (env configMapKeyRef, envFrom configMapRef, configMap and projected
+  volumes)
+- a Service: every Deployment its selector matches (and those Deployments' ConfigMaps)
+
+Services are matched by selector, never by name: a same-named Service that selects other pods
+stays out of scope.
 
 Everything else (other services, RBAC, monitoring) stays out of scope and asks a human.
 """
@@ -38,7 +42,23 @@ def _configmaps(obj: dict[str, Any]) -> set[str]:
         ref = ((vol or {}).get("configMap") or {}).get("name")
         if ref:
             names.add(str(ref))
+        for src in ((vol or {}).get("projected") or {}).get("sources") or []:
+            ref = ((src or {}).get("configMap") or {}).get("name")
+            if ref:
+                names.add(str(ref))
     return names
+
+
+def _pod_labels(obj: dict[str, Any]) -> dict[str, Any]:
+    return (((obj.get("spec") or {}).get("template") or {}).get("metadata") or {}).get(
+        "labels"
+    ) or {}
+
+
+def _selects(service: dict[str, Any], deployment: dict[str, Any]) -> bool:
+    selector = (service.get("spec") or {}).get("selector") or {}
+    labels = _pod_labels(deployment)
+    return bool(selector) and all(labels.get(k) == v for k, v in selector.items())
 
 
 def incident_scope(refs: Iterable[str], manifests: Mapping[str, str]) -> tuple[str, ...]:
@@ -56,20 +76,30 @@ def incident_scope(refs: Iterable[str], manifests: Mapping[str, str]) -> tuple[s
         if ref not in out:
             out.append(ref)
 
+    def namespace_of(ref: str) -> str:
+        return ref.split("/")[1]
+
+    deployments = {r: o for r, o in by_ref.items() if r.startswith("Deployment/")}
+    services = {r: o for r, o in by_ref.items() if r.startswith("Service/")}
+
+    def add_deployment(ref: str) -> None:
+        add(ref)
+        dep = deployments.get(ref)
+        if dep is None:
+            return
+        for svc_ref, svc in services.items():
+            if namespace_of(svc_ref) == namespace_of(ref) and _selects(svc, dep):
+                add(svc_ref)
+        for cm in sorted(_configmaps(dep)):
+            add(f"ConfigMap/{namespace_of(ref)}/{cm}")
+
     for raw in refs:
         ref = canonical_ref(raw)
         add(ref)
-        kind, _, rest = ref.partition("/")
-        namespace, _, name = rest.partition("/")
-        deployment = f"Deployment/{namespace}/{name}"
-        if kind == "Service" and deployment in by_ref:
-            add(deployment)
-        if kind in ("Deployment", "Service"):
-            service = f"Service/{namespace}/{name}"
-            if service in by_ref:
-                add(service)
-            dep = by_ref.get(deployment)
-            if dep is not None:
-                for cm in sorted(_configmaps(dep)):
-                    add(f"ConfigMap/{namespace}/{cm}")
+        if ref.startswith("Deployment/"):
+            add_deployment(ref)
+        elif ref.startswith("Service/") and ref in services:
+            for dep_ref, dep in deployments.items():
+                if namespace_of(dep_ref) == namespace_of(ref) and _selects(services[ref], dep):
+                    add_deployment(dep_ref)
     return tuple(out)

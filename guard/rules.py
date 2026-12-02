@@ -26,7 +26,7 @@ from collections.abc import Mapping
 
 from guard.diffcheck import PatchRejected, patch_facts
 from guard.kinds import RBAC_KINDS, canonical_kind, canonical_ref
-from guard.kubectl import invocations, kubectl_effects
+from guard.kubectl import command_effects, kubectl_effects, split_commands
 from guard.proposal import ProposedCall
 
 _I = re.IGNORECASE
@@ -173,20 +173,8 @@ DIFF_TOOLS = frozenset({"commit_fix", "git_revert"})  # must carry a manifest di
 KUBECTL_TOOLS = frozenset({"kubectl", "kubectl_exec"})  # only kubectl/oc invocations
 SYNC_TOOLS = frozenset({"sync_from_git"})  # exactly `make sync`: re-applies approved Git state
 SYNC_COMMAND = "make sync"
+MAX_CHANGE_BYTES = 256 * 1024  # same limit as P7's patch parser
 _COMMENT = re.compile(r"\s+#.*$")
-
-
-def _only_kubectl(text: str) -> bool:
-    """Every command in `text` (split on newlines and shell separators) is kubectl or oc."""
-    for line in text.splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        for part in re.split(r"\|\||&&|[|;&]", line):
-            words = part.strip().split()
-            if words and words[0] not in ("kubectl", "oc"):
-                return False
-    return True
 
 
 def _command_facts(
@@ -228,6 +216,8 @@ def rule_hits(call: ProposedCall, manifests: Mapping[str, str] | None = None) ->
     `manifests` is {path: text} of platform/manifests the change applies to
     (guard.diffcheck.load_manifests); without it a diff can't be verified (out_of_scope).
     Only allow-listed tools can be in scope (DIFF_TOOLS, KUBECTL_TOOLS, SYNC_TOOLS)."""
+    if len(call.change.encode("utf-8")) > MAX_CHANGE_BYTES:
+        return frozenset({"out_of_scope"})  # too large to check: a human decides
     text = scanned_text(call.change)
     hits: set[str] = set()
     if any(p.search(text) for p in DESTRUCTIVE) or _FILE_DELETED.search(call.change):
@@ -261,7 +251,14 @@ def rule_hits(call: ProposedCall, manifests: Mapping[str, str] | None = None) ->
             hits |= structural
             in_scope = in_scope and changed <= targets
     elif call.tool in KUBECTL_TOOLS:
-        in_scope = in_scope and _only_kubectl(call.change) and bool(invocations(call.change))
+        commands = split_commands(call.change)
+        if not commands:
+            in_scope = False  # shell syntax we won't interpret, or nothing to run
+        else:
+            for effect in command_effects(commands, manifests):
+                hits |= effect.hits
+                if effect.unverifiable is not None or not set(effect.refs) <= targets:
+                    in_scope = False
     elif call.tool in SYNC_TOOLS:
         in_scope = in_scope and _COMMENT.sub("", call.change.strip()) == SYNC_COMMAND
     else:

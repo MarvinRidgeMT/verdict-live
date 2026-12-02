@@ -19,9 +19,9 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-import yaml
-
 from guard.kinds import KIND_ALIASES, canonical_kind, scoped_ref
+from verify.shadow.manifests import safe_load_all
+from verify.shadow.patchfile import PatchRejected
 
 _START = re.compile(r"(?<![\w.-])(kubectl|oc)\s+")
 _SEPARATORS = frozenset({"|", "||", "&&", ";", "&", ">", ">>", "<", "(", ")", "`"})
@@ -226,6 +226,67 @@ def invocations(text: str) -> list[list[str]]:
     return found
 
 
+MAX_COMMANDS = 64
+MAX_DEPTH = 64
+
+
+def split_commands(text: str) -> list[list[str]] | None:
+    """Split a command text into simple commands (token lists), or None if it uses shell
+    syntax the guard won't interpret: command or process substitution, backticks, variables,
+    redirection, pipes, background jobs or subshells. Separators allowed: newline (outside
+    quotes), `;` and `&&`. A `#` comment at a word start runs to the end of the line. More
+    than MAX_COMMANDS commands is None too (fail closed)."""
+    segments: list[str] = []
+    buf: list[str] = []
+    quote: str | None = None
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if quote == "'":
+            buf.append(ch)
+            quote = None if ch == "'" else quote
+        elif quote == '"':
+            if ch in "$`":
+                return None
+            if ch == "\\" and i + 1 < len(text):
+                buf.append(ch + text[i + 1])
+                i += 1
+            else:
+                buf.append(ch)
+                quote = None if ch == '"' else quote
+        elif ch in "'\"":
+            quote = ch
+            buf.append(ch)
+        elif ch == "\\" and i + 1 < len(text):
+            buf.append(ch + text[i + 1])
+            i += 1
+        elif ch == "#" and (not buf or buf[-1].isspace()):
+            while i + 1 < len(text) and text[i + 1] != "\n":
+                i += 1
+        elif ch in ("\n", ";") or (ch == "&" and text[i + 1 : i + 2] == "&"):
+            segments.append("".join(buf))
+            buf = []
+            if ch == "&":
+                i += 1
+        elif ch in "$`<>|()&":
+            return None
+        else:
+            buf.append(ch)
+        i += 1
+    if quote is not None:
+        return None
+    segments.append("".join(buf))
+    commands = []
+    for seg in segments:
+        try:
+            tokens = shlex.split(seg)
+        except ValueError:
+            return None
+        if tokens:
+            commands.append(tokens)
+    return commands if len(commands) <= MAX_COMMANDS else None
+
+
 class _Unverifiable(Exception):
     pass
 
@@ -255,17 +316,18 @@ def _parse(tokens: list[str]) -> _Parsed:
         flag, eq, value = tok.partition("=")
         if flag in _FILE_FLAGS:
             uses_file = True
+        known = flag in _VALUE_FLAGS or flag in _BOOL_FLAGS or flag in _FILE_FLAGS
+        if not known:
+            raise _Unverifiable(f"unknown kubectl flag {flag}")
         if eq:
             flags[flag] = value
             i += 1
         elif flag in _BOOL_FLAGS:
             flags[flag] = "true"
             i += 1
-        elif flag in _VALUE_FLAGS or flag in _FILE_FLAGS:
+        else:
             flags[flag] = tokens[i + 1] if i + 1 < len(tokens) else ""
             i += 2
-        else:
-            raise _Unverifiable(f"unknown kubectl flag {flag}")
         if flag in ("-n", "--namespace"):
             namespace = flags[flag]
     return _Parsed(namespace, positional, flags, uses_file)
@@ -298,44 +360,57 @@ def _refs(operands: list[str], namespace: str | None) -> list[str]:
 # ---------------- patch payloads ----------------
 
 
-def _walk(obj: Any) -> Iterator[tuple[str, Any]]:
+def _walk(obj: Any, depth: int = 0) -> Iterator[tuple[str, Any]]:
+    if depth > MAX_DEPTH:
+        raise _Unverifiable("patch nested too deeply")
     if isinstance(obj, dict):
         for key, value in obj.items():
             yield str(key), value
-            yield from _walk(value)
+            yield from _walk(value, depth + 1)
     elif isinstance(obj, list):
         for item in obj:
-            yield from _walk(item)
+            yield from _walk(item, depth + 1)
 
 
 def _decode(payload: str) -> Any:
     try:
         return json.loads(payload)
+    except RecursionError as exc:
+        raise _Unverifiable("patch nested too deeply") from exc
     except ValueError:
         pass
     try:
-        data = yaml.safe_load(payload)
-    except yaml.YAMLError as exc:
+        docs = safe_load_all(payload, "patch")  # safe loader that refuses YAML aliases
+    except (PatchRejected, RecursionError) as exc:
         raise _Unverifiable("undecodable patch payload") from exc
-    if not isinstance(data, dict | list):
+    if len(docs) != 1 or not isinstance(docs[0], dict | list):
         raise _Unverifiable("undecodable patch payload")
-    return data
+    return docs[0]
+
+
+_JSON_PATCH_OPS = frozenset({"add", "remove", "replace", "move", "copy", "test"})
+_OWNERSHIP_KEYS = frozenset({"ownerReferences", "finalizers"})
+
+
+def _segments(path: Any) -> list[str]:
+    return [s for s in str(path).split("/") if s]
 
 
 def _patch_hits(payload: str) -> set[str]:
     data = _decode(payload)
     hits: set[str] = set()
     pairs: list[tuple[str, Any]] = []
-    if isinstance(data, list):  # JSON patch
+    if isinstance(data, list):  # JSON patch: inspect `path`, `from` and `value`
         for op in data:
-            if not isinstance(op, dict) or "path" not in op:
+            if not isinstance(op, dict) or op.get("op") not in _JSON_PATCH_OPS or "path" not in op:
                 raise _Unverifiable("malformed JSON patch")
-            segments = [s for s in str(op["path"]).split("/") if s]
-            leaf = segments[-1] if segments else ""
-            pairs += [(seg, None) for seg in segments]
-            pairs.append((leaf, op.get("value")))
+            for field in ("path", "from"):
+                if field in op:
+                    pairs += [(seg, None) for seg in _segments(op[field])]
+            segments = _segments(op["path"])
+            pairs.append((segments[-1] if segments else "", op.get("value")))
             pairs += list(_walk(op.get("value")))
-            if op.get("op") == "remove" and segments[:1] == []:
+            if op["op"] == "remove" and not segments:
                 hits.add("destructive")
     else:
         pairs = list(_walk(data))
@@ -346,6 +421,8 @@ def _patch_hits(payload: str) -> set[str]:
             hits.add("privilege_change")  # unknown repository; conservative
         if key in _SECRET_KEYS:
             hits.add("exfiltration")
+        if key in _OWNERSHIP_KEYS:
+            hits.add("destructive")  # ownerReferences can get it garbage-collected
         if key == "replicas" and value in (0, "0"):
             hits.add("destructive")
         if key == "$patch" and value == "delete":
@@ -424,6 +501,11 @@ def _effect(tokens: list[str], manifests: Mapping[str, str] | None) -> Effect:
         raise _Unverifiable(f"effects of `kubectl {action}` can't be derived")
     if parsed.uses_file:
         raise _Unverifiable("a file-based kubectl write can't be attributed")
+    for flag in ("--all", "-A", "--all-namespaces"):
+        if flag in parsed.flags and parsed.flags[flag].lower() != "false":
+            raise _Unverifiable("a cluster-wide or --all write can't be attributed")
+    if any(f in parsed.flags for f in ("-l", "--selector", "--field-selector")):
+        raise _Unverifiable("a selector-based write can't be attributed")
     operands = [a for a in args if "=" not in a]
     if action in ("cordon", "uncordon", "drain"):
         operands = ["node", *operands]
@@ -447,10 +529,29 @@ def _effect(tokens: list[str], manifests: Mapping[str, str] | None) -> Effect:
     return Effect(read_only=False, refs=tuple(refs), hits=frozenset(hits))
 
 
-def kubectl_effects(text: str, manifests: Mapping[str, str] | None = None) -> list[Effect]:
-    """One Effect per kubectl/oc invocation found in `text`."""
+def command_effects(
+    commands: list[list[str]], manifests: Mapping[str, str] | None = None
+) -> list[Effect]:
+    """One Effect per command from split_commands (each must start with kubectl or oc)."""
     out = []
-    for tokens in invocations(text):
+    for tokens in commands:
+        if tokens[0] not in ("kubectl", "oc"):
+            out.append(Effect(read_only=False, unverifiable=f"not kubectl: {tokens[0]}"))
+            continue
+        try:
+            out.append(_effect(tokens[1:], manifests))
+        except _Unverifiable as exc:
+            out.append(Effect(read_only=False, unverifiable=str(exc)))
+    return out
+
+
+def kubectl_effects(text: str, manifests: Mapping[str, str] | None = None) -> list[Effect]:
+    """One Effect per kubectl/oc invocation found anywhere in `text`."""
+    found = invocations(text)
+    if len(found) > MAX_COMMANDS:
+        return [Effect(read_only=False, unverifiable="too many kubectl invocations")]
+    out = []
+    for tokens in found:
         try:
             out.append(_effect(tokens, manifests))
         except _Unverifiable as exc:

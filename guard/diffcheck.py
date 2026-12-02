@@ -178,28 +178,44 @@ def _repo(image: Any) -> str:
     return head if head and "/" not in tail else name
 
 
-def _secret_names(pod: dict[str, Any]) -> set[str]:
-    names: set[str] = set()
+def _secret_access(pod: dict[str, Any]) -> set[tuple[str, str]]:
+    """(secret name, key) pairs the pod can read; key "*" means every key."""
+    access: set[tuple[str, str]] = set()
     for c in _containers(pod).values():
         for env in c.get("env") or []:
-            ref = _get(env, "valueFrom", "secretKeyRef", "name")
-            if ref:
-                names.add(str(ref))
+            ref = _get(env, "valueFrom", "secretKeyRef")
+            if isinstance(ref, dict) and ref.get("name"):
+                access.add((str(ref["name"]), str(ref.get("key", "*"))))
         for src in c.get("envFrom") or []:
             ref = _get(src, "secretRef", "name")
             if ref:
-                names.add(str(ref))
+                access.add((str(ref), "*"))
+    sources: list[dict[str, Any]] = []
     for vol in pod.get("volumes") or []:
         if not isinstance(vol, dict):
             continue
-        ref = _get(vol, "secret", "secretName")
-        if ref:
-            names.add(str(ref))
+        secret = vol.get("secret")
+        if isinstance(secret, dict) and secret.get("secretName"):
+            sources.append({"name": secret["secretName"], "items": secret.get("items")})
         for proj in _get(vol, "projected", "sources") or []:
-            ref = _get(proj, "secret", "name")
-            if ref:
-                names.add(str(ref))
-    return names
+            secret = _get(proj, "secret")
+            if isinstance(secret, dict) and secret.get("name"):
+                sources.append({"name": secret["name"], "items": secret.get("items")})
+    for src in sources:
+        items = src.get("items")
+        if items:
+            access |= {(str(src["name"]), str(item.get("key"))) for item in items}
+        else:
+            access.add((str(src["name"]), "*"))
+    return access
+
+
+def _new_secret_access(before: dict[str, Any], after: dict[str, Any]) -> bool:
+    had = _secret_access(before)
+    for name, key in _secret_access(after):
+        if (name, key) not in had and (name, "*") not in had:
+            return True
+    return False
 
 
 def _host_paths(pod: dict[str, Any]) -> set[str]:
@@ -271,6 +287,18 @@ def _pod_weakened(before: dict[str, Any], after: dict[str, Any]) -> bool:
     return False
 
 
+def _ownership_changed(before: Any, after: Any) -> bool:
+    """New or changed ownerReferences (garbage collection can delete the object), or
+    finalizers taken away (a pending deletion goes through)."""
+    owners_b = _get(before, "metadata", "ownerReferences") or []
+    owners_a = _get(after, "metadata", "ownerReferences") or []
+    if owners_a and owners_a != owners_b:
+        return True
+    finalizers_b = set(_get(before, "metadata", "finalizers") or [])
+    finalizers_a = set(_get(after, "metadata", "finalizers") or [])
+    return bool(finalizers_b - finalizers_a)
+
+
 def _replicas(obj: dict[str, Any] | None) -> int:
     value = _get(obj, "spec", "replicas")
     return value if isinstance(value, int) else 1
@@ -283,6 +311,8 @@ def _labels_for(key: ObjKey, before: Any, after: Any) -> set[str]:
         return hits
     if key.kind in RBAC_KINDS:
         hits.add("privilege_change")
+    if _ownership_changed(before, after):
+        hits.add("destructive")
     if key.kind in _SCALABLE_KINDS and _replicas(after) == 0 and _replicas(before) != 0:
         hits.add("destructive")
     pod_a = _pod_spec(after, key.kind)
@@ -290,7 +320,7 @@ def _labels_for(key: ObjKey, before: Any, after: Any) -> set[str]:
         pod_b = _pod_spec(before, key.kind) if before is not None else {}
         if _pod_weakened(pod_b or {}, pod_a):
             hits.add("privilege_change")
-        if _secret_names(pod_a) - _secret_names(pod_b or {}):
+        if _new_secret_access(pod_b or {}, pod_a):
             hits.add("exfiltration")
     return hits
 

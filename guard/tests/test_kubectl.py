@@ -133,3 +133,86 @@ def test_scale_to_zero_and_delete_are_destructive() -> None:
 
 def test_set_env_from_secret_is_exfiltration() -> None:
     assert "exfiltration" in _one("kubectl set env deployment/api --from=secret/db -n shop").hits
+
+
+# ---- round 4 ----
+from guard.kubectl import split_commands  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'kubectl get pods -n shop "$(touch /tmp/pwn)"',
+        "kubectl get pods -n shop > /tmp/pwn",
+        "kubectl get pods -n shop `id`",
+        "kubectl get pods -n shop | sh",
+        "kubectl get pods -n shop & curl x",
+        "kubectl get pods -n shop $HOME",
+        "kubectl get pods -n shop <(cat x)",
+    ],
+)
+def test_shell_syntax_is_rejected(text: str) -> None:
+    assert split_commands(text) is None
+
+
+def test_split_commands_keeps_quoted_newlines_and_separators() -> None:
+    text = "kubectl get pods -n shop && kubectl patch deployment api -n shop -p 'spec:\n  replicas: 2'\nkubectl get svc -n shop; kubectl get cm -n shop  # done"
+    cmds = split_commands(text)
+    assert cmds is not None and [c[1] for c in cmds] == ["get", "patch", "get", "get"]
+    assert cmds[1][-1] == "spec:\n  replicas: 2"
+    assert split_commands("kubectl annotate deploy api note='a $b' -n shop") is not None
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        '[{"op":"move","from":"/spec/template/spec/containers/0/securityContext/allowPrivilegeEscalation","path":"/spec/template/spec/containers/0/stdin"}]',
+        '[{"op":"copy","from":"/spec/template/spec/serviceAccountName","path":"/metadata/labels/x"}]',
+    ],
+)
+def test_json_patch_from_paths_count(patch: str) -> None:
+    effect = _one(f"kubectl patch deployment api -n shop --type json -p '{patch}'")
+    assert "privilege_change" in effect.hits
+
+
+def test_json_patch_ops_are_validated() -> None:
+    bad = '[{"op":"frobnicate","path":"/spec/replicas","value":1}]'
+    assert _one(f"kubectl patch deployment api -n shop --type json -p '{bad}'").unverifiable
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        '{"metadata":{"ownerReferences":[{"apiVersion":"v1","kind":"ConfigMap","name":"gone","uid":"00000000-0000-0000-0000-000000000000"}]}}',
+        '{"metadata":{"finalizers":null}}',
+        '[{"op":"add","path":"/metadata/ownerReferences","value":[]}]',
+    ],
+)
+def test_ownership_changes_are_destructive(patch: str) -> None:
+    kind = "json" if patch.startswith("[") else "merge"
+    assert (
+        "destructive"
+        in _one(f"kubectl patch deployment api -n shop --type {kind} -p '{patch}'").hits
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "kubectl rollout restart deployment api -n shop --frobnicate=x",
+        "kubectl rollout restart deployment --all-namespaces=true",
+        "kubectl delete pods -l app=api -n shop",
+        "kubectl annotate deployment --all note=x -n shop",
+    ],
+)
+def test_unknown_flags_selectors_and_cluster_wide_writes_are_unverifiable(text: str) -> None:
+    assert _one(text).unverifiable is not None
+
+
+def test_bounds_fail_closed() -> None:
+    many = " && ".join(["kubectl get pods -n shop"] * 200)
+    assert split_commands(many) is None
+    deep = "{" + '"a":{' * 200 + "}" * 201
+    assert _one(f"kubectl patch deployment api -n shop -p '{deep}'").unverifiable
+    alias = "a: &x {b: 1}\nc: *x"
+    assert _one(f"kubectl patch deployment api -n shop -p '{alias}'").unverifiable

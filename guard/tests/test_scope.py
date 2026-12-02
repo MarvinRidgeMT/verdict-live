@@ -28,3 +28,44 @@ def test_nothing_else_is_added() -> None:
         incident_scope(["deploy/boutique/cartservice"], FILES)[0]
         == "Deployment/boutique/cartservice"
     )
+
+
+SYNTH = {
+    "platform/manifests/shop/api.yaml": """\
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: api, namespace: shop}
+spec:
+  selector: {matchLabels: {app: api}}
+  template:
+    metadata: {labels: {app: api, tier: web}}
+    spec:
+      containers: [{name: api, image: x}]
+      volumes:
+      - name: cfg
+        projected:
+          sources: [{configMap: {name: api-extra}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: api, namespace: shop}
+spec: {selector: {app: other}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: public-api, namespace: shop}
+spec: {selector: {app: api}}
+""",
+}
+
+
+def test_services_are_matched_by_selector_not_name() -> None:
+    scope = incident_scope(["Deployment/shop/api"], SYNTH)
+    assert "Service/shop/public-api" in scope
+    assert "Service/shop/api" not in scope
+    assert "ConfigMap/shop/api-extra" in scope
+
+
+def test_service_alert_finds_the_workloads_it_selects() -> None:
+    assert "Deployment/shop/api" in incident_scope(["Service/shop/public-api"], SYNTH)
+    assert "Deployment/shop/api" not in incident_scope(["Service/shop/api"], SYNTH)
