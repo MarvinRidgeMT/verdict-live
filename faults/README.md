@@ -277,9 +277,23 @@ for it. All contact goes through `faults/platform.py`:
 
 ## Time to alert
 
-Measured by `faults/tests/test_live.py` (`RUN_LIVE=1`, under the lock), median of 3 runs per
-variant. **Not measured yet**: the cluster (P1) was not up when this suite was written.
+Measured by `faults/tests/test_live.py` (`RUN_LIVE=1`; the whole round-trip holds the cluster
+lock). Each time runs from the moment the change is live (after the onset delay) to the first
+expected alert being active in Alertmanager, polled every 10 s, so it's accurate to ±10 s. It
+includes the rules' `for:` window. **One run per variant so far (2026-12-01)**; the median of 3
+is still to do. Every round-trip cleared back to a green `make status`.
 
-| Family | Variant | Median time-to-alert | Notes |
-|---|---|---|---|
-| all | - | pending live run | - |
+| Family | Variant | Time-to-alert (n=1) | Alerts seen | Notes |
+|---|---|---|---|---|
+| oom | oom-cart-fast | 90 s | ContainerOOMKilled | new pod OOMs before Ready |
+| crashloop_env | env-frontend-checkout-addr | 100 s | PodCrashLooping | panic on the missing address |
+| bad_probe | probe-cart-ready-port | 150 s | PodNotReady | old pod keeps serving |
+| stuck_rollout | rollout-payment-tag | 210 s | ImagePullFailing | old pod keeps serving |
+| netpol_cascade | netpol-currency-checkout-only | 180 s | HighErrorRate | symptom on frontend |
+| latency | lat-catalog-delay | 160 s | HighLatencyP95 | 400 ms EXTRA_LATENCY |
+| configmap_typo | cm-cart-port | 190 s | HighErrorRate, DependencyErrorRate | after the config-hash roll |
+| wrong_selector | sel-catalog-canary | 80 s | ServiceNoEndpoints | |
+| two_faults | two-cart-oom-catalog-delay | 80 s | ContainerOOMKilled | first of the two |
+| benign_noise | benign-ads-cpu-a | **none** at 200m | none | 200m: no alert in 600 s. 120m stalled the rollout in P3's runs. Calibrating between (D1) |
+
+Every variant's `timeout_s` (480–900 s) leaves at least 2× headroom over these times.
