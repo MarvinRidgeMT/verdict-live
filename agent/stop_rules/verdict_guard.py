@@ -85,7 +85,8 @@ def says_fixed(text: str) -> bool:
 
 
 def _enforced_decision(claimed: str, gate: StopRuleGate, has_fix: bool) -> str:
-    if gate.last_verify is not None and gate.last_verify.passed:
+    passed = gate.last_verify is not None and gate.last_verify.passed
+    if passed and gate.writes_applied > 0:  # fixed = a write that verify passed
         return claimed if claimed in HUMAN_DECISIONS else STATUS_FIXED
     if gate.writes_applied > 0 and has_fix:  # a change landed: the verdict must say so
         return claimed if claimed == "blocked" else STATUS_UNVERIFIED

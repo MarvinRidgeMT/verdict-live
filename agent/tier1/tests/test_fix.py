@@ -90,7 +90,7 @@ def test_forbidden_fields_rejected(repo, old, new):
     problems = validate_patch(
         diff(repo, CART_PATH, text.replace(old, new, 1)), repo, "Deployment/boutique/cartservice"
     )
-    assert any("forbidden field" in p for p in problems)
+    assert any("forbidden field" in p or "not allowed" in p for p in problems)
 
 
 def test_traversal_and_new_files_rejected(repo):
@@ -164,3 +164,74 @@ def test_propose_without_a_manifest_asks_human(ctx, repo):
     (repo / NETPOL_PATH).unlink()
     out = propose(ctx, ScriptedLlm([]), clock(), CAUSE, repo, ())
     assert isinstance(out, AskHuman) and out.reason == "no_manifest"
+
+
+FRONTEND_PATH = "platform/manifests/boutique/frontend.yaml"
+FRONTEND = "Deployment/boutique/frontend"
+
+
+@pytest.fixture
+def frontend_repo(repo):
+    shutil.copy(FIXTURES / "manifests" / "frontend.yaml", repo / FRONTEND_PATH)
+    return repo
+
+
+def edit(repo, rel, old, new):
+    text = (repo / rel).read_text()
+    assert old in text, old
+    return diff(repo, rel, text.replace(old, new, 1))
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "why"),
+    [
+        ("cartservice:7070", "evil:7070", "not the target"),  # ConfigMap in the same file
+        (
+            "name: frontend-external\n",
+            "name: frontend-external\n  annotations: {a: b}\n",
+            "not the target",
+        ),
+        (
+            "      - name: server\n",
+            "      - name: server\n        command: [sh, -c, x]\n",
+            "not allowed",
+        ),
+        (
+            "        - containerPort: 8080\n",
+            "        - containerPort: 8080\n          hostPort: 80\n",
+            "not allowed",
+        ),
+    ],
+)
+def test_structural_check_rejects_edits_outside_the_allowed_fields(frontend_repo, old, new, why):
+    problems = validate_patch(edit(frontend_repo, FRONTEND_PATH, old, new), frontend_repo, FRONTEND)
+    assert any(why in p for p in problems), problems
+
+
+def test_structural_check_allows_a_resource_change_on_the_target(frontend_repo):
+    text = (frontend_repo / FRONTEND_PATH).read_text()
+    old = next(ln for ln in text.splitlines() if ln.strip().startswith("memory:"))
+    patch = edit(frontend_repo, FRONTEND_PATH, old, old.split(":")[0] + ": 512Mi")
+    assert validate_patch(patch, frontend_repo, FRONTEND) == []
+
+
+def test_image_change_only_for_bad_image_tag_and_same_repository(frontend_repo):
+    text = (frontend_repo / FRONTEND_PATH).read_text()
+    image = next(ln for ln in text.splitlines() if ln.strip().startswith("image:"))
+    repo_part = image.rsplit(":", 1)[0]
+    retag = edit(frontend_repo, FRONTEND_PATH, image, f"{repo_part}:v0.10.6")
+    assert validate_patch(retag, frontend_repo, FRONTEND)  # other labels: image is off limits
+    assert validate_patch(retag, frontend_repo, FRONTEND, cause_label="bad_image_tag") == []
+    other = edit(frontend_repo, FRONTEND_PATH, image, image.split("image:")[0] + "image: evil/x:1")
+    assert validate_patch(other, frontend_repo, FRONTEND, cause_label="bad_image_tag")
+
+
+def test_env_from_a_secret_is_rejected(frontend_repo):
+    patch = edit(
+        frontend_repo,
+        FRONTEND_PATH,
+        "        env:\n",
+        "        env:\n        - name: X\n          valueFrom:\n            secretKeyRef:"
+        " {name: s, key: k}\n",
+    )
+    assert any("secret" in p for p in validate_patch(patch, frontend_repo, FRONTEND))

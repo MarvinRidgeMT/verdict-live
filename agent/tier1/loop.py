@@ -23,7 +23,7 @@ from agent.llm import UsageLimitError
 from agent.runlog import RunLogger
 from agent.stop_rules.gate import StopRuleGate
 from agent.stop_rules.gatelog import GateLog
-from agent.stop_rules.reasons import Reason
+from agent.stop_rules.reasons import RULE_OF, Reason
 from agent.tier1 import evidence_facts as ef
 from agent.tier1 import fix, skeptic
 from agent.tier1.cause_search import (
@@ -100,9 +100,11 @@ def _result(
 
 
 def _escalate(st: _State, reason: Reason, detail: str) -> Tier1Result:
-    st.evidence_ids.append(
-        st.ctx.gatelog.refusal(reason, tool=None, args={"detail": detail}, summary=detail)
-    )
+    try:
+        ev = st.ctx.gatelog.refusal(reason, tool=None, args={"detail": detail}, summary=detail)
+        st.evidence_ids.append(ev)
+    except Exception:  # a failing run log must not turn a hand-off into a crash
+        pass
     return _result(st, reason=f"{reason.value}: {detail}")
 
 
@@ -343,9 +345,14 @@ def run(
     telemetry: Telemetry | None = None,
     runbook_hits: tuple[str, ...] = (),
 ) -> Tier1Result:
-    ctx, decide_scores = _context(
-        incident, evidence, config, run_log, repo_root, timeout_s, budget_usd
-    )
+    try:
+        ctx, decide_scores = _context(
+            incident, evidence, config, run_log, repo_root, timeout_s, budget_usd
+        )
+    except UsageLimitError:
+        raise
+    except Exception as exc:  # bad config/incident/taxonomy: still a decision (rule 6)
+        return _setup_failure(config, run_log, exc)
     st = _State(
         ctx,
         Tier1Clock(ctx.settings),
@@ -363,3 +370,25 @@ def run(
         raise  # the pipeline records the run as an infrastructure error
     except Exception as exc:  # never end without a decision (ADD-07 rule 6)
         return _escalate(st, Reason.LOOP_ERROR_NO_DECISION, f"{type(exc).__name__}: {exc}"[:200])
+
+
+def _setup_failure(config: Mapping[str, Any], run_log: RunLogger, exc: Exception) -> Tier1Result:
+    detail = f"{type(exc).__name__}: {exc}"[:200]
+    reason = Reason.LOOP_ERROR_NO_DECISION
+    ids: tuple[str, ...] = ()
+    try:
+        ids = (
+            run_log.log(
+                component="gate",
+                tier="1",
+                ok=False,
+                tool=None,
+                args={"detail": detail},
+                result_summary=detail,
+                extra={"reason": reason.value, "rule": RULE_OF[reason]},
+            ),
+        )
+    except Exception:  # the run log itself failed: the result still carries the reason
+        pass
+    coverage = float(config.get("coverage_level", 0.9)) if isinstance(config, Mapping) else 0.9
+    return Tier1Result((), coverage, None, 0, 0.0, f"{reason.value}: {detail}", ids)

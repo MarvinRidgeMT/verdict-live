@@ -238,3 +238,26 @@ def test_coverage_is_labelled_uncalibrated_with_the_stub():
     _, _, _, out = run(hyps, [[T]], fs, {"a", "d"})
     assert out.stub is True and out.calibrated is False
     assert out.coverage_level == pytest.approx(0.90)
+
+
+def test_two_faults_upstream_of_the_same_alerts_stay_a_pair():
+    """Review #6: two independently confirmed causes both covering the same alerts."""
+    fs = facts("a", "d", "c", "c", None, None, None, None, None, None)
+    restarts = {"kind": "restarts_rising", "deployment": "c"}
+    hyps = [
+        hyp("networkpolicy_blocks_dependency", UPSTREAM, sup=[3, 5, 6], obs=[NO_TRAFFIC]),
+        hyp("memory_limit_too_low", "Deployment/boutique/c", sup=[4], obs=[restarts]),
+    ]
+    _, _, result, out = run(hyps, [[T], [T]], fs, {"a", "d"})
+    assert result.n_ineligible == 0
+    assert out.decision == "ask_human" and len(out.causes) == 2
+
+
+def test_redundant_member_without_a_confirmed_check_is_still_ineligible():
+    fs = facts("a", "a")
+    hyps = [
+        hyp("networkpolicy_blocks_dependency", UPSTREAM, sup=[1], obs=[NO_TRAFFIC]),
+        hyp("wrong_env_value", SYMPTOM, sup=[2], obs=[err_rate("a")]),  # restates the alert
+    ]
+    _, _, result, _ = run(hyps, [[T], [T]], fs, {"a"})
+    assert result.n_ineligible == 1

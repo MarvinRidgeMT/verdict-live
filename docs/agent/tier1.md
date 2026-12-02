@@ -21,14 +21,27 @@ Every prompt starts with the clock line (elapsed / budget, turns, list-price, la
 - **explained:** the fraction of alerting services covered. A cause covers a service if it sits on it or on something it calls, transitively, through the pinned graph `agent/tier1/service_graph.json` (`python -m agent.tier1.depgraph --write`).
 - **supported / contradicted:** distinct cited facts on the cause's call path, divided by the fact count.
 - **obs_true / obs_false:** fractions of *decided* checks. A rate or latency check on an already-alerting service restates the alert and counts as unknown.
-- **Multi-cause sets:** every member must cover an alerting service the others don't (parsimony). Ineligible sets are counted, not ranked.
+- **Multi-cause sets:** every member must earn its place. Either it covers an alerting service the others don't, or it is independently confirmed (its own cited evidence plus a confirmed check). Ineligible sets are counted, not ranked.
 - **Probabilities:** a softmax over set scores (temperature 0.25); a cause's probability is the mass of the sets containing it.
 - **Default weights:** `w1=3, w2..w5=1, w6=0.25`. Fit them with `python -m verdict_eval.tier1_fit` on train runs only, which writes a marked `tier1:` block in `agent/config.yaml`.
+
+### Known limits (independent review, 2026-12-01; not changed, watch them in the fit)
+- **Decide-only singles:** a Decide-only candidate gets full `explained` credit with no cited evidence. A strong Decide score on a symptom-level service could outrank an evidence-backed upstream cause whose checks came back `unknown`. In the reviewer's example this produced a 2-cause set (`ask_human`), not a wrong `proceed`.
+- **Cited evidence only:** `supported` counts the evidence ids the model chose to cite, so a model that under-cites the true cause weakens it. The reviewer could not make this flip a decision.
+
+### Patch scope
+A proposed patch is applied to a temp copy, and every YAML document is compared before and after (`agent/tier1/patch_scope.py`). Only the target object may change, and only under these fields:
+- **Deployment:** container `resources`, `env` and probes; `strategy`; `paused`; pod-template labels and annotations. An `image` may change only for `bad_image_tag`, and only its tag.
+- **Service:** `selector`.
+- **ConfigMap:** `data`.
+- **NetworkPolicy:** `ingress`, `egress`, `podSelector` and `policyTypes`.
+
+Env values from Secrets are refused.
 
 ## Stop rules (ADD-07, PR #16)
 - `fixed` only from a passing verify: the pipeline's receipt check and `verdict_guard.finalize_verdict`, ported to verdict v1.0.
 - Wait for recovery and one change per run: the pipeline blocks on apply-and-check with no model turns in between.
-- Across runs, `agent/stop_rules/incident_guard.py` keeps `runs/<incident>/write_guard.json`. It refuses `incident_resolved` after a pass and `one_change_per_verify_cycle` while a change has no verify result.
+- Across runs, `agent/stop_rules/incident_guard.py` keeps `runs/<incident>/write_guard.json`. Under a file lock, the write is claimed (`awaiting_verify`) *before* apply, then settled from the receipt. After a pass, later writes are refused with `incident_resolved`. While a change has no verify result, including after a crash, they are refused with `one_change_per_verify_cycle`.
 - Every refusal is a `gate` line with `extra.reason`.
 
 ## Run-log lines Tier 1 writes

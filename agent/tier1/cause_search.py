@@ -240,14 +240,23 @@ def covers(c: Candidate, alert: str, graph: DepGraph) -> bool:
     return c.service is not None and (c.service == alert or c.service in graph.deps(alert))
 
 
+def _independently_confirmed(c: Candidate) -> bool:
+    """Own evidence plus a prediction that code confirmed (alert restatements don't count)."""
+    return bool(c.supporting) and c.count("true") > 0
+
+
 def eligible(members: tuple[Candidate, ...], alerting: frozenset[str], graph: DepGraph) -> bool:
+    """A multi-cause set is eligible only if every member earns its place: it covers an
+    alerting service no other member covers, or it is independently confirmed (R5; review of
+    2026-12-01: two real faults upstream of the same alerts must still be able to pair)."""
     if len(members) == 1:
         return True
     for c in members:
         others = [o for o in members if o is not c]
-        if not any(
+        unique = any(
             covers(c, a, graph) and not any(covers(o, a, graph) for o in others) for a in alerting
-        ):
+        )
+        if not unique and not _independently_confirmed(c):
             return False
     return True
 

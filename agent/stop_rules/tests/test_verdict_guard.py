@@ -209,3 +209,12 @@ def test_schema_requires_verify_evidence_for_fixed_and_none_otherwise(gate) -> N
     validate_verdict(
         {**_draft(), "decision": "fixed", "verify_evidence_id": PASS_EV, "verify": passing}
     )
+
+
+def test_passing_verify_without_a_write_never_becomes_fixed(gate) -> None:
+    """Review #5: no_action stays no_action; `fixed` needs a write that verify passed."""
+    _verify(gate, True)
+    verdict = finalize_verdict(
+        _draft(decision="no_action", fix=None, approval=None), gate=gate, log=gate.log
+    )
+    assert verdict["decision"] == "no_action" and verdict["verify_evidence_id"] is None

@@ -254,7 +254,7 @@ def _act(
     if remaining < MIN_APPLY_S:
         st.error = f"approved fix not applied: no time left ({max(0, remaining):.0f}s)"
         return
-    refused = incident_guard.check_write(args.incident.parent, incident["incident_id"], log,
+    refused = incident_guard.claim_write(args.incident.parent, incident["incident_id"], log,
                                          st.tier)  # fmt: skip
     if refused is not None:  # ADD-07: frozen after success / one change per verify cycle
         st.error = f"approved fix not applied: {refused.value}"

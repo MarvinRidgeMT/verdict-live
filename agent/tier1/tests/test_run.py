@@ -270,7 +270,7 @@ def test_skeptic_refutation_changes_the_answer(repo, run_log):
     alt = hypothesis(
         "service_selector_mismatch",
         "Service/boutique/productcatalogservice",
-        sup=("ev-000000000001",),
+        sup=(),  # no evidence of its own: it cannot pair with the top cause
         obs=[{"kind": "endpoint_count", "service": "productcatalogservice", "equals": 0}],
     )
     llm = ScriptedLlm(
@@ -394,3 +394,11 @@ def test_usage_limit_propagates_for_the_pipeline(repo, run_log):
 
     with pytest.raises(UsageLimitError):
         run(repo, run_log, Limited(), RuleTelemetry(), incident("frontend"), evidence("frontend"))
+
+
+def test_bad_inputs_before_the_loop_still_ask_human(repo, tmp_path):
+    """Review #3: errors while building the context must not escape run()."""
+    log = RunLogger(tmp_path / "x" / "runlog.jsonl", RUN_ID, None)
+    bad = {k: v for k, v in incident("frontend").items() if k != "incident_id"}
+    out = run(repo, log, ScriptedLlm([]), RuleTelemetry(), bad, evidence("frontend"))
+    assert out.proposal is None and "loop_error_no_decision" in out.ask_human_reason

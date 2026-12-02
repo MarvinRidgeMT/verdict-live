@@ -10,7 +10,6 @@ namespaces or RBAC objects; names a different target; or doesn't apply to the cu
 from __future__ import annotations
 
 import re
-import shutil
 import subprocess
 import tempfile
 from pathlib import Path, PurePosixPath
@@ -18,7 +17,7 @@ from pathlib import Path, PurePosixPath
 import yaml
 from pydantic import ValidationError
 
-from agent.tier1 import evidence_facts, prompts
+from agent.tier1 import evidence_facts, patch_scope, prompts
 from agent.tier1.cause_search import Candidate
 from agent.tier1.clock import Tier1Clock
 from agent.tier1.investigate import AskHuman, Tier1Context, parse_json
@@ -28,7 +27,7 @@ from agent.types import Proposal
 
 MANIFESTS = PurePosixPath("platform/manifests")
 FORBIDDEN_FIELD = re.compile(
-    r"^\s*(?:-\s*)?(image|securityContext|privileged|allowPrivilegeEscalation|capabilities|"
+    r"^\s*(?:-\s*)?(securityContext|privileged|allowPrivilegeEscalation|capabilities|"
     r"runAsUser|runAsGroup|runAsNonRoot|serviceAccountName|serviceAccount|"
     r"automountServiceAccountToken|hostNetwork|hostPID|hostIPC|hostPath)\s*:"
 )
@@ -105,28 +104,39 @@ def _check_paths(paths: set[str], repo_root: Path, target: str) -> list[str]:
     return problems
 
 
-def _git_apply_check(patch: str, paths: set[str], repo_root: Path) -> list[str]:
+def _apply_in_temp(
+    patch: str, paths: set[str], repo_root: Path
+) -> tuple[list[str], dict[str, str], dict[str, str]]:
+    """Apply the patch to a temp copy; returns (problems, before texts, after texts)."""
+    before = {rel: (repo_root / rel).read_text(encoding="utf-8") for rel in paths}
     with tempfile.TemporaryDirectory(prefix="tier1-fix-") as tmp:
-        for rel in paths:
+        for rel, text in before.items():
             dest = Path(tmp) / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(repo_root / rel, dest)
-        try:
-            done = subprocess.run(
-                ["git", "apply", "--check", "-"],
-                input=patch,
-                text=True,
-                cwd=tmp,
-                capture_output=True,
-                timeout=GIT_APPLY_TIMEOUT_S,
-                check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            return [f"patch does not apply: {type(exc).__name__}"]
-    return [] if done.returncode == 0 else [f"patch does not apply: {done.stderr.strip()[:200]}"]
+            dest.write_text(text, encoding="utf-8")
+        for args in (["git", "apply", "--check", "-"], ["git", "apply", "-"]):
+            try:
+                done = subprocess.run(
+                    args,
+                    input=patch,
+                    text=True,
+                    cwd=tmp,
+                    capture_output=True,
+                    timeout=GIT_APPLY_TIMEOUT_S,
+                    check=False,
+                )
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                return [f"patch does not apply: {type(exc).__name__}"], before, {}
+            if done.returncode != 0:
+                return [f"patch does not apply: {done.stderr.strip()[:200]}"], before, {}
+        after = {rel: (Path(tmp) / rel).read_text(encoding="utf-8") for rel in paths}
+    return [], before, after
 
 
-def validate_patch(patch: str, repo_root: Path, target: str) -> list[str]:
+def validate_patch(
+    patch: str, repo_root: Path, target: str, cause_label: str | None = None
+) -> list[str]:
+    """Problems with a proposed patch for `target` (empty list = acceptable)."""
     lines = patch.splitlines()
     headers = [ln for ln in lines if ln.startswith(("--- ", "+++ "))]
     if not headers:
@@ -141,7 +151,8 @@ def validate_patch(patch: str, repo_root: Path, target: str) -> list[str]:
                 problems.append(f"forbidden field changed: {body.strip()[:80]}")
     if problems:
         return problems
-    return _git_apply_check(patch, paths, repo_root)
+    problems, before, after = _apply_in_temp(patch, paths, repo_root)
+    return problems or patch_scope.check_files(before, after, target, cause_label)
 
 
 def _prompt(ctx, clock, cause, files, repo_root, hits, retry) -> str:
@@ -179,7 +190,7 @@ def _review(out: FixOutput | None, cause: Candidate, repo_root: Path) -> list[st
         return ["invalid output"]
     if out.target_resource != cause.target:
         return [f"target_resource must be {cause.target}, got {out.target_resource}"]
-    return validate_patch(out.patch, repo_root, cause.target)
+    return validate_patch(out.patch, repo_root, cause.target, cause.cause_label)
 
 
 def propose(

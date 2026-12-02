@@ -14,8 +14,10 @@ An unreadable state file, or one for another incident, refuses the write (fail c
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
+from contextlib import contextmanager
 from pathlib import Path
 
 from agent.runlog import RunLogger
@@ -24,6 +26,7 @@ from agent.types import ApplyResult
 from verdict_common.runlog import utc_now_iso
 
 STATE_FILE = "write_guard.json"
+LOCK_FILE = ".write_guard.lock"
 INVESTIGATING, AWAITING, RESOLVED = "investigating", "awaiting_verify", "resolved"
 REFUSAL = {RESOLVED: Reason.INCIDENT_RESOLVED, AWAITING: Reason.ONE_CHANGE_PER_VERIFY_CYCLE}
 
@@ -42,11 +45,36 @@ def _state(incident_dir: Path, incident_id: str) -> str | None:
     return state if state in (INVESTIGATING, AWAITING, RESOLVED) else None
 
 
-def check_write(incident_dir: Path, incident_id: str, log: RunLogger, tier: str) -> Reason | None:
-    """None if a write may go ahead; otherwise the logged refusal reason."""
-    state = _state(incident_dir, incident_id)
-    if state == INVESTIGATING:
-        return None
+@contextmanager
+def _locked(incident_dir: Path):
+    incident_dir.mkdir(parents=True, exist_ok=True)
+    with open(incident_dir / LOCK_FILE, "a", encoding="utf-8") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+
+
+def _write(incident_dir: Path, incident_id: str, state: str, commit: str | None = None) -> None:
+    path = incident_dir / STATE_FILE
+    tmp = path.with_suffix(".tmp")
+    doc = {"incident_id": incident_id, "state": state, "updated": utc_now_iso(), "commit": commit}
+    tmp.write_text(json.dumps(doc) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def claim_write(incident_dir: Path, incident_id: str, log: RunLogger, tier: str) -> Reason | None:
+    """Atomically check and claim the incident's one write. None = claimed, go ahead.
+
+    The claim (`awaiting_verify`) is written before apply, so a crash after the commit lands,
+    or a second run racing this one, is refused until `record_apply` settles the state.
+    """
+    with _locked(incident_dir):
+        state = _state(incident_dir, incident_id)
+        if state == INVESTIGATING:
+            _write(incident_dir, incident_id, AWAITING)
+            return None
     reason = REFUSAL.get(state or "", Reason.ONE_CHANGE_PER_VERIFY_CYCLE)
     log.log(
         component="gate",
@@ -61,26 +89,15 @@ def check_write(incident_dir: Path, incident_id: str, log: RunLogger, tier: str)
 
 
 def record_apply(incident_dir: Path, incident_id: str, applied: ApplyResult) -> None:
+    """Settle the claim: nothing landed -> released; verified -> resolved; reverted after a
+    failed verify -> a new cycle; anything else (no verify result) stays awaiting_verify."""
     if not applied.ran or not applied.applied:
-        return
-    if applied.verified:
+        state = INVESTIGATING
+    elif applied.verified:
         state = RESOLVED
     elif applied.verify_pass is False and applied.outcome == "reverted":
         state = INVESTIGATING
     else:
         state = AWAITING
-    path = incident_dir / STATE_FILE
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(
-        json.dumps(
-            {
-                "incident_id": incident_id,
-                "state": state,
-                "updated": utc_now_iso(),
-                "commit": applied.commit,
-            }
-        )
-        + "\n",
-        encoding="utf-8",
-    )
-    os.replace(tmp, path)
+    with _locked(incident_dir):
+        _write(incident_dir, incident_id, state, applied.commit)
