@@ -102,10 +102,23 @@ def wait_for_incident(runs: Path, since: float, timeout_s: float) -> Path:
         for line in index.read_text().splitlines() if index.exists() else []:
             rec = json.loads(line)
             created = datetime.fromisoformat(rec["created_at"].replace("Z", "+00:00"))
-            if created.timestamp() >= since:
+            if created.timestamp() >= since and _has_new_alert(Path(rec["path"]), since):
                 return Path(rec["path"])
         time.sleep(POLL_S)
     raise TimeoutError(f"no incident within {timeout_s:.0f}s")
+
+
+def _ts(value: str) -> float:
+    return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+
+
+def _has_new_alert(path: Path, since: float) -> bool:
+    """At least one alert started after the injection began (not someone else's leftovers)."""
+    try:
+        alerts = json.loads(path.read_text()).get("alerts") or []
+        return any(_ts(a["starts_at"]) >= since for a in alerts)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 def agent_subprocess(incident: Path, run_dir: Path, run_id: str) -> int:
@@ -218,22 +231,28 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = ap.parse_args(argv)
     import faults  # P2; only on integration worktrees
+    from verdict_common.cluster import cluster_lock
+    from verdict_common.ids import new_id
 
     variants = [v.strip() for v in sys.stdin.read().split() if v.strip()]
     results = []
     for variant in variants:
         for _ in range(args.repeat):
-            results.append(
-                run_variant(
-                    variant,
-                    lambda rid: faults.resolved_ground_truth(rid).raw["root_causes"],
-                    args.runs,
-                    inject=faults.inject,
-                    clear=faults.clear,
-                    watch=args.watch,
+            # Hold the cluster lock for the whole round trip (inject -> agent -> clear), as P2's
+            # live tests do: inject alone releases it, and another session's fault landing
+            # mid-run would contaminate the result. inject/clear re-enter the lock.
+            with cluster_lock(holder=new_id("gate")):
+                results.append(
+                    run_variant(
+                        variant,
+                        lambda rid: faults.resolved_ground_truth(rid).raw["root_causes"],
+                        args.runs,
+                        inject=faults.inject,
+                        clear=faults.clear,
+                        watch=args.watch,
+                    )
                 )
-            )
-            print(json.dumps({k: v for k, v in asdict(results[-1]).items() if k != "variant"}))
+                print(json.dumps({k: v for k, v in asdict(results[-1]).items() if k != "variant"}))
     save(results, args.runs, args.out)
     return 0 if all(r.right for r in results) else 1
 

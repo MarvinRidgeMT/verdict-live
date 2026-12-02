@@ -244,3 +244,34 @@ def test_incidents_are_watched_in_the_receivers_runs_dir(tmp_path):
         watch=tmp_path / "receiver",
     )
     assert seen == [tmp_path / "receiver"]
+
+
+def test_wait_skips_incidents_whose_alerts_all_predate_the_injection(tmp_path):
+    """A leftover incident from someone else's fault must not be taken as this run's."""
+    import time as _time
+
+    from verdict_eval.tier1_gate import wait_for_incident
+
+    since = _time.time()
+    runs = tmp_path / "runs"
+
+    def write(inc_id, alert_start):
+        d = runs / inc_id
+        d.mkdir(parents=True)
+        p = d / "incident.json"
+        p.write_text(json.dumps({"alerts": [{"starts_at": alert_start}]}))
+        return p
+
+    def iso(t):
+        return _time.strftime("%Y-%m-%dT%H:%M:%SZ", _time.gmtime(t))
+
+    stale = write("inc-000000000001", iso(since - 600))
+    fresh = write("inc-000000000002", iso(since + 30))
+    now = iso(since + 60)
+    (runs / "incidents.jsonl").write_text(
+        json.dumps({"created_at": now, "incident_id": "inc-000000000001", "path": str(stale)})
+        + "\n"
+        + json.dumps({"created_at": now, "incident_id": "inc-000000000002", "path": str(fresh)})
+        + "\n"
+    )
+    assert wait_for_incident(runs, since, 1) == fresh
