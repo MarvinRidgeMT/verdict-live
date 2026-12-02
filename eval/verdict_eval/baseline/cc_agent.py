@@ -131,6 +131,18 @@ def _log_tool(ctx: Any, ev: ToolEvent) -> None:
     )
 
 
+def _list_usd(cfg: dict[str, Any], state: StreamState) -> float:
+    """API list-price equivalent of the calls so far (0 for an unpriced model: scoring
+    stops on it anyway)."""
+    total = 0.0
+    for c in state.calls.values():
+        try:
+            total += cost_usd(cfg, c.model, c.usage)
+        except ConfigError:
+            continue
+    return total
+
+
 def _reader(stream: Any, out: queue.Queue) -> None:
     for line in stream:
         out.put(line)
@@ -171,6 +183,7 @@ def run_claude_code(
 
     t1 = tier1_settings(ctx.cfg)
     wall, cap = float(t1["wall_s"]), int(t1["token_cap"])
+    usd_cap = t1.get("list_usd_cap")
     work, conf, cmd = _prepare_dirs(ctx, prompt, labels)
     env = child_env(
         sut_env(ctx, ctx.cfg["systems"]["baseline"]["kubeconfig_key"]), ctx.cfg, config_dir=conf
@@ -221,6 +234,9 @@ def run_claude_code(
                         break
                     if state.usage.total >= cap:
                         stop = "token_cap"
+                        break
+                    if usd_cap is not None and _list_usd(ctx.cfg, state) >= float(usd_cap):
+                        stop = "cost_cap"
                         break
                 if stop == "eof":
                     try:

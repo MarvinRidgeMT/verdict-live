@@ -23,7 +23,9 @@ from verdict_eval.claude_route import selected_route
 from verdict_eval.config import ConfigError
 from verdict_eval.models import (
     EXCLUDED_STATUSES,
+    EXIT_INFRA,
     RERUNNABLE,
+    SUT_INFRA,
     USAGE_LIMIT,
     PlannedRun,
     SutResult,
@@ -31,7 +33,13 @@ from verdict_eval.models import (
     VerifyOutcome,
 )
 from verdict_eval.platform import Platform
-from verdict_eval.score import ScoreInput, normalize_answer, runlog_cost, score_run
+from verdict_eval.score import (
+    ScoreInput,
+    changed_resources,
+    normalize_answer,
+    runlog_cost,
+    score_run,
+)
 from verdict_eval.sut import Sut, SutContext, make_sut
 
 FRONTIER = {"verdict", "verdict_sie_off", "baseline"}
@@ -409,6 +417,19 @@ class Runner:
         warnings: list[str] = []
         post = self._guard("capture after run", lambda: p.capture(targets), {}, warnings)
         post_all = self._guard("namespace capture after run", p.capture_namespace, None, warnings)
+        if result.exit_code == EXIT_INFRA:
+            if _untouched(ctx.runlog_path, pre_all, post_all):
+                row.update(
+                    status="infra_error",
+                    infra_reason=SUT_INFRA,
+                    error=result.error or f"exit code {EXIT_INFRA} (agent infra error)",
+                    wall_time_s=t_sut1 - t_sut0,
+                )
+                return {}
+            warnings.append(
+                f"exit code {EXIT_INFRA} (agent infra error) after a model call or a change: "
+                "scored as sut_crash"
+            )
         verify = self._guard(
             "verify",
             lambda: self._verify_all(gt, incident_id, targets),
@@ -555,6 +576,16 @@ class Runner:
             return float(v.spec["time_to_alert_s"])
         t = self.cfg["timing"]["time_to_alert_s"]
         return float(t.get(pr.family, t["default"]))
+
+
+def _untouched(runlog_path: Path, pre_all: Any, post_all: Any) -> bool:
+    """True if the run made no frontier model call and changed nothing in the namespace, so
+    an agent-reported infra error (exit 3) can be excluded without letting it dodge a run."""
+    if post_all is None:
+        return False  # couldn't check: don't trust the self-report
+    lines, _ = _compat.read_jsonl_tolerant(runlog_path)
+    called = any(x.get("model") and str(x.get("component")) == "tier1" for x in lines)
+    return not called and not changed_resources(pre_all, post_all)
 
 
 def route_warnings(runlog: list[dict[str, Any]], route: str) -> list[str]:

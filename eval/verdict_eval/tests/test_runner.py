@@ -187,7 +187,9 @@ def test_cost_guard_stops_before_crossing(tmp_path):
 
 
 def test_frontier_systems_fail_loudly_without_prices(tmp_path):
-    p, r = runner(tmp_path)
+    cfg = with_overrides(CFG, {"prices": {"claude-opus-5-5": {"input": None}}})
+    p = FixturePlatform(tmp_path / "runs")
+    r = Runner(cfg, p, tmp_path / "results", tmp_path / "runs", log=lambda m: None)
     plan = r.load_or_create_plan(p.list_variants("train"), ["baseline"], 1, 1, resume=False)
     with pytest.raises(ConfigError):
         r.run(plan)

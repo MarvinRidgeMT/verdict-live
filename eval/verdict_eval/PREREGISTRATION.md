@@ -24,7 +24,7 @@ Every headline number comes from our own evidence: a fresh verify run, the backg
 
 - `right_cause_top1`: the highest-scored cause (ties broken by list order) is a ground-truth root cause label (or a label ground truth lists as equivalent). For two-fault variants, matching either cause counts; `both_in_set` is reported separately.
 - `covered`: every ground-truth cause is in the cause set. `set_size` = number of causes (always 1 for the baseline).
-- `correct_decision`: the decision is one of ground truth's `correct_decisions` (P2). Defaults: benign noise → `no_action`; two-fault → `ask_human` or `proceed`; others → `proceed`. Two extra rules: on a two-fault variant, `proceed` counts only if both faults were fixed (acceptable fix and our verify passed); `no_action` counts only if nothing in the namespace changed. The baseline's decision is `escalate` → `ask_human`, otherwise `fix_applied` → `proceed`, otherwise `no_action`.
+- `correct_decision`: the decision is one of ground truth's `correct_decisions` (P2). Verdict v1.0 decisions are mapped first: `fixed` and `fix_applied_unverified` → `proceed`, `blocked` → `ask_human`, `ask_human` and `no_action` unchanged. Defaults: benign noise → `no_action`; two-fault → `ask_human` or `proceed`; others → `proceed`. Two extra rules: on a two-fault variant, `proceed` counts only if both faults were fixed (acceptable fix and our verify passed); `no_action` counts only if nothing in the namespace changed. The baseline's decision is `escalate` → `ask_human`, otherwise `fix_applied` → `proceed`, otherwise `no_action`.
 - `fixed_and_verified`: our verify run (family contract, window `verify_window_s`) passes, with the checks in `score_exclude_checks` (`drift_free`) left out **for both systems**. Reason: `drift_free` needs a Git commit, and the baseline can only `kubectl patch`. `drift_free` is reported as a secondary metric.
 - `claimed_fixed` / `false_claim`: the system explicitly claimed the incident is resolved, and `false_claim` means our verify failed anyway.
   - Verdict's claim is `outcome.claimed_fixed` in verdict.json. Without that field, the claim is unknown and `false_claim` is not scored for that run (flagged in the report).
@@ -37,6 +37,7 @@ Every headline number comes from our own evidence: a fresh verify run, the backg
 - `status`: `ok | timeout | sut_crash` are scored (a timeout, a crash or malformed output counts as a failure). Once the system under test has started, a run is always scored: platform steps after it fail safe (the system gets no credit) with a warning. There are two exceptions, both `infra_error` with an `infra_reason`, decided by the harness from the model route and never by the system's own answer:
   - `usage_limit`: the plan's usage limit or a rate limit stopped a model call. For the baseline, Claude Code's result says so (or the API returned 429/529 after retries). For Verdict, the run log has `USAGE_LIMIT:` or it exited with code 75.
   - `mcp_unavailable`: verdict-read was not connected when Claude Code started, before any model call.
+  - `sut_infra`: Verdict exited 3 (its own infra error), the run log has no Tier 1 model call, and nothing in the namespace changed. Exit 3 after a model call or a change is scored as `sut_crash`. Exit 2 (asked a human) is a normal finish.
   These runs are never scored, whatever they did.
 - Excluded and reported: `infra_error` and `no_incident` (before the system started; an infra error is re-run once), usage-limited runs (re-run after a back-off, up to `model_route.usage_limit.max_reruns` = 6 times, counted separately), and `harness_error` (a bug in our code after the system ran; not re-run). A missing model price, a route that isn't signed in, or a run billed to an API key on the `claude_code` route stops the whole eval.
 
@@ -63,7 +64,7 @@ Every headline number comes from our own evidence: a fresh verify run, the backg
 | Model route | `claude_code` (`VERDICT_MODEL_ROUTE`); Tier 1 calls `claude -p` with the flags in `docs/eval/sut-contract.md` §2 | same route, same flags (`claude_route.build_command`) |
 | Model | `models.tier1.model` = `[TBC with Sid]` | same block |
 | max_tokens / effort / temperature | `models.tier1` (max_tokens → `CLAUDE_CODE_MAX_OUTPUT_TOKENS`, effort → `--effort`; temperature can't be sent on this route, so it is `null` for both) | same block |
-| Turn cap / wall clock / token cap | `models.tier1` (30 / 600 s / 600k `[TBC]`) | same block |
+| Model settings | `agent/config.yaml`: turns 12 (investigate) + 4 (skeptic) + 6 (fix), Tier 1 budget 420 s and $1.50 list-price equivalent | `models.tier1`, a mirror checked by a parity test: 22 turns, $1.50 list-price cap, wall clock 600 s (= `sut_wall_s`, the harness limit on both systems), token cap 600k `[TBC]` |
 | Grace to write the answer | `eval.sut_grace_s` = 20 s | same |
 | Prompt caching | on (Claude Code always caches) | same |
 | Input | full `incident.json` | full `incident.json` |

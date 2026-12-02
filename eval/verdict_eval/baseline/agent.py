@@ -315,9 +315,17 @@ def _request(run: BaselineRun, messages: list[dict[str, Any]]) -> dict[str, Any]
     return kwargs
 
 
+def _api_list_usd(cfg: dict[str, Any], model: str, usage: TokenUsage) -> float:
+    try:
+        return cost_usd(cfg, model, usage)
+    except ConfigError:
+        return 0.0  # unpriced: the scorer stops on it
+
+
 def run_baseline(incident: dict[str, Any], run: BaselineRun) -> BaselineOutcome:
     t1 = tier1_settings(run.cfg)
     max_turns, wall, cap = int(t1["max_turns"]), float(t1["wall_s"]), int(t1["token_cap"])
+    usd_cap = None if t1.get("list_usd_cap") is None else float(t1["list_usd_cap"])
     start = run.clock()
     messages: list[dict[str, Any]] = [{"role": "user", "content": json.dumps(incident, indent=1)}]
     total, turns, nudged, answer, stop = TokenUsage(), 0, False, None, "turn_cap"
@@ -328,6 +336,9 @@ def run_baseline(incident: dict[str, Any], run: BaselineRun) -> BaselineOutcome:
             break
         if total.total >= cap:
             stop = "token_cap"
+            break
+        if usd_cap is not None and _api_list_usd(run.cfg, t1["model"], total) >= usd_cap:
+            stop = "cost_cap"
             break
         t0 = run.clock()
         remaining = wall - (run.clock() - start)
