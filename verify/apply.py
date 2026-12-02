@@ -424,7 +424,7 @@ def apply_and_check(
                 "verify.commit",
                 {"commit": commit},
                 True,
-                f"committed {commit[:10]} ({len(plan.changed)} objects)",
+                f"committed {commit[:10]} ({len(plan.changed) + len(plan.adopted)} objects)",
                 started,
                 clock,
             )
