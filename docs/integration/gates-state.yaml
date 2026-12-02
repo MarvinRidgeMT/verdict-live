@@ -5,4 +5,4 @@
   note: 'cluster up (boutique + monitoring running); contracts tightened in PR #5, evidence draft still needs Abhinav; make status real and green (P1, PR #8 merged); Abhinav to report Decide'
 '2026-12-02':
   status: open
-  note: 'Mock pass live 2026-12-01 (run-1d951b68f8b9, oom-ads-jvm: P2 inject, P4 incident, P3 apply-and-check + verify 14/14, clear; on main + PR #22 + P2 #18 + P3 #11 + P4 #12). Gate needs Sid real agent; a 2x playbook only fixes oom-ads-jvm (see requests.md). Still to merge: #18, #11, #12, #22.'
+  note: 'Mock pass live on main + PR #22 (2026-12-02, run-785c2d354c6f, oom-ads-jvm: P2 inject, P4 incident, P3 apply-and-check + verify 14/14, clear); first passed 2026-12-01 (run-1d951b68f8b9). Gate needs the real agent: S0 #30 + S1 Tier 0 (restores the limit), run on oom-cart-fast. Merge #22 first.'
