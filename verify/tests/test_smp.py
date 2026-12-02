@@ -180,3 +180,13 @@ def test_restrict_keeps_deletions_and_whole_replaced_lists():
     patch = {"spec": {"args": ["a"], "note": None, "other": 1}}
     mask = {"spec": {"args": ["b"], "note": "added by the fix"}}
     assert restrict(patch, mask) == {"spec": {"args": ["a"], "note": None}}
+
+
+def test_apply_delta_replaces_lists_of_plain_values():
+    # Found adopting a NetworkPolicy: policyTypes is a list of strings, and _apply_list
+    # assumed dict items (would also crash undo's already_at on e.g. container args).
+    from verify.smp import apply_delta
+
+    obj = {"spec": {"policyTypes": ["Ingress"], "args": ["a", "b"]}}
+    out = apply_delta(obj, {"spec": {"policyTypes": ["Ingress", "Egress"], "args": ["c"]}})
+    assert out == {"spec": {"policyTypes": ["Ingress", "Egress"], "args": ["c"]}}
