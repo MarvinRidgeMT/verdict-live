@@ -1,0 +1,44 @@
+version: fixture-0.1
+causes:
+- label: memory_limit_too_low
+  description: Container memory limit below its working set
+  fix_class: raise_memory_limit
+- label: cpu_limit_too_low
+  description: CPU limit so low the service is throttled
+  fix_class: raise_cpu_limit
+- label: missing_env_var
+  description: A required environment variable is absent
+  fix_class: restore_env
+- label: wrong_env_value
+  description: An environment variable has a wrong value
+  fix_class: restore_env
+- label: probe_misconfigured
+  description: Readiness or liveness probe is wrong
+  fix_class: restore_probe
+- label: bad_image_tag
+  description: Image tag does not exist
+  fix_class: rollback_field
+- label: unschedulable_resources
+  description: Requests larger than any node can fit
+  fix_class: rollback_field
+- label: rollout_strategy_blocks
+  description: Rollout strategy prevents progress
+  fix_class: rollback_field
+- label: networkpolicy_blocks_dependency
+  description: A NetworkPolicy blocks traffic to a dependency
+  fix_class: fix_networkpolicy
+- label: injected_latency
+  description: Extra latency configured on a service
+  fix_class: restore_env
+- label: configmap_value_wrong
+  description: A ConfigMap value is wrong
+  fix_class: restore_configmap_value
+- label: service_selector_mismatch
+  description: Service selector matches no pods
+  fix_class: fix_service_selector
+- label: benign_noise
+  description: Harmless recurring noise; nothing to fix
+  fix_class: no_action
+- label: unknown
+  description: Cause could not be determined
+  fix_class: no_action

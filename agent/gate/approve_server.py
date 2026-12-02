@@ -334,7 +334,9 @@ def create_app(
             f"<section aria-labelledby='h-skeptic'><h2 id='h-skeptic'>Second opinion (Skeptic)</h2>{_skeptic(store.run_dir)}</section>"  # noqa: E501
             f"<section aria-labelledby='h-change'><h2 id='h-change'>The change</h2>"
             f"<p><strong>Why:</strong> {e(p.rationale or '(no reason given)')}</p>{_diff(p)}"
-            f"<p class='meta'>sha256 <code>{e(p.patch_sha256[:16])}</code></p></section>"
+            f"<p class='meta'>diff sha256 <code>{e(p.patch_sha256[:16])}</code>"
+            f"{f' · approval covers proposal <code>{e(p.proposal_sha256[:16])}</code>' if p.proposal_sha256 else ''}"  # noqa: E501
+            f"</p></section>"
             f"<section aria-labelledby='h-checks'><h2 id='h-checks'>Safety checks</h2>{_checks(p)}</section>"  # noqa: E501
             f"<section aria-labelledby='h-ev'><h2 id='h-ev'>Evidence</h2><p>{links(run, list(p.evidence_ids))}</p></section>"  # noqa: E501
             f"<section aria-labelledby='h-decide'><h2 id='h-decide'>Your decision</h2>"

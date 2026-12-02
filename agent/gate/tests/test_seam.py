@@ -247,3 +247,38 @@ def test_write_tool_records_cannot_be_decided(log, deps, diff_of):
     with pytest.raises(human.ApprovalRefused):
         human.decide(store, res.proposal_id, human.APPROVE, by="h",
                      shown_sha256=store.load(res.proposal_id).patch_sha256)  # fmt: skip
+
+
+def _page_approves(store, pid):
+    rec = store.load(pid)
+    human.decide(store, pid, human.APPROVE, by="human:page", shown_sha256=rec.patch_sha256)
+
+
+def test_page_approval_is_bound_to_the_whole_proposal(log, deps, diff_of):
+    incident = {**INCIDENT, "cluster": {"manifests_head": "a" * 40}}
+    p = Proposal(diff_of(RAISE_CART_MEMORY), "r", (), "c", TARGET, "oom")
+    res = seam.check(p, incident, config={}, run_log=log, sie_on=True, deps=deps)
+    store = records.ProposalStore(log.path.parent)
+    assert store.load(res.proposal_id).proposal_sha256 == seam.proposal_sha256(p, "a" * 40)
+    _page_approves(store, res.proposal_id)
+
+    def approve(proposal, base_rev):
+        return seam.approve(proposal, res, policy=seam.INTERACTIVE, run_log=log, interactive=False,
+                            run_dir=log.path.parent, wait_s=1, base_rev=base_rev)  # fmt: skip
+
+    ok = approve(p, "a" * 40)
+    assert ok.approved is True and ok.proposal_sha256 == seam.proposal_sha256(p, "a" * 40)
+    assert approve(p, "b" * 40).approved is False  # same diff, another base revision
+    other_contract = Proposal(p.diff, p.rationale, (), "c", TARGET, "crashloop_env")
+    assert approve(other_contract, "a" * 40).approved is False  # same diff, another contract
+
+
+def test_resync_approval_cannot_be_replayed_onto_another_resync(log, deps):
+    res = seam.check(Proposal("", "r", (), "c", TARGET, None, action="resync"), INCIDENT,
+                     config={}, run_log=log, sie_on=True, deps=deps)  # fmt: skip
+    store = records.ProposalStore(log.path.parent)
+    _page_approves(store, res.proposal_id)
+    other = Proposal("", "r", (), "c", {**TARGET, "name": "frontend"}, None, action="resync")
+    a = seam.approve(other, res, policy=seam.INTERACTIVE, run_log=log, interactive=False,
+                     run_dir=log.path.parent, wait_s=1)  # fmt: skip
+    assert a.approved is False

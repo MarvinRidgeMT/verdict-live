@@ -8,14 +8,18 @@ from pathlib import Path
 
 import pytest
 
-from agent.gate import approve, patch_sha256
+from agent.gate import approve, patch_sha256, proposal_sha256
 from agent.llm import USAGE_LIMIT_MARK, FakeLlm
 from agent.pipeline import EXIT_ASK_HUMAN, EXIT_USAGE_LIMIT, RunArgs, contract_errors, run
 from agent.types import Approval, GateResult, Proposal
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "incidents"
 RUN_ID = "run-0a1b2c3d4e5f"
-ENV = {"PATH": "/usr/bin:/bin", "RUN_ID": RUN_ID}
+ENV = {
+    "PATH": "/usr/bin:/bin",
+    "RUN_ID": RUN_ID,
+    "VERDICT_VERIFY_APPLY_CMD": "false",
+}  # never real verify
 
 
 def _incident(tmp_path: Path, name: str = "oom", with_evidence: bool = True) -> tuple[Path, Path]:
@@ -75,6 +79,10 @@ def test_evidence_for_another_incident_is_refused(tmp_path: Path, cfg: dict) -> 
     assert out.exit_code == EXIT_ASK_HUMAN and "not inc-" in out.verdict["error"]
 
 
+def _approved(p: Proposal, base_rev: str | None = None) -> Approval:
+    return Approval("auto", True, True, "x", None, patch_sha256(p), proposal_sha256(p, base_rev))
+
+
 def _proposal() -> Proposal:
     target = {"kind": "Deployment", "name": "cartservice", "namespace": "boutique"}
     return Proposal("--- a\n+++ b\n", "why", ("ev-0123456789ab",), "x", target, "oom")
@@ -115,7 +123,7 @@ def test_apply_ignores_a_stale_receipt(tmp_path, cfg, run_log) -> None:
     (tmp_path / "apply.json").write_text(json.dumps({"outcome": "verified", "applied": True,
                                                     "verify": {"pass": True}}))  # fmt: skip
     p = _proposal()
-    approval = Approval("auto", True, True, "x", None, patch_sha256(p))
+    approval = _approved(p)
     env = {"PATH": "/usr/bin:/bin", "VERDICT_VERIFY_APPLY_CMD": "true"}
     res = apply_and_check(p, approval, incident_id="inc-3f9a1c0b7e2d", incident_dir=tmp_path,
                           run_dir=tmp_path, config=cfg, run_log=run_log, tier="1",
@@ -180,9 +188,9 @@ def test_no_time_left_skips_tier1(tmp_path: Path, cfg: dict) -> None:
 
 def test_nan_scores_from_the_model_are_dropped(tmp_path: Path, cfg: dict) -> None:
     incident, run_dir = _incident(tmp_path)
-    answer = {"cause_set": [{"cause_label": "a", "target": None, "score": float("nan"),
-                             "evidence_ids": []},
-                            {"cause_label": "b", "target": None, "score": 0.4,
+    answer = {"cause_set": [{"cause_label": "cpu_limit_too_low", "target": None,
+                             "score": float("nan"), "evidence_ids": []},
+                            {"cause_label": "memory_limit_too_low", "target": None, "score": 0.4,
                              "evidence_ids": []}],
               "proposal": None, "no_action": False}  # fmt: skip
     events = [
@@ -192,7 +200,7 @@ def test_nan_scores_from_the_model_are_dropped(tmp_path: Path, cfg: dict) -> Non
     ]  # fmt: skip
     out = run(RunArgs(incident, run_dir, "deny-all"), cfg=cfg,
               llm=FakeLlm(cfg, [[json.dumps(e) for e in events]]), environ=ENV)  # fmt: skip
-    assert [c["cause_label"] for c in out.verdict["cause_set"]] == ["b"]
+    assert [c["cause_label"] for c in out.verdict["cause_set"]] == ["memory_limit_too_low"]
     json.loads((run_dir / "verdict.json").read_text())  # strict JSON on disk
 
 
@@ -245,7 +253,7 @@ def test_model_chosen_contract_names_are_checked(tmp_path, cfg, run_log, contrac
 
     target = {"kind": "Deployment", "name": "c", "namespace": "boutique"}
     p = Proposal("--- a\n+++ b\n", "r", (), "c", target, contract or "-")
-    approval = Approval("auto", True, True, "x", None, patch_sha256(p))
+    approval = _approved(p)
     res = apply_and_check(p, approval, incident_id="inc-3f9a1c0b7e2d", incident_dir=tmp_path,
                           run_dir=tmp_path, config=cfg, run_log=run_log, tier="1",
                           environ={"VERDICT_VERIFY_APPLY_CMD": "true"})  # fmt: skip
@@ -272,7 +280,7 @@ def _apply(tmp_path, cfg, run_log, cmd, wall_s=None):
 
     target = {"kind": "Deployment", "name": "c", "namespace": "boutique"}
     p = Proposal("--- a\n+++ b\n", "r", (), "c", target, "oom")
-    approval = Approval("auto", True, True, "x", None, patch_sha256(p))
+    approval = _approved(p)
     return apply_and_check(p, approval, incident_id="inc-3f9a1c0b7e2d", incident_dir=tmp_path,
                            run_dir=tmp_path, config=cfg, run_log=run_log, tier="1",
                            environ={**os.environ, "VERDICT_VERIFY_APPLY_CMD": cmd},
@@ -309,3 +317,45 @@ def test_tier1_leaves_the_whole_apply_budget(tmp_path: Path, cfg: dict, monkeypa
     budget = 600 - pipeline.REPORT_RESERVE_S - cfg["apply"]["wall_s"]
     assert seen["timeout_s"] <= budget
     assert cfg["apply"]["wall_s"] >= cfg["apply"]["window_s"] + cfg["apply"]["timeout_s"]
+
+
+def test_cause_labels_outside_the_taxonomy_are_dropped_and_logged(tmp_path, cfg) -> None:
+    causes = tmp_path / "causes.yaml"
+    causes.write_text("causes:\n  - label: b\n")
+    cfg = {**cfg, "paths": {**cfg["paths"], "causes": str(causes)}}
+    incident, run_dir = _incident(tmp_path)
+    answer = {"cause_set": [{"cause_label": "invented.label", "target": None, "score": 0.9,
+                             "evidence_ids": []},
+                            {"cause_label": "b", "target": None, "score": 0.4,
+                             "evidence_ids": []}],
+              "proposal": None, "no_action": False}  # fmt: skip
+    events = [
+        {"type": "system", "subtype": "init", "apiKeySource": "none"},
+        {"type": "result", "subtype": "success", "is_error": False, "structured_output": answer,
+         "num_turns": 1, "modelUsage": {}},
+    ]  # fmt: skip
+    out = run(RunArgs(incident, run_dir, "deny-all"), cfg=cfg,
+              llm=FakeLlm(cfg, [[json.dumps(e) for e in events]]), environ=ENV)  # fmt: skip
+    assert [c["cause_label"] for c in out.verdict["cause_set"]] == ["b"]
+    line = next(ln for ln in _lines(run_dir) if ln["component"] == "labels")
+    assert line["extra"]["unknown_labels"] == ["invented.label"] and line["ok"] is False
+
+
+def test_approval_binds_the_whole_proposal_not_just_the_diff(tmp_path, cfg, run_log) -> None:
+    from agent.apply import apply_and_check
+
+    t1 = {"kind": "Deployment", "name": "a", "namespace": "boutique"}
+    t2 = {"kind": "Deployment", "name": "b", "namespace": "boutique"}
+    resync_a = Proposal("", "r", (), "c", t1, "oom", action="resync")
+    resync_b = Proposal("", "r", (), "c", t2, "oom", action="resync")
+    revert_1 = Proposal("", "r", (), "c", t1, "oom", revert_sha="aaaaaaa", action="revert")
+    revert_2 = Proposal("", "r", (), "c", t1, "oom", revert_sha="bbbbbbb", action="revert")
+    assert patch_sha256(resync_a) == patch_sha256(resync_b)  # empty diffs: same diff hash
+    assert proposal_sha256(resync_a, "abc1234") != proposal_sha256(resync_b, "abc1234")
+    assert proposal_sha256(revert_1, "abc1234") != proposal_sha256(revert_2, "abc1234")
+    assert proposal_sha256(resync_a, "abc1234") != proposal_sha256(resync_a, "def5678")
+    res = apply_and_check(revert_2, _approved(revert_1, "abc1234"), incident_id="inc-3f9a1c0b7e2d",
+                          incident_dir=tmp_path, run_dir=tmp_path, config=cfg, run_log=run_log,
+                          tier="0", environ={"VERDICT_VERIFY_APPLY_CMD": "false"},
+                          base_rev="abc1234")  # fmt: skip
+    assert not res.ran and res.error == "not approved"

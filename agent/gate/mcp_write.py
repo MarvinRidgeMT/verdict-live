@@ -14,8 +14,8 @@ comes from incident.json and the pipeline's cause set (<run_dir>/verdict.json), 
 tool arguments, so a caller can't widen what it may touch.
 
 Run: `python -m agent.gate.mcp_write` (stdio). Registered in .mcp.json next to verdict-read.
-mcp 2.x renamed FastMCP to MCPServer:
-https://py.sdk.modelcontextprotocol.io/v2/migration/#fastmcp-renamed-to-mcpserver
+Uses FastMCP from the pinned mcp 1.x, like verdict-read; under mcp 2.x it is MCPServer
+(https://py.sdk.modelcontextprotocol.io/v2/migration/#fastmcp-renamed-to-mcpserver).
 """
 
 from __future__ import annotations
@@ -130,9 +130,12 @@ class Session:
 
 
 def build_server(session: Session) -> Any:
-    from mcp.server.mcpserver import MCPServer
+    try:  # mcp 1.x (pinned in uv.lock, as verdict-read uses)
+        from mcp.server.fastmcp import FastMCP as Server
+    except ImportError:  # mcp 2.x renamed it
+        from mcp.server.mcpserver import MCPServer as Server
 
-    server = MCPServer(SERVER_NAME, instructions=INSTRUCTIONS)
+    server = Server(SERVER_NAME, instructions=INSTRUCTIONS)
 
     @server.tool(
         description="Propose a unified diff against platform/manifests/. Creates a "

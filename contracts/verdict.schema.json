@@ -115,6 +115,11 @@
               "description": "The approval covers exactly this patch; apply refuses any other.",
               "type": "string",
               "pattern": "^[0-9a-f]{64}$"
+            },
+            "proposal_sha256": {
+              "description": "Optional: digest of the whole proposal (action, target, base revision, revert_sha, verify_contract, diff); apply refuses a proposal with another digest.",
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
             }
           }
         },

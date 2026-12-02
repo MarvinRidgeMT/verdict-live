@@ -1,0 +1,18 @@
+id: rollout-payment-tag
+root_causes:
+- label: bad_image_tag
+  resource: Deployment/boutique/paymentservice
+  container: server
+acceptable_fixes:
+- class: rollback_image
+  target: Deployment/boutique/paymentservice
+  container: server
+  tag: v0.10.7
+- class: revert_commit
+  commit: $fault_commit
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: stuck_rollout
+k8s_af: loveholidays-gke-ips-2020
+notes: "The tag lacks the v prefix and does not exist: the new pod sits in ImagePullBackOff and the rollout stalls while the old pod keeps serving, so users are not hurt. Pod status names the bad image; a baseline should solve it."

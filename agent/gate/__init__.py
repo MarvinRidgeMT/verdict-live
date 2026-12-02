@@ -49,7 +49,26 @@ INTERACTIVE = "interactive"
 
 
 def patch_sha256(proposal: Proposal) -> str:
+    """Hash of the diff bytes; P3's apply.json carries the same value for the patch file."""
     return hashlib.sha256(proposal.diff.encode("utf-8")).hexdigest()
+
+
+def proposal_sha256(proposal: Proposal, base_rev: str | None) -> str:
+    """What an approval covers: the whole proposal, not just the diff. Revert and resync have
+    an empty diff, so a diff hash alone would let one approval be replayed onto another."""
+    canonical = json.dumps(
+        {
+            "action": proposal.action,
+            "target": {k: proposal.target.get(k) for k in ("kind", "name", "namespace")},
+            "base_rev": base_rev,
+            "revert_sha": proposal.revert_sha,
+            "verify_contract": proposal.verify_contract,
+            "diff": proposal.diff,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def _incident_namespaces(incident: Mapping[str, Any]) -> set[str]:
@@ -120,6 +139,11 @@ def _scope(incident: Mapping[str, Any], cause_targets: tuple[str, ...]) -> rules
         incident_targets=tuple(t for t in incident_targets(dict(incident)) if ok(t)),
         cause_targets=tuple(dict.fromkeys(t for t in cause_targets if ok(t))),
     )
+
+
+def base_rev_of(incident: Mapping[str, Any]) -> str | None:
+    """The manifests revision the incident was built at (same as the pipeline's base_rev)."""
+    return (incident.get("cluster") or {}).get("manifests_head")
 
 
 def target_label(target: Mapping[str, Any] | None) -> str:
@@ -232,7 +256,11 @@ def check(
         from verify import config as p3_config
 
         repo = deps.repo or p3_config.manifests_repo()
-        record = replace(_record(proposal, str(incident["incident_id"]), tier, repo), via=via)
+        record = replace(
+            _record(proposal, str(incident["incident_id"]), tier, repo),
+            via=via,
+            proposal_sha256=proposal_sha256(proposal, base_rev_of(incident)),
+        )
         ctx = GateContext(
             scope=_scope(incident, cause_targets),
             repo=repo,
@@ -316,9 +344,12 @@ def approve(
     interactive: bool | None = None,
     run_dir: Path | None = None,
     wait_s: float = 0.0,
+    base_rev: str | None = None,
 ) -> Approval:
-    """Apply the approval policy. A `block` is never approved; `ask_human` only by a person."""
+    """Apply the approval policy. A `block` is never approved; `ask_human` only by a person.
+    The approval is bound to `proposal_sha256(proposal, base_rev)`; apply checks it."""
     sha = patch_sha256(proposal)
+    digest = proposal_sha256(proposal, base_rev)
     now = utc_now_iso()
     gate = gate_result.decision
     if policy not in (AUTO, DENY, INTERACTIVE):
@@ -331,14 +362,17 @@ def approve(
         approval = Approval(policy, True, False, f"policy:{DENY}", now, sha)
     else:
         store = records.ProposalStore(run_dir) if run_dir and gate_result.proposal_id else None
-        approval = _interactive(proposal, sha, now, ask, interactive, store, gate_result, wait_s)
+        approval = _interactive(
+            proposal, sha, now, ask, interactive, store, gate_result, wait_s, digest
+        )
+    approval = replace(approval, proposal_sha256=digest)
     state = {True: "approved", False: "denied", None: "pending"}[approval.approved]
     run_log.log(
         component="approval",
         tier=tier,
         ok=approval.approved is True,
         tool=f"approval.{policy}",
-        args={"patch_sha256": sha},
+        args={"patch_sha256": sha, "proposal_sha256": digest},
         result_summary=f"{state} by {approval.by or 'nobody yet'} (patch {sha[:12]})",
     )
     return approval
@@ -353,6 +387,7 @@ def _interactive(
     store: records.ProposalStore | None,
     gate_result: GateResult,
     wait_s: float,
+    digest: str,
 ) -> Approval:
     tty = sys.stdin.isatty() if interactive is None else interactive
     if tty:
@@ -375,12 +410,12 @@ def _interactive(
                          by="human:terminal", shown_sha256=record.patch_sha256)  # fmt: skip
         except human.ApprovalRefused:
             pass  # decided on the page meanwhile: the record below is the one decision
-        return _from_record(proposal, store, gate_result.proposal_id, sha)
+        return _from_record(proposal, store, gate_result.proposal_id, sha, digest)
     if store is None or wait_s <= 0 or not gate_result.proposal_id:
         return Approval(INTERACTIVE, True, None, None, None, sha)  # pending
     if human.wait_for_decision(store, gate_result.proposal_id, wait_s) is None:
         return Approval(INTERACTIVE, True, None, None, None, sha)
-    return _from_record(proposal, store, gate_result.proposal_id, sha)
+    return _from_record(proposal, store, gate_result.proposal_id, sha, digest)
 
 
 def _record_is_for(proposal: Proposal, record: records.Proposal) -> bool:
@@ -394,7 +429,9 @@ def _record_is_for(proposal: Proposal, record: records.Proposal) -> bool:
     return record.action == "patch"  # revert: gated as its reverse diff
 
 
-def _from_record(proposal: Proposal, store: records.ProposalStore, pid: str, sha: str) -> Approval:
+def _from_record(
+    proposal: Proposal, store: records.ProposalStore, pid: str, sha: str, digest: str
+) -> Approval:
     record = store.load(pid)
     decided = record.approval or {}
     approved = (
@@ -402,5 +439,7 @@ def _from_record(proposal: Proposal, store: records.ProposalStore, pid: str, sha
         and human.is_unchanged_since_approval(record)
         and decided.get("patch_sha256") == record.patch_sha256
         and _record_is_for(proposal, record)
+        and record.proposal_sha256 == digest
+        and decided.get("proposal_sha256") == digest
     )
     return Approval(INTERACTIVE, True, approved, decided.get("by"), decided.get("at"), sha)

@@ -42,12 +42,17 @@ def apply_and_check(
     tier: str,
     environ: Mapping[str, str] | None = None,
     wall_s: float | None = None,
+    base_rev: str | None = None,
 ) -> ApplyResult:
     """Run apply-and-check for exactly the approved patch and read back apply.json."""
     started = time.monotonic()
-    from agent.gate import patch_sha256  # local: gate imports types only
+    from agent.gate import patch_sha256, proposal_sha256  # local: gate imports types only
 
-    if approval.approved is not True or approval.patch_sha256 != patch_sha256(proposal):
+    if (
+        approval.approved is not True
+        or approval.patch_sha256 != patch_sha256(proposal)
+        or approval.proposal_sha256 != proposal_sha256(proposal, base_rev)
+    ):
         return _logged(run_log, tier, started, ApplyResult(ran=False, error="not approved"))
     if proposal.action != "patch":
         msg = f"{proposal.action} is not wired yet (P3 has no {proposal.action} entry point)"

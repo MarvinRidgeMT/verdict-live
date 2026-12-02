@@ -6,13 +6,13 @@
   "decision": "fixed",
   "cause_set": [
     {
-      "cause_label": "resource.memory_limit_too_low",
+      "cause_label": "memory_limit_too_low",
       "target": { "kind": "Deployment", "name": "cartservice", "namespace": "boutique" },
       "score": 0.81,
       "evidence_ids": ["ev-51d0c7a9e3b2", "ev-0a7e4c19d58f"]
     },
     {
-      "cause_label": "app.memory_leak",
+      "cause_label": "cpu_limit_too_low",
       "target": { "kind": "Deployment", "name": "cartservice", "namespace": "boutique" },
       "score": 0.12,
       "evidence_ids": ["ev-51d0c7a9e3b2"]

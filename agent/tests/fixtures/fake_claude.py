@@ -56,7 +56,7 @@ def answer(prompt: str) -> dict:
                     "evidence_ids": cited,
                 },
                 {
-                    "cause_label": "app.memory_leak",
+                    "cause_label": "cpu_limit_too_low",
                     "target": TARGET,
                     "score": 0.09,
                     "evidence_ids": cited + ["ev-ffffffffffff"],
@@ -76,7 +76,7 @@ def answer(prompt: str) -> dict:
     return {
         "cause_set": [
             {
-                "cause_label": "crashloop_env",
+                "cause_label": "missing_env_var",
                 "target": TARGET,
                 "score": 0.55,
                 "evidence_ids": list(ids.values())[:1],

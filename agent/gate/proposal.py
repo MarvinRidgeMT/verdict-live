@@ -50,6 +50,7 @@ RECORD_FIELDS = (
     "approval",
     "via",
     "revert_of",
+    "proposal_sha256",
 )
 VIAS = frozenset({"pipeline", "mcp"})
 
@@ -112,9 +113,11 @@ class Proposal:
     gate_decision: dict[str, Any] | None = None
     approval: dict[str, Any] | None = None
     via: str = "pipeline"  # mcp: proposed through verdict-write (advisory; the pipeline re-gates)
-    revert_of: str | None = (
-        None  # the commit this diff reverses (diff computed from Git, not the agent)
-    )
+    # the commit this diff reverses (the diff is computed from Git, not by the agent)
+    revert_of: str | None = None
+    # S0's agent.gate.proposal_sha256: action, target, base_rev, revert_sha, contract, diff.
+    # A human approval covers exactly this; approve() refuses one for any other proposal.
+    proposal_sha256: str | None = None
 
     @property
     def target_label(self) -> str:

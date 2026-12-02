@@ -102,6 +102,7 @@ class Approval:
     by: str | None
     at: str | None
     patch_sha256: str | None = None
+    proposal_sha256: str | None = None  # gate.proposal_sha256: action, target, base, diff...
 
 
 @dataclass(frozen=True)

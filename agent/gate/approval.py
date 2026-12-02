@@ -115,6 +115,7 @@ def _decide(
         "decision": decision,
         "comment": comment.strip() or None,
         "patch_sha256": proposal.patch_sha256,
+        "proposal_sha256": proposal.proposal_sha256,
         "gate_decision": proposal.gate_decision["decision"],  # type: ignore[index]
         "record_sha256": proposal.record_sha256(),
     }

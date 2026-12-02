@@ -1,0 +1,152 @@
+# verdict_eval configuration (owner: Anish).
+# Numbers marked PREREG are copied into PREREGISTRATION.md and must not change after the
+# first baseline run without an entry in its Deviations section.
+version: 1
+
+paths:
+  runs_dir: runs                       # opaque per-run folders (gitignored)
+  results_dir: results                 # reported results; raw/ is gitignored
+  oracle_results_dir: results/oracle_selftest   # stub_oracle output, never mixed into reports
+  causes: faults/causes.yaml
+  train_specs: faults/suite/train
+  heldout_specs: faults/heldout
+  ground_truth_dirs: [faults/ground_truth, faults/heldout/ground_truth, faults/heldout]
+  incidents_log: runs/incidents.jsonl
+  audit_glob: platform/audit/*.log
+  patcher_kubeconfig: .secrets/patcher.kubeconfig
+  baseline_kubeconfig: .secrets/baseline.kubeconfig
+  mcp_config: .mcp.json
+
+eval:
+  n_repeats: 3                 # PREREG (headline). Decided 2026-12-01, see docs/eval/budget.md
+  n_repeats_ablation: 2        # PREREG (SIE ablation, held-out Verdict only)
+  run_order_seed: 20261207     # PREREG (set 2026-12-01); recorded in the manifest
+  approval_policy: auto-approve-if-gate-passes   # PREREG; recorded on every run
+  sut_wall_s: 600              # PREREG: per-run wall clock for the system under test
+  sut_grace_s: 20              # PREREG: same grace for both systems to write their answer
+  sut_max_usd: 3.0             # PREREG: per-run frontier cost budget passed to the SUT
+  max_usd: 200.0               # default for the MAX_USD env var (whole eval)
+  poll_interval_s: 15          # background verify poller
+  incident_grace_s: 60         # PREREG: wait = variant time-to-alert + this
+  verify_window_s: 60          # PREREG: final independent verify window
+  verify_timeout_s: 300        # PREREG
+  reset_window_s: 20           # baseline_health window during reset
+  reset_attempts: 2
+  # Checks left out of fixed_and_verified for BOTH systems. drift_free needs a Git commit,
+  # and the baseline has kubectl only, so it is reported as a secondary metric instead.
+  score_exclude_checks: [drift_free]   # PREREG
+  infra_error_reruns: 1        # PREREG: an infra_error run is re-run at most once
+
+systems:
+  verdict:
+    command: [uv, run, python, -m, agent, --incident, "{incident}", --run-dir, "{run_dir}",
+              --approval-policy, "{approval_policy}"]
+    kubeconfig_key: patcher_kubeconfig
+    # Every account Verdict acts through. CONFIRM the shadow account's namespace with P3/P7.
+    service_accounts: [system:serviceaccount:boutique:verdict-patcher,
+                       system:serviceaccount:boutique:verdict-reader,
+                       system:serviceaccount:verdict-shadow:verdict-shadow]
+  baseline:
+    kubeconfig_key: baseline_kubeconfig
+    service_accounts: [system:serviceaccount:boutique:baseline-patcher]
+
+# How frontier-model calls are made, the SAME for Verdict's Tier 1 and the baseline (see
+# docs/eval/sut-contract.md and claude_route.py). Costs are always reported as the API
+# list-price equivalent (tokens x `prices` below), whatever the route actually charged.
+model_route:
+  route: claude_code           # PREREG: `claude -p` on the Max plan. `api` = API key (fallback,
+                               # `run --model-route api`); a switch is logged in Deviations
+  claude_bin: claude
+  claude_code_version: 2.1.331 # version tested; each run records the version it used
+  oauth_token_env: CLAUDE_CODE_OAUTH_TOKEN   # from `claude setup-token`; env only, never a file
+  usage_limit:                 # a run stopped by a usage/rate limit is infra_error, never scored
+    backoff_s: [600, 1200, 2400, 3600]   # wait before going on (or until the reported reset)
+    max_wait_s: 18000          # never wait longer than one 5-hour window at a time
+    max_reruns: 6              # per planned run; separate from eval.infra_error_reruns
+  plan:                        # pre-flight only (`budget`, start of `run`)
+    name: max                  # CONFIRM: Max 5x or 20x (Anthropic publishes no token numbers)
+    window_h: 5                # rolling session window
+    # Capacity in API list-price-equivalent USD, measured (docs/eval/budget.md, "Calibrating").
+    # Null = unknown: the pre-flight then reports demand per window and per week only.
+    window_capacity_usd: null
+    weekly_capacity_usd: null
+    reserve_share: 0.2         # keep 20% of each limit for the team's other Claude use
+
+# Frontier model settings. The baseline reads the SAME block as Verdict's Tier 1, so the
+# two cannot drift apart. CONFIRM every value with Sid before pre-registration.
+# On the claude_code route: model -> --model, effort -> --effort, max_turns -> --max-turns,
+# max_tokens -> CLAUDE_CODE_MAX_OUTPUT_TOKENS; temperature must be null (not settable);
+# Claude Code always uses prompt caching; wall_s and token_cap are enforced by the caller.
+models:
+  tier1:
+    model: claude-opus-5-5     # CONFIRM: must equal Sid's Tier 1 model
+    max_tokens: 16000
+    effort: high               # output_config.effort; Opus 5.5 defaults to medium if omitted
+    temperature: null          # Opus 5.5 rejects sampling params; null = not sent
+    prompt_caching: true       # top-level auto-caching; a competent builder turns this on
+    max_turns: 30
+    wall_s: 600
+    token_cap: 600000          # total tokens (input incl. cache + output) per run
+    refusal_fallback: false    # a fallback would change the model mid-run; keep both systems equal
+
+# USD per million tokens (API list prices). Fill from Anthropic's pricing page; scoring and
+# budgeting fail loudly while any value used is null. On the claude_code route these give the
+# "API list-price equivalent" cost; any other model Claude Code reports in a run (side calls)
+# needs a row here too, or scoring stops.
+prices:
+  claude-opus-5-5: {input: null, output: null, cache_write: null, cache_read: null}
+
+sie:
+  component_prefix: "sie."     # Abhinav's run-log components
+  fallback_prefix: "fallback." # rules-only fallbacks when VERDICT_SIE=off
+
+conformal:
+  target_coverage: 0.9         # CONFIRM with Abhinav's calibration
+
+# Budget model (seconds). Refine time_to_alert from faults/README.md once measured.
+timing:
+  reset_s: 45                  # estimate (option C); faults.clear leftovers + make sync + baseline_health window
+  snapshot_s: 10
+  inject_s: 15
+  onset_delay_mean_s: 25
+  settle_s: 15                 # incident builder settle window (option C; P1/incident to match)
+  time_to_alert_s:
+    default: 150
+    oom: 180
+    crashloop_env: 90
+    bad_probe: 120
+    stuck_rollout: 150
+    netpol_cascade: 150
+    latency: 180
+    configmap_typo: 120
+    wrong_selector: 120
+    benign_noise: 150
+    two_faults: 180
+  sut_expected_s: {verdict: 240, verdict_sie_off: 240, baseline: 330,
+                   stub_random: 5, stub_oracle: 30}
+  verify_overhead_s: 20
+  clear_s: 60                  # estimate (option C)
+
+# Expected frontier tokens per run, for budget only (replaced by measured means once
+# runs exist). Verdict mixes Tier 0 (zero tokens) and Tier 1.
+expected_tokens:
+  verdict: {input: 40000, output: 5000, cache_read: 120000, cache_write: 15000}
+  verdict_sie_off: {input: 45000, output: 6000, cache_read: 150000, cache_write: 15000}
+  baseline: {input: 30000, output: 9000, cache_read: 350000, cache_write: 40000}
+  stub_random: {input: 0, output: 0, cache_read: 0, cache_write: 0}
+  stub_oracle: {input: 0, output: 0, cache_read: 0, cache_write: 0}
+
+suite_estimate:                # used by `budget` when faults/ isn't available yet
+  families: 10
+  train_per_family: 3
+  heldout_per_family: 2
+
+families: [oom, crashloop_env, bad_probe, stuck_rollout, netpol_cascade, latency,
+           configmap_typo, wrong_selector, benign_noise, two_faults]
+demo_families: [netpol_cascade, oom, two_faults]
+
+stats:
+  bootstrap_resamples: 10000   # PREREG
+  ci: 0.95                     # PREREG
+  bootstrap_seed: 20261203     # PREREG
+  h1_noninferiority_margin: 0.10   # PREREG (confirmed 2026-12-01): H1 holds if CI lower bound > -margin

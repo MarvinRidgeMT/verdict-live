@@ -136,14 +136,15 @@ python -m verify apply-and-check --patch fix.patch --contract oom --incident inc
 import verify
 
 result = verify.apply_and_check(
-    patch_path="fix.patch",          # unified diff against the repo (paths platform/manifests/...)
+    patch_path="fix.patch",  # unified diff against the repo (paths platform/manifests/...)
     contract="oom",
     incident_id="inc-0123456789ab",
-    identity="patcher",              # "baseline" for the baseline harness
+    identity="patcher",  # "baseline" for the baseline harness
     targets=("Deployment/boutique/cartservice",),
-    window_s=120, timeout_s=600,
+    window_s=120,
+    timeout_s=600,
 )
-result.outcome   # "verified" | "reverted" | "rejected" | "apply_failed" | "revert_failed"
+result.outcome  # "verified" | "reverted" | "rejected" | "apply_failed" | "revert_failed"
 result.verified, result.reverted, result.back_to_prefix_state, result.commit, result.path
 ```
 

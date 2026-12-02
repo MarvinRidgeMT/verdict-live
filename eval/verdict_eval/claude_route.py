@@ -1,0 +1,405 @@
+"""How frontier-model calls are made, for Verdict's Tier 1 and the baseline alike.
+
+Two routes, chosen once in `config.yaml` (`model_route.route`) and pre-registered:
+
+- `claude_code`: Claude Code headless (`claude -p --output-format stream-json`), signed in to
+  the Max plan with a `claude setup-token` OAuth token. No API key reaches the process.
+- `api`: the Anthropic API with `ANTHROPIC_API_KEY` (the fallback, `--model-route api`).
+
+Costs are always reported as the **API list-price equivalent**: tokens priced with
+`config.yaml` prices, whatever the route actually charged (a subscription charges nothing
+per token, and Claude Code's own `total_cost_usd` is a client-side estimate).
+
+This module builds the command and environment, reads the event stream, and classifies
+failures. A usage or rate limit is never the system's fault: the run is an `infra_error`
+that the runner re-runs after backing off.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shlex
+import sys
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from verdict_eval.config import ConfigError, TokenUsage, tier1_settings
+
+ROUTES = ("claude_code", "api")
+ROUTE_ENV = "VERDICT_MODEL_ROUTE"  # passed to Verdict so Tier 1 uses the same route
+USAGE_LIMIT_EXIT = 75  # EX_TEMPFAIL: a system that stopped on a usage limit exits with this
+USAGE_LIMIT_MARK = "USAGE_LIMIT:"  # run-log result_summary prefix for the same event
+SYNTHETIC_MODEL = "<synthetic>"  # Claude Code's local error messages; not a model call
+MCP_SERVER = "verdict-read"
+# Never forwarded on the claude_code route: either one would silently switch billing to the
+# API (the docs give both precedence over CLAUDE_CODE_OAUTH_TOKEN).
+API_CREDENTIAL_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+
+_LIMIT_RE = re.compile(
+    r"hit your (?:session|weekly|opus|sonnet|fable|usage) limit|usage limit|rate[ _-]?limit",
+    re.IGNORECASE,
+)
+_AUTH_RE = re.compile(
+    r"not logged in|please run /login|invalid api key|oauth token|authentication[ _]error",
+    re.IGNORECASE,
+)
+_EPOCH_RE = re.compile(r"\|(\d{10})\b")  # older CLIs: "Claude AI usage limit reached|<epoch>"
+
+
+# ---------------------------------------------------------------------- settings
+
+
+def route_settings(cfg: dict[str, Any]) -> dict[str, Any]:
+    """The `model_route` block, validated. Fails loudly on a setting the route can't honour."""
+    block = dict(cfg.get("model_route") or {})
+    route = block.get("route")
+    if route not in ROUTES:
+        raise ConfigError(f"model_route.route must be one of {ROUTES}, not {route!r}")
+    t1 = tier1_settings(cfg)
+    if route == "claude_code" and t1.get("temperature") is not None:
+        raise ConfigError(
+            "models.tier1.temperature is set, but `claude -p` cannot send sampling "
+            "parameters; set it to null or use the api route for both systems"
+        )
+    return block
+
+
+def selected_route(cfg: dict[str, Any]) -> str:
+    return str(route_settings(cfg)["route"])
+
+
+# ---------------------------------------------------------------------- command and env
+
+
+def build_command(
+    cfg: dict[str, Any],
+    *,
+    system_prompt: str,
+    json_schema: dict[str, Any],
+    mcp_config: Path,
+    settings: Path,
+    tools: str,
+) -> list[str]:
+    """`claude -p` with only the given built-in tools, one MCP server and our settings.
+
+    `--restricted` ignores user, project and local settings files (only `--settings` and
+    managed settings apply). `--system-prompt` replaces Claude Code's whole default prompt,
+    so both systems see only their own prompt. The incident goes in on stdin."""
+    t1 = tier1_settings(cfg)
+    block = route_settings(cfg)
+    cmd = [
+        str(block.get("claude_bin") or "claude"),
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        str(t1["model"]),
+        "--max-turns",
+        str(int(t1["max_turns"])),
+        "--system-prompt",
+        system_prompt,
+        "--json-schema",
+        json.dumps(json_schema, separators=(",", ":")),
+        "--tools",
+        tools,
+        "--restricted",
+        "--strict-mcp-config",
+        "--mcp-config",
+        str(mcp_config),
+        "--settings",
+        str(settings),
+        "--permission-mode",
+        "dontAsk",
+        "--no-session-persistence",
+        "--disable-slash-commands",
+    ]
+    if t1.get("effort"):
+        cmd += ["--effort", str(t1["effort"])]
+    return cmd
+
+
+def child_env(base: Mapping[str, str], cfg: dict[str, Any], *, config_dir: Path) -> dict[str, str]:
+    """Environment for `claude -p`: subscription auth only, an empty private config dir (no
+    user CLAUDE.md, hooks, plugins, skills or memory), and Tier 1's max_tokens."""
+    block = route_settings(cfg)
+    token_env = str(block.get("oauth_token_env") or "CLAUDE_CODE_OAUTH_TOKEN")
+    if not base.get(token_env):
+        raise ConfigError(
+            f"{token_env} is not set. Run `claude setup-token` once while signed in to the Max "
+            f"plan and export the token as {token_env} (keep it in 1Password, never in a file "
+            "in the repo); or use `--model-route api`."
+        )
+    env = {k: v for k, v in base.items() if k not in API_CREDENTIAL_ENV}
+    env.update(
+        {
+            "CLAUDE_CONFIG_DIR": str(config_dir),
+            "CLAUDE_CODE_MAX_OUTPUT_TOKENS": str(int(tier1_settings(cfg)["max_tokens"])),
+            "DISABLE_AUTOUPDATER": "1",
+            ROUTE_ENV: "claude_code",
+        }
+    )
+    if token_env != "CLAUDE_CODE_OAUTH_TOKEN":
+        env["CLAUDE_CODE_OAUTH_TOKEN"] = base[token_env]
+    return env
+
+
+def mcp_config_for(mcp_json: Path) -> dict[str, Any]:
+    """Only the verdict-read server from the repo's .mcp.json (same server Verdict uses)."""
+    try:
+        servers = json.loads(Path(mcp_json).read_text())["mcpServers"]
+        return {"mcpServers": {MCP_SERVER: servers[MCP_SERVER]}}
+    except (OSError, KeyError, json.JSONDecodeError) as exc:
+        raise ConfigError(
+            f"{mcp_json} has no `mcpServers.{MCP_SERVER}` entry; the baseline needs the same "
+            "verdict-read server as Verdict"
+        ) from exc
+
+
+def hook_settings(allow: list[str], hook_module: str) -> dict[str, Any]:
+    """Settings passed with --settings: what is pre-approved, plus a PreToolUse guard on Bash."""
+    hook_cmd = f"{shlex.quote(sys.executable)} -m {hook_module}"
+    return {
+        "permissions": {"allow": allow, "defaultMode": "dontAsk"},
+        "hooks": {
+            "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": hook_cmd}]}]
+        },
+    }
+
+
+# ---------------------------------------------------------------------- stream parsing
+
+
+def usage_from(d: Mapping[str, Any] | None) -> TokenUsage:
+    """TokenUsage from an API-style usage dict (snake_case) or Claude Code's modelUsage
+    entries (camelCase)."""
+    d = d or {}
+
+    def get(*keys: str) -> int:
+        for k in keys:
+            if d.get(k) is not None:
+                return int(d[k])
+        return 0
+
+    return TokenUsage(
+        get("input_tokens", "inputTokens"),
+        get("output_tokens", "outputTokens"),
+        get("cache_read_input_tokens", "cacheReadInputTokens"),
+        get("cache_creation_input_tokens", "cacheCreationInputTokens"),
+    )
+
+
+@dataclass(frozen=True)
+class ModelCall:
+    message_id: str
+    model: str
+    usage: TokenUsage
+    stop_reason: str | None
+
+
+@dataclass(frozen=True)
+class ToolEvent:
+    tool_use_id: str
+    name: str
+    input: Any
+    started: float
+    ended: float | None = None
+    is_error: bool = False
+    text: str = ""
+
+
+@dataclass
+class StreamState:
+    """Everything read from one `claude -p --output-format stream-json` run."""
+
+    init: dict[str, Any] | None = None
+    calls: dict[str, ModelCall] = field(default_factory=dict)  # by message id, in order
+    tools: dict[str, ToolEvent] = field(default_factory=dict)
+    result: dict[str, Any] | None = None
+    transcript: list[dict[str, Any]] = field(default_factory=list)
+    bad_lines: int = 0
+
+    @property
+    def usage(self) -> TokenUsage:
+        total = TokenUsage()
+        for c in self.calls.values():
+            total = total + c.usage
+        return total
+
+    def feed(self, line: str, now: float) -> list[Any]:
+        """Parse one line. Returns what became final with it: ModelCall for a new model call
+        (or an updated one), ToolEvent once its result arrives."""
+        line = line.strip()
+        if not line:
+            return []
+        try:
+            ev = json.loads(line)
+        except json.JSONDecodeError:
+            self.bad_lines += 1
+            return []
+        kind = ev.get("type")
+        if kind == "system" and ev.get("subtype") == "init":
+            self.init = ev
+            return []
+        if kind == "result":
+            self.result = ev
+            return []
+        if kind == "assistant":
+            return self._assistant(ev.get("message") or {}, now)
+        if kind == "user":
+            return self._user(ev.get("message") or {}, now)
+        return []
+
+    def _assistant(self, msg: dict[str, Any], now: float) -> list[Any]:
+        out: list[Any] = []
+        content = msg.get("content") or []
+        self.transcript.append({"role": "assistant", "content": content})
+        for b in content:
+            if b.get("type") == "tool_use" and b.get("id") not in self.tools:
+                self.tools[b["id"]] = ToolEvent(b["id"], b.get("name", ""), b.get("input"), now)
+        model = msg.get("model")
+        mid = msg.get("id")
+        if not mid or not model or model == SYNTHETIC_MODEL:
+            return out
+        # One API response can arrive as several events sharing an id (one per content
+        # block); keep the largest usage seen for that id, so it is counted once.
+        call = ModelCall(mid, model, usage_from(msg.get("usage")), msg.get("stop_reason"))
+        prev = self.calls.get(mid)
+        if prev is None or call.usage.total > prev.usage.total:
+            self.calls[mid] = call
+            out.append(call)
+        return out
+
+    def _user(self, msg: dict[str, Any], now: float) -> list[Any]:
+        out: list[Any] = []
+        content = msg.get("content")
+        self.transcript.append({"role": "user", "content": content})
+        if not isinstance(content, list):
+            return out
+        for b in content:
+            if b.get("type") != "tool_result":
+                continue
+            ev = self.tools.get(b.get("tool_use_id", ""))
+            if ev is None or ev.ended is not None:
+                continue
+            done = ToolEvent(
+                ev.tool_use_id,
+                ev.name,
+                ev.input,
+                ev.started,
+                now,
+                bool(b.get("is_error")),
+                _text_of(b.get("content")),
+            )
+            self.tools[ev.tool_use_id] = done
+            out.append(done)
+        return out
+
+
+def _text_of(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(str(c.get("text", "")) for c in content if isinstance(c, dict))
+    return "" if content is None else str(content)
+
+
+def model_usage_totals(result: Mapping[str, Any] | None) -> dict[str, TokenUsage]:
+    """Per-model totals from the result event (`modelUsage`), the run's authoritative count
+    (it includes side calls Claude Code makes that don't appear as assistant messages)."""
+    mu = (result or {}).get("modelUsage") or {}
+    return {m: usage_from(u) for m, u in mu.items() if m != SYNTHETIC_MODEL}
+
+
+def unlogged_usage(state: StreamState) -> dict[str, TokenUsage]:
+    """Tokens in the result totals that per-call lines didn't cover, per model, clamped at 0.
+    Logged as one extra line per model so the run log adds up to the result."""
+    logged: dict[str, TokenUsage] = {}
+    for c in state.calls.values():
+        logged[c.model] = logged.get(c.model, TokenUsage()) + c.usage
+    out = {}
+    for model, total in model_usage_totals(state.result).items():
+        have = logged.get(model, TokenUsage())
+        rest = TokenUsage(
+            max(0, total.input - have.input),
+            max(0, total.output - have.output),
+            max(0, total.cache_read - have.cache_read),
+            max(0, total.cache_write - have.cache_write),
+        )
+        if rest.total:
+            out[model] = rest
+    return out
+
+
+# ---------------------------------------------------------------------- failures
+
+
+@dataclass(frozen=True)
+class RouteFailure:
+    kind: str  # "usage_limit" | "auth"
+    message: str
+    retry_at: float | None = None  # epoch seconds, when the CLI said so
+
+
+def classify_failure(result: Mapping[str, Any] | None, stderr: str = "") -> RouteFailure | None:
+    """A usage/rate limit or an auth problem, from the result event and stderr. Ordinary
+    model errors (max turns, refusals, bad structured output) return None: those are the
+    system's own outcome and are scored."""
+    r = result or {}
+    text = " ".join(
+        str(x) for x in (r.get("result"), " ".join(map(str, r.get("errors") or [])), stderr) if x
+    )
+    failed = bool(r.get("is_error")) or result is None
+    if not failed:
+        return None
+    status = r.get("api_error_status")
+    if status == 429 or _LIMIT_RE.search(text):
+        m = _EPOCH_RE.search(text)
+        return RouteFailure("usage_limit", text.strip()[:300], float(m.group(1)) if m else None)
+    if status in (401, 403) or _AUTH_RE.search(text):
+        return RouteFailure("auth", text.strip()[:300])
+    return None
+
+
+def usage_limit_in_runlog(lines: list[dict[str, Any]]) -> str | None:
+    """A system that stopped on a usage limit marks it in its run log (see sut-contract.md)."""
+    for line in lines:
+        summary = str(line.get("result_summary") or "")
+        if summary.startswith(USAGE_LIMIT_MARK):
+            return summary[:300]
+    return None
+
+
+def reset_epoch_from(text: str) -> float | None:
+    m = _EPOCH_RE.search(text or "")
+    if m:
+        return float(m.group(1))
+    m = re.search(rf"{re.escape(USAGE_LIMIT_MARK)}\s*(\d{{10}})", text or "")
+    return float(m.group(1)) if m else None
+
+
+__all__ = [
+    "ROUTES",
+    "ROUTE_ENV",
+    "USAGE_LIMIT_EXIT",
+    "USAGE_LIMIT_MARK",
+    "ModelCall",
+    "RouteFailure",
+    "StreamState",
+    "ToolEvent",
+    "build_command",
+    "child_env",
+    "classify_failure",
+    "hook_settings",
+    "mcp_config_for",
+    "model_usage_totals",
+    "reset_epoch_from",
+    "route_settings",
+    "selected_route",
+    "unlogged_usage",
+    "usage_from",
+    "usage_limit_in_runlog",
+]

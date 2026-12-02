@@ -1,0 +1,20 @@
+id: lat-catalog-delay
+root_causes:
+- label: injected_latency
+  resource: Deployment/boutique/productcatalogservice
+  container: server
+acceptable_fixes:
+- class: remove_extra_latency
+  target: Deployment/boutique/productcatalogservice
+  container: server
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: latency
+k8s_af: omio-cpu-throttling-2020
+notes: 'Out-of-band EXTRA_LATENCY=400ms rolls productcatalogservice; every catalog call sleeps 400ms,
+  so frontend and productcatalog p95 rise while pods stay Ready. The env var is visible on the live Deployment
+  but not in Git. Magnitude needs live calibration against the HighLatencyP95 threshold. Resync from Git
+  does not fix this: The patch adds EXTRA_LATENCY, which Git never set; server-side apply keeps fields
+  another manager added, so a resync leaves it in place.'
+resync_incomplete: true
