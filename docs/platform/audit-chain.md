@@ -17,7 +17,7 @@ make audit-verify INDEX_HEAD=<published head>    # also prove the seal index was
 ```python
 from verdict_common.signing import load_signed, verified_pass
 
-doc = load_signed(run_dir / "verify.json")             # None if missing, unsigned or forged
+doc = load_signed(run_dir / "verify.json")  # None if missing, unsigned or forged
 if doc is None or not verified_pass(doc, incident_id=incident_id):
     ...  # NOT verified: do not approve, do not count as a pass
 ```
