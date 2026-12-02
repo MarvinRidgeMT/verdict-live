@@ -36,6 +36,8 @@ CODE_PATHS = (
     HERE / "kubectl.py",
     HERE / "kinds.py",
     HERE / "scope.py",
+    HERE / "values.py",
+    HERE / "patching.py",
     HERE / "gate.py",
     HERE / "sie_client.py",
     HERE.parent / "verify" / "shadow" / "manifests.py",

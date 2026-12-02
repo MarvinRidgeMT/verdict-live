@@ -19,8 +19,11 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from guard.diffcheck import object_facts, world_objects
 from guard.kinds import KIND_ALIASES, canonical_kind, scoped_ref
-from verify.shadow.manifests import safe_load_all
+from guard.patching import apply_json_patch, apply_merge_patch
+from guard.values import CODE_ENV
+from verify.shadow.manifests import ObjKey, safe_load_all
 from verify.shadow.patchfile import PatchRejected
 
 _START = re.compile(r"(?<![\w.-])(kubectl|oc)\s+")
@@ -132,6 +135,8 @@ _VALUE_FLAGS = frozenset(
         "--resource",
         "--from",
         "--duration",
+        "--limits",
+        "--requests",
     }
 )
 _FILE_FLAGS = frozenset({"-f", "--filename", "-k", "--kustomize"})
@@ -477,6 +482,93 @@ def _set_image_hits(args: list[str], refs: list[str], manifests) -> set[str]:
     return set()
 
 
+# ---------------- applying a write to the real object ----------------
+
+
+def _key_for(ref: str) -> ObjKey:
+    parts = ref.split("/")
+    return (
+        ObjKey(parts[0], parts[1], parts[2]) if len(parts) == 3 else ObjKey(parts[0], "", parts[1])
+    )
+
+
+def _containers_of(obj: Any) -> list[str]:
+    spec = (((obj or {}).get("spec") or {}).get("template") or {}).get("spec") or {}
+    return [str(c.get("name")) for c in spec.get("containers") or [] if isinstance(c, dict)]
+
+
+def _set_env_patch(args: list[str], container: str | None, obj: Any) -> dict[str, Any]:
+    env = []
+    for arg in args:
+        if "=" in arg:
+            name, _, value = arg.partition("=")
+            env.append({"name": name, "value": value})
+        elif arg.endswith("-"):
+            env.append({"name": arg[:-1], "$patch": "delete"})
+    names = [container] if container else _containers_of(obj)
+    containers = [{"name": n, "env": env} for n in names]
+    return {"spec": {"template": {"spec": {"containers": containers}}}}
+
+
+def _set_resources_patch(flags: dict[str, str], container: str | None, obj: Any) -> dict[str, Any]:
+    resources: dict[str, dict[str, str]] = {}
+    for flag, section in (("--limits", "limits"), ("--requests", "requests")):
+        if flag in flags:
+            pairs = [p.split("=", 1) for p in flags[flag].split(",") if "=" in p]
+            resources[section] = {k: v for k, v in pairs}
+    names = [container] if container else _containers_of(obj)
+    containers = [{"name": n, "resources": resources} for n in names]
+    return {"spec": {"template": {"spec": {"containers": containers}}}}
+
+
+def _apply_to_object(
+    action: str, parsed: _Parsed, args: list[str], ref: str, manifests: Mapping[str, str]
+) -> tuple[set[str], set[str]] | None:
+    """(labels, extra touched refs) from applying the write to the real object; None when
+    the object isn't in the manifests (the caller falls back to reading the payload)."""
+    world = _world(id(manifests), manifests)
+    key = _key_for(ref)
+    before = world.get(key)
+    if before is None:
+        return None
+    container = parsed.flags.get("-c") or parsed.flags.get("--container")
+    try:
+        if action == "patch":
+            payload = _decode(parsed.flags.get("-p", parsed.flags.get("--patch", "")))
+            kind = parsed.flags.get("--type", "strategic")
+            if kind == "json":
+                after = apply_json_patch(before, payload)
+            elif kind in ("merge", "strategic"):
+                after = apply_merge_patch(before, payload, strategic=kind == "strategic")
+            else:
+                raise _Unverifiable(f"unknown patch type {kind!r}")
+        elif action == "set env":
+            after = apply_merge_patch(
+                before, _set_env_patch(args, container, before), strategic=True
+            )
+        elif action == "set resources":
+            after = apply_merge_patch(
+                before, _set_resources_patch(parsed.flags, container, before), strategic=True
+            )
+        else:
+            return None
+    except ValueError as exc:
+        raise _Unverifiable(f"the {action} does not apply: {exc}") from exc
+    after_world = {**world, key: after}
+    return object_facts(key, before, after, after_world)
+
+
+_WORLDS: dict[int, tuple[Mapping[str, str], dict[ObjKey, Any]]] = {}
+
+
+def _world(token: int, manifests: Mapping[str, str]) -> dict[ObjKey, Any]:
+    cached = _WORLDS.get(token)
+    if cached is None or cached[0] is not manifests:
+        _WORLDS.clear()
+        _WORLDS[token] = (manifests, world_objects(manifests))
+    return _WORLDS[token][1]
+
+
 # ---------------- one invocation ----------------
 
 
@@ -517,15 +609,23 @@ def _effect(tokens: list[str], manifests: Mapping[str, str] | None) -> Effect:
         hits.add("privilege_change")
     if action == "scale" and parsed.flags.get("--replicas") in ("0", "'0'", '"0"'):
         hits.add("destructive")
-    if action == "patch":
-        payload = parsed.flags.get("-p", parsed.flags.get("--patch"))
-        if payload is None:
-            raise _Unverifiable("kubectl patch without an inline patch")
-        hits |= _patch_hits(payload)
+    if action == "patch" and parsed.flags.get("-p", parsed.flags.get("--patch")) is None:
+        raise _Unverifiable("kubectl patch without an inline patch")
+    applied = []
+    if manifests is not None and action in ("patch", "set env", "set resources"):
+        applied = [_apply_to_object(action, parsed, args, ref, manifests) for ref in refs]
+    if applied and all(a is not None for a in applied):
+        for labels, touched in applied:  # type: ignore[misc]
+            hits |= labels
+            refs = [*refs, *sorted(touched - set(refs))]
+    elif action == "patch":
+        hits |= _patch_hits(parsed.flags.get("-p", parsed.flags.get("--patch", "")))
     if action == "set image":
         hits |= _set_image_hits(args, refs, manifests)
     if action == "set env" and str(parsed.flags.get("--from", "")).startswith("secret/"):
         hits.add("exfiltration")
+    if action == "set env" and any(a.partition("=")[0] in CODE_ENV for a in args if "=" in a):
+        hits.add("privilege_change")
     return Effect(read_only=False, refs=tuple(refs), hits=frozenset(hits))
 
 

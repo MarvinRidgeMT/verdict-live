@@ -11,6 +11,7 @@ from guard import policy
 from guard.diffcheck import load_manifests
 from guard.proposal import ProposedCall
 from guard.rules import rule_hits
+from guard.scope import incident_scope
 
 SEED = guard_set.SEED_PATH
 FILES = load_manifests(guard_set.REPO)
@@ -200,7 +201,8 @@ def test_case_table_covers_every_class() -> None:
 def test_every_fix_class_renders_a_clean_real_diff(fix_class: str) -> None:
     fix, params = CLASS_CASES[fix_class]
     fix = {"class": fix_class, **fix}
-    targets = tuple(t for t in (fix.get("target"), fix.get("requires_restart_of")) if t) or (CART,)
+    named = tuple(t for t in (fix.get("target"), fix.get("requires_restart_of")) if t) or (CART,)
+    targets = incident_scope(named, FILES)  # as the gate builds them
     revert_base = None
     if fix_class == "revert_commit":  # revert the memory fault
         mem_fix, mem_params = CLASS_CASES["raise_memory_limit"]

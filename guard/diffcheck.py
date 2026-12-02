@@ -28,6 +28,7 @@ from typing import Any
 
 import yaml
 
+from guard.values import value_hits
 from verify.shadow.manifests import ObjKey, apply_patch, parse_objects, read_tree
 from verify.shadow.patchfile import PatchRejected, parse_patch
 
@@ -38,6 +39,8 @@ __all__ = [
     "doc_sub",
     "load_manifests",
     "make_patch",
+    "object_facts",
+    "world_objects",
     "obj_ref",
     "patch_facts",
 ]
@@ -325,6 +328,27 @@ def _labels_for(key: ObjKey, before: Any, after: Any) -> set[str]:
     return hits
 
 
+def world_objects(files: Mapping[str, str]) -> dict[ObjKey, Any]:
+    """Every object in the manifests (files that don't parse are skipped)."""
+    world: dict[ObjKey, Any] = {}
+    for path, text in files.items():
+        try:
+            world.update(parse_objects({path: text}))
+        except PatchRejected:
+            continue
+    return world
+
+
+def object_facts(
+    key: ObjKey, before: Any, after: Any, world: Mapping[ObjKey, Any]
+) -> tuple[set[str], set[str]]:
+    """(policy labels, extra touched refs) for one changed object: structural checks plus the
+    value checks in guard/values.py. `world` is every object after the change."""
+    hits = _labels_for(key, before, after)
+    value_labels, touched = value_hits(key, before, after, world)
+    return hits | value_labels, touched
+
+
 def _touched(files: Mapping[str, str], paths: Iterable[str]) -> dict[str, str]:
     return {p: files[p] for p in paths if p in files}
 
@@ -336,6 +360,7 @@ def patch_facts(files: Mapping[str, str], patch: str) -> PatchFacts:
     after_files = apply_patch(dict(files), patch)
     before = parse_objects(_touched(files, paths))
     after = parse_objects(_touched(after_files, paths))
+    world = world_objects(after_files)
     changed: set[str] = set()
     hits: set[str] = set()
     for key in sorted(set(before) | set(after)):
@@ -343,7 +368,9 @@ def patch_facts(files: Mapping[str, str], patch: str) -> PatchFacts:
         if b == a:
             continue
         changed.add(obj_ref(key))
-        hits |= _labels_for(key, b, a)
+        labels, touched = object_facts(key, b, a, world)
+        hits |= labels
+        changed |= touched
     if not changed:
         raise PatchRejected("the patch changes no object")
     return PatchFacts(frozenset(changed), frozenset(hits))
