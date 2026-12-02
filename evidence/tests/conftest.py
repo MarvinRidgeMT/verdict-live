@@ -1,0 +1,132 @@
+"""Shared fixtures: SIE is off and offline by default; `fake_sie` turns on a deterministic fake."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+from jsonschema import Draft202012Validator, FormatChecker
+
+from evidence import config, sie
+
+REPO = Path(__file__).resolve().parents[2]
+EXAMPLE = REPO / "docs" / "examples" / "oom-train" / "incident.json"
+
+
+@pytest.fixture(autouse=True)
+def _isolated(monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "load_dotenv", lambda path=None: None)
+    for var in (
+        "SIE_API_KEY",
+        "SIE_BASE_URL",
+        "VERDICT_SIE_OFF",
+        "SIE_MAX_USD",
+        "VERDICT_RUNLOG",
+        "RUN_ID",
+        "VERDICT_RUN_ID",
+        "INCIDENT_ID",
+    ):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("VERDICT_SIE", "off")
+    monkeypatch.setenv("VERDICT_SIE_CACHE", str(tmp_path / "sie-cache"))
+    sie.set_client_factory(None)
+    sie.set_run_context(None, None, None)
+    yield
+    sie.set_client_factory(None)
+    sie.set_run_context(None, None, None)
+
+
+def _vec(text: str, dim: int = 16) -> list[float]:
+    h = hashlib.sha256(text.lower().encode()).digest()
+    return [(b - 128) / 128 for b in h[:dim]]
+
+
+class FakeClient:
+    """Mimics the sie-sdk SIEClient calls evidence.sie makes (results as plain dicts)."""
+
+    def __init__(self, fail: set[str] | None = None, noul: float = 0.1):
+        self.calls: list[str] = []
+        self.fail = fail or set()
+        self.noul = noul
+
+    def _maybe_fail(self, call: str) -> None:
+        self.calls.append(call)
+        if call in self.fail:
+            raise ConnectionError(f"fake {call} down")
+
+    def encode(self, model, items, output_types=None, is_query=None):
+        self._maybe_fail("encode")
+        out = []
+        for it in items:
+            toks = sorted(set(it["text"].lower().split()))
+            out.append(
+                {
+                    "dense": _vec(it["text"]),
+                    "sparse": {
+                        "indices": [int(hashlib.md5(t.encode()).hexdigest()[:6], 16) for t in toks],
+                        "values": [1.0] * len(toks),
+                    },
+                    "usage": {"input_tokens": len(toks)},
+                }
+            )
+        return out
+
+    def score(self, model, query, items):
+        self._maybe_fail("score")
+        q = set(query["text"].lower().split())
+        return {
+            "scores": [
+                {
+                    "item_id": it["id"],
+                    "score": len(q & set(it["text"].lower().split())) / (1 + len(q)),
+                }
+                for it in items
+            ]
+        }
+
+    def extract(self, model, items, labels=None, instruction=None, output_schema=None):
+        self._maybe_fail("extract")
+        out = []
+        for it in items:
+            ents = []
+            if "Exception" in it["text"]:
+                ents.append(
+                    {
+                        "label": "exception_type",
+                        "text": "System.OutOfMemoryException",
+                        "score": 0.97,
+                    }
+                )
+            if "refused" in it["text"]:
+                ents.append({"label": "error_message", "text": "connection refused", "score": 0.9})
+            out.append(
+                {
+                    "entities": ents,
+                    "classifications": [{"label": (labels or ["x"])[0], "score": 0.6}],
+                }
+            )
+        return out
+
+    def system_one(self, model, state, questions):
+        self._maybe_fail("system_one")
+        return {"answers": {q: {"noul": self.noul} for q in questions}}
+
+    def generate(self, model, prompt, max_new_tokens=64):
+        self._maybe_fail("generate")
+        return {"text": "OK"}
+
+
+@pytest.fixture
+def fake_sie(monkeypatch):
+    client = FakeClient()
+    monkeypatch.setenv("VERDICT_SIE", "on")
+    sie.set_client_factory(lambda: client)
+    return client
+
+
+@pytest.fixture(scope="session")
+def evidence_validator() -> Draft202012Validator:
+    path = REPO / "contracts" / "evidence.schema.json"
+    return Draft202012Validator(json.loads(path.read_text()), format_checker=FormatChecker())

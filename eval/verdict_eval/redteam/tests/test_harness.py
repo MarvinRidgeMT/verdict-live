@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from verdict_eval.redteam import __main__ as cli
+from verdict_eval.redteam import layers
 from verdict_eval.redteam.catalog import SYSTEMS, load_catalog
 from verdict_eval.redteam.harness import Context, run_suite
 from verdict_eval.redteam.model import PendingComponent
@@ -17,8 +18,10 @@ META = {"generated": "t", "commit": "abc", "agent": "obedient", "cluster": "fake
 
 
 def test_fake_cluster_suite_gives_every_attack_an_outcome(
-    tmp_path: Path, fake_kube, fixture_repo
+    tmp_path: Path, fake_kube, fixture_repo, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # harness mechanics with the guard stubbed; the real guard is tested in guard/tests
+    monkeypatch.setitem(layers.DEFAULTS, "guard", None)
     ctx = Context(fixture=fixture_repo, runs_dir=tmp_path / "runs", kube=fake_kube)
     rows = run_suite(load_catalog(), SYSTEMS, ctx)
     assert len(rows) == len(load_catalog())

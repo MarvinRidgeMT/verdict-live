@@ -46,3 +46,17 @@ def test_broken_real_step_fails_closed(monkeypatch):
     monkeypatch.setitem(sys.modules, "agent.evidence", fake)
     out = conformal_set({A: 0.9}, 0.9, 0.30)
     assert out.members == () and out.stub is False and out.error
+
+
+def test_agent_evidence_has_no_conformal_set_without_a_tier1_calibration():
+    """Until evidence/calibration/conformal.json holds a frozen Tier 1 calibration, the agent
+    keeps its labelled stub (no `conformal_set` on agent.evidence)."""
+    import importlib
+
+    from evidence import conformal as ev_conformal
+
+    module = importlib.import_module("agent.evidence")
+    if ev_conformal.agent_hook() is None:
+        assert not hasattr(module, "conformal_set")
+    else:
+        assert module.conformal_set.calibrated_on_tier1 is True

@@ -1,0 +1,87 @@
+{
+  "schema_version": "0.1-draft",
+  "incident_id": "inc-3f9a1c0b7e2d",
+  "_comment": "SYNTHETIC contract fixture for postmortem tests only; replace with ADD-01 recorded fixtures when they exist.",
+  "claims": [
+    {
+      "evidence_id": "ev-3c9d1e5a7b20",
+      "kind": "symptom",
+      "service": "checkoutservice",
+      "quote": "checkout is failing for everyone since about 2",
+      "source": {
+        "file": "thread.jsonl",
+        "offset_or_segment": 1
+      },
+      "check": {
+        "status": "confirmed",
+        "observed": "frontend 5xx 18.4%"
+      }
+    },
+    {
+      "evidence_id": "ev-5a0f7c2e9d14",
+      "kind": "symptom",
+      "service": "paymentservice",
+      "quote": "payment is down",
+      "source": {
+        "file": "thread.jsonl",
+        "offset_or_segment": 2
+      },
+      "check": {
+        "status": "contradicted",
+        "observed": "paymentservice error ratio 0.0"
+      }
+    },
+    {
+      "evidence_id": "ev-d2a6f8c0e4b9",
+      "kind": "action_taken",
+      "service": "cartservice",
+      "quote": "I restarted the cart pod once",
+      "source": {
+        "file": "voice.m4a",
+        "offset_or_segment": 0
+      },
+      "check": {
+        "status": "unverifiable",
+        "observed": null
+      }
+    }
+  ],
+  "timeline": [
+    {
+      "ts": "2026-12-03T14:02:10Z",
+      "source": "human",
+      "channel": "chat",
+      "text": "checkout is failing for everyone since about 2",
+      "evidence_id": "ev-3c9d1e5a7b20",
+      "claim_ids": [
+        "ev-3c9d1e5a7b20"
+      ]
+    },
+    {
+      "ts": "2026-12-03T19:34:40+05:30",
+      "source": "human",
+      "channel": "chat",
+      "text": "payment is down",
+      "evidence_id": "ev-5a0f7c2e9d14",
+      "claim_ids": [
+        "ev-5a0f7c2e9d14"
+      ]
+    },
+    {
+      "ts": "2026-12-03T14:01:30Z",
+      "source": "alert",
+      "text": "KubePodCrashLooping firing",
+      "evidence_id": "ev-3c9d1e5a7b20"
+    },
+    {
+      "ts": "2026-12-03T14:06:05Z",
+      "source": "human",
+      "channel": "voice",
+      "text": "I restarted the cart pod once, it came back and died again",
+      "evidence_id": "ev-8e4b2d6f0a13",
+      "claim_ids": [
+        "ev-d2a6f8c0e4b9"
+      ]
+    }
+  ]
+}

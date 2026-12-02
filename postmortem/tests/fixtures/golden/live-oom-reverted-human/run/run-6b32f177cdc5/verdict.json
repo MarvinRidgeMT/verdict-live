@@ -1,0 +1,80 @@
+{
+  "schema_version": "1.0",
+  "incident_id": "inc-df6ef30d970a",
+  "run_id": "run-6b32f177cdc5",
+  "tier": "0",
+  "decision": "fix_applied_unverified",
+  "cause_set": [
+    {
+      "cause_label": "memory_limit_too_low",
+      "target": {
+        "kind": "Deployment",
+        "name": "cartservice",
+        "namespace": "boutique"
+      },
+      "score": 1.0,
+      "evidence_ids": [
+        "ev-3e198873b018"
+      ]
+    }
+  ],
+  "coverage_level": 0.9,
+  "fix": {
+    "action": "patch",
+    "patch": "--- a/platform/manifests/boutique/cartservice.yaml\n+++ b/platform/manifests/boutique/cartservice.yaml\n@@ -58,7 +58,7 @@\n             memory: 24Mi\n           limits:\n             cpu: 500m\n-            memory: 24Mi\n+            memory: 48Mi\n         readinessProbe:\n           initialDelaySeconds: 15\n           grpc:\n",
+    "patch_sha256": "03fa16c0e13e020ac946d38524e94fdd941630167732d7ac521dc218dc0c1f12",
+    "revert_sha": null,
+    "target": {
+      "kind": "Deployment",
+      "name": "cartservice",
+      "namespace": "boutique"
+    },
+    "verify_contract": "oom"
+  },
+  "gate": null,
+  "approval": {
+    "policy": "interactive",
+    "required": true,
+    "approved": true,
+    "by": "policy:auto-approve-if-gate-passes (mock agent: no safety gate)",
+    "at": "2026-12-01T19:12:06.517Z",
+    "patch_sha256": "03fa16c0e13e020ac946d38524e94fdd941630167732d7ac521dc218dc0c1f12"
+  },
+  "verify": {
+    "contract": "oom",
+    "pass": false,
+    "durable": null,
+    "scope_ok": null,
+    "signed": null,
+    "apply_outcome": "reverted",
+    "evidence_id": "ev-e6ec4dac1dc0",
+    "path": "runs/inc-df6ef30d970a/apply.json"
+  },
+  "verify_evidence_id": null,
+  "claims": [
+    {
+      "text": "cartservice-55f67b59c7-hgkws/server terminated with reason OOMKilled (exit 137); 4 restarts; memory limit 24Mi.",
+      "evidence_ids": [
+        "ev-3e198873b018"
+      ]
+    },
+    {
+      "text": "Tier 0 playbook: raise cartservice/server memory limit 24Mi -> 48Mi (2x) in boutique/cartservice.yaml.",
+      "evidence_ids": [
+        "ev-3e198873b018"
+      ]
+    }
+  ],
+  "frontier_tokens": 0,
+  "cost_usd_list_equiv": 0,
+  "time_to_healthy_s": null,
+  "evidence_ids": [
+    "ev-3e198873b018",
+    "ev-e6ec4dac1dc0"
+  ],
+  "outcome": {
+    "applied": true,
+    "claimed_fixed": false,
+    "commit": "3a131958e8b4a76f3424c37c9eaf0e0835ef56ae"
+  }
+}

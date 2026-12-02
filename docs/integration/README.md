@@ -36,7 +36,7 @@ On top, the pipeline sets P5's SUT variables: `RUN_ID` and `VERDICT_RUN_ID` (the
 
 Folders: the agent's `<dir>` is `runs/<run_id>/` (P5's runner). The incident is `runs/<incident_id>/incident.json` (P4), and P3's verify writes `apply.json` and `verify.json` next to it.
 
-**Abhinav: evidence.** `python -m sie.evidence --incident <incident.json> --run-dir <dir>`
+**Abhinav: evidence.** `python -m evidence --incident <incident.json> --run-dir <dir>`
 - Writes `<dir>/evidence.json` matching [`integration/schemas/evidence.schema.json`](../../integration/schemas/evidence.schema.json) (draft v0.1; change it with us, then P0 moves it to `contracts/`).
 - Writes one run-log line per fact to `<dir>/runlog.jsonl` with `verdict_common.runlog.append_runlog`; the fact's `evidence_id` equals that line's `evidence_id`. Component `sie.<something>`.
 - Logs: read them through the log pointers (`mcp_read` or `kubectl logs`); `incident.json` never holds log text. If a `logs/` folder sits next to `incident.json` (recorded fixtures), it holds `<pod>_<container>[.previous].log`.

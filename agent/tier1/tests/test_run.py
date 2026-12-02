@@ -236,6 +236,8 @@ def test_cascade_proceeds_with_a_valid_proposal(repo, run_log):
     search_input = json.loads((run_log.path.parent / "tier1_search_input.json").read_text())
     assert search_input["alerting"] == ["frontend", "recommendationservice"]
     assert "ground_truth" not in json.dumps(search_input)
+    probs = json.loads((run_log.path.parent / "tier1_probs.json").read_text())["probs"]
+    assert probs and all("@" in k and 0.0 <= v <= 1.0 for k, v in probs.items())
 
 
 def test_two_faults_ask_human_with_two_causes(repo, run_log):

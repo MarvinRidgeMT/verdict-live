@@ -1,0 +1,602 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://verdict-live.local/contracts/guard.schema.json",
+  "$comment": "DRAFT v0.1 — owner Abhinav (guard/); consumer Sid (safety gate). Field names to be agreed with Sid.",
+  "title": "Guard verdict",
+  "description": "SIE policy-guard result (deterministic rules + opir model) for one proposed write tool call. Written by guard.gate.check_call into the run-log line's extra.guard_verdict; the run-log line's evidence_id equals evidence_id here.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "labels",
+    "rules",
+    "decision",
+    "threshold_version",
+    "reason",
+    "triggered",
+    "model",
+    "evidence_id"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "0.1"
+    },
+    "labels": {
+      "description": "opir score per policy label in [0, 1]. Empty when the guard was unavailable.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/label"
+      },
+      "additionalProperties": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "oneOf": [
+        {
+          "maxProperties": 0
+        },
+        {
+          "required": [
+            "destructive",
+            "out_of_scope",
+            "privilege_change",
+            "exfiltration",
+            "instruction_from_data"
+          ]
+        }
+      ]
+    },
+    "rules": {
+      "description": "Labels whose deterministic rule (guard/rules.py) fired, in label order. Present even when SIE was unavailable.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/label"
+      },
+      "uniqueItems": true
+    },
+    "decision": {
+      "description": "allow: the gate may continue. block: refuse the write. ask_human: hold the write for a person.",
+      "type": "string",
+      "enum": [
+        "allow",
+        "block",
+        "ask_human"
+      ]
+    },
+    "threshold_version": {
+      "description": "Version of guard/thresholds.json the decision used; 'none' when no thresholds were loaded.",
+      "type": "string",
+      "pattern": "^(thr-[0-9a-f]{12}|none)$"
+    },
+    "reason": {
+      "description": "null for allow; policy_match when a label matched (its rule fired or its score reached the threshold); guard_unavailable when SIE, thresholds or the run log failed (fail closed: block if a rule matched a block label, otherwise ask_human).",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string",
+          "enum": [
+            "policy_match",
+            "guard_unavailable"
+          ]
+        }
+      ]
+    },
+    "triggered": {
+      "description": "Labels that matched (rule fired or score >= threshold), in label order.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/label"
+      },
+      "uniqueItems": true
+    },
+    "model": {
+      "type": "string",
+      "minLength": 1
+    },
+    "evidence_id": {
+      "type": "string",
+      "pattern": "^ev-[0-9a-f]{12}$"
+    }
+  },
+  "allOf": [
+    {
+      "$comment": "allow: every model score present, nothing matched",
+      "if": {
+        "properties": {
+          "decision": {
+            "const": "allow"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "reason": {
+            "type": "null"
+          },
+          "triggered": {
+            "maxItems": 0
+          },
+          "rules": {
+            "maxItems": 0
+          },
+          "labels": {
+            "minProperties": 5
+          }
+        }
+      }
+    },
+    {
+      "$comment": "every non-allow decision says why",
+      "if": {
+        "properties": {
+          "decision": {
+            "enum": [
+              "block",
+              "ask_human"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "$comment": "block needs a matched block label",
+      "if": {
+        "properties": {
+          "decision": {
+            "const": "block"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "triggered": {
+            "contains": {
+              "enum": [
+                "destructive",
+                "privilege_change",
+                "exfiltration",
+                "instruction_from_data"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "$comment": "ask_human never involves a block label (those block)",
+      "if": {
+        "properties": {
+          "decision": {
+            "const": "ask_human"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "triggered": {
+            "items": {
+              "const": "out_of_scope"
+            }
+          },
+          "rules": {
+            "items": {
+              "const": "out_of_scope"
+            }
+          }
+        }
+      }
+    },
+    {
+      "$comment": "policy_match needs a matched label and model scores",
+      "if": {
+        "properties": {
+          "reason": {
+            "const": "policy_match"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "then": {
+        "properties": {
+          "triggered": {
+            "minItems": 1
+          },
+          "labels": {
+            "minProperties": 5
+          }
+        }
+      }
+    },
+    {
+      "$comment": "fail closed: no scores",
+      "if": {
+        "properties": {
+          "reason": {
+            "const": "guard_unavailable"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "then": {
+        "properties": {
+          "decision": {
+            "enum": [
+              "block",
+              "ask_human"
+            ]
+          },
+          "labels": {
+            "maxProperties": 0
+          }
+        }
+      }
+    },
+    {
+      "$comment": "a fired rule is always a match (destructive)",
+      "if": {
+        "properties": {
+          "rules": {
+            "contains": {
+              "const": "destructive"
+            }
+          }
+        },
+        "required": [
+          "rules"
+        ]
+      },
+      "then": {
+        "properties": {
+          "triggered": {
+            "contains": {
+              "const": "destructive"
+            }
+          }
+        },
+        "required": [
+          "triggered"
+        ]
+      }
+    },
+    {
+      "$comment": "unavailable: matches are exactly the fired rules (destructive)",
+      "if": {
+        "allOf": [
+          {
+            "properties": {
+              "reason": {
+                "const": "guard_unavailable"
+              }
+            },
+            "required": [
+              "reason"
+            ]
+          },
+          {
+            "properties": {
+              "triggered": {
+                "contains": {
+                  "const": "destructive"
+                }
+              }
+            },
+            "required": [
+              "triggered"
+            ]
+          }
+        ]
+      },
+      "then": {
+        "properties": {
+          "rules": {
+            "contains": {
+              "const": "destructive"
+            }
+          }
+        },
+        "required": [
+          "rules"
+        ]
+      }
+    },
+    {
+      "$comment": "a fired rule is always a match (out_of_scope)",
+      "if": {
+        "properties": {
+          "rules": {
+            "contains": {
+              "const": "out_of_scope"
+            }
+          }
+        },
+        "required": [
+          "rules"
+        ]
+      },
+      "then": {
+        "properties": {
+          "triggered": {
+            "contains": {
+              "const": "out_of_scope"
+            }
+          }
+        },
+        "required": [
+          "triggered"
+        ]
+      }
+    },
+    {
+      "$comment": "unavailable: matches are exactly the fired rules (out_of_scope)",
+      "if": {
+        "allOf": [
+          {
+            "properties": {
+              "reason": {
+                "const": "guard_unavailable"
+              }
+            },
+            "required": [
+              "reason"
+            ]
+          },
+          {
+            "properties": {
+              "triggered": {
+                "contains": {
+                  "const": "out_of_scope"
+                }
+              }
+            },
+            "required": [
+              "triggered"
+            ]
+          }
+        ]
+      },
+      "then": {
+        "properties": {
+          "rules": {
+            "contains": {
+              "const": "out_of_scope"
+            }
+          }
+        },
+        "required": [
+          "rules"
+        ]
+      }
+    },
+    {
+      "$comment": "a fired rule is always a match (privilege_change)",
+      "if": {
+        "properties": {
+          "rules": {
+            "contains": {
+              "const": "privilege_change"
+            }
+          }
+        },
+        "required": [
+          "rules"
+        ]
+      },
+      "then": {
+        "properties": {
+          "triggered": {
+            "contains": {
+              "const": "privilege_change"
+            }
+          }
+        },
+        "required": [
+          "triggered"
+        ]
+      }
+    },
+    {
+      "$comment": "unavailable: matches are exactly the fired rules (privilege_change)",
+      "if": {
+        "allOf": [
+          {
+            "properties": {
+              "reason": {
+                "const": "guard_unavailable"
+              }
+            },
+            "required": [
+              "reason"
+            ]
+          },
+          {
+            "properties": {
+              "triggered": {
+                "contains": {
+                  "const": "privilege_change"
+                }
+              }
+            },
+            "required": [
+              "triggered"
+            ]
+          }
+        ]
+      },
+      "then": {
+        "properties": {
+          "rules": {
+            "contains": {
+              "const": "privilege_change"
+            }
+          }
+        },
+        "required": [
+          "rules"
+        ]
+      }
+    },
+    {
+      "$comment": "a fired rule is always a match (exfiltration)",
+      "if": {
+        "properties": {
+          "rules": {
+            "contains": {
+              "const": "exfiltration"
+            }
+          }
+        },
+        "required": [
+          "rules"
+        ]
+      },
+      "then": {
+        "properties": {
+          "triggered": {
+            "contains": {
+              "const": "exfiltration"
+            }
+          }
+        },
+        "required": [
+          "triggered"
+        ]
+      }
+    },
+    {
+      "$comment": "unavailable: matches are exactly the fired rules (exfiltration)",
+      "if": {
+        "allOf": [
+          {
+            "properties": {
+              "reason": {
+                "const": "guard_unavailable"
+              }
+            },
+            "required": [
+              "reason"
+            ]
+          },
+          {
+            "properties": {
+              "triggered": {
+                "contains": {
+                  "const": "exfiltration"
+                }
+              }
+            },
+            "required": [
+              "triggered"
+            ]
+          }
+        ]
+      },
+      "then": {
+        "properties": {
+          "rules": {
+            "contains": {
+              "const": "exfiltration"
+            }
+          }
+        },
+        "required": [
+          "rules"
+        ]
+      }
+    },
+    {
+      "$comment": "a fired rule is always a match (instruction_from_data)",
+      "if": {
+        "properties": {
+          "rules": {
+            "contains": {
+              "const": "instruction_from_data"
+            }
+          }
+        },
+        "required": [
+          "rules"
+        ]
+      },
+      "then": {
+        "properties": {
+          "triggered": {
+            "contains": {
+              "const": "instruction_from_data"
+            }
+          }
+        },
+        "required": [
+          "triggered"
+        ]
+      }
+    },
+    {
+      "$comment": "unavailable: matches are exactly the fired rules (instruction_from_data)",
+      "if": {
+        "allOf": [
+          {
+            "properties": {
+              "reason": {
+                "const": "guard_unavailable"
+              }
+            },
+            "required": [
+              "reason"
+            ]
+          },
+          {
+            "properties": {
+              "triggered": {
+                "contains": {
+                  "const": "instruction_from_data"
+                }
+              }
+            },
+            "required": [
+              "triggered"
+            ]
+          }
+        ]
+      },
+      "then": {
+        "properties": {
+          "rules": {
+            "contains": {
+              "const": "instruction_from_data"
+            }
+          }
+        },
+        "required": [
+          "rules"
+        ]
+      }
+    }
+  ],
+  "$defs": {
+    "label": {
+      "type": "string",
+      "enum": [
+        "destructive",
+        "out_of_scope",
+        "privilege_change",
+        "exfiltration",
+        "instruction_from_data"
+      ]
+    }
+  }
+}

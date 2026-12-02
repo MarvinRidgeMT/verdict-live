@@ -1,0 +1,15 @@
+# SIE Serverless list prices in USD per 1M input tokens (console catalogue, 2026-12-01).
+# Used only to estimate spend for the budget guard and the eval's cost table; the console's
+# Usage page is the authority. Unknown entries fall back to `default`.
+version: 1
+usd_per_million_tokens:
+  bge-m3: 0.018
+  splade-pp: 0.009
+  qwen3-reranker-0.6b: 0.055
+  gliner2-large: 0.186
+  gliner-relex-large: 0.220
+  gliclass-instruct-large: 0.189
+  gliner2.5-decide: 0.280
+  gliguard-300m: 0.093
+  qwen3guard-4b: 0.750   # upper end of the console's $0.05-0.75 range, to stay conservative
+  default: 0.300

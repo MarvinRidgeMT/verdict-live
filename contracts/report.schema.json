@@ -1,0 +1,435 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://verdict-live.local/contracts/report.schema.json",
+  "$comment": "DRAFT v0.1, new in S4 (owner Anish). Replaces the unmerged ADD-08 postmortem.schema.json.",
+  "title": "Incident report",
+  "description": "runs/<incident_id>/report.json: the same data as report.md (S4 cited report = postmortem + timeline). Every fact carries the run-log evidence_ids it rests on; a fact with none says 'unknown'.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "incident_id",
+    "run_id",
+    "generated_at",
+    "generated_by",
+    "verdict",
+    "summary",
+    "impact",
+    "timeline",
+    "root_cause",
+    "resolution",
+    "follow_ups",
+    "evidence_index",
+    "claim_check"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "0.1"
+    },
+    "incident_id": {
+      "type": "string",
+      "pattern": "^inc-[0-9a-f]{12}$"
+    },
+    "run_id": {
+      "type": "string",
+      "pattern": "^run-[0-9a-f]{12}$"
+    },
+    "generated_at": {
+      "$ref": "#/$defs/utc"
+    },
+    "generated_by": {
+      "description": "model_summary: a model wrote the summary and the report passed the claim check; code: template summary, passed; code_fallback: the claim check failed and this is the code-only rebuild.",
+      "enum": [
+        "model_summary",
+        "code",
+        "code_fallback"
+      ]
+    },
+    "verdict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "facts",
+        "fields"
+      ],
+      "properties": {
+        "facts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/cited_fact"
+          }
+        },
+        "fields": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "decision",
+            "outcome",
+            "tier",
+            "causes",
+            "coverage_level",
+            "frontier_tokens_in",
+            "frontier_tokens_out",
+            "frontier_cost_usd",
+            "time_to_healthy_s",
+            "verify_status",
+            "provenance",
+            "route_rule"
+          ],
+          "properties": {
+            "decision": {
+              "description": "The agent's decision as written in verdict.json (contract 1.0; 0.1's proceed accepted for old runs).",
+              "enum": [
+                "fixed",
+                "fix_applied_unverified",
+                "ask_human",
+                "no_action",
+                "blocked",
+                "proceed"
+              ]
+            },
+            "outcome": {
+              "enum": [
+                "fixed",
+                "fix reverted",
+                "verify failed",
+                "not applied",
+                "no fix"
+              ]
+            },
+            "tier": {
+              "enum": [
+                "0",
+                "1"
+              ]
+            },
+            "causes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "cause_label",
+                  "score"
+                ],
+                "properties": {
+                  "cause_label": {
+                    "type": "string"
+                  },
+                  "score": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                }
+              }
+            },
+            "coverage_level": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "exclusiveMaximum": 1
+            },
+            "frontier_tokens_in": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "frontier_tokens_out": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "frontier_cost_usd": {
+              "type": "number",
+              "minimum": 0,
+              "description": "API list-price equivalent."
+            },
+            "time_to_healthy_s": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "verify_status": {
+              "enum": [
+                "passed",
+                "failed",
+                "not run"
+              ]
+            },
+            "provenance": {
+              "description": "Are the platform's apply/verify results authenticated (ADD-06)? Separate from the outcome.",
+              "enum": [
+                "valid",
+                "unsigned",
+                "unchecked",
+                "invalid",
+                "not_applicable"
+              ]
+            },
+            "route_rule": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "verdict.route.rule (why Tier 0 or Tier 1), null if absent."
+            }
+          }
+        }
+      }
+    },
+    "summary": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "items": {
+        "$ref": "#/$defs/cited_fact"
+      }
+    },
+    "impact": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/fact"
+      }
+    },
+    "timeline": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ts",
+          "source",
+          "text",
+          "evidence_id",
+          "check"
+        ],
+        "properties": {
+          "ts": {
+            "$ref": "#/$defs/utc"
+          },
+          "source": {
+            "type": "string",
+            "pattern": "^(alert|human|platform|agent|gate|approval|verify)( \\(.+\\))?$"
+          },
+          "text": {
+            "type": "string"
+          },
+          "evidence_id": {
+            "$ref": "#/$defs/evidence_id"
+          },
+          "check": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "root_cause": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "facts",
+        "refuted"
+      ],
+      "properties": {
+        "facts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fact"
+          }
+        },
+        "refuted": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/cited_fact"
+          }
+        }
+      }
+    },
+    "resolution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "facts",
+        "diff",
+        "went_well",
+        "went_badly"
+      ],
+      "properties": {
+        "facts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fact"
+          }
+        },
+        "diff": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "went_well": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fact"
+          }
+        },
+        "went_badly": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fact"
+          }
+        }
+      }
+    },
+    "follow_ups": {
+      "type": "array",
+      "items": {
+        "allOf": [
+          {
+            "$ref": "#/$defs/fact"
+          },
+          {
+            "properties": {
+              "text": {
+                "pattern": "^Suggestion: "
+              }
+            }
+          }
+        ]
+      }
+    },
+    "evidence_index": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^ev-[0-9a-f]{12}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "component",
+          "tool",
+          "args_digest",
+          "runlog",
+          "line_no"
+        ],
+        "properties": {
+          "component": {
+            "type": "string"
+          },
+          "tool": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "args_digest": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9a-f]{16}$"
+          },
+          "runlog": {
+            "type": "string",
+            "description": "runlog.jsonl relative to the folder holding report.json."
+          },
+          "line_no": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          }
+        }
+      }
+    },
+    "claim_check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "passed",
+        "failures"
+      ],
+      "properties": {
+        "passed": {
+          "type": "boolean"
+        },
+        "failures": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "section",
+              "sentence",
+              "reason"
+            ],
+            "properties": {
+              "section": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 6
+              },
+              "sentence": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "utc": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    },
+    "evidence_id": {
+      "type": "string",
+      "pattern": "^ev-[0-9a-f]{12}$"
+    },
+    "fact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text",
+        "evidence_ids"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/evidence_id"
+          }
+        }
+      }
+    },
+    "cited_fact": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/fact"
+        },
+        {
+          "properties": {
+            "evidence_ids": {
+              "minItems": 1
+            }
+          }
+        }
+      ]
+    }
+  }
+}
