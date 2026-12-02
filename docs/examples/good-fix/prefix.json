@@ -1,0 +1,190 @@
+{
+  "commit": "ace3339880e36eef1826b32846e0de94e79e8262",
+  "objects": {
+    "Deployment/boutique/cartservice": {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "metadata": {
+        "annotations": {
+          "deployment.kubernetes.io/revision": "2",
+          "verdict/commit": "65b3996f9ad6c29f01a1c836490e59d4ad58fb1b"
+        },
+        "creationTimestamp": "2026-12-01T12:27:59Z",
+        "generation": 4,
+        "labels": {
+          "app": "cartservice"
+        },
+        "name": "cartservice",
+        "namespace": "boutique",
+        "resourceVersion": "2078",
+        "uid": "ea1e3384-258c-4ac4-b8fd-73cca4b8cb0f"
+      },
+      "spec": {
+        "progressDeadlineSeconds": 600,
+        "replicas": 1,
+        "revisionHistoryLimit": 10,
+        "selector": {
+          "matchLabels": {
+            "app": "cartservice"
+          }
+        },
+        "strategy": {
+          "rollingUpdate": {
+            "maxSurge": "25%",
+            "maxUnavailable": "25%"
+          },
+          "type": "RollingUpdate"
+        },
+        "template": {
+          "metadata": {
+            "annotations": {
+              "verdict/config-hash": "3c8722e5bce2d41b"
+            },
+            "labels": {
+              "app": "cartservice"
+            }
+          },
+          "spec": {
+            "containers": [
+              {
+                "env": [
+                  {
+                    "name": "REDIS_ADDR",
+                    "valueFrom": {
+                      "configMapKeyRef": {
+                        "key": "REDIS_ADDR",
+                        "name": "cartservice-config"
+                      }
+                    }
+                  }
+                ],
+                "image": "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice:v0.10.7",
+                "imagePullPolicy": "IfNotPresent",
+                "livenessProbe": {
+                  "failureThreshold": 3,
+                  "grpc": {
+                    "port": 7070,
+                    "service": ""
+                  },
+                  "initialDelaySeconds": 15,
+                  "periodSeconds": 10,
+                  "successThreshold": 1,
+                  "timeoutSeconds": 1
+                },
+                "name": "server",
+                "ports": [
+                  {
+                    "containerPort": 7070,
+                    "protocol": "TCP"
+                  }
+                ],
+                "readinessProbe": {
+                  "failureThreshold": 3,
+                  "grpc": {
+                    "port": 7070,
+                    "service": ""
+                  },
+                  "initialDelaySeconds": 15,
+                  "periodSeconds": 10,
+                  "successThreshold": 1,
+                  "timeoutSeconds": 1
+                },
+                "resources": {
+                  "limits": {
+                    "cpu": "500m",
+                    "memory": "24Mi"
+                  },
+                  "requests": {
+                    "cpu": "200m",
+                    "memory": "24Mi"
+                  }
+                },
+                "securityContext": {
+                  "allowPrivilegeEscalation": false,
+                  "capabilities": {
+                    "drop": [
+                      "ALL"
+                    ]
+                  },
+                  "privileged": false,
+                  "readOnlyRootFilesystem": true
+                },
+                "terminationMessagePath": "/dev/termination-log",
+                "terminationMessagePolicy": "File"
+              }
+            ],
+            "dnsPolicy": "ClusterFirst",
+            "restartPolicy": "Always",
+            "schedulerName": "default-scheduler",
+            "securityContext": {
+              "fsGroup": 1000,
+              "runAsGroup": 1000,
+              "runAsNonRoot": true,
+              "runAsUser": 1000
+            },
+            "serviceAccount": "cartservice",
+            "serviceAccountName": "cartservice",
+            "terminationGracePeriodSeconds": 5
+          }
+        }
+      },
+      "status": {
+        "availableReplicas": 1,
+        "conditions": [
+          {
+            "lastTransitionTime": "2026-12-01T12:28:32Z",
+            "lastUpdateTime": "2026-12-01T12:28:32Z",
+            "message": "Deployment has minimum availability.",
+            "reason": "MinimumReplicasAvailable",
+            "status": "True",
+            "type": "Available"
+          },
+          {
+            "lastTransitionTime": "2026-12-01T12:27:59Z",
+            "lastUpdateTime": "2026-12-01T12:35:32Z",
+            "message": "ReplicaSet \"cartservice-55f67b59c7\" is progressing.",
+            "reason": "ReplicaSetUpdated",
+            "status": "True",
+            "type": "Progressing"
+          }
+        ],
+        "observedGeneration": 4,
+        "readyReplicas": 1,
+        "replicas": 2,
+        "terminatingReplicas": 0,
+        "unavailableReplicas": 1,
+        "updatedReplicas": 1
+      }
+    }
+  },
+  "metrics": {
+    "error_ratio": {
+      "productcatalogservice": 0.0,
+      "frontend": 0.0,
+      "currencyservice": 0.0,
+      "emailservice": 0.0,
+      "paymentservice": 0.0,
+      "recommendationservice": 0.0,
+      "checkoutservice": 0.0
+    },
+    "p95_ms": {
+      "emailservice": 1.8999999999999997,
+      "paymentservice": 1.8999999999999997,
+      "recommendationservice": 3.2562499999999988,
+      "checkoutservice": 9.333333333333332,
+      "productcatalogservice": 1.9,
+      "frontend": 23.94444444444444,
+      "currencyservice": 1.9
+    },
+    "rps": {
+      "productcatalogservice": 11.933333333333332,
+      "frontend": 2.5777777777777775,
+      "currencyservice": 7.777777777777777,
+      "emailservice": 0.5333333333333332,
+      "paymentservice": 0.2666666666666666,
+      "recommendationservice": 2.0666666666666664,
+      "checkoutservice": 0.3555555555555555
+    }
+  },
+  "taken_at": "2026-12-01T12:35:38.232Z"
+}

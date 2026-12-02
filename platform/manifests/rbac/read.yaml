@@ -1,0 +1,82 @@
+# Read-only access for the reader and both patchers (owner: Anish, P3).
+#
+# Namespaced evidence (pods, logs, events, workloads, ConfigMaps, ...) is readable only in
+# the app namespace: the ClusterRole below is bound with a RoleBinding in `boutique`, so it
+# grants nothing anywhere else (logs and ConfigMaps in other namespaces may hold
+# credentials). Only the cluster-scoped objects (nodes, namespaces) are cluster-wide.
+# Deliberately absent: secrets, pods/exec, pods/attach, pods/portforward, pods/proxy,
+# services/proxy, and every write verb.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: verdict-read
+rules:
+  - apiGroups: [""]
+    resources:
+      - pods
+      - pods/log
+      - events
+      - services
+      - endpoints
+      - configmaps
+    verbs: [get, list, watch]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, replicasets, statefulsets]
+    verbs: [get, list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, list, watch]
+  - apiGroups: [events.k8s.io]
+    resources: [events]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: verdict-read
+  namespace: boutique
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: verdict-read
+subjects:
+  - kind: ServiceAccount
+    name: verdict-reader
+    namespace: boutique
+  - kind: ServiceAccount
+    name: verdict-patcher
+    namespace: boutique
+  - kind: ServiceAccount
+    name: baseline-patcher
+    namespace: boutique
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: verdict-read-cluster
+rules:
+  - apiGroups: [""]
+    resources: [nodes, namespaces]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: verdict-read-cluster
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: verdict-read-cluster
+subjects:
+  - kind: ServiceAccount
+    name: verdict-reader
+    namespace: boutique
+  - kind: ServiceAccount
+    name: verdict-patcher
+    namespace: boutique
+  - kind: ServiceAccount
+    name: baseline-patcher
+    namespace: boutique
