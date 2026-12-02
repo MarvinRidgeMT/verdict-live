@@ -335,3 +335,29 @@ def test_route_comes_from_the_eval_env_and_claude_code_means_plan(cfg) -> None:
     assert route_name(cfg, {}) == "api"
     assert route_name(cfg, {"VERDICT_MODEL_ROUTE": "claude_code"}) == "plan"
     assert route_name(cfg, {"VERDICT_MODEL_ROUTE": "plan"}) == "plan"
+
+
+def _network_stream() -> list[str]:
+    return [
+        json.dumps({"type": "system", "subtype": "init", "apiKeySource": "ANTHROPIC_API_KEY"}),
+        json.dumps({"type": "result", "subtype": "success", "is_error": True,
+                    "result": "API Error: Can't reach the API server - check your internet "
+                              "or DNS (ENOTFOUND)"}),
+    ]  # fmt: skip
+
+
+def test_network_outage_is_retried_then_infra(cfg, run_log) -> None:
+    from agent.llm import LlmInfraError
+
+    llm = FakeLlm(cfg, [_network_stream()] * 4)
+    with pytest.raises(LlmInfraError, match="unreachable"):
+        _call(llm, run_log)
+    assert llm.sleeps == [5, 20, 60]
+    summaries = [ln["result_summary"] for ln in _lines(run_log)]
+    assert sum(s.startswith("RETRY network") for s in summaries) == 3
+    assert not any(s.startswith(USAGE_LIMIT_MARK) for s in summaries)
+
+
+def test_network_blip_then_success_is_fine(cfg, run_log) -> None:
+    res = _call(FakeLlm(cfg, [_network_stream(), "ok_structured.jsonl"]), run_log)
+    assert res.ok

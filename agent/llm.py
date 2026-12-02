@@ -56,6 +56,13 @@ ROUTES = ("api", "plan")  # docs/eval/sut-contract.md §2; both run `claude -p`
 ROUTE_ALIASES = {"claude_code": "plan"}
 API_KEY_SOURCE = {"api": "ANTHROPIC_API_KEY", "plan": "none"}  # what init must report
 _BILLING_RE = re.compile(r"credit balance|insufficient credit|billing", re.IGNORECASE)
+# The API couldn't be reached at all: infrastructure, never the model's decision (S2).
+_NETWORK_RE = re.compile(
+    r"ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|can.t reach the api server"
+    r"|connection error|network error|socket hang up",
+    re.IGNORECASE,
+)
+RETRYABLE = ("usage_limit", "network")
 
 _LIMIT_RE = re.compile(
     r"hit your (?:session|weekly|opus|sonnet|fable|usage) limit|usage limit|rate[ _-]?limit",
@@ -232,6 +239,8 @@ def classify(state: StreamState, stderr: str = "", route: str = "plan") -> Failu
     text = " ".join(
         str(x) for x in (r.get("result"), " ".join(map(str, r.get("errors") or [])), stderr) if x
     ).strip()
+    if _NETWORK_RE.search(text):
+        return Failure("network", text[:300])
     if _BILLING_RE.search(text):  # before the limit check: out of credit is not a usage limit
         return Failure("billing", text[:300])
     if r.get("api_error_status") == 429 or _LIMIT_RE.search(text):
@@ -595,7 +604,7 @@ class LlmClient:
             ids += list(res.evidence_ids)
             if failure is not None and failure.kind == "billing":
                 raise LlmInfraError(f"out of API credit on route {route}: {failure.message}")
-            if failure is None or failure.kind != "usage_limit":
+            if failure is None or failure.kind not in RETRYABLE:
                 return _with(res, evidence_ids=tuple(ids), cost_usd_list_equiv=spent)
             last = failure
             wait = float(backoff[min(attempt, len(backoff) - 1)])
@@ -608,13 +617,15 @@ class LlmClient:
                     tier=tier,
                     ok=False,
                     tool="claude.retry",
-                    result_summary=f"{RETRY_MARK} attempt {attempt + 1}/{attempts}, "
+                    result_summary=f"RETRY {failure.kind} attempt {attempt + 1}/{attempts}, "
                     f"waiting {wait:.0f}s: {failure.message}",
                     extra={"route": route, "backoff_s": wait},
                 )
             )
             self.sleep(wait)
         assert last is not None
+        if last.kind == "network":  # unreachable API after every retry: exit 3, not 2 or 75
+            raise LlmInfraError(f"API unreachable on route {route}: {last.message}")
         raise UsageLimitError(last.message, last.retry_at)
 
     # -------------------------------------------------------------- one attempt
@@ -678,7 +689,7 @@ class LlmClient:
         ids, total, cost = self._log_calls(
             state, component, tier, run_log, isolated, latency_ms, route
         )
-        if failure is not None and failure.kind != "usage_limit":
+        if failure is not None and failure.kind not in RETRYABLE:
             ids.append(
                 run_log.log(
                     component=component,
