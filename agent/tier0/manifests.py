@@ -86,6 +86,16 @@ def find_doc(repo: str | Path, kind: str, name: str, rev: str = "HEAD") -> Manif
     return found
 
 
+def resolve_commit(repo: str | Path, sha: str) -> str | None:
+    """Full sha of `sha` if this repo has that commit, else None."""
+    if not isinstance(sha, str) or not _REV.match(sha) or sha.startswith("HEAD"):
+        return None
+    try:
+        return _git(Path(repo), "rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}").strip()
+    except ManifestError:
+        return None
+
+
 def commit_files(repo: str | Path, sha: str) -> list[str]:
     """Files a commit changed, from Git itself (never trust a caller's list)."""
     if not _REV.match(sha):

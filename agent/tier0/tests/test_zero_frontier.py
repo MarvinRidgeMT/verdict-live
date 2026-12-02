@@ -65,7 +65,7 @@ def test_runtime_route_and_tier0_never_touch_llm(monkeypatch, tmp_path, manifest
     from agent.runlog import RunLogger
     from agent.tier0.live import LiveReader
     from agent.tier0.prom import PromClient
-    from agent.tier0.runner import run
+    from conftest import run_at_head as run
 
     monkeypatch.setitem(sys.modules, "agent.llm", _Trap("agent.llm"))
     log = RunLogger(tmp_path / "runlog.jsonl", run_id=RUN, incident_id=INC)

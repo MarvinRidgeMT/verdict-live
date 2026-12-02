@@ -24,6 +24,7 @@ from agent.tier0.manifests import (
     ManifestError,
     find_doc,
     replace_doc,
+    resolve_commit,
     unified_diff,
 )
 from agent.tier0.playbook import Playbook, load_playbooks
@@ -498,7 +499,12 @@ def run(
         if all(cand.target.get(k) == ctx.target.get(k) for k in ("kind", "name", "container")):
             ctx.facts = dict(cand.facts)
     try:
-        head = find_doc(ctx.repo_root, ctx.target["kind"], ctx.target["name"])
+        # Build the fix against what the cluster runs (the run branch's commit), never against
+        # whatever this checkout's HEAD happens to be.
+        rev = resolve_commit(ctx.repo_root, (incident.get("cluster") or {}).get("manifests_head"))
+        if rev is None:
+            raise StepDown("manifests_head_unknown")
+        head = find_doc(ctx.repo_root, ctx.target["kind"], ctx.target["name"], rev=rev)
         if head is None:
             raise StepDown("manifest_not_found")
         proposal = _drift_overlay(ctx, head)

@@ -44,3 +44,17 @@ def manifest_repo(tmp_path):
         return git(repo, "rev-parse", "HEAD")
 
     return repo, commit
+
+
+def run_at_head(decision, incident, *args, **kwargs):
+    """agent.tier0.runner.run with the incident's manifests_head set to the temp repo's HEAD
+    (the builders' placeholder sha doesn't exist there). A test that sets its own
+    manifests_head keeps it."""
+    from tier0_builders import HEAD as PLACEHOLDER
+
+    from agent.tier0.runner import run
+
+    cluster = dict(incident.get("cluster") or {})
+    if cluster.get("manifests_head") in (None, PLACEHOLDER):
+        cluster["manifests_head"] = git(kwargs["repo_root"], "rev-parse", "HEAD")
+    return run(decision, {**incident, "cluster": cluster}, *args, **kwargs)

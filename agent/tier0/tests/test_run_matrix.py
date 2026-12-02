@@ -25,8 +25,8 @@ from agent.runlog import RunLogger
 from agent.tier0.live import LiveReader
 from agent.tier0.manifests import find_doc
 from agent.tier0.prom import PromClient
-from agent.tier0.runner import run
 from conftest import git
+from conftest import run_at_head as run
 
 ENV_BLOCK = """        - name: PAYMENT_SERVICE_ADDR
           valueFrom:

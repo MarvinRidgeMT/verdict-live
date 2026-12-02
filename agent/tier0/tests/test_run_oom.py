@@ -9,8 +9,8 @@ from agent.runlog import RunLogger
 from agent.tier0.live import LiveReader
 from agent.tier0.manifests import find_doc
 from agent.tier0.prom import PromClient
-from agent.tier0.runner import run
 from agent.types import RouteDecision
+from conftest import run_at_head as run
 
 CONFIG = {
     "routing": {"tier0_min_class_score": 0.8},
@@ -350,3 +350,41 @@ def test_B_cpu_only_drift_is_not_an_oom_fix(setup):
     c["resources"]["limits"]["cpu"] = "100m"
     res, _ = go(setup, live_obj=obj)
     assert res.status == "step_down" and "drift_not_the_cause" in res.step_down_reason
+
+
+def test_reads_manifests_at_the_incidents_manifests_head_not_the_checkout_head(setup):
+    # Live gate bug (Dec 1): the fault commit lives on the run branch; the checkout's HEAD may
+    # be elsewhere. The patch must be built against what the cluster runs.
+    repo, inc, log, decision, sha = setup
+    from conftest import git
+
+    git(repo, "checkout", "-q", "-b", "other", f"{sha}^")  # checkout HEAD: limit 256Mi again
+    inc = {**inc, "cluster": {**inc["cluster"], "manifests_head": sha}}
+    res = run(
+        decision,
+        inc,
+        {},
+        config=CONFIG,
+        run_log=log,
+        repo_root=repo,
+        prom=PromClient(log, "http://p.invalid", http=FakeHttp(prom_answers())),
+        live=LiveReader(log, runner=live_runner(head_obj(repo))),
+    )
+    assert res.status == "proposal", res.step_down_reason
+    assert "-            memory: 24Mi" in res.proposal.diff
+
+
+def test_unknown_manifests_head_steps_down(setup):
+    repo, inc, log, decision, _ = setup
+    inc = {**inc, "cluster": {**inc["cluster"], "manifests_head": "f" * 40}}
+    res = run(
+        decision,
+        inc,
+        {},
+        config=CONFIG,
+        run_log=log,
+        repo_root=repo,
+        prom=PromClient(log, "http://p.invalid", http=FakeHttp(prom_answers())),
+        live=LiveReader(log, runner=live_runner(head_obj(repo))),
+    )
+    assert res.step_down_reason == "manifests_head_unknown"
