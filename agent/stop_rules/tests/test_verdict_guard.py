@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from agent.stop_rules.gate import StopRuleGate, VerifyRecord
+from agent.stop_rules.gate import StopRuleGate
 from agent.stop_rules.tests.factories import INCIDENT_ID, RUN_ID, make_verify
 from agent.stop_rules.verdict_guard import (
     VerdictValidationError,
@@ -73,9 +73,7 @@ def _apply_write(gate: StopRuleGate) -> None:
 
 def _verify(gate: StopRuleGate, passed: bool) -> None:
     ev = PASS_EV if passed else FAIL_EV
-    gate.record_verify(
-        VerifyRecord.from_result(make_verify(passed), INCIDENT_ID, evidence_id=ev, captured_at=0)
-    )
+    gate.record_verify(make_verify(passed), evidence_id=ev, captured_at=0)
 
 
 def test_model_claims_fixed_before_verify_is_downgraded_and_logged(gate, refusals) -> None:
