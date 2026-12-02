@@ -7,14 +7,31 @@
   "type": "object",
   "additionalProperties": false,
   "required": [
-    "schema_version", "ts", "run_id", "incident_id", "component", "tier", "model",
-    "tokens_in", "tokens_out", "cost_usd", "latency_ms", "tool", "args_digest",
-    "ok", "result_summary", "evidence_id"
+    "schema_version",
+    "ts",
+    "run_id",
+    "incident_id",
+    "component",
+    "tier",
+    "model",
+    "tokens_in",
+    "tokens_out",
+    "cost_usd",
+    "latency_ms",
+    "tool",
+    "args_digest",
+    "ok",
+    "result_summary",
+    "evidence_id"
   ],
   "properties": {
     "schema_version": {
       "description": "1.0 since 2026-12-01. 0.1 is still accepted: v1.0 only added optional fields here, so 0.1 documents from branches that predate the bump stay valid (drop 0.1 after Dec 6).",
-      "type": "string", "enum": ["1.0", "0.1"]
+      "type": "string",
+      "enum": [
+        "1.0",
+        "0.1"
+      ]
     },
     "ts": {
       "description": "UTC ISO-8601 with milliseconds.",
@@ -22,30 +39,76 @@
       "format": "date-time",
       "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
     },
-    "run_id": { "$ref": "#/$defs/run_id" },
+    "run_id": {
+      "$ref": "#/$defs/run_id"
+    },
     "incident_id": {
       "description": "Null for calls not tied to an incident (e.g. platform health sweeps).",
-      "oneOf": [{ "$ref": "#/$defs/incident_id" }, { "type": "null" }]
+      "oneOf": [
+        {
+          "$ref": "#/$defs/incident_id"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "component": {
       "description": "Dotted lowercase name, e.g. tier0, tier1, sie.extract, mcp_read, gate, verify, baseline.",
       "type": "string",
       "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)*$"
     },
-    "tier": { "type": "string", "enum": ["0", "1", "baseline", "platform"] },
-    "model": { "type": ["string", "null"], "minLength": 1 },
-    "tokens_in": { "type": "integer", "minimum": 0 },
-    "tokens_out": { "type": "integer", "minimum": 0 },
-    "cost_usd": { "type": "number", "minimum": 0 },
-    "latency_ms": { "type": "number", "minimum": 0 },
-    "tool": { "type": ["string", "null"], "minLength": 1 },
+    "tier": {
+      "type": "string",
+      "enum": [
+        "0",
+        "1",
+        "baseline",
+        "platform"
+      ]
+    },
+    "model": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1
+    },
+    "tokens_in": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "tokens_out": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "cost_usd": {
+      "type": "number",
+      "minimum": 0
+    },
+    "latency_ms": {
+      "type": "number",
+      "minimum": 0
+    },
+    "tool": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1
+    },
     "args_digest": {
       "description": "sha256 of the canonical JSON arguments, first 16 hex characters (verdict_common.runlog.args_digest).",
       "type": "string",
       "pattern": "^[0-9a-f]{16}$"
     },
-    "ok": { "type": "boolean" },
-    "result_summary": { "type": "string", "maxLength": 300 },
+    "ok": {
+      "type": "boolean"
+    },
+    "result_summary": {
+      "type": "string",
+      "maxLength": 300
+    },
     "evidence_id": {
       "description": "Opaque; lets verdicts and reports cite this call.",
       "$ref": "#/$defs/evidence_id"
@@ -63,21 +126,20 @@
     "extra": {
       "description": "Free-form, component-specific fields. Never put ground truth here. Frontier calls: cache_read_tokens, cache_write_tokens, route (claude_code|api), reconciliation (bool). Gate refusals: reason, rule. Guard: guard_verdict.",
       "type": "object"
-    },
-    "prev_hash": {
-      "description": "Optional (ADD-06): sha256 hex of the previous line in this file, set only by verdict_common.runlog.append_runlog when chaining is on.",
-      "type": "string",
-      "pattern": "^[0-9a-f]{64}$"
-    },
-    "hash": {
-      "description": "Optional (ADD-06): sha256 hex of this line (canonical JSON without `hash`), chained through prev_hash.",
-      "type": "string",
-      "pattern": "^[0-9a-f]{64}$"
     }
   },
   "$defs": {
-    "incident_id": { "type": "string", "pattern": "^inc-[0-9a-f]{12}$" },
-    "run_id": { "type": "string", "pattern": "^run-[0-9a-f]{12}$" },
-    "evidence_id": { "type": "string", "pattern": "^ev-[0-9a-f]{12}$" }
+    "incident_id": {
+      "type": "string",
+      "pattern": "^inc-[0-9a-f]{12}$"
+    },
+    "run_id": {
+      "type": "string",
+      "pattern": "^run-[0-9a-f]{12}$"
+    },
+    "evidence_id": {
+      "type": "string",
+      "pattern": "^ev-[0-9a-f]{12}$"
+    }
   }
 }

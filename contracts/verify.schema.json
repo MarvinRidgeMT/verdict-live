@@ -24,11 +24,23 @@
       "description": "Optional (ADD-06): HMAC-SHA256 by the platform over the canonical JSON of this document without `signature`. Consumers treat unsigned or bad documents as not verified (verdict_common.signing.verify_sig).",
       "type": "object",
       "additionalProperties": false,
-      "required": ["alg", "key_id", "value"],
+      "required": [
+        "alg",
+        "key_id",
+        "value"
+      ],
       "properties": {
-        "alg": { "const": "HMAC-SHA256" },
-        "key_id": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
-        "value": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        "alg": {
+          "const": "HMAC-SHA256"
+        },
+        "key_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        },
+        "value": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
       }
     },
     "schema_version": {
@@ -109,33 +121,6 @@
     "scope_ok": {
       "description": "Optional (ADD-02): only the objects the fix targeted changed.",
       "type": "boolean"
-    },
-    "doc_type": {
-      "description": "Optional (ADD-06): which kind of signed document this is, inside the signed body.",
-      "const": "verify"
-    },
-    "signature": {
-      "description": "Optional (ADD-06): HMAC-SHA256 by the platform over the canonical JSON of this document without `signature`. Unsigned or bad documents count as not verified.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "alg",
-        "key_id",
-        "value"
-      ],
-      "properties": {
-        "alg": {
-          "const": "HMAC-SHA256"
-        },
-        "key_id": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{16}$"
-        },
-        "value": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$"
-        }
-      }
     },
     "targets": {
       "description": "Optional (P3): targets verify was asked to check, Kind/namespace/name or a deployment name.",
