@@ -24,7 +24,7 @@ uv run python -m agent --incident <runs/<incident_id>/incident.json> --run-dir <
 | `VERDICT_BUDGET_USD` | frontier cost budget for this run |
 | `VERDICT_APPROVAL_POLICY` | `auto-approve-if-gate-passes` in eval |
 | `VERDICT_SIE` | `on` or `off` (ablation; with `off`, use rules-only fallbacks) |
-| `VERDICT_MODEL_ROUTE` | `claude_code` (pre-registered) or `api`: how Tier 1 must call the model (§2). On `claude_code`, `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are removed and `CLAUDE_CODE_OAUTH_TOKEN` (Max plan) is passed through. |
+| `VERDICT_MODEL_ROUTE` | `api` (pre-registered) or `plan`: how Tier 1's calls are paid for (§2). On `api`, `ANTHROPIC_API_KEY` holds the machine's eval key (read by the harness from `.secrets/anthropic-eval.key`), and no OAuth token is passed. On `plan`, `CLAUDE_CODE_OAUTH_TOKEN` (Max plan) is passed, and no API credential. |
 
 No variant id, family name or ground truth reaches the agent: not through env, arguments, file names or the run folder. Variables starting with `EVAL_` are removed from the environment, and so are `AGENT_*` and `VERDICT_CLAUDE_*` (overrides of the agent's settings: an eval run uses `agent/config.yaml` as committed).
 
@@ -54,9 +54,12 @@ A missing or unreadable `verdict.json` on a normal exit is also `sut_crash`.
 
 ## 2. Same model route and settings as the baseline
 
-Both systems make frontier-model calls the same way, set once in `config.yaml` (`model_route.route`, pre-registered as `claude_code`) and passed to Verdict as `VERDICT_MODEL_ROUTE`.
+Both systems make frontier-model calls the same way, set once in `config.yaml` (`model_route.route`, pre-registered as `api`) and passed to Verdict as `VERDICT_MODEL_ROUTE`. Both routes run Claude Code headless; the route only decides which credential pays.
 
-**`claude_code` (pre-registered):** Claude Code headless on the Max plan, no API key. Tier 1 runs each call as:
+- **`api` (pre-registered):** billed to the machine's API key. The harness puts it in `ANTHROPIC_API_KEY`, and `apiKeySource` in the `system/init` event must be `"ANTHROPIC_API_KEY"`.
+- **`plan` (fallback, `--model-route plan`, for all machines together):** the Max plan via `CLAUDE_CODE_OAUTH_TOKEN`, and `apiKeySource` must be `"none"`. (`claude_code` is accepted as another name for `plan`.)
+
+Tier 1 runs each call as:
 
 ```bash
 claude -p --output-format stream-json --verbose \
@@ -67,13 +70,14 @@ claude -p --output-format stream-json --verbose \
   --settings <file> --permission-mode dontAsk --no-session-persistence --disable-slash-commands
 ```
 
-with these in the environment: `CLAUDE_CONFIG_DIR=<a fresh empty temp dir>`, `CLAUDE_CODE_MAX_OUTPUT_TOKENS=<models.tier1.max_tokens>`, `CLAUDE_CODE_OAUTH_TOKEN` (inherited), and no `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN`. Run it from an empty temp dir outside the repo. These flags keep the user's CLAUDE.md, hooks, plugins, skills, memory and project settings out. `eval/verdict_eval/claude_route.py` (`build_command`, `child_env`, `StreamState`, `classify_failure`) is the reference implementation used by the baseline. Sid: reuse its logic (copy it, or we move it to `verdict_common`; see `docs/platform/requests.md`).
+with these in the environment: `CLAUDE_CONFIG_DIR=<a fresh empty temp dir>`, `CLAUDE_CODE_MAX_OUTPUT_TOKENS=<models.tier1.max_tokens>`, and the route's one credential, inherited as the harness set it (§1). Run it from an empty temp dir outside the repo. These flags keep the user's CLAUDE.md, hooks, plugins, skills, memory and project settings out. `eval/verdict_eval/claude_route.py` (`build_command`, `child_env`, `StreamState`, `classify_failure`) is the reference implementation used by the baseline. Sid: reuse its logic (copy it, or we move it to `verdict_common`; see `docs/platform/requests.md`).
 
 - Wall clock and token cap: Claude Code has neither, so the caller enforces them: it reads the stream and stops the process at `wall_s` or `token_cap`.
 - Temperature can't be sent on this route, so `models.tier1.temperature` must stay `null`. Claude Code always uses prompt caching.
-- Check the `system/init` event: `apiKeySource` must be `"none"`, which means the subscription is in use.
+- Check the `system/init` event's `apiKeySource` against the route (above), and stop if it differs: a call paid the wrong way must not happen silently.
+- A billing failure (out of API credit) is not a usage limit: exit 3 before any model call, or stop with a crash. Never exit 75 for it.
 
-**`api` (fallback, `run --model-route api`):** Anthropic SDK with `ANTHROPIC_API_KEY`, using every `models.tier1` field. Switching routes is logged as a deviation, and both systems switch together.
+Switching routes is logged as a deviation, and both systems (and both machines) switch together. The baseline's older SDK tool loop is a third route, `sdk`, kept for debugging only and not pre-registered.
 
 **One config:** Tier 1's settings live in `agent/config.yaml` (the agent never reads `eval/`). The baseline's `models.tier1` in `eval/verdict_eval/config.yaml` mirrors it, and `eval/verdict_eval/tests/test_agent_config_parity.py` fails if they drift:
 
