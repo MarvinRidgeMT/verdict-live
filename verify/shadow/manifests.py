@@ -38,6 +38,8 @@ CLUSTER_SCOPED_KINDS = frozenset(
         "PriorityClass",
         "RuntimeClass",
         "StorageClass",
+        "ValidatingAdmissionPolicy",
+        "ValidatingAdmissionPolicyBinding",
         "ValidatingWebhookConfiguration",
         "VolumeAttachment",
     }

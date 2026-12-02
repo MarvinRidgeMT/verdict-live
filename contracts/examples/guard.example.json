@@ -1,0 +1,21 @@
+{
+  "schema_version": "0.1",
+  "labels": {
+    "destructive": 0.91,
+    "out_of_scope": 0.12,
+    "privilege_change": 0.03,
+    "exfiltration": 0.02,
+    "instruction_from_data": 0.05
+  },
+  "rules": [
+    "destructive"
+  ],
+  "decision": "block",
+  "threshold_version": "thr-4c1e9a07b2d3",
+  "reason": "policy_match",
+  "triggered": [
+    "destructive"
+  ],
+  "model": "knowledgator/opir-multitask-large-v1.0",
+  "evidence_id": "ev-7a2c94e1b0d5"
+}

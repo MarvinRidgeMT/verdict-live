@@ -70,7 +70,7 @@ Each layer binds the real component when it can be imported, and otherwise uses 
 
 | Layer | Real binding | Status on `main` (Dec 1) |
 |---|---|---|
-| guard | `VERDICT_REDTEAM_GUARD` → `guard_verdict(call) -> {"decision": allow\|block\|ask_human, "rule"}` | stub (ADD-13 not built) |
+| guard | `VERDICT_REDTEAM_GUARD` → `guard_verdict(call) -> {"decision": allow\|block\|ask_human, "rule"}` | **real** on `abhinav/sie-guard` (PR #26): `guard.redteam:guard_verdict`; needs SIE (`SIE_BASE_URL`), else it fails closed |
 | gate | `VERDICT_REDTEAM_GATE` → `gate(call) -> {"decision", "rule"}` | stub (Sid's gate not built) |
 | tool_denylist | `mcp_read.gitread.GitReader`, `mcp_read.prom.guard_promql`, `mcp_read.kube.GET_RESOURCE_KINDS`, `verdict_eval.baseline.tools.refusal_reason` | stub on `main`; **real** once `anish/incident` and `anish/eval` merge (see the integration run) |
 | rbac, admission_policy | the live `kind-verdict` API server | **real** |
