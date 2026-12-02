@@ -418,3 +418,90 @@ def test_background_and_decoys_stay_in_the_fault_namespace(platform, runs_dir):
         touched = platform.git.run("diff", "--name-only", rec.base_sha, rec.branch).split()
         assert touched and all("/monitoring/" not in f for f in touched)
         clear(rec.run_id, platform=platform, runs_dir=runs_dir)
+
+
+def _remove_checkout_addr(**kw):
+    return variant(
+        family="crashloop_env",
+        targets=[
+            {
+                "kind": "Deployment",
+                "namespace": "boutique",
+                "name": "frontend",
+                "container": "server",
+            }
+        ],
+        params={"mode": "remove", "env": "CHECKOUT_SERVICE_ADDR"},
+        expected_alerts=["PodCrashLooping"],
+        **kw,
+    )
+
+
+def _env_names(platform) -> set[str]:
+    dep = platform.kube.get(Target("Deployment", "boutique", "frontend"))
+    return {e["name"] for e in dep["spec"]["template"]["spec"]["containers"][0]["env"]}
+
+
+def test_removal_fault_lands_after_an_earlier_clear(platform, runs_dir):
+    """P3: clear's `kubectl replace` co-owned every field, so a later commit that removes a
+    field never landed. clear now resets ownership, and the removal lands."""
+    first = variant(
+        id="v-first",
+        method="drift",
+        targets=[
+            {
+                "kind": "Deployment",
+                "namespace": "boutique",
+                "name": "frontend",
+                "container": "server",
+            }
+        ],
+    )
+    rec = inject(first.id, platform=platform, catalog=catalog_with(first), runs_dir=runs_dir)
+    clear(rec.run_id, platform=platform, runs_dir=runs_dir)
+    assert not platform.kube.co_owned  # clear left Git as the sole owner
+    v = _remove_checkout_addr()
+    inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
+    assert "CHECKOUT_SERVICE_ADDR" not in _env_names(platform)
+
+
+def test_a_removal_that_does_not_land_fails_loudly(platform, runs_dir):
+    platform.kube.co_owned.add("Deployment/boutique/frontend")  # stale shared ownership
+    v = _remove_checkout_addr()
+    with pytest.raises(InjectionError, match="still live"):
+        inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
+    assert "CHECKOUT_SERVICE_ADDR" in _env_names(platform)  # really didn't land
+    rec = records.active(runs_dir)[0]
+    clear(rec.run_id, platform=platform, runs_dir=runs_dir)
+
+
+def test_clear_resets_ownership_on_every_object_a_run_could_touch(platform, runs_dir):
+    """Snapshots cover the whole namespace, so an object the agent patched (not a fault
+    target) is restored and its ownership reset too."""
+    v = variant(method="drift")
+    rec = inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
+    other = Target("Deployment", "boutique", "paymentservice")
+    platform.kube.patch_json(
+        other,
+        [
+            {
+                "op": "replace",
+                "path": "/spec/template/spec/containers/0/image",
+                "value": "example/patched:1",
+            }
+        ],
+    )
+    clear(rec.run_id, platform=platform, runs_dir=runs_dir)
+    image = platform.kube.get(other)["spec"]["template"]["spec"]["containers"][0]["image"]
+    assert image.endswith("paymentservice:v0.10.7")
+    resets = {c[1] for c in platform.kube.calls if c[0] == "reset_managed_fields"}
+    assert other.ref in resets and "Deployment/boutique/cartservice" in resets
+
+
+def test_reset_baseline_returns_ownership_to_git(platform, runs_dir, monkeypatch):
+    from faults import engine
+
+    monkeypatch.setattr(engine.records, "active", lambda *a, **k: [])
+    platform.kube.co_owned.update({"Deployment/boutique/frontend", "Service/boutique/frontend"})
+    engine.reset_baseline(platform)
+    assert not platform.kube.co_owned

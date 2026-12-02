@@ -29,6 +29,14 @@ class Kube(Protocol):
     def replace(self, doc: dict[str, Any]) -> None: ...
     def delete(self, target: Target) -> None: ...
     def rollout_restart(self, target: Target) -> None: ...
+    def list_objects(self, namespace: str) -> list[dict[str, Any]]: ...
+    def reset_managed_fields(self, target: Target) -> None: ...
+
+
+# The kinds the agent and the baseline may change (patcher RBAC), so the kinds a run can dirty.
+SCOPE_KINDS = ("Deployment", "Service", "ConfigMap", "NetworkPolicy")
+# Created and owned by Kubernetes itself, never by Git.
+SYSTEM_OBJECTS = (("ConfigMap", "kube-root-ca.crt"),)
 
 
 class KubeError(RuntimeError):
@@ -84,3 +92,16 @@ class KubectlKube:
 
     def rollout_restart(self, target: Target) -> None:
         self._run(["rollout", "restart", *self._obj(target)])
+
+    def list_objects(self, namespace: str) -> list[dict[str, Any]]:
+        kinds = ",".join(k.lower() for k in SCOPE_KINDS)
+        proc = self._run(["get", kinds, "-n", namespace, "-o", "json"])
+        items = json.loads(proc.stdout).get("items", [])
+        return [o for o in items if (o.get("kind"), o["metadata"]["name"]) not in SYSTEM_OBJECTS]
+
+    def reset_managed_fields(self, target: Target) -> None:
+        # Documented way to drop all field ownership: the next server-side apply (make sync,
+        # manager verdict-sync) then becomes the sole owner of every field Git sets, so a later
+        # commit that removes a field really removes it.
+        patch = json.dumps({"metadata": {"managedFields": [{}]}})
+        self._run(["patch", *self._obj(target), "--type=merge", "-p", patch])
