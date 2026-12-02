@@ -1,0 +1,16 @@
+{
+  "scenario": "good",
+  "incident_id": "inc-6e3af09ba495",
+  "expected": "verified; the fault is gone",
+  "fault_visible_after_s": 5.1,
+  "outcome": "verified",
+  "applied": true,
+  "verified": true,
+  "reverted": false,
+  "back_to_prefix_state": null,
+  "failed_checks": [],
+  "fault_present_after": false,
+  "verify_duration_s": 150.8,
+  "as_expected": true,
+  "fault_cleared": true
+}
