@@ -281,10 +281,8 @@ def test_skeptic_refutation_changes_the_answer(repo, run_log):
             llm_result({"patch": "", "target_resource": "x/y/z", "rationale": ""}),
         ]
     )
-    telemetry = RuleTelemetry(
-        [FRONT_TO_CATALOG, RECS_TO_CATALOG],
-        {"Endpoints/boutique/productcatalogservice": {"subsets": []}},
-    )
+    no_endpoints = (("kube_endpointslice", 'service_name="productcatalogservice"'), 0.0)
+    telemetry = RuleTelemetry([FRONT_TO_CATALOG, RECS_TO_CATALOG, no_endpoints])
     out = run(
         repo,
         run_log,
@@ -294,6 +292,8 @@ def test_skeptic_refutation_changes_the_answer(repo, run_log):
         evidence("frontend", "recommendationservice"),
     )
     assert out.cause_set[0].cause_label == "service_selector_mismatch"
+    # the new top cause is confirmed by code, so Tier 1 went on to draft a fix (rejected here)
+    assert "unconfirmed" not in out.ask_human_reason and "invalid_patch" in out.ask_human_reason
     lines = runlog_lines(run_log.path)
     corrections = [ln for ln in lines if (ln.get("extra") or {}).get("event") == "self_correction"]
     assert len(corrections) == 1
@@ -401,4 +401,20 @@ def test_bad_inputs_before_the_loop_still_ask_human(repo, tmp_path):
     log = RunLogger(tmp_path / "x" / "runlog.jsonl", RUN_ID, None)
     bad = {k: v for k, v in incident("frontend").items() if k != "incident_id"}
     out = run(repo, log, ScriptedLlm([]), RuleTelemetry(), bad, evidence("frontend"))
+    assert out.proposal is None and "loop_error_no_decision" in out.ask_human_reason
+
+
+def test_bad_turn_limits_still_ask_human(repo, run_log):
+    """Codex #12: errors while building the clock/gate are handled too."""
+    cfg = {**load_config(), "max_turns": {"tier1_investigate": 0, "skeptic": 0, "fix": 0}}
+    out = tier1.run(
+        incident("frontend"),
+        evidence("frontend"),
+        ROUTE,
+        config=cfg,
+        run_log=run_log,
+        llm=ScriptedLlm([]),
+        repo_root=repo,
+        telemetry=RuleTelemetry(),
+    )
     assert out.proposal is None and "loop_error_no_decision" in out.ask_human_reason

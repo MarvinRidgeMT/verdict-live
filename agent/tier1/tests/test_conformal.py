@@ -35,7 +35,8 @@ def test_real_conformal_step_is_used_when_present(monkeypatch):
     assert out.members == (B,) and out.stub is False
 
 
-def test_broken_real_step_falls_back_to_stub(monkeypatch):
+def test_broken_real_step_fails_closed(monkeypatch):
+    """Codex #6: a failing calibrated step must not silently become an actionable stub."""
     fake = types.ModuleType("agent.evidence")
 
     def real(scores):
@@ -44,4 +45,4 @@ def test_broken_real_step_falls_back_to_stub(monkeypatch):
     fake.conformal_set = real
     monkeypatch.setitem(sys.modules, "agent.evidence", fake)
     out = conformal_set({A: 0.9}, 0.9, 0.30)
-    assert out.stub is True and out.members == (A,)
+    assert out.members == () and out.stub is False and out.error

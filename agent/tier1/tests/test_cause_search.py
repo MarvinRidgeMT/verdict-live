@@ -220,9 +220,14 @@ def test_unknown_label_is_never_a_candidate():
 def test_benign_noise_single_is_no_action():
     fs = facts("a")
     hyps = [
-        hyp("benign_noise", SYMPTOM, sup=[1], obs=[{"kind": "restarts_rising", "deployment": "a"}])
+        hyp(
+            "benign_noise",
+            SYMPTOM,
+            sup=[1],
+            obs=[{"kind": "endpoint_count", "service": "a", "equals": 1}],
+        )
     ]
-    _, _, _, out = run(hyps, [[F]], fs, {"a"})
+    _, _, _, out = run(hyps, [[T]], fs, {"a"})
     assert out.decision == "no_action"
 
 
@@ -261,3 +266,23 @@ def test_redundant_member_without_a_confirmed_check_is_still_ineligible():
     ]
     _, _, result, _ = run(hyps, [[T], [T]], fs, {"a"})
     assert result.n_ineligible == 1
+
+
+def test_decide_labels_outside_the_taxonomy_are_ignored():
+    """Codex #2: evidence can't inject a label the taxonomy doesn't have."""
+    fs = facts("a")
+    decide_scores = [DecideScore("malicious_label", "Deployment/boutique/a", 1.0)]
+    cands, notes, _, _ = run(
+        [hyp("networkpolicy_blocks_dependency", UPSTREAM, sup=[1])], [[]], fs, {"a"}, decide_scores
+    )
+    assert [c.cause_label for c in cands] == ["networkpolicy_blocks_dependency"]
+    assert any("malicious_label" in n for n in notes)
+
+
+def test_a_refuted_only_cause_does_not_proceed():
+    """Codex #4c: softmax is relative, so a lone cause whose predictions all failed would get
+    probability 1; a cause net-refuted by code never proceeds."""
+    fs = facts("c")
+    hyps = [hyp("networkpolicy_blocks_dependency", UPSTREAM, sup=[], obs=[NO_TRAFFIC])]
+    _, _, _, out = run(hyps, [[F]], fs, {"a"})
+    assert out.decision == "ask_human" and "refuted" in out.reason

@@ -235,3 +235,18 @@ def test_env_from_a_secret_is_rejected(frontend_repo):
         " {name: s, key: k}\n",
     )
     assert any("secret" in p for p in validate_patch(patch, frontend_repo, FRONTEND))
+
+
+def test_a_new_secret_reference_is_rejected_even_if_one_exists(frontend_repo):
+    """Codex #5: compare secret references structurally, not by substring."""
+    from agent.tier1.patch_scope import check_target
+
+    def dep(env):
+        return {"spec": {"template": {"spec": {"containers": [{"name": "server", "env": env}]}}}}
+
+    old = [{"name": "A", "valueFrom": {"secretKeyRef": {"name": "s1", "key": "k"}}}]
+    new = old + [{"name": "B", "valueFrom": {"secretKeyRef": {"name": "s2", "key": "k"}}}]
+    assert any("secret" in p for p in check_target(dep(old), dep(new), "Deployment", None))
+    assert (
+        check_target(dep(old), dep(old + [{"name": "C", "value": "1"}]), "Deployment", None) == []
+    )

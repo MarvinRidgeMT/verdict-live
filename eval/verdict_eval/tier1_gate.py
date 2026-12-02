@@ -63,13 +63,12 @@ def _target_text(target: dict[str, str] | None) -> str | None:
 
 
 def score(truth: list[dict[str, Any]], verdict: dict[str, Any]) -> bool:
-    """Right = Tier 1's cause set is exactly the true causes (label + service). For a
-    two-cause truth the decision must also be ask_human (the spec's abstain)."""
-    graph = DepGraph.load_pinned()
-    want = {(t["label"], _service(t.get("resource"), graph)) for t in truth}
+    """Right = Tier 1's cause set is exactly the true causes (label + exact target object;
+    a namesake of another kind would produce the wrong patch). For a two-cause truth the
+    decision must also be ask_human (the spec's abstain)."""
+    want = {(t["label"], t.get("resource")) for t in truth}
     got = {
-        (c["cause_label"], _service(_target_text(c.get("target")), graph))
-        for c in verdict.get("cause_set") or []
+        (c["cause_label"], _target_text(c.get("target"))) for c in verdict.get("cause_set") or []
     }
     if got != want:
         return False

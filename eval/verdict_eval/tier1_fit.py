@@ -45,7 +45,7 @@ class Example:
     candidates: tuple[Candidate, ...]
     alerting: frozenset[str]
     n_evidence: int
-    truth: frozenset[tuple[str, str | None]]  # (cause_label, service)
+    truth: frozenset[tuple[str, str]]  # (cause_label, target "Kind/ns/name"): exact objects
 
 
 @dataclass(frozen=True)
@@ -71,7 +71,6 @@ def _candidate(c: dict) -> Candidate:
 
 def load_examples(runs: list[Path], labels_path: Path) -> list[Example]:
     labels = json.loads(labels_path.read_text(encoding="utf-8"))
-    graph = DepGraph.load_pinned()
     out = []
     for run in runs:
         row = labels.get(run.name)
@@ -80,9 +79,7 @@ def load_examples(runs: list[Path], labels_path: Path) -> list[Example]:
         if row.get("split") != "train":
             raise ValueError(f"{run.name}: split {row.get('split')!r}; only train runs may be fit")
         doc = json.loads((run / SEARCH_INPUT).read_text(encoding="utf-8"))
-        truth = frozenset(
-            (c["cause_label"], graph.service_of(c.get("target") or "")) for c in row["causes"]
-        )
+        truth = frozenset((c["cause_label"], c.get("target") or "") for c in row["causes"])
         out.append(
             Example(
                 run.name,
@@ -96,7 +93,7 @@ def load_examples(runs: list[Path], labels_path: Path) -> list[Example]:
 
 
 def _correct(best: tuple[Candidate, ...], truth: frozenset) -> bool:
-    got = {(c.cause_label, c.service) for c in best}
+    got = {c.key for c in best}  # the exact object: a namesake of another kind is a wrong patch
     return got == set(truth) if len(truth) == 1 else bool(got & truth)
 
 

@@ -26,6 +26,7 @@ class ConformalOut:
     coverage_level: float
     stub: bool
     calibrated: bool
+    error: str = ""
 
 
 def key_text(key: CauseKey) -> str:
@@ -56,9 +57,11 @@ def conformal_set(
     by_text = {key_text(k): k for k in probs}
     try:
         chosen = real({key_text(k): p for k, p in probs.items()})
-    except Exception:  # a broken model step must not stop the incident
-        log.exception("conformal_set failed; using the stub")
-        return _stub(probs, coverage, stub_threshold)
+    except Exception as exc:  # fail closed: an empty set means ask_human, never the stub
+        log.exception("conformal_set failed; returning an empty set (ask_human)")
+        return ConformalOut(
+            (), coverage, stub=False, calibrated=False, error=f"{type(exc).__name__}: {exc}"[:200]
+        )
     members = tuple(
         sorted((by_text[t] for t in chosen if t in by_text), key=lambda k: (-probs[k], k))
     )

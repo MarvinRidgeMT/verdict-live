@@ -50,20 +50,15 @@
     "metric": {},
     "value": 2.0
    }
+  ],
+  "(sum(count by (namespace, endpointslice) (kube_endpointslice_endpoints{namespace=\"boutique\",ready=\"true\"}) * on (namespace, endpointslice) group_left max by (namespace, endpointslice) (kube_endpointslice_labels{namespace=\"boutique\",label_kubernetes_io_service_name=\"productcatalogservice\"})) or on () (max(kube_service_info{namespace=\"boutique\",service=\"productcatalogservice\"}) * 0))": [
+   {
+    "metric": {},
+    "value": 1.0
+   }
   ]
  },
  "objects": {
-  "Endpoints/boutique/productcatalogservice": {
-   "subsets": [
-    {
-     "addresses": [
-      {
-       "ip": "10.244.0.9"
-      }
-     ]
-    }
-   ]
-  },
   "Deployment/boutique/cartservice": {
    "spec": {
     "replicas": 1,

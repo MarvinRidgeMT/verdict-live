@@ -6,7 +6,8 @@ never `false`: a missing answer must not count against a hypothesis.
 
 Metric names and labels follow platform/manifests/monitoring/rules.yaml (OTel span_metrics
 connector: traces_span_metrics_calls_total, traces_span_metrics_duration_milliseconds_bucket;
-kube-state-metrics: kube_pod_container_status_restarts_total).
+kube-state-metrics: kube_pod_container_status_restarts_total, kube_endpointslice_*,
+kube_service_info).
 """
 
 from __future__ import annotations
@@ -116,6 +117,19 @@ def _error_rate_query(service: str, w: int) -> str | None:
     return f"({_calls(errors, w)} or vector(0)) / {_calls(sel, w)}"
 
 
+def _endpoint_query(service: str) -> str:
+    """Ready endpoints of a Service, from the same EndpointSlice series ServiceNoEndpoints uses
+    (rules.yaml). A Service that exists but has none gives 0 via kube_service_info; an
+    unknown Service gives no series at all (unknown). Checked live on 2026-12-02."""
+    ns = f'namespace="{NAMESPACE}"'
+    slices = (
+        f'count by (namespace, endpointslice) (kube_endpointslice_endpoints{{{ns},ready="true"}})'
+        " * on (namespace, endpointslice) group_left max by (namespace, endpointslice) "
+        f'(kube_endpointslice_labels{{{ns},label_kubernetes_io_service_name="{service}"}})'
+    )
+    return f'(sum({slices}) or on () (max(kube_service_info{{{ns},service="{service}"}}) * 0))'
+
+
 def promql_for(obs: Observation, now: datetime) -> str | None:
     """The PromQL that answers `obs`, or None when Prometheus can't (or the window is empty)."""
     if isinstance(obs, RestartsRising):
@@ -125,6 +139,8 @@ def promql_for(obs: Observation, now: datetime) -> str | None:
             f"sum(increase(kube_pod_container_status_restarts_total{{{pods}}}"
             f"[{RESTART_WINDOW_S}s]))"
         )
+    if isinstance(obs, EndpointCount):
+        return _endpoint_query(obs.service)
     if not isinstance(obs, NoTraffic | ErrorRateAbove | LatencyP95Above):
         return None
     w = window_s(obs.after, now)
@@ -164,6 +180,8 @@ def _compare(obs: Observation, value: float) -> bool:
         return value > obs.ms
     if isinstance(obs, NoTraffic):
         return value == 0
+    if isinstance(obs, EndpointCount):
+        return int(value) == obs.equals
     return value > 0  # RestartsRising
 
 
@@ -176,15 +194,6 @@ def _check_prom(obs: Observation, t: Telemetry) -> CheckResult:
         return CheckResult("unknown", "no data or backend error", query)
     verdict: Verdict = "true" if _compare(obs, value) else "false"
     return CheckResult(verdict, f"value={value:.4g}", query)
-
-
-def _check_endpoints(obs: EndpointCount, t: Telemetry) -> CheckResult:
-    found = t.get_object("Endpoints", obs.service, NAMESPACE)
-    if found.status != "ok" or found.obj is None:
-        return CheckResult("unknown", f"Endpoints lookup: {found.status}")
-    ready = sum(len(s.get("addresses") or []) for s in found.obj.get("subsets") or [])
-    verdict: Verdict = "true" if ready == obs.equals else "false"
-    return CheckResult(verdict, f"ready addresses={ready}")
 
 
 _STEP = re.compile(r"^([A-Za-z0-9_.\-/]+?)((?:\[[^\]]+\])*)$")
@@ -255,8 +264,6 @@ def _check_object(obs: ObjectFieldEquals, t: Telemetry) -> CheckResult:
 
 def check(obs: Observation, t: Telemetry) -> CheckResult:
     try:
-        if isinstance(obs, EndpointCount):
-            return _check_endpoints(obs, t)
         if isinstance(obs, ObjectFieldEquals):
             return _check_object(obs, t)
         if isinstance(obs, LogPattern):

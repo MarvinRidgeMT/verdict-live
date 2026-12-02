@@ -10,7 +10,7 @@ Code: `agent/tier1/`. Spec: `docs/specs/S2-tier1-loop.md`. Plan and review decis
 | Investigate | Claude (`claude -p`, read-only verdict-read tools, JSON schema) | Typed hypotheses `{cause_label, target_resource, supporting/contradicting_evidence_ids, predicted_observations}`. One retry on invalid output, then ask_human. Without `.mcp.json` it runs tool-less from the evidence. |
 | Check | code (`observe.py`) | Each predicted observation → true/false/unknown against Prometheus / the API server. Errors, missing series and untraced services are `unknown`, never `false`. One `tier1.observe` line each. |
 | Search | code (`cause_search.py`) | Every cause set of size 1–3 over ≤ 15 candidates, scored with the spec formula. |
-| Conformal | Abhinav's step (`agent.evidence.conformal_set`) or a labelled stub | Set size 1 → proceed (benign → no_action); 2–3 → ask_human; empty → ask_human/unknown. |
+| Conformal | Abhinav's step (`agent.evidence.conformal_set`) or a labelled stub | Set size 1 → proceed (benign → no_action), but only if the cause passes the plausibility floor: not refuted by its own checks, and with cited evidence or a confirmed check. 2–3 → ask_human; empty → ask_human/unknown. If the real step raises, the set is empty (ask_human), never the stub. |
 | Skeptic | Claude, adversarial prompt | One typed refuting check, run by code. At most one round. A refutation drops the cause, reruns the search and logs `extra.event = self_correction`. |
 | Fix | Claude | Unified diff for the single cause; code validates it (paths, target object, no image/security/RBAC changes, `git apply --check`) and picks the verify contract by label. Tier 1 never applies. |
 
@@ -22,10 +22,15 @@ Every prompt starts with the clock line (elapsed / budget, turns, list-price, la
 - **supported / contradicted:** distinct cited facts on the cause's call path, divided by the fact count.
 - **obs_true / obs_false:** fractions of *decided* checks. A rate or latency check on an already-alerting service restates the alert and counts as unknown.
 - **Multi-cause sets:** every member must earn its place. Either it covers an alerting service the others don't, or it is independently confirmed (its own cited evidence plus a confirmed check). Ineligible sets are counted, not ranked.
-- **Probabilities:** a softmax over set scores (temperature 0.25); a cause's probability is the mass of the sets containing it.
+- **Probabilities:** a softmax over set scores (temperature 0.25); a cause's probability is the mass of the sets containing it. Softmax is relative, hence the absolute floor above.
+- **Decide singles:** only taxonomy labels are used; others are ignored and noted. The pipeline also drops a proposal whose label isn't in `causes.yaml`.
+- **Checks:** `endpoint_count` uses the EndpointSlice series that `ServiceNoEndpoints` alerts on.
 - **Default weights:** `w1=3, w2..w5=1, w6=0.25`. Fit them with `python -m verdict_eval.tier1_fit` on train runs only, which writes a marked `tier1:` block in `agent/config.yaml`.
 
-### Known limits (independent review, 2026-12-01; not changed, watch them in the fit)
+### Known limits (reviews of 2026-12-01/02; not changed, watch them in the fit)
+- **Over-cited symptom:** a symptom cause the model cites more evidence for can outrank a thinly cited upstream cause with no decided checks. The formula is the spec's; the Skeptic and the fit are the guards.
+- **Confirmed pairs:** two independently confirmed causes covering the same alerts may outscore either single. The result is a 2-cause set (`ask_human`), which is conservative.
+- **Skeptic cap:** the one-round cap applies per Tier 1 run. Rerunning an incident before any write runs the Skeptic again. After a write, the incident guard blocks further changes anyway.
 - **Decide-only singles:** a Decide-only candidate gets full `explained` credit with no cited evidence. A strong Decide score on a symptom-level service could outrank an evidence-backed upstream cause whose checks came back `unknown`. In the reviewer's example this produced a 2-cause set (`ask_human`), not a wrong `proceed`.
 - **Cited evidence only:** `supported` counts the evidence ids the model chose to cite, so a model that under-cites the true cause weakens it. The reviewer could not make this flip a decision.
 
@@ -72,7 +77,7 @@ Each run goes through these steps:
 4. Score the cause set against ground truth: exactly the true causes, plus ask_human for two faults.
 5. Clear the fault, even if a step failed.
 
-Results land in `docs/examples/tier1-<n>/` (verdict, run log, search input, `gate.json`) with `tier1-gate-labels.json` for `verdict_eval.tier1_fit`. A pass needs the cascade right in ≥ 2/3 runs and the two-fault run to abstain.
+Scoring compares exact cause keys (label and target object), in the gate and in the weight fit. Results land in `docs/examples/tier1-<n>/` (verdict, run log, search input, `gate.json`) with `tier1-gate-labels.json` for `verdict_eval.tier1_fit`. A pass needs the cascade right in ≥ 2/3 runs and the two-fault run to abstain.
 
 ## Checker vs live telemetry
 On 2026-12-02 every query kind was sent read-only to the live cluster (healthy, no fault). All 19 checks were decided; none came back unknown. The answers are recorded in `tests/fixtures/telemetry/t1-live-healthy.json` and replayed by `test_recorded_live_healthy_cluster`.

@@ -96,3 +96,15 @@ def test_writes_a_marked_block_and_keeps_the_rest(tmp_path):
 
 def test_example_type_is_exported():
     assert Example
+
+
+def test_a_namesake_object_is_not_the_true_cause(tmp_path):
+    """Codex #11: Deployment/x is not NetworkPolicy/x, even though both sit on service x."""
+    doc = search_input()
+    doc["candidates"][1]["target"] = "Deployment/boutique/productcatalogservice"
+    run = write_run(tmp_path, "run-000000000009", doc)
+    labels = labels_file(
+        tmp_path,
+        {run.name: {"split": "train", "causes": [{"cause_label": UP[0], "target": UP[1]}]}},
+    )
+    assert grid_search(load_examples([run], labels)).top1_acc == 0.0

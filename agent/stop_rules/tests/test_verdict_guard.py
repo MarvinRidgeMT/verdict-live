@@ -218,3 +218,14 @@ def test_passing_verify_without_a_write_never_becomes_fixed(gate) -> None:
         _draft(decision="no_action", fix=None, approval=None), gate=gate, log=gate.log
     )
     assert verdict["decision"] == "no_action" and verdict["verify_evidence_id"] is None
+
+
+def test_verify_summary_always_comes_from_the_gate(gate) -> None:
+    """Codex #10: a model-supplied verify summary is replaced by the gate's own record."""
+    _apply_write(gate)
+    _verify(gate, True)
+    fake_ev = "ev-0000000000dd"
+    fake = {"contract": "fake", "pass": True, "evidence_id": fake_ev, "path": None}
+    verdict = finalize_verdict(_draft(decision="fixed", verify=fake), gate=gate, log=gate.log)
+    assert verdict["verify"]["evidence_id"] == PASS_EV
+    assert verdict["verify"]["contract"] != "fake" and fake_ev not in verdict["evidence_ids"]

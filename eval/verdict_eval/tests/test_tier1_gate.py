@@ -43,13 +43,13 @@ def test_single_fault_right_only_with_exactly_the_true_cause():
     assert not score([NETPOL], wrong)
 
 
-def test_same_service_other_kind_still_counts():
-    """A cause named on the Service or Deployment of the same service matches by service."""
+def test_another_object_of_the_same_service_does_not_count():
+    """A cause on the Service instead of the NetworkPolicy would patch the wrong object."""
     v = {
         "decision": "ask_human",
         "cause_set": [cause("networkpolicy_blocks_dependency", "Service", "productcatalogservice")],
     }
-    assert score([NETPOL], v)
+    assert not score([NETPOL], v)
 
 
 def test_two_faults_need_both_causes_and_ask_human():

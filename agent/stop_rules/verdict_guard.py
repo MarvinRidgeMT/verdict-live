@@ -154,7 +154,7 @@ def finalize_verdict(draft: Mapping[str, Any], *, gate: StopRuleGate, log: GateL
     verify_ev = gate.last_verify.evidence_id if fixed else None
     verdict["decision"] = decision
     verdict["verify_evidence_id"] = verify_ev
-    if verdict.get("verify") is None and gate.last_verify is not None:
+    if gate.last_verify is not None:  # never the model's own summary
         verdict["verify"] = _verify_summary(gate)
     if not fixed:
         verdict["time_to_healthy_s"] = None

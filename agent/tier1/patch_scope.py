@@ -12,6 +12,7 @@ applied to a temp copy and every document is compared:
 from __future__ import annotations
 
 import json
+from collections import Counter
 from typing import Any
 
 import yaml
@@ -122,9 +123,23 @@ def check_target(before: dict, after: dict, kind: str, cause_label: str | None) 
         if cause_label == "bad_image_tag" and _matches(p, IMAGE) and _image_ok(before, after, p):
             continue
         problems.append(f"change at {'.'.join(p) or '<root>'} is not allowed for {kind}")
-    if "secretKeyRef" in json.dumps(after) and "secretKeyRef" not in json.dumps(before):
-        problems.append("patch makes the workload read a secret (secretKeyRef)")
+    if _secret_refs(after) - _secret_refs(before):
+        problems.append("patch adds a secret reference (secretKeyRef/secretRef)")
     return problems
+
+
+def _secret_refs(node: Any) -> Counter[str]:
+    """Every secretKeyRef / secretRef value in a document, as canonical JSON (a multiset)."""
+    found: Counter[str] = Counter()
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if k in ("secretKeyRef", "secretRef"):
+                found[json.dumps(v, sort_keys=True)] += 1
+            found += _secret_refs(v)
+    elif isinstance(node, list):
+        for item in node:
+            found += _secret_refs(item)
+    return found
 
 
 def check_files(

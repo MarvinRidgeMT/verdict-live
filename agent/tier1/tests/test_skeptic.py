@@ -141,3 +141,17 @@ def test_relevance_rules(ctx):
     )
     assert check_is_relevant(CAUSE, ok, graph)[0]
     assert not check_is_relevant(CAUSE, far, graph)[0]
+
+
+def test_object_check_must_name_the_target_object_itself(ctx):
+    """Codex #3: a Deployment that only shares the service's name is not the NetworkPolicy."""
+    same_name = parse_observation(
+        {
+            "kind": "object_field_equals",
+            "object_kind": "Deployment",
+            "name": "productcatalogservice",
+            "path": "spec.paused",
+            "value": "true",
+        }
+    )
+    assert not check_is_relevant(CAUSE, same_name, ctx.graph)[0]

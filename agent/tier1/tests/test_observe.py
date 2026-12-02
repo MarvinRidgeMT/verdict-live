@@ -286,3 +286,12 @@ def test_recorded_live_healthy_cluster(case):
         parse_observation(case["observation"]), RecordedTelemetry(FIXTURES / "t1-live-healthy.json")
     )
     assert result.verdict == case["verdict"] != "unknown"
+
+
+def test_endpoint_count_uses_the_alerts_endpointslice_metric():
+    """Codex #7: the same EndpointSlice data ServiceNoEndpoints alerts on, not the Endpoints
+    object; an unknown Service gives no series (unknown), a known one with none gives 0."""
+    q = promql_for(obs(kind="endpoint_count", service="cartservice", equals=0), NOW)
+    assert "kube_endpointslice_endpoints" in q and 'ready="true"' in q
+    assert 'label_kubernetes_io_service_name="cartservice"' in q
+    assert 'kube_service_info{namespace="boutique",service="cartservice"}' in q

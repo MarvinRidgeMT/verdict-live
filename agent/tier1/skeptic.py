@@ -62,8 +62,8 @@ def check_is_relevant(cause: Candidate, obs: Observation, graph: DepGraph) -> tu
         return False, f"{obs.kind} is not a valid refuter for {cause.cause_label}"
     if obs.kind == OBJ:
         target = f"{obs.object_kind}/boutique/{obs.name}"
-        ok = target == cause.target or (cause.service is not None and obs.name == cause.service)
-        return ok, "" if ok else "object is not the cause's target or service"
+        ok = target == cause.target  # the cause's own object, not a namesake of another kind
+        return ok, "" if ok else "object is not the cause's target object"
     if cause.service is None:
         return False, "cause sits on no known service"
     if isinstance(obs, NoTraffic):  # the edge itself must touch the cause's service

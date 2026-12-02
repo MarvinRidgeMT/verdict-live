@@ -43,6 +43,7 @@ from agent.tier1.llm_port import LlmClient
 from agent.tier1.model import Hypothesis
 from agent.tier1.observe import CheckResult, Telemetry, check
 from agent.tier1.settings import settings_from_config
+from agent.tier1.taxonomy import labels as taxonomy_labels
 from agent.tier1.taxonomy import load_taxonomy
 from agent.tier1.telemetry import make_telemetry, selector_lookup
 from agent.types import Cause, Proposal, RouteDecision, Tier1Result
@@ -269,6 +270,7 @@ def _run(
         st.ctx.alerting,
         st.ctx.settings,
         selector_lookup(t),
+        known_labels=taxonomy_labels(st.ctx.taxonomy),
     )
     if notes:
         st.ctx.gatelog.event(
@@ -349,21 +351,21 @@ def run(
         ctx, decide_scores = _context(
             incident, evidence, config, run_log, repo_root, timeout_s, budget_usd
         )
+        st = _State(
+            ctx,
+            Tier1Clock(ctx.settings),
+            StopRuleGate(
+                ctx.incident_id,
+                write_tools=frozenset({APPLY_FIX}),
+                read_tools=frozenset(),
+                log=ctx.gatelog,
+            ),
+        )
+        t = telemetry if telemetry is not None else make_telemetry(repo_root)
     except UsageLimitError:
         raise
-    except Exception as exc:  # bad config/incident/taxonomy: still a decision (rule 6)
+    except Exception as exc:  # bad config/incident/taxonomy/budgets: still a decision (rule 6)
         return _setup_failure(config, run_log, exc)
-    st = _State(
-        ctx,
-        Tier1Clock(ctx.settings),
-        StopRuleGate(
-            ctx.incident_id,
-            write_tools=frozenset({APPLY_FIX}),
-            read_tools=frozenset(),
-            log=ctx.gatelog,
-        ),
-    )
-    t = telemetry if telemetry is not None else make_telemetry(repo_root)
     try:
         return _run(st, llm, t, repo_root, decide_scores, tuple(runbook_hits))
     except UsageLimitError:
@@ -390,5 +392,9 @@ def _setup_failure(config: Mapping[str, Any], run_log: RunLogger, exc: Exception
         )
     except Exception:  # the run log itself failed: the result still carries the reason
         pass
-    coverage = float(config.get("coverage_level", 0.9)) if isinstance(config, Mapping) else 0.9
+    try:
+        coverage = float(config.get("coverage_level", 0.9))
+        coverage = coverage if 0 < coverage < 1 else 0.9
+    except Exception:
+        coverage = 0.9
     return Tier1Result((), coverage, None, 0, 0.0, f"{reason.value}: {detail}", ids)

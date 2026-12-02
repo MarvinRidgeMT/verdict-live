@@ -293,6 +293,9 @@ def _keep_known_labels(st: _State, cfg: Mapping[str, Any], log: RunLogger) -> No
     if not unknown:
         return
     st.causes = tuple(c for c in st.causes if c.cause_label in labels)
+    if st.proposal is not None and st.proposal.cause_label not in labels:
+        st.proposal = None  # never apply a fix for a cause the eval can't name
+        st.error = st.error or f"proposal dropped: cause label {unknown} not in causes.yaml"
     log.log(
         component="labels",
         tier=st.tier,

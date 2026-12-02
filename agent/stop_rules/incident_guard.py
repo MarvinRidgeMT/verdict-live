@@ -28,6 +28,9 @@ from verdict_common.runlog import utc_now_iso
 STATE_FILE = "write_guard.json"
 LOCK_FILE = ".write_guard.lock"
 INVESTIGATING, AWAITING, RESOLVED = "investigating", "awaiting_verify", "resolved"
+# Accepted receipts that prove nothing landed. Anything else with ran=True (killed, no
+# receipt, an untrusted receipt) leaves the cluster state unknown: keep the incident blocked.
+RELEASING = frozenset({"rejected", "apply_failed"})
 REFUSAL = {RESOLVED: Reason.INCIDENT_RESOLVED, AWAITING: Reason.ONE_CHANGE_PER_VERIFY_CYCLE}
 
 
@@ -89,9 +92,11 @@ def claim_write(incident_dir: Path, incident_id: str, log: RunLogger, tier: str)
 
 
 def record_apply(incident_dir: Path, incident_id: str, applied: ApplyResult) -> None:
-    """Settle the claim: nothing landed -> released; verified -> resolved; reverted after a
-    failed verify -> a new cycle; anything else (no verify result) stays awaiting_verify."""
-    if not applied.ran or not applied.applied:
+    """Settle the claim: nothing ran, or a trusted receipt says nothing landed -> released;
+    verified -> resolved; reverted after a failed verify -> a new cycle; anything else
+    (killed, no receipt, untrusted receipt, no verify result) stays awaiting_verify."""
+    trusted_no_change = applied.ran and not applied.applied and applied.outcome in RELEASING
+    if (not applied.ran and not applied.extra.get("state_unknown")) or trusted_no_change:
         state = INVESTIGATING
     elif applied.verified:
         state = RESOLVED

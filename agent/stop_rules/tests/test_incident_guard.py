@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from agent.runlog import RunLogger
 from agent.stop_rules.incident_guard import STATE_FILE, claim_write, record_apply
 from agent.stop_rules.reasons import Reason
@@ -61,3 +63,22 @@ def test_state_for_another_incident_or_garbage_fails_closed(tmp_path):
     assert claim_write(tmp_path, INCIDENT_ID, log(tmp_path), "1") is not None
     (tmp_path / STATE_FILE).write_text("{not json")
     assert claim_write(tmp_path, INCIDENT_ID, log(tmp_path), "1") is not None
+
+
+KILLED_UNKNOWN = ApplyResult(ran=True, applied=False, extra={"state_unknown": True})
+UNTRUSTED = ApplyResult(ran=True, applied=False, error="apply.json rejected: wrong patch")
+REJECTED = ApplyResult(ran=True, applied=False, outcome="rejected", exit_code=0)
+
+
+@pytest.mark.parametrize("result", [KILLED_UNKNOWN, UNTRUSTED], ids=["killed", "untrusted"])
+def test_unknown_cluster_state_keeps_the_incident_blocked(tmp_path, result):
+    """Codex #1: only a trusted 'rejected'/'apply_failed' receipt (or nothing run) releases."""
+    assert claim_write(tmp_path, INCIDENT_ID, log(tmp_path), "1") is None
+    record_apply(tmp_path, INCIDENT_ID, result)
+    assert claim_write(tmp_path, INCIDENT_ID, log(tmp_path), "1") is not None
+
+
+def test_trusted_rejection_releases_the_claim(tmp_path):
+    assert claim_write(tmp_path, INCIDENT_ID, log(tmp_path), "1") is None
+    record_apply(tmp_path, INCIDENT_ID, REJECTED)
+    assert claim_write(tmp_path, INCIDENT_ID, log(tmp_path), "1") is None

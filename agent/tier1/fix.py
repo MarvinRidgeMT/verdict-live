@@ -210,6 +210,8 @@ def propose(
     for attempt in (1, 2):
         if clock.exhausted:
             return AskHuman("budget_exhausted", "budget used up before the fix")
+        if attempt > 1 and clock.wrap_up:  # no new patch attempt past 80% of the budget
+            return AskHuman("wrap_up", f"budget nearly used; last patch rejected: {retry}")
         result = llm.run_claude(
             _prompt(ctx, clock, cause, files, repo_root, runbook_hits, retry),
             prompts.system_prompt("fix"),

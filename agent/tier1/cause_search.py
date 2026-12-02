@@ -28,7 +28,10 @@ from agent.tier1.evidence_facts import EvidenceFact
 from agent.tier1.model import ErrorRateAbove, Hypothesis, LatencyP95Above, Observation
 from agent.tier1.observe import CheckResult
 from agent.tier1.settings import Tier1Settings, Weights
+from agent.tier1.taxonomy import labels as taxonomy_labels
+from agent.tier1.taxonomy import load_taxonomy
 
+DEFAULT_LABELS = taxonomy_labels(load_taxonomy())
 MAX_SET_SIZE = 3
 NO_CAUSE = "unknown"
 NOISE = "benign_noise"
@@ -177,6 +180,7 @@ def build_candidates(
     alerting: frozenset[str],
     settings: Tier1Settings,
     selector: SelectorLookup | None = None,
+    known_labels: frozenset[str] | None = None,
 ) -> tuple[list[Candidate], list[str]]:
     """Merge hypotheses into candidates, add top-k Decide singles, drop and cap (<= 15)."""
     notes: list[str] = []
@@ -194,11 +198,18 @@ def build_candidates(
             notes.append(f"dropped contradicted {c.cause_label}@{c.target}")
             continue
         out.append(_with_decide(c, decide))
+    known = known_labels if known_labels is not None else DEFAULT_LABELS
+    foreign = sorted({d.cause_label for d in decide if d.cause_label not in known})
+    if foreign:
+        notes.append(f"ignored Decide labels outside the taxonomy: {foreign}")
     singles = sorted(
         (
             d
             for d in decide
-            if d.target and d.cause_label != NO_CAUSE and (d.cause_label, d.target) not in merged
+            if d.target
+            and d.cause_label in known
+            and d.cause_label != NO_CAUSE
+            and (d.cause_label, d.target) not in merged
         ),
         key=lambda d: (-d.score, d.cause_label, d.target),
     )[: settings.top_k_decide]
@@ -328,6 +339,16 @@ def inclusion_probs(ranked: tuple[ScoredSet, ...], temperature: float) -> dict[C
     return probs
 
 
+def _below_floor(c: Candidate) -> str:
+    """Absolute plausibility (softmax is only relative): a lone cause that code refuted, or
+    that has neither cited evidence nor a confirmed prediction, never proceeds."""
+    if c.count("false") > c.count("true"):
+        return "single cause is refuted by its own checks"
+    if not c.supporting and c.count("true") == 0:
+        return "single cause has no evidence and no confirmed check"
+    return ""
+
+
 def _unknown(conf: ConformalOut, best: tuple[CauseKey, ...], reason: str) -> CauseSetResult:
     return CauseSetResult(
         decision="ask_human",
@@ -359,6 +380,19 @@ def decide(
     )
     evidence = sorted(set().union(*(by_key[k].supporting for k in conf.members)))
     if len(causes) == 1:
+        only = by_key[conf.members[0]]
+        floor = _below_floor(only)
+        if floor:
+            return CauseSetResult(
+                decision="ask_human",
+                causes=causes,
+                coverage_level=conf.coverage_level,
+                stub=conf.stub,
+                calibrated=conf.calibrated,
+                best_set=best_keys,
+                evidence_ids=tuple(evidence),
+                reason=floor,
+            )
         decision: Decision = "no_action" if causes[0].cause_label == NOISE else "proceed"
     else:
         decision = "ask_human"
