@@ -1,6 +1,6 @@
 """Tier 1 settings. Defaults follow the S0 spec; agent/config.yaml `tier1:` overrides them.
 
-The search weights w1-w6 are fitted on train runs only (eval/verdict_eval/tier1_fit.py) and
+The search weights w1-w6 are fitted on train runs only (the eval package's tier1_fit module) and
 frozen in agent/config.yaml before the pre-registration commit.
 """
 

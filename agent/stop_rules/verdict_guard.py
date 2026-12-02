@@ -1,9 +1,12 @@
 """Build the final verdict.json (ADD-07 rule 1: "fixed" is a verify result, not an opinion).
 
-`status` is computed here from the gate, never copied from the model:
-  fixed                   the latest verify for this incident passed
+Verdict v1.0 folds the old `status` into `decision`. The decision is enforced here from the
+gate, never copied from the model:
+  fixed                   only if the latest verify for this incident passed
   fix_applied_unverified  a write was applied, but no passing verify backs it
-  no_fix_applied          no write was applied
+  (anything else)         kept as drafted, except that `fixed` or `fix_applied_unverified`
+                          without any write becomes ask_human
+`verify_evidence_id` and `time_to_healthy_s` are set only for `fixed`.
 
 A claim that says the incident is fixed/resolved/recovered/healthy again must cite the
 passing verify's evidence id, or it is dropped. Every downgrade and dropped claim is
@@ -47,7 +50,8 @@ CLAUSE_BREAK_RE = re.compile(
 
 STATUS_FIXED = "fixed"
 STATUS_UNVERIFIED = "fix_applied_unverified"
-STATUS_NO_FIX = "no_fix_applied"
+ASK_HUMAN = "ask_human"
+HUMAN_DECISIONS = frozenset({ASK_HUMAN, "blocked"})
 
 
 class VerdictValidationError(ValueError):
@@ -80,10 +84,40 @@ def says_fixed(text: str) -> bool:
     return False
 
 
-def _status(gate: StopRuleGate) -> str:
+def _enforced_decision(claimed: str, gate: StopRuleGate, has_fix: bool) -> str:
     if gate.last_verify is not None and gate.last_verify.passed:
-        return STATUS_FIXED
-    return STATUS_UNVERIFIED if gate.writes_applied > 0 else STATUS_NO_FIX
+        return claimed if claimed in HUMAN_DECISIONS else STATUS_FIXED
+    if gate.writes_applied > 0 and has_fix:  # a change landed: the verdict must say so
+        return claimed if claimed == "blocked" else STATUS_UNVERIFIED
+    if gate.writes_applied > 0:  # no fix to cite (a hand-off): ask a human, the claim says why
+        return ASK_HUMAN
+    return ASK_HUMAN if claimed in (STATUS_FIXED, STATUS_UNVERIFIED) else claimed
+
+
+def _verify_summary(gate: StopRuleGate) -> dict[str, Any]:
+    """The verify behind the decision, from the gate's recorded result (never the model)."""
+    record = gate.last_verify
+    result = record.result if isinstance(record.result, Mapping) else {}
+    return {
+        "contract": str(result.get("contract", "")),
+        "pass": record.passed,
+        "evidence_id": record.evidence_id,
+        "path": None,
+    }
+
+
+def _cited_ids(verdict: Mapping[str, Any]) -> list[str]:
+    """Every id the verdict cites. Malformed parts are skipped; validation reports them."""
+    ids: list[Any] = []
+    for key in ("evidence_ids",):
+        ids += verdict.get(key) if isinstance(verdict.get(key), list) else []
+    for section in ("cause_set", "claims"):
+        items = verdict.get(section)
+        for item in items if isinstance(items, list) else []:
+            cited = item.get("evidence_ids") if isinstance(item, Mapping) else None
+            ids += cited if isinstance(cited, list) else []
+    ids.append(verdict.get("verify_evidence_id"))
+    return list(dict.fromkeys(i for i in ids if isinstance(i, str) and i))
 
 
 def _kept_claims(
@@ -105,28 +139,35 @@ def _kept_claims(
 
 
 def finalize_verdict(draft: Mapping[str, Any], *, gate: StopRuleGate, log: GateLog) -> dict:
-    """Return a new, schema-valid verdict with `status` enforced. `draft` is not modified.
+    """Return a new, schema-valid verdict with the decision enforced. `draft` is unchanged.
 
     Raises VerdictValidationError (a ValueError) for a malformed draft, before logging
     anything, so a loop can hand the error back to the model.
     """
     if not isinstance(draft, Mapping) or draft.get("incident_id") != gate.incident_id:
         raise VerdictValidationError("verdict incident_id does not match the gate's incident")
-    status = _status(gate)
-    verify_ev = gate.last_verify.evidence_id if status == STATUS_FIXED else None
     verdict = copy.deepcopy(dict(draft))
-    claimed_status = verdict.get("status")
-    verdict["status"] = status
+    claimed = verdict.get("decision")
+    decision = _enforced_decision(str(claimed), gate, isinstance(verdict.get("fix"), Mapping))
+    fixed = decision == STATUS_FIXED
+    verify_ev = gate.last_verify.evidence_id if fixed else None
+    verdict["decision"] = decision
     verdict["verify_evidence_id"] = verify_ev
+    if verdict.get("verify") is None and gate.last_verify is not None:
+        verdict["verify"] = _verify_summary(gate)
+    if not fixed:
+        verdict["time_to_healthy_s"] = None
+    verdict["evidence_ids"] = _cited_ids(verdict)
     validate_verdict(verdict)  # structure first: claims below are known-good dicts
-    if claimed_status == STATUS_FIXED and status != STATUS_FIXED:
+    if claimed == STATUS_FIXED and not fixed:
         log.refusal(
             Reason.FIXED_STATUS_WITHOUT_VERIFY,
             tool=None,
-            args={"claimed": STATUS_FIXED, "enforced": status},
-            summary=f"model said fixed; no passing verify; status set to {status}",
+            args={"claimed": STATUS_FIXED, "enforced": decision},
+            summary=f"model said fixed; no passing verify; decision set to {decision}",
         )
     verdict["claims"] = _kept_claims(verdict["claims"], verify_ev, log)
+    verdict["evidence_ids"] = _cited_ids({**verdict, "evidence_ids": []})
     validate_verdict(verdict)
     return verdict
 
@@ -148,20 +189,30 @@ def escalation_verdict(
         f"Verify passed, but the agent did not finish its report ({detail}); "
         "a human should review the fix."
         if resolved
+        else f"A change was applied but not verified, and the agent stopped ({detail}); "
+        "a human should check it."
+        if gate.writes_applied > 0
         else f"No decision before the agent stopped ({detail}); escalating to a human "
         "with the current cause set."
     )
     evidence = [ev, gate.last_verify.evidence_id] if resolved else [ev]
     draft: dict[str, Any] = {
-        "schema_version": "0.1",
+        "schema_version": "1.0",
         "incident_id": gate.incident_id,
+        "run_id": log.run_id,
         "tier": "1",
+        "decision": ASK_HUMAN,
         "cause_set": cause_set,
         "coverage_level": coverage_level,
-        "decision": "ask_human",
         "fix": None,
+        "gate": None,
         "approval": None,
+        "verify": None,
         "claims": [{"text": text, "evidence_ids": evidence}],
+        "frontier_tokens": 0,
+        "cost_usd_list_equiv": 0.0,
+        "time_to_healthy_s": None,
+        "evidence_ids": [],
     }
     try:
         return finalize_verdict(draft, gate=gate, log=log)

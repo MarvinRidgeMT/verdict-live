@@ -16,7 +16,7 @@ from verdict_common.runlog import validate_runlog_line
 
 PATCH = ToolCall("patch_deployment", {"name": "svc-a", "memory": "128Mi"})
 READ = ToolCall("get_pods", {"namespace": "app"})
-CAUSES = [{"cause": "resource.memory_limit_too_low", "score": 0.7, "evidence_ids": []}]
+CAUSES = [{"cause_label": "memory_limit_too_low", "target": None, "score": 0.7, "evidence_ids": []}]
 
 
 class ScriptedModel:
@@ -99,18 +99,36 @@ class Harness:
 
 def draft(status: str | None = None, claims: list[dict] | None = None) -> dict:
     verdict = {
-        "schema_version": "0.1",
+        "schema_version": "1.0",
         "incident_id": INCIDENT_ID,
+        "run_id": RUN_ID,
         "tier": "1",
         "cause_set": CAUSES,
         "coverage_level": 0.9,
-        "decision": "proceed",
-        "fix": None,
-        "approval": None,
+        "decision": "fix_applied_unverified",
+        "fix": {
+            "action": "patch",
+            "patch": "--- a/platform/manifests/boutique/cartservice.yaml\n",
+            "target": {"kind": "Deployment", "name": "cartservice", "namespace": "boutique"},
+            "verify_contract": None,
+        },
+        "gate": None,
+        "approval": {
+            "policy": "auto-approve-if-gate-passes",
+            "required": True,
+            "approved": True,
+            "by": "test",
+            "at": None,
+        },
+        "verify": None,
+        "frontier_tokens": 0,
+        "cost_usd_list_equiv": 0.0,
+        "time_to_healthy_s": None,
+        "evidence_ids": [],
         "claims": claims or [],
     }
     if status is not None:
-        verdict["status"] = status
+        verdict["decision"] = status
     return verdict
 
 
@@ -128,7 +146,7 @@ def test_model_claims_fixed_before_verify_passes(h: Harness) -> None:
     verdict = h.run(model, verify)
 
     assert verify.calls == 1, "the loop must run verify before accepting the declaration"
-    assert verdict["status"] == "fix_applied_unverified"
+    assert verdict["decision"] == "fix_applied_unverified"
     assert verdict["claims"] == []
     assert h.refusals() == ["fixed_status_without_verify", "fixed_claim_without_verify"]
 
@@ -142,7 +160,7 @@ def test_second_write_after_verify_passes_is_refused(h: Harness) -> None:
     assert len(h.patch_calls) == 1
     assert h.refusals() == ["incident_resolved"]
     assert '"refused": "incident_resolved"' in model.prompts[2][1]
-    assert verdict["status"] == "fixed"
+    assert verdict["decision"] == "fixed"
 
 
 def test_two_writes_in_one_cycle_second_is_refused(h: Harness) -> None:
@@ -155,7 +173,7 @@ def test_two_writes_in_one_cycle_second_is_refused(h: Harness) -> None:
     assert len(h.patch_calls) == 1
     assert verify.calls == 1
     assert h.refusals() == ["one_change_per_verify_cycle"]
-    assert verdict["status"] == "fix_applied_unverified"
+    assert verdict["decision"] == "fix_applied_unverified"
 
 
 def test_budget_exhaustion_emits_ask_human_with_cause_set(tmp_path: Path) -> None:
@@ -168,7 +186,7 @@ def test_budget_exhaustion_emits_ask_human_with_cause_set(tmp_path: Path) -> Non
     assert len(model.prompts) == 3
     assert verdict["decision"] == "ask_human"
     assert verdict["cause_set"] == CAUSES
-    assert verdict["status"] == "no_fix_applied"
+    assert verdict["decision"] == "ask_human"
     assert h.refusals() == ["budget_exhausted_no_decision"]
     budget_ev = [ln for ln in h.lines() if ln["component"] == "gate"][-1]["evidence_id"]
     assert verdict["claims"][0]["evidence_ids"] == [budget_ev]
@@ -196,7 +214,7 @@ def test_declaring_in_the_same_turn_as_a_passing_fix_is_fixed(h: Harness) -> Non
 
     verdict = h.run(model, FakeVerify(True))
 
-    assert verdict["status"] == "fixed"
+    assert verdict["decision"] == "fixed"
     verify_line = next(ln for ln in h.lines() if ln["component"] == "tier1.verify")
     assert verdict["verify_evidence_id"] == verify_line["evidence_id"]
 
@@ -208,7 +226,7 @@ def test_failed_verify_allows_one_new_change(h: Harness) -> None:
 
     assert len(h.patch_calls) == 2
     assert h.refusals() == []
-    assert verdict["status"] == "fixed"
+    assert verdict["decision"] == "fixed"
 
 
 def test_verify_error_keeps_writes_blocked_and_retries(h: Harness) -> None:
@@ -220,7 +238,7 @@ def test_verify_error_keeps_writes_blocked_and_retries(h: Harness) -> None:
     assert verify.calls == 2
     assert len(h.patch_calls) == 1
     assert h.refusals() == ["one_change_per_verify_cycle"]
-    assert verdict["status"] == "fixed"
+    assert verdict["decision"] == "fixed"
 
 
 def test_new_change_refused_during_wrap_up(tmp_path: Path) -> None:
@@ -244,7 +262,7 @@ def test_invalid_declaration_is_fed_back_and_the_loop_continues(h: Harness) -> N
     verdict = h.run(model, FakeVerify())
 
     assert "declare_rejected" in model.prompts[1][1]
-    assert verdict["status"] == "no_fix_applied"
+    assert verdict["decision"] == "ask_human"
 
 
 def test_unknown_tool_does_not_count_as_an_applied_write(h: Harness) -> None:
@@ -254,13 +272,13 @@ def test_unknown_tool_does_not_count_as_an_applied_write(h: Harness) -> None:
     verdict = h.run(model, verify)
 
     assert verify.calls == 0
-    assert verdict["status"] == "no_fix_applied"
+    assert verdict["decision"] == "ask_human"
     assert "unknown_tool" in model.prompts[1][1]
 
 
 def test_never_declare_with_an_invalid_cause_set_still_returns_a_verdict(tmp_path: Path) -> None:
     h = Harness(tmp_path, turn_budget=2)
-    model = ScriptedModel([ModelTurn(cause_set=[{"cause": "Bad Label!"}])])
+    model = ScriptedModel([ModelTurn(cause_set=[{"cause_label": "Bad Label!"}])])
 
     verdict = h.run(model, FakeVerify())
 
@@ -303,7 +321,7 @@ def test_budget_runs_out_after_verify_passed(tmp_path: Path) -> None:
 
     verdict = h.run(model, FakeVerify(True))
 
-    assert verdict["status"] == "fixed"
+    assert verdict["verify"]["pass"] is True
     assert verdict["decision"] == "ask_human"
     assert "verify passed" in verdict["claims"][0]["text"].lower()
     assert verdict["cause_set"] == CAUSES
@@ -317,8 +335,7 @@ def test_ask_human_is_accepted_while_verify_is_unavailable(h: Harness) -> None:
     verdict = h.run(model, verify)
 
     assert len(model.prompts) == 2, "accepted on the turn it was declared, not at budget end"
-    assert verdict["decision"] == "ask_human"
-    assert verdict["status"] == "fix_applied_unverified"
+    assert verdict["decision"] == "fix_applied_unverified"
     assert h.refusals() == []
 
 
@@ -330,7 +347,7 @@ def test_malformed_declaration_is_fed_back_not_raised(h: Harness) -> None:
     verdict = h.run(model, FakeVerify())
 
     assert "declare_rejected" in model.prompts[1][1]
-    assert verdict["status"] == "no_fix_applied"
+    assert verdict["decision"] == "ask_human"
 
 
 def test_empty_tool_name_does_not_crash_the_run_log(h: Harness) -> None:
@@ -357,7 +374,7 @@ def test_circular_tool_result_after_a_write_still_runs_verify(h: Harness) -> Non
     verdict = h.run(model, verify)
 
     assert verify.calls == 1
-    assert verdict["status"] == "fixed"
+    assert verdict["decision"] == "fixed"
 
 
 def test_invalid_model_telemetry_hands_off_instead_of_crashing(h: Harness) -> None:
@@ -426,7 +443,7 @@ def test_raising_signature_hook_is_an_invalid_verify_not_a_crash(h: Harness) -> 
         signature_ok=lambda r: 1 / 0,
     )
 
-    assert verdict["status"] == "fix_applied_unverified"
+    assert verdict["decision"] == "fix_applied_unverified"
 
 
 def test_tool_output_is_not_copied_into_the_run_log(h: Harness) -> None:

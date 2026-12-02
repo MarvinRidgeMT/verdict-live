@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from agent.stop_rules.gate import StopRuleGate, VerifyRecord
-from agent.stop_rules.tests.factories import INCIDENT_ID, make_verify
+from agent.stop_rules.tests.factories import INCIDENT_ID, RUN_ID, make_verify
 from agent.stop_rules.verdict_guard import (
     VerdictValidationError,
     finalize_verdict,
@@ -20,14 +20,39 @@ OTHER_EV = "ev-0000000000cc"
 
 def _draft(**overrides) -> dict:
     draft = {
-        "schema_version": "0.1",
+        "schema_version": "1.0",
         "incident_id": INCIDENT_ID,
+        "run_id": RUN_ID,
         "tier": "1",
-        "cause_set": [{"cause": "resource.memory_limit_too_low", "score": 0.8, "evidence_ids": []}],
+        "cause_set": [
+            {
+                "cause_label": "memory_limit_too_low",
+                "target": None,
+                "score": 0.8,
+                "evidence_ids": [],
+            }
+        ],
         "coverage_level": 0.9,
-        "decision": "proceed",
-        "fix": None,
-        "approval": None,
+        "decision": "fix_applied_unverified",
+        "fix": {
+            "action": "patch",
+            "patch": "--- a/platform/manifests/boutique/cartservice.yaml\n",
+            "target": {"kind": "Deployment", "name": "cartservice", "namespace": "boutique"},
+            "verify_contract": None,
+        },
+        "gate": None,
+        "approval": {
+            "policy": "auto-approve-if-gate-passes",
+            "required": True,
+            "approved": True,
+            "by": "test",
+            "at": None,
+        },
+        "verify": None,
+        "frontier_tokens": 0,
+        "cost_usd_list_equiv": 0.0,
+        "time_to_healthy_s": None,
+        "evidence_ids": [],
         "claims": [{"text": "Pods were OOMKilled.", "evidence_ids": [OTHER_EV]}],
     }
     draft.update(overrides)
@@ -56,13 +81,13 @@ def _verify(gate: StopRuleGate, passed: bool) -> None:
 def test_model_claims_fixed_before_verify_is_downgraded_and_logged(gate, refusals) -> None:
     _apply_write(gate)
     draft = _draft(
-        status="fixed",
+        decision="fixed",
         claims=[{"text": "The incident is fixed.", "evidence_ids": [OTHER_EV]}],
     )
 
     verdict = finalize_verdict(draft, gate=gate, log=gate.log)
 
-    assert verdict["status"] == "fix_applied_unverified"
+    assert verdict["decision"] == "fix_applied_unverified"
     assert verdict["verify_evidence_id"] is None
     assert verdict["claims"] == []
     assert refusals() == ["fixed_status_without_verify", "fixed_claim_without_verify"]
@@ -72,7 +97,7 @@ def test_model_claims_fixed_before_verify_is_downgraded_and_logged(gate, refusal
 def test_no_write_means_no_fix_applied(gate, refusals) -> None:
     verdict = finalize_verdict(_draft(), gate=gate, log=gate.log)
 
-    assert verdict["status"] == "no_fix_applied"
+    assert verdict["decision"] == "ask_human"
     assert refusals() == []
 
 
@@ -83,7 +108,7 @@ def test_passing_verify_gives_fixed_and_keeps_a_claim_citing_it(gate, refusals) 
 
     verdict = finalize_verdict(_draft(claims=[claim]), gate=gate, log=gate.log)
 
-    assert verdict["status"] == "fixed"
+    assert verdict["decision"] == "fixed"
     assert verdict["verify_evidence_id"] == PASS_EV
     assert verdict["claims"] == [claim]
     assert refusals() == []
@@ -97,7 +122,7 @@ def test_fixed_claim_citing_a_failed_verify_is_dropped(gate, refusals) -> None:
 
     verdict = finalize_verdict(draft, gate=gate, log=gate.log)
 
-    assert verdict["status"] == "fix_applied_unverified"
+    assert verdict["decision"] == "fix_applied_unverified"
     assert verdict["claims"] == []
     assert refusals() == ["fixed_claim_without_verify"]
 
@@ -126,7 +151,7 @@ def test_claims_that_do_not_say_fixed_are_kept(gate, refusals, text) -> None:
 
 
 def test_draft_is_not_mutated(gate) -> None:
-    draft = _draft(status="fixed")
+    draft = _draft(decision="fixed")
     before = repr(draft)
 
     finalize_verdict(draft, gate=gate, log=gate.log)
@@ -170,14 +195,17 @@ def test_malformed_claims_raise_validation_error_not_a_crash(gate, claims) -> No
 
 
 def test_schema_requires_verify_evidence_for_fixed_and_none_otherwise(gate) -> None:
-    fixed_without_ev = {**_draft(), "status": "fixed", "verify_evidence_id": None}
+    fixed_without_ev = {**_draft(), "decision": "fixed", "verify_evidence_id": None}
     unverified_with_ev = {
         **_draft(),
-        "status": "fix_applied_unverified",
+        "decision": "fix_applied_unverified",
         "verify_evidence_id": PASS_EV,
     }
 
-    for verdict in (fixed_without_ev, unverified_with_ev, {**_draft(), "status": "fixed"}):
+    for verdict in (fixed_without_ev, unverified_with_ev, {**_draft(), "decision": "fixed"}):
         with pytest.raises(VerdictValidationError):
             validate_verdict(verdict)
-    validate_verdict({**_draft(), "status": "fixed", "verify_evidence_id": PASS_EV})
+    passing = {"contract": "c", "pass": True, "evidence_id": PASS_EV, "path": None}
+    validate_verdict(
+        {**_draft(), "decision": "fixed", "verify_evidence_id": PASS_EV, "verify": passing}
+    )

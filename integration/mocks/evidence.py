@@ -2,7 +2,7 @@
 
     python -m integration.mocks.evidence --incident runs/<run>/incident.json --run-dir runs/<run>
 
-Writes <run-dir>/evidence.json (integration/schemas/evidence.schema.json) and one
+Writes <run-dir>/evidence.json (contracts/evidence.schema.json) and one
 run-log line per fact to <run-dir>/runlog.jsonl (component sie.mock, cost 0), exactly as
 the real pipeline should. Facts are simple rules on the incident and its logs:
   container.oom_killed   lastState/state.terminated.reason == OOMKilled
@@ -172,7 +172,7 @@ def build_evidence(incident_path: Path, run_dir: Path, logs: str, run_id: str | 
         _logged(log_facts(incident, incident_path.parent / "logs", logs), incident, rid, runlog)
     )
     return {
-        "schema_version": "0.1",
+        "schema_version": "1.0",
         "incident_id": incident["incident_id"],
         "run_id": rid,
         "producer": COMPONENT,
