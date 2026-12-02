@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import signal
+import subprocess
 import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -44,6 +45,24 @@ VARIANTS = {
     "two_faults": "two-cart-oom-catalog-delay",
 }
 NOOP_SHOULD_PASS = frozenset({"benign_noise"})
+
+
+HEALTH_WAIT_S = 300
+
+
+def _wait_until_green() -> None:
+    """Under the lock, give the cluster a few minutes to finish settling from whoever held
+    the lock before (seen live: a family refused because a pod was still restarting)."""
+    deadline = time.monotonic() + HEALTH_WAIT_S
+    while True:
+        status = subprocess.run(
+            ["make", "-C", str(config.REPO_ROOT), "status"], capture_output=True, check=False
+        )
+        if status.returncode == 0:
+            return
+        if time.monotonic() > deadline:
+            pytest.fail(f"cluster not green after {HEALTH_WAIT_S}s; not injecting")
+        time.sleep(15)
 
 
 # Waiting sessions poll the lock every second; without a gap the next family would take it
@@ -83,6 +102,7 @@ def test_noop_after_injection(
     contract = family  # contract ids are the family names (verify/contracts.yaml)
     line: dict = {"family": family, "contract": contract, "incident_id": incident_id}
     try:
+        _wait_until_green()
         write_snapshot(config.run_dir(incident_id) / "snapshot.json")
         rec = faults.inject(VARIANTS[family])
         try:
