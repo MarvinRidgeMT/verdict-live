@@ -166,7 +166,7 @@ def run(
     try:
         evidence = load_evidence(
             args.incident, args.run_dir, config=cfg, sie_on=sie_on, run_log=log, run_id=run_id,
-            environ=environ,
+            environ=environ, deadline=deadline,
         )  # fmt: skip
         st.claims = _fact_claims(evidence)
         _investigate(st, incident, evidence, cfg, log, llm, environ, sie_on, deadline)
@@ -403,7 +403,8 @@ def _finish(
         else None,
         "evidence_ids": [],
         "outcome": {
-            "applied": bool(applied and applied.applied),
+            # a killed apply-and-check may have left a commit applied: say so, don't hide it
+            "applied": bool(applied and (applied.applied or applied.extra.get("state_unknown"))),
             "claimed_fixed": decision == "fixed",
             "commit": applied.commit if applied else None,
         },
@@ -451,17 +452,23 @@ def write_verdict(verdict: dict[str, Any], run_dir: Path, log: RunLogger | None)
     except ValueError as exc:  # NaN/Infinity pass the schema but are not JSON
         raise InfraError(f"agent built a verdict with a non-finite number: {exc}") from exc
     _atomic_write(run_dir / "verdict.json", text)
-    report.write(verdict, run_dir=run_dir)
-    if log is not None:
-        log.log(
-            component="verdict",
-            tier=verdict["tier"],
-            ok=verdict["decision"] in ("fixed", "no_action"),
-            tool="verdict.write",
-            args={"decision": verdict["decision"]},
-            result_summary=f"decision {verdict['decision']}, {len(verdict['cause_set'])} causes"
-            + (f"; {verdict['error']}" if verdict.get("error") else ""),
-        )
+    try:  # the verdict is on disk; nothing after this may replace it with a failure verdict
+        report.write(verdict, run_dir=run_dir)
+    except Exception as exc:  # noqa: BLE001 - a report failure must not clobber the verdict
+        print(f"[agent] report.md not written: {exc}")
+    try:
+        if log is not None:
+            log.log(
+                component="verdict",
+                tier=verdict["tier"],
+                ok=verdict["decision"] in ("fixed", "no_action"),
+                tool="verdict.write",
+                args={"decision": verdict["decision"]},
+                result_summary=f"decision {verdict['decision']}, {len(verdict['cause_set'])} causes"
+                + (f"; {verdict['error']}" if verdict.get("error") else ""),
+            )
+    except Exception as exc:  # noqa: BLE001 - a run-log failure must not clobber the verdict
+        print(f"[agent] final run-log line not written: {exc}")
     return verdict
 
 

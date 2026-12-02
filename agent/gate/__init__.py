@@ -23,6 +23,11 @@ from verdict_common.runlog import utc_now_iso
 MANIFESTS = "platform/manifests/"
 PROTECTED = ("kube-system", "kube-public", "monitoring", "verdict-shadow", "default")
 _HEADER = re.compile(r"^(---|\+\+\+) (\S+)", re.MULTILINE)
+# Lines that name a path without ---/+++ (pure renames and copies have no hunks).
+_GIT_PATHS = re.compile(
+    r"^(?:diff --git (\S+) (\S+)|(?:rename|copy) (?:from|to) (\S+))$", re.MULTILINE
+)
+_FILE_MODE = re.compile(r"^(?:new|deleted) file mode|^(?:old|new) mode", re.MULTILINE)
 AUTO = "auto-approve-if-gate-passes"
 DENY = "deny-all"
 INTERACTIVE = "interactive"
@@ -46,7 +51,9 @@ def floor_violations(proposal: Proposal, incident: Mapping[str, Any]) -> list[st
     if not namespace or namespace in PROTECTED:
         problems.append(f"protected_namespace target namespace {namespace!r}")
     incident_ns = _incident_namespaces(incident)
-    if namespace and incident_ns and namespace not in incident_ns:
+    if not incident_ns:
+        problems.append("patch_outside_incident_namespace incident names no namespace")
+    elif namespace and namespace not in incident_ns:
         problems.append(
             f"patch_outside_incident_namespace target {namespace} not in {sorted(incident_ns)}"
         )
@@ -55,6 +62,12 @@ def floor_violations(proposal: Proposal, incident: Mapping[str, Any]) -> list[st
     paths = _HEADER.findall(proposal.diff)
     if not paths:
         problems.append("patch_outside_incident_namespace diff has no file headers")
+    if re.search(r"^(?:rename|copy) (?:from|to) ", proposal.diff, re.MULTILINE):
+        problems.append("patch_outside_incident_namespace renames or copies a file")
+    if _FILE_MODE.search(proposal.diff):
+        problems.append("create_outside_shadow file mode change or new/deleted file")
+    for groups in _GIT_PATHS.findall(proposal.diff):
+        paths += [("path", g) for g in groups if g]
     for marker, path in paths:
         if path == "/dev/null":
             problems.append("create_outside_shadow new file" if marker == "---" else "delete file")

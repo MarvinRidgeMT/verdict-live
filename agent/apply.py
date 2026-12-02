@@ -11,11 +11,14 @@ is applied and the result is a stub.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
+
+import yaml
 
 from agent.config import REPO_ROOT
 from agent.runlog import RunLogger
@@ -56,6 +59,9 @@ def apply_and_check(
         return _logged(run_log, tier, started, ApplyResult(ran=False, stub=True, error=msg))
     acfg = config.get("apply") or {}
     contract = proposal.verify_contract or acfg.get("default_contract") or "default"
+    bad = contract_problem(contract)
+    if bad:
+        return _logged(run_log, tier, started, ApplyResult(ran=False, error=bad))
     patch_file = run_dir / "fix.patch"
     patch_file.write_text(proposal.diff, encoding="utf-8")
     out = incident_dir / "apply.json"
@@ -78,8 +84,15 @@ def apply_and_check(
         return _logged(run_log, tier, started, ApplyResult(ran=False, error=str(exc)[:200]))
     receipt = _read_receipt(out)
     if receipt is None:
-        why = "killed (wall clock)" if code is None else f"exit {code}"
-        res = ApplyResult(ran=True, error=f"apply-and-check {why}, no new apply.json", path=None)
+        if code is None:  # killed mid-flight: a commit may be applied and not reverted
+            res = ApplyResult(
+                ran=True,
+                error="apply-and-check killed at the wall clock; cluster state unknown, "
+                "a commit may be applied and not reverted",
+                extra={"state_unknown": True},
+            )
+        else:
+            res = ApplyResult(ran=True, error=f"apply-and-check exit {code}, no new apply.json")
         return _logged(run_log, tier, started, res)
     problem = receipt_problem(receipt, incident_id, approval.patch_sha256, contract)
     if problem:
@@ -97,6 +110,7 @@ def apply_and_check(
         commit=receipt.get("commit"),
         ended=receipt.get("ended"),
         path=str(out),
+        exit_code=code,
         error=None if code == 0 else f"apply-and-check exit {code}",
     )
     return _logged(run_log, tier, started, res)
@@ -104,6 +118,25 @@ def apply_and_check(
 
 def _env(environ: Mapping[str, str] | None) -> dict[str, str] | None:
     return None if environ is None else dict(environ)
+
+
+_CONTRACT_NAME = re.compile(r"^[a-z][a-z0-9_.-]{0,63}$")
+VERIFY_CONTRACTS = REPO_ROOT / "verify" / "contracts.yaml"
+
+
+def contract_problem(contract: str) -> str | None:
+    """A verify contract must be a plain name, and one P3 ships once verify/ is installed."""
+    if not _CONTRACT_NAME.match(contract):
+        return f"verify contract {contract!r} is not a plain contract name"
+    if VERIFY_CONTRACTS.is_file():
+        try:
+            known = yaml.safe_load(VERIFY_CONTRACTS.read_text(encoding="utf-8")) or {}
+        except (OSError, yaml.YAMLError):
+            return "verify/contracts.yaml unreadable"
+        names = known.get("contracts", known) if isinstance(known, dict) else {}
+        if isinstance(names, dict) and contract not in names:
+            return f"verify contract {contract!r} is not in verify/contracts.yaml"
+    return None
 
 
 def _move_aside(path: Path) -> None:

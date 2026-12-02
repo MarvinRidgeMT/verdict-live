@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import signal
 import sys
 import traceback
 from pathlib import Path
@@ -44,8 +45,15 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     return p.parse_args(argv)
 
 
+def _terminate(signum: int, frame: object) -> None:
+    # The eval stops a run with SIGTERM at its wall clock. Turn that into an InfraError so the
+    # verdict on disk says the run was stopped instead of staying "in progress".
+    raise InfraError(f"stopped by signal {signal.Signals(signum).name} before finishing")
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    signal.signal(signal.SIGTERM, _terminate)
     run_dir = args.run_dir
     try:
         cfg = load_config(args.config)

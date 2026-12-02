@@ -120,6 +120,7 @@ class ApplyResult:
     path: str | None = None
     evidence_id: str | None = None
     error: str | None = None
+    exit_code: int | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -131,4 +132,5 @@ class ApplyResult:
             and self.verify_pass is True
             and self.durable is not False  # ADD-02: a pass that didn't hold
             and self.scope_ok is not False  # ADD-02: more than the target changed
+            and self.exit_code == 0  # a receipt that contradicts the exit code isn't trusted
         )

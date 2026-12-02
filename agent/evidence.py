@@ -25,6 +25,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 
 from agent.config import REPO_ROOT
 from agent.runlog import RunLogger
+from integration.steps import kill_group
 
 SCHEMA_PATH = REPO_ROOT / "contracts" / "evidence.schema.json"
 EVIDENCE_CMD_ENV = "VERDICT_EVIDENCE_CMD"
@@ -63,15 +64,20 @@ def _render(template: list[str], **values: Any) -> list[str]:
 
 
 def _produce(argv: list[str], env: Mapping[str, str], timeout_s: float) -> tuple[bool, str]:
+    """Run the evidence command in its own process group; kill the whole group on timeout."""
     try:
-        proc = subprocess.run(
-            argv, cwd=REPO_ROOT, env=dict(env), capture_output=True, text=True, timeout=timeout_s
-        )
-    except subprocess.TimeoutExpired:
-        return False, f"timed out after {timeout_s:.0f}s"
+        proc = subprocess.Popen(
+            argv, cwd=REPO_ROOT, env=dict(env), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, start_new_session=True,
+        )  # fmt: skip
     except OSError as exc:
         return False, str(exc)
-    tail = (proc.stderr or proc.stdout).strip().splitlines()[-1:] or [""]
+    try:
+        out, err = proc.communicate(timeout=timeout_s)
+    except subprocess.TimeoutExpired:
+        kill_group(proc)
+        return False, f"timed out after {timeout_s:.0f}s"
+    tail = (err or out).strip().splitlines()[-1:] or [""]
     return proc.returncode == 0, f"exit {proc.returncode}: {tail[0]}"[:200]
 
 
@@ -84,6 +90,7 @@ def load_evidence(
     run_log: RunLogger,
     run_id: str,
     environ: Mapping[str, str] | None = None,
+    deadline: float | None = None,
 ) -> dict[str, Any]:
     """Return a validated evidence document (see module docstring for the order)."""
     environ = os.environ if environ is None else environ
@@ -94,6 +101,8 @@ def load_evidence(
     if not path.exists():
         evcfg = config.get("evidence") or {}
         timeout_s = float(evcfg.get("timeout_s", 180))
+        if deadline is not None:
+            timeout_s = max(1.0, min(timeout_s, deadline - time.monotonic()))
         env = {**environ, "VERDICT_SIE": "on" if sie_on else "off", "VERDICT_RUN_ID": run_id}
         if environ.get(EVIDENCE_CMD_ENV):
             source = "command"

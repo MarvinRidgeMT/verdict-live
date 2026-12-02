@@ -1,7 +1,9 @@
 """Pipeline paths that need injected failures: usage limits, missing evidence, approvals."""
 
 import json
+import os
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -203,3 +205,86 @@ def test_provisional_verdict_exists_before_any_stage(tmp_path: Path, cfg: dict) 
 
     with pytest.raises(RuntimeError, match="stop here"):
         run(RunArgs(incident, run_dir, "deny-all"), cfg=cfg, llm=Boom(cfg, []), environ=ENV)
+
+
+# ---------------------------------------------------------------------- review round 2
+
+
+def _floor(diff: str, namespace: str = "boutique", incident: dict | None = None) -> list[str]:
+    from agent.gate import floor_violations
+
+    incident = incident or json.loads((FIXTURES / "oom" / "incident.json").read_text())
+    target = {"kind": "Deployment", "name": "x", "namespace": namespace}
+    return floor_violations(Proposal(diff, "r", (), "c", target, None), incident)
+
+
+def test_gate_floor_sees_pure_renames_and_mode_changes() -> None:
+    ok = "--- a/platform/manifests/boutique/c.yaml\n+++ b/platform/manifests/boutique/c.yaml\n"
+    rename = (
+        "diff --git a/platform/manifests/other/x.yaml b/platform/manifests/boutique/x.yaml\n"
+        "similarity index 100%\nrename from platform/manifests/other/x.yaml\n"
+        "rename to platform/manifests/boutique/x.yaml\n"
+    )
+    assert _floor(ok) == []
+    assert any("platform/manifests/other" in p for p in _floor(ok + rename))
+    assert any("renames or copies" in p for p in _floor(ok + rename))
+    assert any(p.startswith("create_outside_shadow") for p in _floor(ok + "new mode 100755\n"))
+
+
+def test_gate_floor_fails_closed_without_incident_namespace() -> None:
+    ok = "--- a/platform/manifests/boutique/c.yaml\n+++ b/platform/manifests/boutique/c.yaml\n"
+    incident = {"pods": [], "alerts": [{"labels": {}}]}
+    assert any("incident names no namespace" in p for p in _floor(ok, incident=incident))
+
+
+@pytest.mark.parametrize("contract", ["--help", "oom; rm -rf /", "OOM", ""])
+def test_model_chosen_contract_names_are_checked(tmp_path, cfg, run_log, contract) -> None:
+    from agent.apply import apply_and_check
+
+    target = {"kind": "Deployment", "name": "c", "namespace": "boutique"}
+    p = Proposal("--- a\n+++ b\n", "r", (), "c", target, contract or "-")
+    approval = Approval("auto", True, True, "x", None, patch_sha256(p))
+    res = apply_and_check(p, approval, incident_id="inc-3f9a1c0b7e2d", incident_dir=tmp_path,
+                          run_dir=tmp_path, config=cfg, run_log=run_log, tier="1",
+                          environ={"VERDICT_VERIFY_APPLY_CMD": "true"})  # fmt: skip
+    assert not res.ran and "contract" in res.error
+
+
+def _receipt_cmd(tmp_path: Path, receipt: dict, exit_code: int = 0, sleep: float = 0) -> str:
+    script = tmp_path / "fake_apply.py"
+    script.write_text(
+        "import hashlib, json, sys, time\n"
+        "out, inc, patch = sys.argv[1:4]\n"
+        f"d = {receipt!r}\n"
+        "sha = hashlib.sha256(open(patch, 'rb').read()).hexdigest()\n"
+        "d.update(incident_id=inc, patch_sha256=sha)\n"
+        f"time.sleep({sleep})\n"
+        "open(out, 'w').write(json.dumps(d))\n"
+        f"sys.exit({exit_code})\n"
+    )
+    return f"{sys.executable} {script} {{out}} {{incident_id}} {{patch}}"
+
+
+def _apply(tmp_path, cfg, run_log, cmd, wall_s=None):
+    from agent.apply import apply_and_check
+
+    target = {"kind": "Deployment", "name": "c", "namespace": "boutique"}
+    p = Proposal("--- a\n+++ b\n", "r", (), "c", target, "oom")
+    approval = Approval("auto", True, True, "x", None, patch_sha256(p))
+    return apply_and_check(p, approval, incident_id="inc-3f9a1c0b7e2d", incident_dir=tmp_path,
+                           run_dir=tmp_path, config=cfg, run_log=run_log, tier="1",
+                           environ={**os.environ, "VERDICT_VERIFY_APPLY_CMD": cmd},
+                           wall_s=wall_s)  # fmt: skip
+
+
+def test_nonzero_exit_with_a_verified_receipt_is_not_verified(tmp_path, cfg, run_log) -> None:
+    receipt = {"outcome": "verified", "applied": True, "verify": {"pass": True}}
+    res = _apply(tmp_path, cfg, run_log, _receipt_cmd(tmp_path, receipt, exit_code=1))
+    assert res.applied and not res.verified
+
+
+def test_killed_apply_reports_unknown_state(tmp_path, cfg, run_log) -> None:
+    receipt = {"outcome": "verified", "applied": True, "verify": {"pass": True}}
+    res = _apply(tmp_path, cfg, run_log, _receipt_cmd(tmp_path, receipt, sleep=30), wall_s=1)
+    assert res.ran and not res.verified and res.extra.get("state_unknown")
+    assert "state unknown" in res.error

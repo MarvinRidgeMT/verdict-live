@@ -217,3 +217,23 @@ def test_stale_receipt_is_moved_aside_not_read(tmp_path: Path, fake_config: Path
     verdict, _ = _check_outputs(run_dir)
     assert verdict["decision"] == "ask_human" and "no new apply.json" in verdict["error"]
     assert list(incident.parent.glob("apply.json.prev-*"))
+
+
+def test_sigterm_mid_run_rewrites_the_verdict(tmp_path: Path, fake_config: Path) -> None:
+    import signal
+    import time
+
+    incident, run_dir = _setup(tmp_path, "oom")
+    slow = f"{sys.executable} -c 'import time; time.sleep(30)'"
+    cmd = [sys.executable, "-m", "agent", "--incident", str(incident), "--run-dir", str(run_dir),
+           "--approval-policy", AUTO, "--config", str(fake_config)]  # fmt: skip
+    proc = subprocess.Popen(cmd, cwd=REPO, env=_env(VERDICT_VERIFY_APPLY_CMD=slow))
+    for _ in range(100):  # wait until apply-and-check is running
+        if (run_dir / "fix.patch").exists():
+            break
+        time.sleep(0.1)
+    proc.send_signal(signal.SIGTERM)
+    assert proc.wait(timeout=30) == 3
+    verdict = json.loads((run_dir / "verdict.json").read_text())
+    assert contract_errors("verdict", verdict) == []
+    assert verdict["decision"] == "ask_human" and "SIGTERM" in verdict["error"]
