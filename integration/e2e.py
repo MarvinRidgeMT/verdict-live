@@ -270,6 +270,11 @@ class _Pipeline:
             )
         }
 
+    def exit_decisions(self, comp: str) -> dict[int, str]:
+        """Non-zero exit codes that are a normal finish, each with the decision it implies."""
+        table = self.cfg["components"][comp].get("exit_decisions") or {}
+        return {int(code): decision for code, decision in table.items()}
+
     def sut_env(self, comp: str) -> tuple[dict[str, str], str | None]:
         """Env for evidence or the agent, as P5's eval sets it (eval/verdict_eval/sut.py), so
         the agent sees one interface here and in the eval. Returns (env, error)."""
@@ -522,6 +527,7 @@ class _Pipeline:
             self.log(comp),
             env=env,
             cwd=self.root,
+            ok_codes=frozenset({0, *self.exit_decisions(comp)}),
         )
         if step.status != OK:
             return step
@@ -569,6 +575,13 @@ class _Pipeline:
             return step
         verdict = json.loads((rd / "verdict.json").read_text())  # parsed and validated above
         self.result.decision = verdict["decision"]
+        expected = self.exit_decisions("agent").get(step.code)
+        if expected and verdict["decision"] != expected:
+            return _failed(
+                step,
+                f"{step.component}: exit {step.code} means {expected}, but verdict.json field "
+                f"'decision' is {verdict['decision']!r}",
+            )
         problems = evidence_id_violations(verdict, read_runlog(rd / "runlog.jsonl"))
         labels = load_cause_labels(repo_path(self.cfg, "causes", self.root))
         problems += cause_violations(verdict, labels) if labels is not None else []

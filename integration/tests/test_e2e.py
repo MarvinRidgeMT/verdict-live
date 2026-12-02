@@ -789,3 +789,37 @@ def test_failed_verify_names_its_failed_checks_even_when_it_exits_nonzero(world,
     step = _step(_run(world), "verify")
     assert step.status == "fail"
     assert doc["checks"][0]["name"] in step.detail and "exited 1: }" not in step.detail
+
+
+THEN_EXIT = "import subprocess, sys; subprocess.call(sys.argv[2:]); sys.exit(int(sys.argv[1]))"
+
+
+def _agent_exits(world: dict, code: int) -> None:
+    """Run the mock agent as before, then exit with `code` (the real agent's exit codes)."""
+    mock = world["cfg"]["components"]["agent"]["mock"]
+    mock["cmd"] = ["{python}", "-c", THEN_EXIT, str(code), *mock["cmd"]]
+
+
+def test_agent_exit_2_with_ask_human_is_a_normal_finish(world, monkeypatch, tmp_path):
+    # S0 spec: 0 handled, 2 asked a human, 3 infra error. Exit 2 is not a crash.
+    empty = tmp_path / "no-manifests"
+    empty.mkdir()
+    monkeypatch.setenv("VERDICT_MANIFESTS_ROOT", str(empty))  # mock agent: ask_human
+    _agent_exits(world, 2)
+    result = _run(world)
+    agent = _step(result, "agent")
+    assert agent.status == "ok" and "ask_human" in agent.detail
+    assert _step(result, "apply").status == "skip"
+    assert not result.passed  # an ask_human verdict never passes
+
+
+def test_agent_exit_2_without_ask_human_fails_naming_the_decision(world: dict) -> None:
+    _agent_exits(world, 2)  # mock agent proceeds with a fix
+    agent = _step(_run(world), "agent")
+    assert agent.status == "fail"
+    assert "exit 2" in agent.detail and "decision" in agent.detail and "proceed" in agent.detail
+
+
+def test_agent_infra_exit_3_is_a_failure(world: dict) -> None:
+    _agent_exits(world, 3)
+    assert _step(_run(world), "agent").status == "fail"

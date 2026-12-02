@@ -96,6 +96,9 @@ components:
     owner: Sid
     label: agent
     override_env: VERDICT_AGENT_CMD
+    # S0 spec (anish/agent-core agent/pipeline.py): 0 handled, 2 asked a human, 3 infra
+    # error, 75 usage limit, 64 usage error. Exit 2 is a normal finish only with that decision.
+    exit_decisions: {2: ask_human}
     # P5's SUT command (anish/eval config.yaml systems.verdict.command). The agent's folder
     # {run_dir} is runs/<run_id>/; {incident} is runs/<incident_id>/incident.json. It writes
     # {run_dir}/verdict.json and, when it applies the fix through $VERDICT_VERIFY_APPLY_CMD,
