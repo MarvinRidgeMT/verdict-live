@@ -1,0 +1,26 @@
+id: probe-ads-live-aggressive
+family: bad_probe
+split: train
+method: commit
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: adservice
+  container: server
+params:
+  probe: liveness
+  set:
+    initialDelaySeconds: 0
+    timeoutSeconds: 1
+    periodSeconds: 2
+    failureThreshold: 1
+onset_delay_s:
+- 10
+- 60
+decoy_commit: true
+distractor: null
+expected_alerts:
+- PodCrashLooping
+- DeploymentRolloutStuck
+timeout_s: 720
+difficulty: medium

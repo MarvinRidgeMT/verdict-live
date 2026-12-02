@@ -1,0 +1,5278 @@
+{
+  "schema_version": "0.1",
+  "incident_id": "inc-99076142da7d",
+  "contract": "oom",
+  "pass": false,
+  "started": "2026-12-01T12:38:52.436Z",
+  "ended": "2026-12-01T12:48:53.306Z",
+  "checks": [
+    {
+      "name": "deployment_available",
+      "pass": true,
+      "observed": 0,
+      "threshold": 0,
+      "detail": "1 deployments available"
+    },
+    {
+      "name": "pods_ready",
+      "pass": false,
+      "observed": 1,
+      "threshold": 0,
+      "detail": "not ready: cartservice-676c97c58d-pkd2m"
+    },
+    {
+      "name": "no_new_restarts",
+      "pass": true,
+      "observed": 0,
+      "threshold": 0,
+      "detail": "no restarts since last poll"
+    },
+    {
+      "name": "no_oomkilled",
+      "pass": true,
+      "observed": 0,
+      "threshold": 0,
+      "detail": "no OOMKilled terminations"
+    },
+    {
+      "name": "memory_headroom",
+      "pass": false,
+      "observed": null,
+      "threshold": 0.92,
+      "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+    },
+    {
+      "name": "rollout_complete",
+      "pass": false,
+      "observed": 1,
+      "threshold": 0,
+      "detail": "cartservice: 2 pods for 1 desired (old pods)"
+    },
+    {
+      "name": "endpoints_nonempty",
+      "pass": true,
+      "observed": 0,
+      "threshold": 0,
+      "detail": "1 services have ready endpoints"
+    },
+    {
+      "name": "drift_free",
+      "pass": true,
+      "observed": 0,
+      "threshold": 0,
+      "detail": "1 objects match Git HEAD"
+    },
+    {
+      "name": "error_rate_below[targets]",
+      "pass": true,
+      "observed": 0.0,
+      "threshold": 0.05,
+      "detail": "within threshold (targets)"
+    },
+    {
+      "name": "latency_p95_below[targets]",
+      "pass": true,
+      "observed": 23.8398,
+      "threshold": 1000.0,
+      "detail": "within threshold (targets)"
+    },
+    {
+      "name": "alerts_resolved",
+      "pass": false,
+      "observed": 3,
+      "threshold": 0,
+      "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice), PodCrashLooping(cartservice)"
+    },
+    {
+      "name": "frontend_ok",
+      "pass": true,
+      "observed": "3/3",
+      "threshold": "3/3",
+      "detail": "home, product and add-to-cart OK"
+    },
+    {
+      "name": "error_rate_below[system]",
+      "pass": true,
+      "observed": 0.0,
+      "threshold": 0.05,
+      "detail": "within threshold (system)"
+    },
+    {
+      "name": "latency_p95_below[system]",
+      "pass": true,
+      "observed": 23.8398,
+      "threshold": 1000.0,
+      "detail": "within threshold (system)"
+    }
+  ],
+  "targets": [
+    "Deployment/boutique/cartservice"
+  ],
+  "window_s": 120,
+  "timeout_s": 600,
+  "reason": "timeout after 600s; failing at the end: pods_ready, memory_headroom, rollout_complete, alerts_resolved",
+  "history": [
+    {
+      "ts": "2026-12-01T12:38:52.512Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "baseline restart counts recorded"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 30.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": true,
+          "observed": 0,
+          "detail": "incident alerts resolved"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 30.0,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:39:02.520Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": false,
+          "observed": 1,
+          "detail": "restarted: cartservice-676c97c58d-pkd2m/server 0->1"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": false,
+          "observed": 1,
+          "detail": "OOMKilled: cartservice-676c97c58d-pkd2m/server at 2026-12-01T12:38:54Z"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 34.375,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": true,
+          "observed": 0,
+          "detail": "incident alerts resolved"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 34.375,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:39:12.524Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": false,
+          "observed": 1,
+          "detail": "restarted: cartservice-676c97c58d-pkd2m/server 1->2"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": false,
+          "observed": 1,
+          "detail": "OOMKilled: cartservice-676c97c58d-pkd2m/server at 2026-12-01T12:39:05Z"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 24.9598,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": true,
+          "observed": 0,
+          "detail": "incident alerts resolved"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 24.9598,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:39:22.533Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 24.9598,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": true,
+          "observed": 0,
+          "detail": "incident alerts resolved"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 24.9598,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:39:32.534Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": false,
+          "observed": 1,
+          "detail": "restarted: cartservice-676c97c58d-pkd2m/server 2->3"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": false,
+          "observed": 1,
+          "detail": "OOMKilled: cartservice-676c97c58d-pkd2m/server at 2026-12-01T12:39:30Z"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.9426,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": true,
+          "observed": 0,
+          "detail": "incident alerts resolved"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.9426,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:39:42.538Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.3966,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": true,
+          "observed": 0,
+          "detail": "incident alerts resolved"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.3966,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:39:52.545Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.3966,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": true,
+          "observed": 0,
+          "detail": "incident alerts resolved"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.3966,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:40:02.553Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.5259,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": true,
+          "observed": 0,
+          "detail": "incident alerts resolved"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.5259,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:40:12.562Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.4292,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": true,
+          "observed": 0,
+          "detail": "incident alerts resolved"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.4292,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:40:22.570Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.4292,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": true,
+          "observed": 0,
+          "detail": "incident alerts resolved"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.4292,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:40:32.579Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": false,
+          "observed": 1,
+          "detail": "restarted: cartservice-676c97c58d-pkd2m/server 3->4"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": false,
+          "observed": 1,
+          "detail": "OOMKilled: cartservice-676c97c58d-pkd2m/server at 2026-12-01T12:40:30Z"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.5402,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 1,
+          "detail": "still firing: PodCrashLooping(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.5402,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:40:42.588Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.4306,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 1,
+          "detail": "still firing: PodCrashLooping(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.4306,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:40:52.593Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.4306,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 2,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodCrashLooping(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.4306,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:41:02.601Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.5517,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 1,
+          "detail": "still firing: ContainerOOMKilled(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.5517,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:41:12.606Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.7974,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 1,
+          "detail": "still firing: ContainerOOMKilled(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.7974,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:41:22.613Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.7974,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 1,
+          "detail": "still firing: ContainerOOMKilled(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.7974,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:41:32.621Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.9375,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 2,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.9375,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:41:42.630Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.8375,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 2,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.8375,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:41:52.625Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.8375,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 2,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.8375,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:42:02.628Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": false,
+          "observed": 1,
+          "detail": "restarted: cartservice-676c97c58d-pkd2m/server 4->5"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": false,
+          "observed": 1,
+          "detail": "OOMKilled: cartservice-676c97c58d-pkd2m/server at 2026-12-01T12:41:54Z"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 24.0172,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 2,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 24.0172,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:42:12.634Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.9576,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 2,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.9576,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:42:22.641Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.9576,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 3,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice), PodCrashLooping(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.9576,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:42:32.649Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.9672,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 2,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.9672,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:42:42.657Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.5234,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 2,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.5234,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:42:52.666Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.5234,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 2,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.5234,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:43:02.673Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.4224,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 2,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.4224,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:43:12.683Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.3726,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 2,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.3726,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:43:22.688Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.3726,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 2,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.3726,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:43:32.695Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.3316,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 2,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.3316,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:43:42.697Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.4423,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 2,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.4423,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:43:52.702Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.4423,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 3,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice), PodCrashLooping(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.4423,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:44:02.706Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.4444,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 3,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice), PodCrashLooping(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.4444,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:44:12.709Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.3893,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 3,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice), PodCrashLooping(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.3893,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:44:22.719Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.3893,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 3,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice), PodCrashLooping(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.3893,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:44:32.721Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.6905,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 3,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice), PodCrashLooping(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.6905,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:44:42.729Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": false,
+          "observed": 1,
+          "detail": "restarted: cartservice-676c97c58d-pkd2m/server 5->6"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": false,
+          "observed": 1,
+          "detail": "OOMKilled: cartservice-676c97c58d-pkd2m/server at 2026-12-01T12:44:39Z"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": false,
+          "observed": 70.0,
+          "detail": "checkoutservice: 70ms > 38.6ms"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 3,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice), PodCrashLooping(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 70.0,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:44:52.729Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": false,
+          "observed": 70.0,
+          "detail": "checkoutservice: 70ms > 38.6ms"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 3,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice), PodCrashLooping(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 70.0,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:45:02.734Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": false,
+          "observed": 67.5,
+          "detail": "checkoutservice: 67.5ms > 38.6ms"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 3,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice), PodCrashLooping(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 67.5,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:45:12.743Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": false,
+          "observed": 67.5,
+          "detail": "checkoutservice: 67.5ms > 38.6ms"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 3,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice), PodCrashLooping(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 67.5,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:45:22.750Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": false,
+          "observed": 67.5,
+          "detail": "checkoutservice: 67.5ms > 38.6ms"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 3,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice), PodCrashLooping(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 67.5,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:45:32.754Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.6289,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 3,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice), PodCrashLooping(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.6289,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:45:42.761Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.6331,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 3,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice), PodCrashLooping(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.6331,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:45:52.762Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.6331,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 3,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice), PodCrashLooping(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.6331,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:46:02.769Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.6625,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 3,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice), PodCrashLooping(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.6625,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:46:12.779Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.6375,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 3,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice), PodCrashLooping(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.6375,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:46:22.786Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.6375,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 3,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice), PodCrashLooping(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.6375,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:46:32.790Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.5517,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 3,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice), PodCrashLooping(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.5517,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:46:42.798Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.3529,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 3,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice), PodCrashLooping(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.3529,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:46:52.800Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.3529,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 3,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice), PodCrashLooping(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.3529,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:47:02.803Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.5682,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 3,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice), PodCrashLooping(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.5682,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:47:12.806Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.8026,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 3,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice), PodCrashLooping(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.8026,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:47:22.810Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.8026,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 3,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice), PodCrashLooping(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.8026,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:47:32.818Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.9234,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 3,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice), PodCrashLooping(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.9234,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:47:42.826Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.8026,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 3,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice), PodCrashLooping(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.8026,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:47:52.834Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.8026,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 3,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice), PodCrashLooping(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.8026,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:48:40.508Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.6681,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 3,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice), PodCrashLooping(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.6681,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:48:50.507Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.8398,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 3,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice), PodCrashLooping(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.8398,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-01T12:48:52.439Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": false,
+          "observed": 1,
+          "detail": "not ready: cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": false,
+          "observed": null,
+          "detail": "no memory working-set/limit data for cartservice-676c97c58d-pkd2m"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": false,
+          "observed": 1,
+          "detail": "cartservice: 2 pods for 1 desired (old pods)"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "1 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 23.8398,
+          "detail": "within threshold (targets)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": false,
+          "observed": 3,
+          "detail": "still firing: ContainerOOMKilled(cartservice), PodNotReady(cartservice), PodCrashLooping(cartservice)"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 23.8398,
+          "detail": "within threshold (system)"
+        }
+      ]
+    }
+  ]
+}

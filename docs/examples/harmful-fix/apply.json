@@ -1,0 +1,49 @@
+{
+  "schema_version": "0.1",
+  "incident_id": "inc-8a03e21ac024",
+  "contract": "oom",
+  "identity": "patcher",
+  "outcome": "reverted",
+  "applied": true,
+  "verified": false,
+  "reverted": true,
+  "back_to_prefix_state": true,
+  "commit": "eaa0e94ca24a1327c6f1b9cc74e25c412ccc7d87",
+  "revert_commit": "e30fe87c36fec224b5ad70810574f460e5affcae",
+  "changed_objects": [
+    "ConfigMap/boutique/frontend-config",
+    "Deployment/boutique/cartservice",
+    "Deployment/boutique/frontend"
+  ],
+  "restart_bumped": [
+    "frontend"
+  ],
+  "refusals": [],
+  "apply_errors": [],
+  "verify": {
+    "contract": "oom",
+    "pass": false,
+    "failed_checks": [
+      "error_rate_below[targets]",
+      "latency_p95_below[targets]",
+      "alerts_resolved",
+      "frontend_ok",
+      "error_rate_below[system]",
+      "latency_p95_below[system]"
+    ],
+    "reason": "timeout after 600s; failing at the end: error_rate_below[targets], latency_p95_below[targets], alerts_resolved, frontend_ok, error_rate_below[system], latency_p95_below[system]",
+    "path": "runs/inc-8a03e21ac024/verify.json"
+  },
+  "undo": {
+    "revert_commit": "e30fe87c36fec224b5ad70810574f460e5affcae",
+    "complete": true,
+    "back_to_prefix_state": true,
+    "state_diffs": [],
+    "metrics_no_worse": true,
+    "metrics_detail": "no service worse than before the fix",
+    "path": "runs/inc-8a03e21ac024/undo.json"
+  },
+  "patch_sha256": "b181bba35d87081828eeff7dc99e9e0c4dafe1ef24e4d9c73e506393261225d8",
+  "started": "2026-12-01T14:12:35.068Z",
+  "ended": "2026-12-01T14:28:14.624Z"
+}

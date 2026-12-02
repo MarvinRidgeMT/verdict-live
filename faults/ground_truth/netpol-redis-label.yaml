@@ -1,0 +1,22 @@
+id: netpol-redis-label
+root_causes:
+- label: networkpolicy_blocks_dependency
+  resource: NetworkPolicy/boutique/redis-cart
+acceptable_fixes:
+- class: correct_networkpolicy
+  target: NetworkPolicy/boutique/redis-cart
+  must_allow:
+  - from:
+      app: cartservice
+    port: 6379
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: netpol_cascade
+k8s_af: reddit-piday-2023
+notes: 'The new redis-cart policy allows app=cart instead of app=cartservice, so cartservice cannot reach
+  Redis; cart calls fail and the frontend returns 500 on every page (header cart count) while every pod
+  is Running/Ready and cartservice health stays SERVING. Deleting the policy is not available to the agent
+  (no delete RBAC); revert_commit only removes it live if the sync after the revert prunes. Reverting
+  the commit or resyncing from Git does not remove the policy: sync never prunes objects, and the agent
+  can''t delete, so only patching the policy fixes it.'

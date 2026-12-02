@@ -1,0 +1,543 @@
+"""Evening integration routine (Part D) and gate tracking (Part E).
+
+    make integrate                  # or: python -m integration.integrate [--dry-run] [--date D]
+
+1. git fetch; list open PRs (gh, read-only) and branches with commits in the last 24 h.
+2. New worktree + branch integration/<date> from origin/main; merge, in PR-number order,
+   the head of every open PR labelled `ready-to-integrate` (a conflict is aborted and
+   recorded, never resolved).
+3. make ci (fallback: make test lint), then make e2e with real components where installed.
+4. Write docs/integration/<date>.md (WhatsApp-friendly) and refresh docs/integration/gates.md.
+5. Never pushes, never merges or edits a PR. The team decides in the evening sync.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+import tempfile
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from integration.config import REPO_ROOT, load_config
+from integration.steps import wait_or_kill
+
+READY_LABEL = "ready-to-integrate"
+GATE_STATE = "gates-state.yaml"
+TIER0_GATE = "2026-12-02"
+CI_TIMEOUT_S = 1200
+LOCK_WAIT_S = 1800  # verdict_common.cluster default wait for the cluster lock
+RISK_HOUR = 12
+
+
+@dataclass(frozen=True)
+class CommandResult:
+    cmd: list[str]
+    code: int
+    output: str
+
+    @property
+    def ok(self) -> bool:
+        return self.code == 0
+
+
+Runner = Callable[..., CommandResult]
+
+
+def run(cmd: list[str], cwd: Path | None = None, timeout: float = 120) -> CommandResult:
+    """Run cmd; on timeout kill its whole process group (make e2e's children included)."""
+    with tempfile.TemporaryFile("w+") as out:
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                cwd=cwd,
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                text=True,
+                start_new_session=True,
+            )
+        except OSError as exc:
+            return CommandResult(cmd, 127, str(exc))
+        code = wait_or_kill(proc, timeout)
+        out.seek(0)
+        output = out.read().strip()
+    if code is None:
+        return CommandResult(cmd, 124, f"timed out after {timeout:g}s\n{output[-2000:]}")
+    return CommandResult(cmd, code, output)
+
+
+@dataclass(frozen=True)
+class MergeOutcome:
+    pr: int
+    branch: str
+    title: str
+    author: str
+    merged: bool
+    detail: str
+
+
+@dataclass(frozen=True)
+class GateStatus:
+    date: str
+    name: str
+    owner: str
+    check: str
+    state: str  # passed | open | at_risk | missed | upcoming
+    evidence: str = ""
+
+
+@dataclass
+class DailyData:
+    date: str
+    now: datetime
+    branch: str
+    base_sha: str
+    active: list[str]
+    merges: list[MergeOutcome]
+    ci: CommandResult | None
+    e2e: dict[str, Any] | None
+    e2e_report: str
+    contracts_changed: list[str]
+    gates: list[GateStatus]
+    cut: str | None
+    notes: list[str] = field(default_factory=list)
+
+
+# ---------------------------------------------------------------- gates (Part E)
+
+
+def gate_status(
+    gates: list[dict], now: datetime, state: dict[str, dict], risk_hour: int = RISK_HOUR
+) -> list[GateStatus]:
+    today, hour = now.date().isoformat(), now.hour
+    out = []
+    for g in gates:
+        day = str(g["date"])
+        recorded = state.get(day) or {}
+        if recorded.get("status") == "passed":
+            st = "passed"
+        elif day > today:
+            st = "upcoming"
+        elif day == today:
+            st = "at_risk" if hour >= risk_hour else "open"
+        else:
+            st = "missed"
+        out.append(
+            GateStatus(
+                day,
+                g["name"],
+                str(g["owner"]),
+                g["check"],
+                st,
+                recorded.get("evidence") or recorded.get("note", ""),
+            )
+        )
+    return out
+
+
+def update_gate_state(state: dict, e2e: dict | None, evidence: str) -> dict:
+    """Dec 2 gate passes when a live e2e with the REAL agent passes. Others are set by hand."""
+    facts = (e2e or {}).get("facts") or {}
+    if not e2e or not e2e.get("passed") or e2e.get("modes", {}).get("agent") != "real":
+        return dict(state)
+    if not facts.get("fixed"):
+        return dict(state)
+    return {**state, TIER0_GATE: {"status": "passed", "evidence": evidence}}
+
+
+def render_gates_md(gates: list[GateStatus], now: datetime, risk_hour: int = RISK_HOUR) -> str:
+    icon = {"passed": "✅", "open": "⏳", "at_risk": "⚠️", "missed": "❌", "upcoming": "·"}
+    rows = [
+        f"| {g.date} | {g.name} | {g.owner} | {icon[g.state]} {g.state} | {g.check} | "
+        f"{g.evidence or '—'} |"
+        for g in gates
+    ]
+    return "\n".join(
+        [
+            "# Team gates",
+            "",
+            f"Generated by `make integrate` at {now:%Y-%m-%d %H:%M}. Gate definitions live in "
+            "`integration/config.yaml`; mark a gate passed by hand in "
+            f"`docs/integration/{GATE_STATE}` (the Dec 2 gate is marked automatically when "
+            "`make e2e` passes with the real agent). A gate still open at "
+            f"{risk_hour}:00 on its date is **at risk**.",
+            "",
+            "| Date | Gate | Owner | Status | Proof | Evidence |",
+            "|---|---|---|---|---|---|",
+            *rows,
+            "",
+        ]
+    )
+
+
+# ---------------------------------------------------------------- blockers and report
+
+
+def _owner_of(component: str) -> str:
+    """'agent (Sid) [mock]' -> 'Sid'; 'faults clear (Anish, P2)' -> 'Anish, P2'."""
+    if "(" in component and ")" in component:
+        return component[component.index("(") + 1 : component.index(")")]
+    return component
+
+
+def blockers_by_owner(
+    merges: list[MergeOutcome], ci: CommandResult | None, e2e: dict | None, cfg: dict
+) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+
+    def add(owner: str, text: str) -> None:
+        out.setdefault(owner, []).append(text)
+
+    for m in merges:
+        if not m.merged:
+            add(m.author, f"#{m.pr} {m.branch} not merged: {m.detail}")
+    if ci is not None and not ci.ok:
+        add("team", f"`{' '.join(ci.cmd)}` failed: {ci.output.splitlines()[-1:] or ['?']}")
+    if not e2e:
+        return out
+    for step in e2e.get("steps", []):
+        if step["status"] == "fail":
+            add(_owner_of(step["component"]), f"e2e {step['name']}: {step['detail'][:160]}")
+    comps = cfg["components"]
+    for comp, mode in (e2e.get("facts") or {}).get("parts", {}).items():
+        label = f"{comps[comp].get('label', comp)}"
+        if mode == "mock":
+            add(comps[comp]["owner"], f"{label} still mocked")
+        elif mode == "missing":
+            add(comps[comp]["owner"], f"{label} not on main yet")
+    return out
+
+
+def _gate_banner(data: DailyData, cfg: dict) -> list[str]:
+    risky = [g for g in data.gates if g.state == "at_risk"]
+    if not risky:
+        return []
+    g = risky[0]
+    cut = data.cut or (
+        "cut order not in the repo yet: copy the plan's cut order into "
+        "`cut_order` in integration/config.yaml"
+    )
+    return [
+        f"⚠️ *AT RISK: {g.date} gate: {g.name}* (owner {g.owner}). Proof: {g.check}",
+        f"Cut that would save it: {cut}",
+        "",
+    ]
+
+
+def _merge_lines(data: DailyData) -> list[str]:
+    if not data.merges:
+        return [f"• nothing labelled `{READY_LABEL}`"]
+    return [
+        f"• #{m.pr} {m.branch}: {m.title} ({m.author}) {'✓' if m.merged else '✗ ' + m.detail}"
+        for m in data.merges
+    ]
+
+
+def _e2e_lines(data: DailyData) -> list[str]:
+    if not data.e2e:
+        return ["*E2E*: not run" + (f" ({data.notes[0]})" if data.notes else "")]
+    first = next((s for s in data.e2e["steps"] if s["status"] == "fail"), None)
+    verdict = "PASS" if data.e2e["passed"] else f"FAIL at {first['name']}" if first else "FAIL"
+    dirty = (
+        ["⚠️ *Cluster left dirty*: faults clear failed; clear it by hand before anyone else runs"]
+        if data.e2e.get("cluster_dirty")
+        else []
+    )
+    return [
+        f"*E2E* ({data.e2e.get('fault')}): {verdict}",
+        *dirty,
+        "```",
+        data.e2e_report.strip(),
+        "```",
+    ]
+
+
+def render_daily_report(data: DailyData, cfg: dict) -> str:
+    blockers = blockers_by_owner(data.merges, data.ci, data.e2e, cfg)
+    parts = (data.e2e or {}).get("facts", {}).get("parts", {})
+    mocked = [
+        f"{cfg['components'][c].get('label', c)} ({cfg['components'][c]['owner']})"
+        for c, m in parts.items()
+        if m in ("mock", "missing")
+    ]
+    ci = (
+        (
+            f"`{' '.join(data.ci.cmd)}` {'✓' if data.ci.ok else '✗'}"
+            f" {data.ci.output.splitlines()[-1] if data.ci.output else ''}"
+        )
+        if data.ci
+        else "not run"
+    )
+    upcoming = next((g for g in data.gates if g.state in ("open", "at_risk", "upcoming")), None)
+    lines = [
+        *_gate_banner(data, cfg),
+        f"*Verdict Live integration {data.date}* ({data.now:%H:%M})",
+        f"Branch `{data.branch}` from main {data.base_sha[:7]} (local only, not pushed)",
+        "",
+        "*Merged (ready-to-integrate)*",
+        *_merge_lines(data),
+        "",
+        "*Active since yesterday*",
+        *([f"• {a}" for a in data.active] or ["• none"]),
+        "",
+        f"*Tests*: {ci}",
+        *_e2e_lines(data),
+        "",
+        "*Contracts changed*: " + (", ".join(data.contracts_changed) or "none"),
+        "*Still mocked*: " + (", ".join(mocked) or "nothing"),
+        "",
+        "*Blockers by owner*",
+        *([f"• {o}: " + "; ".join(items) for o, items in blockers.items()] or ["• none"]),
+        "",
+        (
+            f"*Next gate*: {upcoming.date} {upcoming.name} ({upcoming.state})"
+            if upcoming
+            else "*Next gate*: none left"
+        ),
+        *[f"_{n}_" for n in data.notes],
+    ]
+    return "\n".join(lines) + "\n"
+
+
+# ---------------------------------------------------------------- git / gh steps
+
+
+def ready_prs(runner: Runner) -> tuple[list[dict], str | None]:
+    res = runner(
+        [
+            "gh",
+            "pr",
+            "list",
+            "--state",
+            "open",
+            "--label",
+            READY_LABEL,
+            "--limit",
+            "100",
+            "--json",
+            "number,title,headRefName,author,isDraft",
+        ]
+    )
+    if not res.ok:
+        return [], f"gh pr list failed: {res.output[:200]}"
+    prs = [p for p in json.loads(res.output or "[]") if not p.get("isDraft")]
+    return sorted(prs, key=lambda p: p["number"]), None
+
+
+def active_branches(runner: Runner, now: datetime) -> list[str]:
+    res = runner(
+        [
+            "git",
+            "for-each-ref",
+            "--sort=-committerdate",
+            "refs/remotes/origin",
+            "--format=%(refname:short)|%(objectname:short)|%(committerdate:iso-strict)|%(subject)",
+        ]
+    )
+    cutoff = now.astimezone() - timedelta(days=1)
+    out = []
+    for line in res.output.splitlines() if res.ok else []:
+        ref, sha, when, subject = (line.split("|", 3) + ["", "", ""])[:4]
+        try:
+            recent = datetime.fromisoformat(when) >= cutoff
+        except ValueError:
+            continue
+        if recent and ref not in ("origin", "origin/HEAD"):  # origin/HEAD shortens to origin
+            out.append(f"{ref.removeprefix('origin/')} {sha} {subject[:60]}")
+    return out
+
+
+def merge_prs(runner: Runner, worktree: Path, prs: list[dict]) -> list[MergeOutcome]:
+    out = []
+    for p in prs:
+        n, branch = p["number"], p["headRefName"]
+        author = (p.get("author") or {}).get("login", "?")
+        fetch = runner(["git", "fetch", "origin", f"pull/{n}/head"], cwd=worktree)
+        if not fetch.ok:
+            out.append(MergeOutcome(n, branch, p["title"], author, False, "fetch failed"))
+            continue
+        merge = runner(
+            [
+                "git",
+                "merge",
+                "--no-ff",
+                "--no-edit",
+                "-m",
+                f"integrate #{n} ({branch})",
+                "FETCH_HEAD",
+            ],
+            cwd=worktree,
+        )
+        if merge.ok:
+            out.append(MergeOutcome(n, branch, p["title"], author, True, "merged"))
+            continue
+        files = runner(["git", "diff", "--name-only", "--diff-filter=U"], cwd=worktree).output
+        runner(["git", "merge", "--abort"], cwd=worktree)
+        detail = "conflict in " + ", ".join(files.split()) if files else merge.output[-120:]
+        out.append(MergeOutcome(n, branch, p["title"], author, False, detail))
+    return out
+
+
+def contracts_changed(runner: Runner, worktree: Path, base: str) -> list[str]:
+    res = runner(
+        ["git", "diff", "--name-only", f"{base}..HEAD", "--", "contracts", "integration/schemas"],
+        cwd=worktree,
+    )
+    out = []
+    for path in res.output.split() if res.ok else []:
+        before = _schema_version(runner(["git", "show", f"{base}:{path}"], cwd=worktree))
+        after = _schema_version(runner(["git", "show", f"HEAD:{path}"], cwd=worktree))
+        out.append(f"{path} ({before} -> {after})" if before != after else path)
+    return out
+
+
+def _schema_version(res: CommandResult) -> str:
+    if not res.ok:
+        return "new"  # path absent at that revision
+    try:
+        doc = json.loads(res.output)
+    except json.JSONDecodeError:
+        return "?"
+    prop = (doc.get("properties") or {}).get("schema_version") or {}
+    return str(prop.get("const", doc.get("schema_version", "?")))
+
+
+def run_checks(runner: Runner, worktree: Path) -> CommandResult:
+    has_ci = runner(["make", "-n", "ci"], cwd=worktree, timeout=60).ok  # P10 adds `make ci`
+    cmd = ["make", "ci"] if has_ci else ["make", "test", "lint"]
+    return runner(cmd, cwd=worktree, timeout=CI_TIMEOUT_S)
+
+
+def e2e_budget_s(cfg: dict) -> float:
+    """Upper bound for one make e2e: every step timeout, the incident wait, the lock wait."""
+    e2e = cfg["e2e"]
+    wait = e2e["default_time_to_alert_s"] + e2e["incident_grace_s"]
+    return sum(e2e["timeouts"].values()) + wait + LOCK_WAIT_S + 60
+
+
+def run_e2e(runner: Runner, worktree: Path) -> tuple[dict | None, str, str | None]:
+    results = worktree / "results" / "e2e"
+    before = set(results.glob("run-*")) if results.exists() else set()
+    res = runner(["make", "e2e"], cwd=worktree, timeout=e2e_budget_s(load_config()))
+    new = sorted(set(results.glob("run-*")) - before) if results.exists() else []
+    if not new:
+        return None, "", f"make e2e produced no run ({res.output.splitlines()[-1:] or ['?']})"
+    record = json.loads((new[-1] / "e2e.json").read_text())
+    report = (new[-1] / "report.txt").read_text() if (new[-1] / "report.txt").exists() else ""
+    return record, report, None
+
+
+def _prepare_worktree(runner: Runner, root: Path, day: str) -> tuple[Path, str]:
+    branch, worktree = f"integration/{day}", root / ".integration" / day
+    runner(["git", "worktree", "remove", "--force", str(worktree)], cwd=root)
+    runner(["git", "branch", "-D", branch], cwd=root)  # our own throwaway branch from a re-run
+    add = runner(["git", "worktree", "add", "-b", branch, str(worktree), "origin/main"], cwd=root)
+    if not add.ok:
+        raise RuntimeError(f"cannot create worktree {worktree}: {add.output}")
+    return worktree, branch
+
+
+def _parse(argv: list[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="python -m integration.integrate")
+    parser.add_argument("--dry-run", action="store_true", help="list merges; change nothing")
+    parser.add_argument("--date", default=date.today().isoformat())
+    parser.add_argument("--out-dir", type=Path, default=REPO_ROOT / "docs" / "integration")
+    parser.add_argument("--skip-e2e", action="store_true")
+    return parser.parse_args(argv)
+
+
+def _print_plan(day: str, base: str, prs: list[dict], active: list[str], err: str | None) -> None:
+    print(f"integration/{day} from origin/main {base[:7]}")
+    print(
+        "\n".join(f"would merge #{p['number']} {p['headRefName']}" for p in prs)
+        or f"nothing labelled {READY_LABEL}"
+    )
+    print("active since yesterday:\n  " + "\n  ".join(active or ["none"]))
+    if err:
+        print(err)
+
+
+def _write_outputs(data: DailyData, state: dict, cfg: dict, out_dir: Path) -> Path:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_md = out_dir / f"{data.date}.md"
+    out_md.write_text(render_daily_report(data, cfg), encoding="utf-8")
+    (out_dir / GATE_STATE).write_text(yaml.safe_dump(state, sort_keys=True), encoding="utf-8")
+    risk = cfg.get("gate_at_risk_hour", RISK_HOUR)
+    (out_dir / "gates.md").write_text(render_gates_md(data.gates, data.now, risk), "utf-8")
+    return out_md
+
+
+def _discover(runner: Runner, root: Path, now: datetime) -> tuple[str, list[dict], list[str]]:
+    """fetch, base sha, ready PRs, active branches; raises RuntimeError if any can't be trusted."""
+    fetch = runner(["git", "fetch", "--prune", "origin"], cwd=root)
+    if not fetch.ok:
+        raise RuntimeError(f"git fetch failed: {fetch.output[-200:]}")
+    base = runner(["git", "rev-parse", "origin/main"], cwd=root)
+    if not base.ok or not base.output.strip():
+        raise RuntimeError(f"cannot resolve origin/main: {base.output[-200:]}")
+    prs, gh_error = ready_prs(runner)
+    if gh_error:
+        raise RuntimeError(gh_error)
+    return base.output.strip(), prs, active_branches(runner, now)
+
+
+def main(argv: list[str] | None = None, runner: Runner = run) -> int:
+    """Exit 0 only if every ready PR merged, CI passed and the e2e passed."""
+    args, cfg, now, root = _parse(argv), load_config(), datetime.now(), REPO_ROOT
+    try:
+        base, prs, active = _discover(runner, root, now)
+    except RuntimeError as exc:
+        print(f"integrate: {exc}", file=sys.stderr)
+        return 2
+    if args.dry_run:
+        _print_plan(args.date, base, prs, active, None)
+        return 0
+    worktree, branch = _prepare_worktree(runner, root, args.date)
+    merges = merge_prs(runner, worktree, prs)
+    ci = run_checks(runner, worktree)
+    if args.skip_e2e:
+        e2e, report, e2e_note = None, "", "skipped (--skip-e2e)"
+    elif not ci.ok:
+        e2e, report, e2e_note = None, "", "skipped: CI failed on the integration branch"
+    else:
+        e2e, report, e2e_note = run_e2e(runner, worktree)
+    out_md = args.out_dir / f"{args.date}.md"
+    state_path = args.out_dir / GATE_STATE
+    state = (yaml.safe_load(state_path.read_text()) if state_path.exists() else None) or {}
+    state = update_gate_state(state, e2e, _rel(out_md, root))
+    gates = gate_status(cfg["gates"], now, state, cfg.get("gate_at_risk_hour", RISK_HOUR))
+    data = DailyData(
+        args.date,
+        now,
+        branch,
+        base,
+        active,
+        merges,
+        ci,
+        e2e,
+        report,
+        contracts_changed(runner, worktree, base),
+        gates,
+        (cfg.get("cut_order") or [None])[0],
+        [e2e_note] if e2e_note else [],
+    )
+    out_md = _write_outputs(data, state, cfg, args.out_dir)
+    print(out_md.read_text())
+    print(f"wrote {out_md}; worktree {worktree} (branch {branch}, not pushed)")
+    ok = all(m.merged for m in merges) and ci.ok and bool(e2e and e2e.get("passed"))
+    return 0 if ok else 1
+
+
+def _rel(path: Path, root: Path) -> str:
+    return str(path.relative_to(root)) if path.is_relative_to(root) else str(path)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
