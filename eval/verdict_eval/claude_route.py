@@ -61,6 +61,12 @@ _LIMIT_RE = re.compile(
     r"hit your (?:session|weekly|opus|sonnet|fable|usage) limit|usage limit|rate[ _-]?limit",
     re.IGNORECASE,
 )
+# Same pattern as the agent's (agent/llm.py _NETWORK_RE): the API can't be reached at all.
+_NETWORK_RE = re.compile(
+    r"ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|can.t reach the api server"
+    r"|connection error|network error|socket hang up",
+    re.IGNORECASE,
+)
 _BILLING_RE = re.compile(r"credit balance|insufficient credit|billing", re.IGNORECASE)
 _AUTH_RE = re.compile(
     r"not logged in|please run /login|invalid api key|oauth token|authentication[ _]error",
@@ -444,7 +450,7 @@ def unlogged_usage(state: StreamState) -> dict[str, TokenUsage]:
 
 @dataclass(frozen=True)
 class RouteFailure:
-    kind: str  # "usage_limit" | "auth" | "billing"
+    kind: str  # "network" | "billing" | "usage_limit" | "auth"
     message: str
     retry_at: float | None = None  # epoch seconds, when the CLI said so
 
@@ -461,11 +467,15 @@ def classify_failure(result: Mapping[str, Any] | None, stderr: str = "") -> Rout
     if not failed:
         return None
     status = r.get("api_error_status")
+    # Same order as the agent: unreachable, then out of credit (never a usage limit), then
+    # usage/rate limits, then auth.
+    if _NETWORK_RE.search(text):
+        return RouteFailure("network", text.strip()[:300])
+    if _BILLING_RE.search(text):
+        return RouteFailure("billing", text.strip()[:300])  # API credits ran out: stop
     if status == 429 or _LIMIT_RE.search(text):
         m = _EPOCH_RE.search(text)
         return RouteFailure("usage_limit", text.strip()[:300], float(m.group(1)) if m else None)
-    if _BILLING_RE.search(text):
-        return RouteFailure("billing", text.strip()[:300])  # API credits ran out: stop
     if status in (401, 403) or _AUTH_RE.search(text):
         return RouteFailure("auth", text.strip()[:300])
     return None

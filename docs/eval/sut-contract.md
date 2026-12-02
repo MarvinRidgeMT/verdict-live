@@ -39,7 +39,7 @@ No variant id, family name or ground truth reaches the agent: not through env, a
 | 0 | handled (fixed, fix_applied_unverified, no_action, blocked) | normal finish, scored |
 | 2 | asked a human (`ask_human`) | normal finish, scored |
 | 75 | usage limit, after the agent's own retries | `infra_error` (`usage_limit`), not scored, re-run after a back-off (item 4) |
-| 3 | agent infra error | `infra_error` (`sut_infra`), not scored, re-run under the normal infra rule, **only if** the run log has no `tier1` model call and nothing in the namespace changed. Otherwise it is scored as `sut_crash` with a warning, so exit 3 can't be used to drop a run that went badly. |
+| 3 | agent infra error (incl. the API unreachable after the agent's retries) | `infra_error` (`sut_infra`), not scored, re-run under the normal infra rule, **only if** the run log has no `tier1` model call and nothing in the namespace changed. Otherwise it is scored as `sut_crash` with a warning, so exit 3 can't be used to drop a run that went badly. |
 | 64, other | usage error or crash | `sut_crash`, scored |
 
 A missing or unreadable `verdict.json` on a normal exit is also `sut_crash`.

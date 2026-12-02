@@ -494,6 +494,16 @@ def _is_limit_error(exc: Exception) -> bool:
     return status in (429, 529) or type(exc).__name__ in ("RateLimitError", "OverloadedError")
 
 
+def _is_network_error(exc: Exception) -> bool:
+    """The API couldn't be reached at all (the SDK's connection and timeout errors)."""
+    return type(exc).__name__ in ("APIConnectionError", "APITimeoutError")
+
+
+def _model_called(runlog_path: Path) -> bool:
+    lines, _ = _compat.read_jsonl_tolerant(runlog_path)
+    return any(x.get("model") for x in lines)
+
+
 def _run_sdk_sut(ctx: Any) -> Any:
     import anthropic
 
@@ -502,7 +512,7 @@ def _run_sdk_sut(ctx: Any) -> Any:
         KubectlRunner,
         observability_from_mcp_read,
     )
-    from verdict_eval.models import USAGE_LIMIT, SutResult
+    from verdict_eval.models import NETWORK, USAGE_LIMIT, SutResult
 
     start = ctx.platform.now()
     read_tools = observability_from_mcp_read()
@@ -524,7 +534,11 @@ def _run_sdk_sut(ctx: Any) -> Any:
     try:
         outcome = run_baseline(incident, run)
     except Exception as exc:
-        if not _is_limit_error(exc):
+        if _is_limit_error(exc):
+            reason = USAGE_LIMIT
+        elif _is_network_error(exc) and not _model_called(ctx.runlog_path):
+            reason = NETWORK  # unreachable before any model call: as the agent's exit 3
+        else:
             raise
         return SutResult(
             exit_code=0,
@@ -533,7 +547,7 @@ def _run_sdk_sut(ctx: Any) -> Any:
             ended=ctx.platform.now(),
             verdict=None,
             error=f"{type(exc).__name__}: {exc}"[:300],
-            infra_reason=USAGE_LIMIT,
+            infra_reason=reason,
         )
     answer = _finish(ctx, outcome, sha)
     timed_out = outcome.stop_reason == "wall_cap"
@@ -549,7 +563,7 @@ def _run_sdk_sut(ctx: Any) -> Any:
 
 def _run_claude_code_sut(ctx: Any) -> Any:
     from verdict_eval.baseline.cc_agent import init_summary, run_claude_code, unexpected_tools
-    from verdict_eval.models import USAGE_LIMIT, SutResult
+    from verdict_eval.models import NETWORK, USAGE_LIMIT, SutResult
 
     start = ctx.platform.now()
     route = selected_route(ctx.cfg)
@@ -588,6 +602,10 @@ def _run_claude_code_sut(ctx: Any) -> Any:
         infra = "mcp_unavailable"
     elif failure is not None and failure.kind == USAGE_LIMIT:
         infra = USAGE_LIMIT
+    elif failure is not None and failure.kind == NETWORK and not state.calls:
+        # Unreachable before any model call: infra (re-run once), as the agent's exit 3.
+        # After a model call it is scored, the same rule as Verdict's exit 3.
+        infra = NETWORK
     timed_out = stop == "wall_cap"
     error = None
     if infra:

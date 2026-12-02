@@ -164,6 +164,19 @@ def test_usage_and_rate_limits_are_infra_failures(result):
     assert f is not None and f.kind == "usage_limit"
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "API Error: Connection error.",
+        "getaddrinfo ENOTFOUND api.anthropic.com",
+        "Unable to connect: can't reach the API server",
+        "socket hang up",
+    ],
+)
+def test_unreachable_api_is_a_network_failure(text):
+    assert classify_failure({"is_error": True, "result": text}).kind == "network"
+
+
 def test_reset_epoch_is_read_when_given():
     f = classify_failure({"is_error": True, "result": "Claude AI usage limit reached|1764600000"})
     assert f.retry_at == 1764600000.0
@@ -617,3 +630,27 @@ def test_wrapper_marks_usage_limits_for_rerun(tmp_path, monkeypatch):
         tmp_path, monkeypatch, INIT, {"is_error": True, "result": "You've hit your weekly limit"}
     )
     assert res.infra_reason == USAGE_LIMIT and res.verdict is None
+
+
+def test_wrapper_network_failure_is_infra_only_before_a_model_call(tmp_path, monkeypatch):
+    from verdict_eval.baseline import agent
+
+    ctx = make_ctx(tmp_path, monkeypatch)
+    ctx.cfg = with_overrides(PRICED, {"paths.causes": str(FIXTURES_DIR / "causes.yaml")})
+    ctx.platform = _Plat()
+
+    def fake(with_call):
+        st = StreamState()
+        st.feed(INIT, 0)
+        if with_call:
+            st.feed(assistant("m1", [{"type": "text", "text": "hi"}], USAGE1), 0)
+        st.feed(ev("result", is_error=True, result="API Error: Connection error."), 0)
+        out = {"stop": "eof", "state": st, "returncode": 0, "stderr": ""}
+        out["failure"] = classify_failure(st.result)
+        return out
+
+    monkeypatch.setattr(cc_agent, "run_claude_code", lambda *a, **k: fake(False))
+    assert agent._run_claude_code_sut(ctx).infra_reason == "network"
+    monkeypatch.setattr(cc_agent, "run_claude_code", lambda *a, **k: fake(True))
+    after = agent._run_claude_code_sut(ctx)
+    assert after.infra_reason is None and after.crashed  # scored, like Verdict's exit 3
