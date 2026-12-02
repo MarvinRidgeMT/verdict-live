@@ -56,6 +56,7 @@ def _env(**extra: str) -> dict[str, str]:
     keep.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
     keep.pop("KUBECONFIG", None)
     keep["VERDICT_VERIFY_KEY"] = os.environ["VERDICT_VERIFY_KEY"]  # the test's throwaway key
+    keep["ANTHROPIC_API_KEY"] = "test-api-key-not-real"  # route api; the fake claude ignores it
     return {**keep, "VERDICT_VERIFY_APPLY_CMD": NO_REAL_APPLY, **extra}
 
 

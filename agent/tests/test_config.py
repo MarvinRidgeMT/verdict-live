@@ -7,19 +7,20 @@ from agent.config import DEFAULT_CONFIG_PATH, ConfigError, TokenUsage, cost_usd,
 
 
 def test_default_config_has_the_s0_defaults(cfg: dict) -> None:
-    assert cfg["model"] == "claude-opus-5-5"
+    assert cfg["model"] == "claude-sonnet-5-5"
+    assert cfg["model_route"]["route"] == "api"
     assert cfg["max_turns"] == {"tier1_investigate": 12, "skeptic": 4, "fix": 6}
     assert cfg["budget"] == {"tier1_seconds": 420, "tier1_list_usd": 1.5}
     assert cfg["routing"]["tier0_min_class_score"] == 0.8
     assert cfg["retry"] == {"max_attempts": 4, "backoff_s": [5, 20, 60]}
     assert cfg["sie"] == "on"  # YAML's bare `on` is normalized, not True
-    assert cfg["model_route"]["route"] == "claude_code"
 
 
 def test_cost_is_list_price_equivalent(cfg: dict) -> None:
     usage = TokenUsage(
         input=1_000_000, output=1_000_000, cache_read=1_000_000, cache_write=1_000_000
     )
+    assert cost_usd(cfg, "claude-sonnet-5-5", usage) == pytest.approx(2 + 10 + 0.1 + 2.5)
     assert cost_usd(cfg, "claude-opus-5-5", usage) == pytest.approx(4 + 20 + 0.2 + 5)
 
 

@@ -48,6 +48,7 @@ def test_usage_limit_exits_75_with_one_usage_limit_line(tmp_path: Path, cfg: dic
     assert out.verdict["decision"] == "ask_human" and out.verdict["error"].startswith("USAGE_LIMIT")
     marked = [ln for ln in _lines(run_dir) if ln["result_summary"].startswith(USAGE_LIMIT_MARK)]
     assert len(marked) == 1 and marked[0]["ok"] is False
+    assert marked[0]["extra"]["route"] == "api"
     assert contract_errors("verdict", out.verdict) == []
 
 
@@ -195,7 +196,7 @@ def test_nan_scores_from_the_model_are_dropped(tmp_path: Path, cfg: dict) -> Non
                              "evidence_ids": []}],
               "proposal": None, "no_action": False}  # fmt: skip
     events = [
-        {"type": "system", "subtype": "init", "apiKeySource": "none"},
+        {"type": "system", "subtype": "init", "apiKeySource": "ANTHROPIC_API_KEY"},
         {"type": "result", "subtype": "success", "is_error": False, "structured_output": answer,
          "num_turns": 1, "modelUsage": {}},
     ]  # fmt: skip
@@ -323,7 +324,7 @@ def test_cause_labels_outside_the_taxonomy_are_dropped_and_logged(tmp_path, cfg)
                              "evidence_ids": []}],
               "proposal": None, "no_action": False}  # fmt: skip
     events = [
-        {"type": "system", "subtype": "init", "apiKeySource": "none"},
+        {"type": "system", "subtype": "init", "apiKeySource": "ANTHROPIC_API_KEY"},
         {"type": "result", "subtype": "success", "is_error": False, "structured_output": answer,
          "num_turns": 1, "modelUsage": {}},
     ]  # fmt: skip
@@ -352,3 +353,87 @@ def test_approval_binds_the_whole_proposal_not_just_the_diff(tmp_path, cfg, run_
                           tier="0", environ={"VERDICT_VERIFY_APPLY_CMD": "false"},
                           base_rev="abc1234")  # fmt: skip
     assert not res.ran and res.error == "not approved"
+
+
+def test_out_of_credit_exits_3_never_75(tmp_path: Path, cfg: dict) -> None:
+    from agent.pipeline import EXIT_INFRA
+
+    incident, run_dir = _incident(tmp_path)
+    stream = [
+        json.dumps({"type": "system", "subtype": "init", "apiKeySource": "ANTHROPIC_API_KEY"}),
+        json.dumps({"type": "result", "subtype": "success", "is_error": True,
+                    "result": "Your credit balance is too low", "api_error_status": 400}),
+    ]  # fmt: skip
+    out = run(RunArgs(incident, run_dir, "deny-all"), cfg=cfg, llm=FakeLlm(cfg, [stream]),
+              environ=ENV)  # fmt: skip
+    assert out.exit_code == EXIT_INFRA
+    assert out.verdict["decision"] == "ask_human" and out.verdict["error"].startswith("infra:")
+    assert not any(ln["result_summary"].startswith("USAGE_LIMIT") for ln in _lines(run_dir))
+
+
+# ---------------------------------------------------------------------- resync (S2's request)
+
+
+def _resync_cmd(tmp_path: Path, doc: dict, exit_code: int = 0, signed: bool = True) -> str:
+    """P3 stand-in: writes resync.json, signed with the test's platform key like verify/."""
+    script = tmp_path / "fake_resync.py"
+    script.write_text(
+        "import json, sys\n"
+        "from verdict_common.signing import sign\n"
+        "out, inc = sys.argv[1:3]\n"
+        f"d = {doc!r}\n"
+        "d.setdefault('incident_id', inc)\n"
+        f"d = sign(d, doc_type='resync') if {signed!r} else d\n"
+        "open(out, 'w').write(json.dumps(d))\n"
+        f"sys.exit({exit_code})\n"
+    )
+    return f"{sys.executable} {script} {{out}} {{incident_id}}"
+
+
+def _resync(tmp_path, cfg, run_log, doc, exit_code=0, signed=True):
+    from agent.apply import apply_and_check
+
+    target = {"kind": "NetworkPolicy", "name": "allow-cart", "namespace": "boutique"}
+    p = Proposal("", "r", (), "networkpolicy_blocks_dependency", target, "netpol_cascade",
+                 action="resync")  # fmt: skip
+    env = {**os.environ, "VERDICT_RESYNC_UNUSED": "1",
+           "VERDICT_VERIFY_RESYNC_CMD": _resync_cmd(tmp_path, doc, exit_code, signed)}  # fmt: skip
+    return apply_and_check(p, _approved(p, "abc1234"), incident_id="inc-3f9a1c0b7e2d",
+                           incident_dir=tmp_path, run_dir=tmp_path, config=cfg, run_log=run_log,
+                           tier="1", environ=env, base_rev="abc1234")  # fmt: skip
+
+
+GOOD_RESYNC = {"identity": "patcher", "head": "abc1234",
+               "applied": ["NetworkPolicy/boutique/allow-cart"], "errors": [], "drift_free": None,
+               "passed": True, "verify": {"contract": "netpol_cascade", "pass": True},
+               "ended": "2026-12-03T14:17:05.884Z"}  # fmt: skip
+
+
+def test_resync_that_passes_is_verified(tmp_path, cfg, run_log) -> None:
+    res = _resync(tmp_path, cfg, run_log, GOOD_RESYNC)
+    assert res.ran and res.applied and res.verified and res.commit is None
+    assert run_log.lines[-1]["component"] == "apply" and run_log.lines[-1]["ok"] is True
+
+
+def test_resync_that_fails_verify_is_applied_but_unverified(tmp_path, cfg, run_log) -> None:
+    res = _resync(tmp_path, cfg, run_log, {**GOOD_RESYNC, "passed": False}, exit_code=1)
+    assert res.applied and not res.verified
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"applied": ["NetworkPolicy/boutique/other"]},  # re-synced a different object
+        {"identity": "admin"},  # not the patcher
+        {"incident_id": "inc-ffffffffffff"},
+    ],
+)
+def test_resync_receipt_must_match(tmp_path, cfg, run_log, change) -> None:
+    res = _resync(tmp_path, cfg, run_log, {**GOOD_RESYNC, **change})
+    assert not res.applied and not res.verified and "resync.json rejected" in res.error
+
+
+def test_unsigned_resync_is_not_verified(tmp_path, cfg, run_log) -> None:
+    res = _resync(tmp_path, cfg, run_log, GOOD_RESYNC, signed=False)
+    assert res.applied and res.signed is False and not res.verified
+    assert "not signed" in res.error

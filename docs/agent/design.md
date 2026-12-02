@@ -71,7 +71,11 @@ Superlinked's rule: use the agent only for what varies. Every row that can be de
 4. **Exit codes:** `0` handled (fixed, fix_applied_unverified, no_action, blocked), `2` asked a human, `3` infrastructure error, plus **`75` on a usage or rate limit**. 75 is what the eval contract (`docs/eval/sut-contract.md` §1.4) already treats as `infra_error`, never scored. The eval currently scores any non-zero exit as `sut_crash`, so P5 must accept `2` as a normal finish (request filed in `docs/platform/requests.md`).
 5. **Usage limit:** `llm.py` retries with backoff `retry.backoff_s` up to `retry.max_attempts`. The backoff counts against the Tier 1 deadline. Intermediate attempts log `RETRY usage_limit …` (tokens still counted), because the eval throws away any run whose log has a `USAGE_LIMIT:` line. Only the final give-up raises `UsageLimitError`. The pipeline then logs `result_summary: "USAGE_LIMIT:<epoch?> <msg>"`, writes an `ask_human` verdict and exits 75.
 6. **Cost** is the API list-price equivalent, computed from tokens with `agent/config.yaml` `prices` (checked against https://platform.claude.com/docs/en/about-claude/pricing on 2026-12-01: Opus 5.5 input $4, output $20, 5-minute cache write $5, cache read $0.20 per MTok). Claude Code's `total_cost_usd` is never used. The agent never reads `eval/` (SUT contract). `agent/config.yaml` is the single source for model settings and prices, and the eval reads or mirrors it (request to P5).
-7. **Model:** `claude-opus-5-5` at effort `high`. The model id is from the Models overview; `--model`, `--effort` and `--max-turns` were checked with `claude --help` on CLI 2.1.331.
+7. **Model and route (changed 2026-12-02, Anish's Dec 1 eval decision, confirmed by Anish):**
+    - Both systems run `claude-sonnet-5-5` on route `api`: `claude -p` billed to the eval API key (`ANTHROPIC_API_KEY` from the harness). `init.apiKeySource` must be `"ANTHROPIC_API_KEY"`.
+    - The Max plan stays as the fallback route `plan` (`apiKeySource: "none"`). `$VERDICT_MODEL_ROUTE` picks the route, and `claude_code` is an alias for `plan`.
+    - Out of API credit (or a missing key) raises `LlmInfraError`: `ask_human`, exit 3, never 75.
+    - This replaces the S0 spec's "Opus 5.5 on the Max plan, never an API key". Prices for both models are in `agent/config.yaml`, which the eval mirrors with a parity test.
 8. **Apply command:** `agent/apply.py` reuses `integration/config.yaml`'s `verify_apply` template and `integration.config.render`, so `make e2e`, the mock agent and the real agent run the identical P3 command. When `verify` isn't installed (P3 unmerged), apply returns a stub result marked `stub: true`, and the decision becomes `fix_applied_unverified` only if a real apply ran. Otherwise it is `ask_human`.
 9. **`--sie off`** sets `VERDICT_SIE=off`. Evidence then comes from the rules-only fallback (component `fallback.*`), and the router ignores Decide scores.
 10. **Credentials and isolation for `claude -p`:**
@@ -95,13 +99,20 @@ Superlinked's rule: use the agent only for what varies. Every row that can be de
     - So in the eval, Tier 1 gets about 240 s. `tier1_seconds: 420` stays as the cap for longer runs.
     - Asked by P5 (2026-12-01).
 
+19. **`resync` is wired (2026-12-02, for S2's drift fixes).**
+    - `apply.py` runs P3's `python -m verify resync --incident <id> --targets Kind/ns/name --as patcher [--contract c]`, or `$VERDICT_VERIFY_RESYNC_CMD` as an override.
+    - It reads `runs/<incident>/resync.json` (an earlier one is moved aside first) and binds it: same incident, identity `patcher`, exactly the approved target, the requested contract.
+    - A passing resync is `fixed`; a re-applied target that fails verify is `fix_applied_unverified`. Nothing is committed and nothing can be reverted.
+    - `revert` is still not wired.
+    - **Adoption** (a live-only object added to Git) needs a wider gate floor (S3) and a P3 change, so both were requested from their owners. The floor still refuses new files.
+
 ## Live check (`claude -p` on the Max plan)
 
 `RUN_LIVE=1 uv run pytest agent/tests/test_llm_live.py -s` makes two tiny calls at low effort:
 1. Auth, structured JSON, and token and cost logging.
 2. A sentinel file in the repo that the model must not be able to read.
 
-Claude Code must be signed in on the machine (`claude` then `/login` with the Max account, or `claude setup-token` and export `CLAUDE_CODE_OAUTH_TOKEN`). `claude auth status` must say `loggedIn: true`. A session launched from inside the Claude desktop app is not logged in for `claude -p` on its own.
+Claude Code must be signed in on the machine (`claude` then `/login` with the Max account, or `claude setup-token` and export `CLAUDE_CODE_OAUTH_TOKEN`). `claude auth status` must say `loggedIn: true`. A session launched from inside the Claude desktop app is not logged in for `claude -p` on its own. On the pre-registered `api` route the live tests instead need `ANTHROPIC_API_KEY` (the eval key) exported.
 
 ## Test layout
 
