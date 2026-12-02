@@ -19,7 +19,7 @@ Reference for the team: `docs/platform/incident-and-mcp-read.md`. PR: MarvinRidg
     message and the reference doc.
   - Codex round 3 (19:00): security findings closed under the agreed leak model; 2 functional
     warnings + 1 suggestion fixed in 2260b99. Round 4: one submit-failure edge case, fixed in
-    296f4f3. Round 5 (the last in the loop) was run on 296f4f3.
+    296f4f3. Round 5: **APPROVED** ("No issues found").
   - The text-level leak filter stays out (Anish decided, 2026-12-01); don't reopen it.
   - To run another round, `resume` needs a prompt:
     `codex exec resume 01a231c1-ca97-7031-a089-6d705ebcd9ad "Re-review the fixes described in
