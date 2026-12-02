@@ -297,6 +297,30 @@ def _run(
     return _proceed(st, llm, t, repo_root, hits)
 
 
+READ_SERVER = "verdict-read"
+READ_ONLY_MCP = "tier1-read-mcp.json"
+
+
+def _read_only_mcp(source: Path, run_dir: Path, gatelog: GateLog) -> Path | None:
+    """A copy of the MCP config with only the read server: .mcp.json also defines
+    verdict-write (S3), and Tier 1 must never be handed a write server (plan R1)."""
+    servers = json.loads(source.read_text(encoding="utf-8")).get("mcpServers") or {}
+    if READ_SERVER not in servers:
+        gatelog.event(
+            "tier1.investigate",
+            tool="mcp_config",
+            args={"servers": sorted(servers)},
+            ok=False,
+            summary="no verdict-read server: investigating without tools",
+        )
+        return None
+    run_dir.mkdir(parents=True, exist_ok=True)
+    path = run_dir / READ_ONLY_MCP
+    doc = {"mcpServers": {READ_SERVER: servers[READ_SERVER]}}
+    path.write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8")
+    return path
+
+
 def _context(incident, evidence, config, run_log, repo_root, timeout_s, budget_usd):
     settings = settings_from_config(config)
     overrides = {}
@@ -338,6 +362,8 @@ def _context(incident, evidence, config, run_log, repo_root, timeout_s, budget_u
             summary="no reader kubeconfig (make kubeconfigs): investigating without tools",
         )
         mcp_path = None
+    if mcp_path is not None:
+        mcp_path = _read_only_mcp(mcp_path, run_log.path.parent, gatelog)
     # agent.llm.run_claude rewrites the config per call (uv --directory, the run's log, the
     # reader kubeconfig) so verdict-read starts from claude -p's empty working dir (S0).
     ctx = Tier1Context(

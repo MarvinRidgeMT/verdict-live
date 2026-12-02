@@ -423,7 +423,9 @@ def test_bad_turn_limits_still_ask_human(repo, run_log):
 def test_the_repos_mcp_config_goes_to_run_claude(repo, run_log):
     """run_claude (S0) rewrites it per call so verdict-read starts from claude -p's empty dir;
     Tier 1 hands it the configured .mcp.json and the explicit read tools."""
-    (repo / ".mcp.json").write_text('{"mcpServers": {}}')
+    (repo / ".mcp.json").write_text(
+        '{"mcpServers": {"verdict-read": {"type": "stdio", "command": "uv", "args": []}}}'
+    )
     reader = repo / "reader.kubeconfig"
     reader.write_text("apiVersion: v1\n")
     llm = ScriptedLlm(
@@ -444,7 +446,7 @@ def test_the_repos_mcp_config_goes_to_run_claude(repo, run_log):
         repo_root=repo,
         telemetry=RuleTelemetry([FRONT_TO_CATALOG]),
     )
-    assert llm.calls[0]["mcp_config"] == repo / ".mcp.json"
+    assert Path(llm.calls[0]["mcp_config"]).name == "tier1-read-mcp.json"
     assert all(t.startswith("mcp__verdict-read__") for t in llm.calls[0]["allowed_tools"])
 
 
@@ -498,3 +500,80 @@ def test_infra_errors_propagate_for_the_pipeline(repo, run_log):
 
     with pytest.raises(LlmInfraError):
         run(repo, run_log, NoCredit(), RuleTelemetry(), incident("frontend"), evidence("frontend"))
+
+
+def test_only_the_read_server_reaches_claude(repo, run_log):
+    """.mcp.json also defines verdict-write (S3); Tier 1 must never hand it to the model."""
+    import json as _json
+
+    (repo / ".mcp.json").write_text(
+        _json.dumps(
+            {
+                "mcpServers": {
+                    "verdict-read": {
+                        "type": "stdio",
+                        "command": "uv",
+                        "args": ["run", "x"],
+                        "env": {},
+                    },
+                    "verdict-write": {
+                        "type": "stdio",
+                        "command": "uv",
+                        "args": ["run", "y"],
+                        "env": {},
+                    },
+                }
+            }
+        )
+    )
+    reader = repo / "reader.kubeconfig"
+    reader.write_text("apiVersion: v1\n")
+    cfg = {**load_config(), "paths": {**load_config()["paths"], "reader_kubeconfig": str(reader)}}
+    llm = ScriptedLlm([llm_result(None, text="x"), llm_result(None, text="x")])
+    tier1.run(
+        incident("frontend"),
+        evidence("frontend"),
+        ROUTE,
+        config=cfg,
+        run_log=run_log,
+        llm=llm,
+        repo_root=repo,
+        telemetry=RuleTelemetry(),
+    )
+    passed = Path(llm.calls[0]["mcp_config"])
+    assert passed.parent == run_log.path.parent
+    assert list(_json.loads(passed.read_text())["mcpServers"]) == ["verdict-read"]
+
+
+def test_no_read_server_means_no_tools(repo, run_log):
+    import json as _json
+
+    (repo / ".mcp.json").write_text(
+        _json.dumps(
+            {
+                "mcpServers": {
+                    "verdict-write": {
+                        "type": "stdio",
+                        "command": "uv",
+                        "args": ["run", "y"],
+                        "env": {},
+                    }
+                }
+            }
+        )
+    )
+    reader = repo / "reader.kubeconfig"
+    reader.write_text("apiVersion: v1\n")
+    cfg = {**load_config(), "paths": {**load_config()["paths"], "reader_kubeconfig": str(reader)}}
+    llm = ScriptedLlm([llm_result(None, text="x"), llm_result(None, text="x")])
+    tier1.run(
+        incident("frontend"),
+        evidence("frontend"),
+        ROUTE,
+        config=cfg,
+        run_log=run_log,
+        llm=llm,
+        repo_root=repo,
+        telemetry=RuleTelemetry(),
+    )
+    assert llm.calls[0]["mcp_config"] is None and llm.calls[0]["allowed_tools"] == ()
