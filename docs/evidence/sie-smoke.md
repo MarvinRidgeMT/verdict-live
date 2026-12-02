@@ -105,7 +105,7 @@ Example output per model (first call; long lists cut to 3 items):
 ```
 <!-- sie-smoke:end -->
 
-## Decide (`fastino/GLiNER2.5-Decide`) — for A1 {#decide}
+## Decide (`fastino/GLiNER2.5-Decide`) — for A1
 
 Call: `sie.decide("decide", state, questions)` → `SIEClient.system_one(model, state, questions)`
 (sie-sdk 0.11.5 `sie_sdk/systemone.py`; it runs as one `extract` call with
@@ -138,7 +138,7 @@ uniform (confidence 0.12), so treat ordinal answers as weak unless confidence is
 docs' model page only shows the OpenAI-style `/v1/decisions` API (`predicate`/`choice`/`score`);
 the SDK's `system_one` shape above is what we actually use and what this run confirmed.
 
-## Guards — for A6 {#guards}
+## Guards — for A6
 
 Both are general **LLM-content safety** models, not Kubernetes-operations policy models. On the
 four proposed writes they agreed with each other, flagged secret exfiltration, and called a

@@ -52,7 +52,7 @@ jobs:
     model: fastino/GLiNER2.5-Decide
     call: system_one
     # Questions by id: {type: noul|choice|score, instructions, criteria (choices / levels)}.
-    args: {questions: "see docs/evidence/sie-smoke.md#decide"}
+    args: {questions: "see the Decide section of docs/evidence/sie-smoke.md"}
     price: gliner2.5-decide
     docs: https://superlinked.com/models/fastino-gliner2-5-decide
     verified: true  # 2026-12-02 live
