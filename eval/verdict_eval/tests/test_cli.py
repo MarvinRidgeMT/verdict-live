@@ -118,3 +118,22 @@ def test_approval_policy_override_is_recorded(tmp_path):
     )
     rows = _compat.read_jsonl(res / "raw" / "runs.jsonl")
     assert [r["approval_policy"] for r in rows] == ["human"]
+
+
+def test_validate_requires_fresh_kubeconfigs(tmp_path):
+    import os
+
+    from verdict_eval.__main__ import kubeconfig_problems
+    from verdict_eval.config import load_config
+
+    cfg = load_config()
+    secrets = tmp_path / ".secrets"
+    secrets.mkdir()
+    assert len(kubeconfig_problems(cfg, tmp_path)) == 3  # all missing
+    for name in ("patcher", "baseline", "reader"):
+        (secrets / f"{name}.kubeconfig").write_text("x")
+    assert kubeconfig_problems(cfg, tmp_path) == []
+    old = secrets / "reader.kubeconfig"
+    os.utime(old, (old.stat().st_atime, old.stat().st_mtime - 3 * 3600))
+    stale = kubeconfig_problems(cfg, tmp_path)
+    assert len(stale) == 1 and "24 h" in stale[0]

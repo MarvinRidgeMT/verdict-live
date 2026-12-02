@@ -82,6 +82,7 @@ def inject(
         rec = _start_record(platform, variant, run_id, rng)
         records.save(rec, runs_dir)
         steps = _steps(variant, catalog, rng)
+        rec = _snapshot_namespace(platform, rec, steps[0].target.namespace, runs_dir)
         rec = rec.evolve(
             chosen_targets=tuple(s.target.to_dict() for s in steps if s.role == "fault")
         )
@@ -233,6 +234,23 @@ def _snapshot(
     return rec
 
 
+def _snapshot_namespace(
+    platform: Any, rec: InjectionRecord, namespace: str, runs_dir: Path | None
+) -> InjectionRecord:
+    """Snapshot every object of the kinds a run can change, not just the fault's targets: the
+    agent or the baseline may patch others, and clear must reset ownership on all of them."""
+    snaps = tuple(
+        {
+            "target": {"kind": o["kind"], "namespace": namespace, "name": o["metadata"]["name"]},
+            "object": o,
+        }
+        for o in platform.kube.list_objects(namespace)
+    )
+    rec = rec.evolve(snapshots=rec.snapshots + snaps)
+    records.save(rec, runs_dir)
+    return rec
+
+
 def _plain_target(t: Target) -> dict[str, str]:
     return {"kind": t.kind, "namespace": t.namespace, "name": t.name}
 
@@ -251,6 +269,12 @@ def _apply_commit(
     rng: random.Random,
 ) -> InjectionRecord:
     created = []
+    removals = _expected_removals(tree, changes)
+    # Another session (or an agent's fix) may have patched these objects since the last clear;
+    # make Git their sole owner first, or a removal in this commit would not land.
+    for ch in changes:
+        if platform.kube.get(ch.target) is not None:
+            platform.kube.drop_foreign_owners(ch.target)
     for ch in changes:
         if ch.new_object is not None:
             tree.add_object(ch.new_object, near=ch.restart or step.target)
@@ -266,7 +290,47 @@ def _apply_commit(
     lead = changes[0]
     sha, entry = _commit(platform, rec, lead.change_kind, lead.context, step.role, rng)
     _sync_and_confirm(platform, rec, sha, [ch.target for ch in changes])
+    _confirm_removals(platform, removals)
     return rec.evolve(commits=rec.commits + (entry,), created=rec.created + tuple(created))
+
+
+def _expected_removals(tree: ManifestTree, changes: list[Change]) -> list[tuple[Target, str, Any]]:
+    """(target, parent path, removed item) for every `remove` op, read from Git before the edit."""
+    from faults.ops import get
+
+    out = []
+    for ch in changes:
+        doc = tree.get(ch.target) if ch.ops else None
+        for op in ch.ops:
+            if op["op"] == "remove" and doc is not None:
+                parent, _, key = op["path"].rpartition("/")
+                parent_value = get(doc, parent)
+                item = parent_value[int(key)] if isinstance(parent_value, list) else key
+                out.append((ch.target, parent, item))
+    return out
+
+
+def _confirm_removals(platform: Any, removals: list[tuple[Target, str, Any]]) -> None:
+    """Server-side apply removes a field only if the sync manager owns it alone. If anything
+    else co-owns it, the commit "lands" but the field stays: fail loudly instead of running
+    a fault that isn't there."""
+    from faults.ops import get
+
+    for target, parent, item in removals:
+        live_parent = get(platform.kube.get(target) or {}, parent)
+        if isinstance(live_parent, list):
+            name = item.get("name") if isinstance(item, dict) else None
+            still = any(
+                (name is not None and isinstance(x, dict) and x.get("name") == name) or x == item
+                for x in live_parent
+            )
+        else:
+            still = isinstance(live_parent, dict) and item in live_parent
+        if still:
+            raise InjectionError(
+                f"{target.ref}: a field removed in Git is still live (shared field ownership; "
+                "run `python -m faults reset-baseline`)"
+            )
 
 
 def _kubectl_time(ts: Any) -> str:
@@ -500,8 +564,12 @@ def clear(
             target = Target(**snap["target"])
             if snap["object"] is None:
                 platform.kube.delete(target)
-            else:
+                continue
+            live = platform.kube.get(target)
+            if live is None or _state(live) != _state(snap["object"]):
                 platform.kube.replace(restorable(snap["object"]))
+            # replace (and any patch) co-owns fields; drop that so Git owns them alone again
+            platform.kube.drop_foreign_owners(target)
         for obj in rec.created:
             platform.kube.delete(Target(**obj["target"]))
         # 2. Git last, so it wins on every field it owns and every object carries the base sha.
@@ -532,6 +600,34 @@ def clear(
         if not healthy:
             raise InjectionError(f"cluster not healthy {health_timeout_s}s after clearing")
         platform.git.remove_worktree(worktree, rec.branch)
+
+
+def _state(obj: dict[str, Any]) -> Any:
+    """What `replace` would change: everything but server-owned metadata and status."""
+    return restorable(obj)
+
+
+def reset_baseline(
+    platform: Any = None, namespace: str = "boutique", health_timeout_s: int = HEALTH_TIMEOUT_S
+) -> None:
+    """Return field ownership in `namespace` to Git alone and re-sync HEAD.
+
+    For a cluster that earlier clears left with shared ownership. P5 can also call it in its
+    reset step. It changes no values Git sets; it refuses while a run is active.
+    """
+    platform = platform or default_platform()
+    with platform.lock():
+        busy = records.active()
+        if busy:
+            raise InjectionError(f"run {busy[0].run_id} is active; clear it first")
+        for obj in platform.kube.list_objects(namespace):
+            platform.kube.drop_foreign_owners(
+                Target(obj["kind"], namespace, obj["metadata"]["name"])
+            )
+        if not platform.sync(platform.repo):
+            raise InjectionError(f"make sync failed. {getattr(platform, 'last_error', '')}")
+        if not _wait_healthy(platform, health_timeout_s):
+            raise InjectionError("cluster not healthy after reset-baseline")
 
 
 def _wait_healthy(platform: Any, timeout_s: int) -> bool:

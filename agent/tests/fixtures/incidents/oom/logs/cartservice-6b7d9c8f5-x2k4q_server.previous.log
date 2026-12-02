@@ -1,0 +1,6 @@
+info: Microsoft.Hosting.Lifetime[0] Now listening on: http://0.0.0.0:7070
+info: cartservice.cartstore.RedisCartStore[0] Connecting to Redis: redis-cart:6379
+info: Grpc.AspNetCore.Server.ServerCallHandler[1] Request starting HTTP/2 POST /hipstershop.CartService/AddItem
+Unhandled exception. System.OutOfMemoryException: Exception of type 'System.OutOfMemoryException' was thrown.
+   at System.Collections.Generic.List`1.AddWithResize(T item)
+fail: Microsoft.AspNetCore.Server.Kestrel[13] Connection id "0HN8" error: process terminating

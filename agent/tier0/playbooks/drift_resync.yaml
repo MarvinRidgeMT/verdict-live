@@ -1,0 +1,14 @@
+# Overlay, not a cause: when the matched cause's watched fields were changed out of band
+# (live != Git HEAD, owned by a manager other than verdict-sync) shortly before the incident,
+# re-apply that one object from Git HEAD instead of patching.
+id: drift_resync
+cause: drift
+target_kind: Deployment
+match: {all: []}
+watch: [resources, env, probes]
+diagnose: []
+fix_template:
+  kind: resync
+limits: {max_patches: 1, drift_slack: 30m}
+verify_contract: {name: oom}   # replaced by the matched cause playbook's contract
+runbook_ref: runbooks/drift.md

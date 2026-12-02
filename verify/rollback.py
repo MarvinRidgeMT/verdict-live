@@ -180,8 +180,8 @@ def undo(
     errors: list[str] = []
     applied: list[str] = []
     skipped: list[str] = []
-    forward = dict(object_deltas(repo, f"{sha}^", sha))
-    inverse = dict(object_deltas(repo, sha, f"{sha}^"))
+    forward = dict(object_deltas(repo, f"{sha}^", sha, adoption=True))
+    inverse = dict(object_deltas(repo, sha, f"{sha}^", adoption=True))
     prefix_objects = (prefix or {}).get("objects") or {}
     with held_cluster_lock(f"verify undo {incident_id}"):
         existing = gitops.find_revert(repo, sha, incident_id)
@@ -193,6 +193,9 @@ def undo(
             # Best effort per object: one failure (timeout, refused write) must not stop
             # the rest from being restored, and must end as an incomplete result.
             try:
+                if key not in inverse and prefix_objects.get(key_str(key)) is None:
+                    # adopted in this commit: only the pre-fix snapshot can restore it
+                    raise RuntimeError("adopted object has no pre-fix snapshot to restore")
                 patch, why = _undo_patch(
                     env,
                     key,

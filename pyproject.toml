@@ -47,6 +47,8 @@ packages = [
     "mcp_read",
     "eval/verdict_eval",
     "integration",
+    # Anish (S0): the on-call agent.
+    "agent",
     "verdict_demo",
     "evidence",
 ]
@@ -63,7 +65,7 @@ select = ["E", "F", "W", "I", "B", "UP"]
 [tool.pytest.ini_options]
 testpaths = [
     "tests", "audit", "verdict_common", "faults", "verify", "incident", "mcp_read", "eval",
-    "integration", "verdict_demo", "evidence",
+    "integration", "agent", "verdict_demo", "evidence",
 ]
 addopts = "-ra --strict-markers --import-mode=importlib"
 markers = [

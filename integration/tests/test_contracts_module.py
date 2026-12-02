@@ -23,7 +23,7 @@ def _example(name: str) -> dict:
 def test_every_contract_has_a_valid_schema_and_its_example_passes(name: str) -> None:
     schema = json.loads(CONTRACTS[name].schema_path.read_text())
     Draft202012Validator.check_schema(schema)
-    assert schema["$comment"].startswith("DRAFT v0.1")
+    assert schema["$comment"].startswith(("v1.0", "DRAFT v0.1"))  # apply is still a P3 draft
     assert violations(name, _example(name), f"{name}.json") == []
 
 
@@ -45,9 +45,9 @@ def test_violation_names_producer_consumer_artifact_and_field() -> None:
 
 def test_nested_field_path_uses_dots_and_indexes() -> None:
     verdict = _example("verdict")
-    verdict["cause_set"][1]["cause"] = "Bad Label"
+    verdict["cause_set"][1]["cause_label"] = "Bad Label"
     [message] = violations("verdict", verdict, "verdict.json")
-    assert "field 'cause_set[1].cause'" in message
+    assert "field 'cause_set[1].cause_label'" in message
 
 
 def test_evidence_fact_without_evidence_id_is_reported_against_abhinav() -> None:

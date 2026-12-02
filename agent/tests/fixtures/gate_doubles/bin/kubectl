@@ -1,0 +1,19 @@
+#!/bin/sh
+# Test double: answers server dry runs (the gate's check 6) with success and never contacts
+# a cluster; any other kubectl call (e.g. `kubectl kustomize`, which renders locally) goes to
+# the real kubectl further down PATH.
+for arg in "$@"; do
+  if [ "$arg" = "--dry-run=server" ]; then
+    echo "patched (server dry run)"
+    exit 0
+  fi
+done
+here=$(cd "$(dirname "$0")" && pwd)
+IFS=:
+for dir in $PATH; do
+  if [ "$dir" != "$here" ] && [ -x "$dir/kubectl" ]; then
+    exec "$dir/kubectl" "$@"
+  fi
+done
+echo "kubectl not found" >&2
+exit 127

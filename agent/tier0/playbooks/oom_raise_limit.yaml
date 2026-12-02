@@ -1,0 +1,31 @@
+# Container OOMKilled and restarting: raise its memory limit.
+id: oom_raise_limit
+cause: memory_limit_too_low
+target_kind: Deployment
+match:
+  all:
+    - container.lastState.terminated.reason == "OOMKilled"
+    - container.restart_count >= 2
+watch: [resources]
+diagnose:
+  # PromQL checked against the live Prometheus (kube-state-metrics v2.20.0, cAdvisor) on 2026-12-01.
+  # {{pod_regex}} matches only this Deployment's ReplicaSet pods: <deploy>-<rs hash>-<5 chars>.
+  - promql: max(increase(kube_pod_container_status_restarts_total{namespace="boutique",pod=~"{{pod_regex}}",container="{{container}}"}[10m]))
+    save_as: restarts_delta_10m
+  - promql: count(max_over_time(kube_pod_container_status_last_terminated_reason{namespace="boutique",pod=~"{{pod_regex}}",container="{{container}}",reason="OOMKilled"}[30m]) == 1)
+    save_as: oomkilled_in_window
+  # The OOM-killed pod is often never scraped; the old ReplicaSet's pod still shows real usage.
+  - promql: max(max_over_time(container_memory_working_set_bytes{namespace="boutique",pod=~"{{pod_regex}}",container="{{container}}"}[30m]))
+    save_as: peak_bytes
+    empty_as: 0
+  - require: restarts_delta_10m >= 2
+  - require: oomkilled_in_window >= 1
+fix_template:
+  kind: set_memory_limit
+  path: spec.template.spec.containers[name={{container}}].resources.limits.memory
+  # Spec formula plus two floors (see runbooks/oom.md): never below the request, never below
+  # the limit a window commit replaced.
+  value: "min(ceiling, max(2 * current, 1.5 * peak_bytes, request, prev_good)) | to_mi_ceil"
+limits: {ceiling: 1Gi, max_patches: 1}
+verify_contract: {name: oom, ready_replicas: ">= desired", no_oomkilled_for: 120s, error_rate_max: 0.02}
+runbook_ref: runbooks/oom.md

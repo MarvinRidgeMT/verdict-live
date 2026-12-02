@@ -1,0 +1,41 @@
+{
+  "schema_version": "1.0",
+  "incident_id": "inc-3f9a1c0b7e2d",
+  "run_id": "run-8c41e07b2a9d",
+  "producer": "sie.extract",
+  "sie": "on",
+  "created_at": "2026-12-03T14:07:20.112Z",
+  "facts": [
+    {
+      "evidence_id": "ev-0a7e4c19d58f",
+      "kind": "container.oom_killed",
+      "subject": { "kind": "Pod", "name": "cartservice-6b7d9c8f5-x2k4q", "namespace": "boutique", "container": "server" },
+      "text": "cartservice-6b7d9c8f5-x2k4q/server last terminated with reason OOMKilled (exit 137); 6 restarts; memory limit 96Mi.",
+      "value": { "exit_code": 137, "restart_count": 6, "memory_limit": "96Mi" }
+    },
+    {
+      "evidence_id": "ev-51d0c7a9e3b2",
+      "kind": "log.first_error_line",
+      "subject": { "kind": "Pod", "name": "cartservice-6b7d9c8f5-x2k4q", "namespace": "boutique", "container": "server" },
+      "text": "First error line: Unhandled exception. System.OutOfMemoryException",
+      "value": "Unhandled exception. System.OutOfMemoryException",
+      "score": 0.93
+    },
+    {
+      "evidence_id": "ev-c3a81f5d027e",
+      "kind": "class.fault_cause",
+      "subject": { "kind": "Deployment", "name": "cartservice", "namespace": "boutique" },
+      "text": "Fault-cause classifier: memory_limit_too_low (0.86) for Deployment boutique/cartservice.",
+      "value": { "label": "memory_limit_too_low", "scores": { "memory_limit_too_low": 0.86, "missing_env_var": 0.09, "bad_probe": 0.05 } },
+      "score": 0.86
+    },
+    {
+      "evidence_id": "ev-4d9e2b7c15fa",
+      "kind": "class.decide",
+      "subject": { "kind": "Deployment", "name": "cartservice", "namespace": "boutique" },
+      "text": "Decide: act (0.91) for Deployment boutique/cartservice.",
+      "value": { "label": "act" },
+      "score": 0.91
+    }
+  ]
+}

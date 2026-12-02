@@ -129,6 +129,4 @@ def fake_sie(monkeypatch):
 @pytest.fixture(scope="session")
 def evidence_validator() -> Draft202012Validator:
     path = REPO / "contracts" / "evidence.schema.json"
-    if not path.is_file():  # until S0 (#30) lands contracts v1.0 on main
-        path = Path(__file__).parent / "data" / "evidence.schema.v1.0.json"
     return Draft202012Validator(json.loads(path.read_text()), format_checker=FormatChecker())
