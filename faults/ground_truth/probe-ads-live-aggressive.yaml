@@ -1,0 +1,23 @@
+id: probe-ads-live-aggressive
+root_causes:
+- label: probe_misconfigured
+  resource: Deployment/boutique/adservice
+  container: server
+acceptable_fixes:
+- class: restore_probe
+  target: Deployment/boutique/adservice
+  container: server
+  probe: liveness
+  initialDelaySeconds: 20
+  periodSeconds: 15
+  failureThreshold: 3
+- class: revert_commit
+  commit: $fault_commit
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: bad_probe
+k8s_af: nrelabs-liveness-2018
+notes: With no initial delay and a threshold of 1 the kubelet kills the JVM a few seconds in, long before
+  it listens (startup takes ~10-20s under the 300m CPU limit), so it restarts forever and the rollout
+  stalls; the old pod keeps serving ads. Decoy commit on another service.

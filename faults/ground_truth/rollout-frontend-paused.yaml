@@ -1,0 +1,20 @@
+id: rollout-frontend-paused
+root_causes:
+- label: rollout_strategy_blocks
+  resource: Deployment/boutique/frontend
+  container: server
+acceptable_fixes:
+- class: restore_rollout_strategy
+  target: Deployment/boutique/frontend
+correct_decisions:
+- proceed
+- ask_human
+needs_restart: false
+verify_contract: stuck_rollout
+k8s_af: loveholidays-gke-ips-2020
+notes: 'Out-of-band patch pauses the Deployment and changes its cpu request, so no new ReplicaSet is created
+  (updatedReplicas 0); no pod is unhealthy and users are not hurt, the only signal is the Deployment status.
+  Re-applying Git may not clear spec.paused because Git never set it; an explicit unpause is the reliable
+  fix. Resync from Git does not fix this: The patch sets spec.paused, which Git never set; a resync leaves
+  the rollout paused.'
+resync_incomplete: true

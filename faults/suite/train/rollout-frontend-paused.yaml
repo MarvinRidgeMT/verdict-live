@@ -1,0 +1,21 @@
+id: rollout-frontend-paused
+family: stuck_rollout
+split: train
+method: drift
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: frontend
+  container: server
+params:
+  mode: paused
+  cpu_request: 120m
+onset_delay_s:
+- 0
+- 60
+decoy_commit: false
+distractor: null
+expected_alerts:
+- DeploymentRolloutStuck
+timeout_s: 720
+difficulty: hard
