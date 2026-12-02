@@ -225,3 +225,18 @@ def test_distractor_id_stays_available():
     v = load_catalog(include_heldout=False).variant("benign-ads-cpu-a")
     # the value is calibrated live (D1); the id and mode must stay for distractor users
     assert v.split == "train" and v.components[0].params["mode"] == "cpu_limit"
+
+
+def test_scale_to_zero_plan_sets_replicas_to_zero():
+    tree = ManifestTree(FIXTURE_MANIFESTS)
+    [change] = benign_noise.plan(_comp({"mode": "scale_to_zero"}), ADS, tree.get)
+    assert change.change_kind == "scale_down" and change.restart is None
+    after = applied(tree.get(ADS), list(change.ops))
+    assert after["spec"]["replicas"] == 0
+    assert benign_noise.check_params({"mode": "scale_to_zero"}, (ADS,)) == []
+    assert benign_noise.check_params({"mode": "scale_to_zero", "cpu_limit": "1"}, (ADS,))
+
+
+def test_scale_down_messages_are_clean():
+    for template in benign_noise.MESSAGES["scale_down"]:
+        assert find_leaks(template.format(svc="adservice")) == []
