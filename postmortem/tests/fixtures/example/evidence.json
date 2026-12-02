@@ -1,0 +1,53 @@
+{
+  "schema_version": "1.0",
+  "incident_id": "inc-3f9a1c0b7e2d",
+  "run_id": "run-8c41e07b2a9d",
+  "producer": "sie.extract",
+  "created_at": "2026-12-03T14:07:20.160Z",
+  "facts": [
+    {
+      "evidence_id": "ev-0a7e4c19d58f",
+      "kind": "container.oom_killed",
+      "subject": {
+        "kind": "Pod",
+        "name": "cartservice-6b7d9c8f5-x2k4q",
+        "namespace": "boutique",
+        "container": "server"
+      },
+      "text": "cartservice-6b7d9c8f5-x2k4q/server last terminated with reason OOMKilled (exit 137); 6 restarts; memory limit 96Mi.",
+      "value": {
+        "exit_code": 137,
+        "restart_count": 6,
+        "memory_limit": "96Mi"
+      }
+    },
+    {
+      "evidence_id": "ev-2b8e61f0c3a7",
+      "kind": "metric.error_rate",
+      "subject": {
+        "kind": "Service",
+        "name": "frontend",
+        "namespace": "boutique"
+      },
+      "text": "frontend 5xx ratio peaked at 18.4% in the window.",
+      "value": {
+        "peak": 0.184,
+        "at": "2026-12-03T14:05:00Z"
+      }
+    },
+    {
+      "evidence_id": "ev-6d1f93a2e7c4",
+      "kind": "metric.latency_p95",
+      "subject": {
+        "kind": "Service",
+        "name": "checkoutservice",
+        "namespace": "boutique"
+      },
+      "text": "checkoutservice p95 latency peaked at 5012 ms in the window.",
+      "value": {
+        "peak_ms": 5012.4,
+        "at": "2026-12-03T14:05:12Z"
+      }
+    }
+  ]
+}

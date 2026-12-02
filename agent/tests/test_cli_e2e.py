@@ -86,7 +86,7 @@ def _check_outputs(run_dir: Path) -> tuple[dict, list[dict]]:
     known = {ln["evidence_id"] for ln in lines}
     assert set(verdict["evidence_ids"]) <= known, "verdict cites ids missing from the run log"
     assert {ln["run_id"] for ln in lines} == {RUN_ID}
-    assert (run_dir / "report.md").exists()
+    assert (run_dir.parent / verdict["incident_id"] / "report.md").exists()  # S4: incident folder
     return verdict, lines
 
 

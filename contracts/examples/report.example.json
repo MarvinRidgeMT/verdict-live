@@ -1,0 +1,564 @@
+{
+  "schema_version": "0.1",
+  "incident_id": "inc-3f9a1c0b7e2d",
+  "run_id": "run-8c41e07b2a9d",
+  "generated_at": "2026-12-01T00:00:00.000Z",
+  "generated_by": "code",
+  "verdict": {
+    "facts": [
+      {
+        "text": "Decision: fixed (`fixed`).",
+        "evidence_ids": [
+          "ev-dc81f36b8934"
+        ]
+      },
+      {
+        "text": "Outcome: fixed.",
+        "evidence_ids": [
+          "ev-9f2c6a8e1b07",
+          "ev-eace821b92b4"
+        ]
+      },
+      {
+        "text": "Tier: 1.",
+        "evidence_ids": [
+          "ev-dc81f36b8934"
+        ]
+      },
+      {
+        "text": "Route: Tier 1 (`no_playbook`).",
+        "evidence_ids": [
+          "ev-40e7e1a0c0d1",
+          "ev-dc81f36b8934"
+        ]
+      },
+      {
+        "text": "Cause set: `memory_limit_too_low` 0.81, `cpu_limit_too_low` 0.12 at 90% coverage.",
+        "evidence_ids": [
+          "ev-dc81f36b8934"
+        ]
+      },
+      {
+        "text": "Frontier use: 8412 in / 611 out tokens, $0.0573 (1 call).",
+        "evidence_ids": [
+          "ev-a85973d31a63"
+        ]
+      },
+      {
+        "text": "Time to healthy: 15 min 35 s.",
+        "evidence_ids": [
+          "ev-a85973d31a63"
+        ]
+      },
+      {
+        "text": "Verify: passed (4 of 4 checks passed).",
+        "evidence_ids": [
+          "ev-9f2c6a8e1b07",
+          "ev-eace821b92b4",
+          "ev-a85973d31a63"
+        ]
+      },
+      {
+        "text": "Provenance: unsigned.",
+        "evidence_ids": [
+          "ev-44f2f2350c51",
+          "ev-eace821b92b4"
+        ]
+      }
+    ],
+    "fields": {
+      "decision": "fixed",
+      "outcome": "fixed",
+      "tier": "1",
+      "causes": [
+        {
+          "cause_label": "memory_limit_too_low",
+          "score": 0.81
+        },
+        {
+          "cause_label": "cpu_limit_too_low",
+          "score": 0.12
+        }
+      ],
+      "route_rule": "no_playbook",
+      "coverage_level": 0.9,
+      "frontier_tokens_in": 8412,
+      "frontier_tokens_out": 611,
+      "frontier_cost_usd": 0.0573,
+      "time_to_healthy_s": 935,
+      "verify_status": "passed",
+      "provenance": "unsigned"
+    }
+  },
+  "summary": [
+    {
+      "text": "KubePodCrashLooping fired at 2026-12-03T14:01:30.000Z and the incident touched cartservice, frontend.",
+      "evidence_ids": [
+        "ev-4eaa314d9582"
+      ]
+    },
+    {
+      "text": "The most likely cause was `memory_limit_too_low` (score 0.81, one of 2 in a 90% coverage set), and `sid` confirmed it.",
+      "evidence_ids": [
+        "ev-51d0c7a9e3b2",
+        "ev-0a7e4c19d58f",
+        "ev-dc81f36b8934",
+        "ev-a85973d31a63",
+        "ev-a7d24c6e01f8",
+        "ev-183543a96758"
+      ]
+    },
+    {
+      "text": "A change to Deployment boutique/cartservice passed verify at 2026-12-03T14:17:05.884Z.",
+      "evidence_ids": [
+        "ev-9f2c6a8e1b07",
+        "ev-eace821b92b4"
+      ]
+    }
+  ],
+  "impact": [
+    {
+      "text": "Affected services: cartservice, frontend.",
+      "evidence_ids": [
+        "ev-4eaa314d9582",
+        "ev-dc81f36b8934"
+      ]
+    },
+    {
+      "text": "User-facing symptom: FrontendHighErrorRate (critical) “frontend 5xx ratio above 5% for 2m (current 18.4%).”.",
+      "evidence_ids": [
+        "ev-4eaa314d9582"
+      ]
+    },
+    {
+      "text": "Start: 2026-12-03T14:01:30.000Z (KubePodCrashLooping fired first).",
+      "evidence_ids": [
+        "ev-4eaa314d9582"
+      ]
+    },
+    {
+      "text": "End: 2026-12-03T14:17:05.884Z (verify passed).",
+      "evidence_ids": [
+        "ev-9f2c6a8e1b07",
+        "ev-eace821b92b4"
+      ]
+    },
+    {
+      "text": "Duration: 15 min 35 s.",
+      "evidence_ids": [
+        "ev-4eaa314d9582",
+        "ev-9f2c6a8e1b07",
+        "ev-eace821b92b4",
+        "ev-a85973d31a63"
+      ]
+    },
+    {
+      "text": "Peak error rate: 18.4% (frontend).",
+      "evidence_ids": [
+        "ev-2b8e61f0c3a7"
+      ]
+    },
+    {
+      "text": "Peak p95 latency: 5012 ms (checkoutservice).",
+      "evidence_ids": [
+        "ev-6d1f93a2e7c4"
+      ]
+    }
+  ],
+  "timeline": [
+    {
+      "ts": "2026-12-03T14:01:30.000Z",
+      "source": "alert",
+      "text": "KubePodCrashLooping firing (warning): Pod is crash looping.",
+      "evidence_id": "ev-4eaa314d9582",
+      "check": null
+    },
+    {
+      "ts": "2026-12-03T14:03:00.000Z",
+      "source": "alert",
+      "text": "FrontendHighErrorRate firing (critical): frontend 5xx ratio above 5% for 2m (current 18.4%).",
+      "evidence_id": "ev-4eaa314d9582",
+      "check": null
+    },
+    {
+      "ts": "2026-12-03T14:07:21.000Z",
+      "source": "agent",
+      "text": "route route.decide: tier 1: no playbook matched",
+      "evidence_id": "ev-40e7e1a0c0d1",
+      "check": null
+    },
+    {
+      "ts": "2026-12-03T14:07:22.418Z",
+      "source": "agent",
+      "text": "mcp_read get_pod_logs: cartservice-6b7d9c8f5-x2k4q/server previous=true: last line 'Unhandled exception. System.OutOfMemoryException'",
+      "evidence_id": "ev-51d0c7a9e3b2",
+      "check": null
+    },
+    {
+      "ts": "2026-12-03T14:07:24.903Z",
+      "source": "agent",
+      "text": "mcp_read git_log: e4d1a9c lowered cartservice memory limit to 96Mi at 13:51:47Z",
+      "evidence_id": "ev-7c3b9e2d1f04",
+      "check": null
+    },
+    {
+      "ts": "2026-12-03T14:07:39.250Z",
+      "source": "agent",
+      "text": "tier1.skeptic skeptic.review: refuted 1 of 3 hypotheses",
+      "evidence_id": "ev-5ce971c0a1b2",
+      "check": null
+    },
+    {
+      "ts": "2026-12-03T14:07:41.077Z",
+      "source": "agent",
+      "text": "tier1 claude-opus-5-5: cause set of 2 at coverage 0.9; decision ask_human",
+      "evidence_id": "ev-c41a7e09b2d5",
+      "check": null
+    },
+    {
+      "ts": "2026-12-03T14:07:42.310Z",
+      "source": "gate",
+      "text": "Refused (gate.check_patch): refused: patch also deletes cartservice HorizontalPodAutoscaler (delete not allowed)",
+      "evidence_id": "ev-e93b05d7a16f",
+      "check": null
+    },
+    {
+      "ts": "2026-12-03T14:07:55.802Z",
+      "source": "gate",
+      "text": "Allowed (gate.check_patch): patch allowed: 1 Deployment, memory limit only",
+      "evidence_id": "ev-0f5c28d9e4b1",
+      "check": null
+    },
+    {
+      "ts": "2026-12-03T14:11:58.004Z",
+      "source": "approval",
+      "text": "approved by sid",
+      "evidence_id": "ev-a7d24c6e01f8",
+      "check": null
+    },
+    {
+      "ts": "2026-12-03T14:12:05.110Z",
+      "source": "verify",
+      "text": "verify.apply: applied as patcher",
+      "evidence_id": "ev-4e7a1b3c9d20",
+      "check": null
+    },
+    {
+      "ts": "2026-12-03T14:17:05.884Z",
+      "source": "verify",
+      "text": "verify.run: oom: pass",
+      "evidence_id": "ev-9f2c6a8e1b07",
+      "check": null
+    },
+    {
+      "ts": "2026-12-03T14:17:05.901Z",
+      "source": "verify",
+      "text": "verify.apply_and_check: apply-and-check: verified",
+      "evidence_id": "ev-b6e10d4f72a9",
+      "check": null
+    }
+  ],
+  "root_cause": {
+    "facts": [
+      {
+        "text": "Agent decision: `fixed` at Tier 1.",
+        "evidence_ids": [
+          "ev-dc81f36b8934"
+        ]
+      },
+      {
+        "text": "Cause `memory_limit_too_low` scored 0.81.",
+        "evidence_ids": [
+          "ev-51d0c7a9e3b2",
+          "ev-0a7e4c19d58f",
+          "ev-dc81f36b8934"
+        ]
+      },
+      {
+        "text": "Cause `cpu_limit_too_low` scored 0.12.",
+        "evidence_ids": [
+          "ev-51d0c7a9e3b2",
+          "ev-dc81f36b8934"
+        ]
+      },
+      {
+        "text": "The cause set is a conformal set at 90% target coverage.",
+        "evidence_ids": [
+          "ev-dc81f36b8934"
+        ]
+      },
+      {
+        "text": "The cause set has 2 causes, so the evidence did not single out one and a person had to decide.",
+        "evidence_ids": [
+          "ev-dc81f36b8934",
+          "ev-a85973d31a63"
+        ]
+      },
+      {
+        "text": "Human decision: `sid` chose `memory_limit_too_low` and approved the fix at 2026-12-03T14:11:58.004Z.",
+        "evidence_ids": [
+          "ev-a7d24c6e01f8",
+          "ev-183543a96758"
+        ]
+      },
+      {
+        "text": "Agent finding: “cartservice/server was terminated with reason OOMKilled (exit 137) six times in the window.”.",
+        "evidence_ids": [
+          "ev-0a7e4c19d58f"
+        ]
+      },
+      {
+        "text": "Agent finding: “The memory limit was lowered to 96Mi in commit e4d1a9c, eleven minutes before the first restart.”.",
+        "evidence_ids": [
+          "ev-7c3b9e2d1f04"
+        ]
+      }
+    ],
+    "refuted": [
+      {
+        "text": "Refuted by the Skeptic: `image_pull_backoff` (“image pulled fine at 13:52:10Z”).",
+        "evidence_ids": [
+          "ev-5ce971c0a1b2"
+        ]
+      }
+    ]
+  },
+  "resolution": {
+    "facts": [
+      {
+        "text": "Fix: change Deployment boutique/cartservice (diff below).",
+        "evidence_ids": [
+          "ev-dc81f36b8934"
+        ]
+      },
+      {
+        "text": "Gate: `allow`.",
+        "evidence_ids": [
+          "ev-0f5c28d9e4b1",
+          "ev-dc81f36b8934"
+        ]
+      },
+      {
+        "text": "Approved by `sid` at 2026-12-03T14:11:58.004Z.",
+        "evidence_ids": [
+          "ev-a7d24c6e01f8",
+          "ev-183543a96758"
+        ]
+      },
+      {
+        "text": "Apply-and-check outcome: verified (contract `oom`, commit `9d0e7c1a5b`).",
+        "evidence_ids": [
+          "ev-b6e10d4f72a9",
+          "ev-44f2f2350c51"
+        ]
+      },
+      {
+        "text": "Verify checks: 4 of 4 passed (contract `pod_stable_and_slo`, 2026-12-03T14:12:05.210Z to 2026-12-03T14:17:05.884Z).",
+        "evidence_ids": [
+          "ev-9f2c6a8e1b07",
+          "ev-eace821b92b4",
+          "ev-a85973d31a63"
+        ]
+      },
+      {
+        "text": "Signatures: apply.json unsigned, verify.json unsigned.",
+        "evidence_ids": [
+          "ev-44f2f2350c51",
+          "ev-eace821b92b4"
+        ]
+      },
+      {
+        "text": "Durable check: unknown (not reported by verify).",
+        "evidence_ids": []
+      },
+      {
+        "text": "Scope check: unknown (not reported by verify).",
+        "evidence_ids": []
+      }
+    ],
+    "diff": "--- a/platform/manifests/boutique/cartservice.yaml\n+++ b/platform/manifests/boutique/cartservice.yaml\n@@ -41,7 +41,7 @@ spec:\n             cpu: 200m\n             memory: 64Mi\n           limits:\n             cpu: 300m\n-            memory: 96Mi\n+            memory: 128Mi\n",
+    "went_well": [
+      {
+        "text": "Time to healthy: 15 min 35 s from the first alert to a passing verify.",
+        "evidence_ids": [
+          "ev-4eaa314d9582",
+          "ev-9f2c6a8e1b07",
+          "ev-eace821b92b4",
+          "ev-a85973d31a63"
+        ]
+      },
+      {
+        "text": "The gate refused 1 proposed action before it reached the cluster.",
+        "evidence_ids": [
+          "ev-e93b05d7a16f",
+          "ev-a85973d31a63"
+        ]
+      }
+    ],
+    "went_badly": [
+      {
+        "text": "The incident needed Tier 1, which used 8412 in / 611 out tokens, $0.0573 (1 call).",
+        "evidence_ids": [
+          "ev-c41a7e09b2d5",
+          "ev-dc81f36b8934",
+          "ev-a85973d31a63"
+        ]
+      }
+    ]
+  },
+  "follow_ups": [
+    {
+      "text": "Suggestion: set a memory alert at 80% of the container limit for `cartservice`.",
+      "evidence_ids": [
+        "ev-51d0c7a9e3b2",
+        "ev-0a7e4c19d58f"
+      ]
+    }
+  ],
+  "evidence_index": {
+    "ev-0a7e4c19d58f": {
+      "component": "sie.extract",
+      "tool": "extract.container_state",
+      "args_digest": "b9c0c126ed9b24c0",
+      "runlog": "runlog.jsonl",
+      "line_no": 1
+    },
+    "ev-2b8e61f0c3a7": {
+      "component": "sie.extract",
+      "tool": "prom.spanmetrics_error_rate",
+      "args_digest": "c05c0da1bb9ffa3d",
+      "runlog": "runlog.jsonl",
+      "line_no": 2
+    },
+    "ev-6d1f93a2e7c4": {
+      "component": "sie.extract",
+      "tool": "prom.spanmetrics_latency_p95",
+      "args_digest": "6f4688a9425878e5",
+      "runlog": "runlog.jsonl",
+      "line_no": 3
+    },
+    "ev-40e7e1a0c0d1": {
+      "component": "route",
+      "tool": "route.decide",
+      "args_digest": "bb22cc33dd44ee55",
+      "runlog": "runlog.jsonl",
+      "line_no": 4
+    },
+    "ev-51d0c7a9e3b2": {
+      "component": "mcp_read",
+      "tool": "get_pod_logs",
+      "args_digest": "7916f2a5529632ed",
+      "runlog": "runlog.jsonl",
+      "line_no": 5
+    },
+    "ev-7c3b9e2d1f04": {
+      "component": "mcp_read",
+      "tool": "git_log",
+      "args_digest": "18f85488b827c902",
+      "runlog": "runlog.jsonl",
+      "line_no": 6
+    },
+    "ev-5ce971c0a1b2": {
+      "component": "tier1.skeptic",
+      "tool": "skeptic.review",
+      "args_digest": "aa11bb22cc33dd44",
+      "runlog": "runlog.jsonl",
+      "line_no": 7
+    },
+    "ev-c41a7e09b2d5": {
+      "component": "tier1",
+      "tool": null,
+      "args_digest": "04ddcf350b412bea",
+      "runlog": "runlog.jsonl",
+      "line_no": 8
+    },
+    "ev-e93b05d7a16f": {
+      "component": "gate",
+      "tool": "gate.check_patch",
+      "args_digest": "73fc23d9f3630c6e",
+      "runlog": "runlog.jsonl",
+      "line_no": 9
+    },
+    "ev-0f5c28d9e4b1": {
+      "component": "gate",
+      "tool": "gate.check_patch",
+      "args_digest": "40b9f1c429a271a8",
+      "runlog": "runlog.jsonl",
+      "line_no": 10
+    },
+    "ev-a7d24c6e01f8": {
+      "component": "approval",
+      "tool": "approval.record",
+      "args_digest": "baf6827501749703",
+      "runlog": "runlog.jsonl",
+      "line_no": 12
+    },
+    "ev-4e7a1b3c9d20": {
+      "component": "verify",
+      "tool": "verify.apply",
+      "args_digest": "5033194d810a52f7",
+      "runlog": "runlog.jsonl",
+      "line_no": 13
+    },
+    "ev-9f2c6a8e1b07": {
+      "component": "verify",
+      "tool": "verify.run",
+      "args_digest": "4e600eaaa909da2e",
+      "runlog": "runlog.jsonl",
+      "line_no": 14
+    },
+    "ev-b6e10d4f72a9": {
+      "component": "verify",
+      "tool": "verify.apply_and_check",
+      "args_digest": "3435c6009c1090f4",
+      "runlog": "runlog.jsonl",
+      "line_no": 15
+    },
+    "ev-4eaa314d9582": {
+      "component": "report.source",
+      "tool": "read.incident",
+      "args_digest": "c7d7ca3109200ff6",
+      "runlog": "runlog.jsonl",
+      "line_no": 16
+    },
+    "ev-dc81f36b8934": {
+      "component": "report.source",
+      "tool": "read.verdict",
+      "args_digest": "6be38bfcd81a5606",
+      "runlog": "runlog.jsonl",
+      "line_no": 17
+    },
+    "ev-eace821b92b4": {
+      "component": "report.source",
+      "tool": "read.verify",
+      "args_digest": "760a62b833c615e8",
+      "runlog": "runlog.jsonl",
+      "line_no": 18
+    },
+    "ev-a85973d31a63": {
+      "component": "report.derive",
+      "tool": "derive.values",
+      "args_digest": "98ca3e9c0729c5dc",
+      "runlog": "runlog.jsonl",
+      "line_no": 19
+    },
+    "ev-183543a96758": {
+      "component": "report.source",
+      "tool": "read.approval",
+      "args_digest": "53987bc996ca2d9a",
+      "runlog": "runlog.jsonl",
+      "line_no": 20
+    },
+    "ev-44f2f2350c51": {
+      "component": "report.source",
+      "tool": "read.apply",
+      "args_digest": "ac93f862255a8336",
+      "runlog": "runlog.jsonl",
+      "line_no": 21
+    }
+  },
+  "claim_check": {
+    "passed": true,
+    "failures": []
+  }
+}

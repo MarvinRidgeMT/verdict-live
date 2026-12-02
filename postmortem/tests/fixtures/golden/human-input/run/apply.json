@@ -1,0 +1,30 @@
+{
+  "schema_version": "0.1",
+  "incident_id": "inc-3f9a1c0b7e2d",
+  "contract": "oom",
+  "identity": "patcher",
+  "outcome": "verified",
+  "applied": true,
+  "verified": true,
+  "reverted": false,
+  "back_to_prefix_state": null,
+  "commit": "9d0e7c1a5b3f2e4d6c8a0b1f3e5d7c9a1b2c3d4e",
+  "revert_commit": null,
+  "changed_objects": [
+    "Deployment/boutique/cartservice"
+  ],
+  "restart_bumped": [],
+  "refusals": [],
+  "apply_errors": [],
+  "verify": {
+    "contract": "oom",
+    "pass": true,
+    "failed_checks": [],
+    "reason": null,
+    "path": "runs/inc-3f9a1c0b7e2d/verify.json"
+  },
+  "undo": null,
+  "patch_sha256": "5b04186f7591794e76971ba31f04814f6c4b0f563ca325f2add5d219b9554b48",
+  "started": "2026-12-03T14:12:04.880Z",
+  "ended": "2026-12-03T14:17:05.901Z"
+}

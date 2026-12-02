@@ -1,0 +1,78 @@
+{
+  "schema_version": "1.0",
+  "incident_id": "inc-3f9a1c0b7e2d",
+  "run_id": "run-8c41e07b2a9d",
+  "tier": "1",
+  "decision": "ask_human",
+  "cause_set": [
+    {
+      "cause_label": "memory_limit_too_low",
+      "target": {
+        "kind": "Deployment",
+        "name": "cartservice",
+        "namespace": "boutique"
+      },
+      "score": 0.81,
+      "evidence_ids": [
+        "ev-51d0c7a9e3b2",
+        "ev-0a7e4c19d58f"
+      ]
+    },
+    {
+      "cause_label": "injected_latency",
+      "target": {
+        "kind": "Deployment",
+        "name": "productcatalogservice",
+        "namespace": "boutique"
+      },
+      "score": 0.44,
+      "evidence_ids": [
+        "ev-51d0c7a9e3b2"
+      ]
+    }
+  ],
+  "coverage_level": 0.9,
+  "fix": null,
+  "gate": null,
+  "approval": {
+    "policy": "interactive",
+    "required": true,
+    "approved": null,
+    "by": null,
+    "at": null
+  },
+  "verify": null,
+  "verify_evidence_id": null,
+  "claims": [
+    {
+      "text": "cartservice/server was terminated with reason OOMKilled (exit 137) six times in the window.",
+      "evidence_ids": [
+        "ev-0a7e4c19d58f"
+      ]
+    },
+    {
+      "text": "The memory limit was lowered to 96Mi in commit e4d1a9c, eleven minutes before the first restart.",
+      "evidence_ids": [
+        "ev-7c3b9e2d1f04"
+      ]
+    }
+  ],
+  "frontier_tokens": 9023,
+  "cost_usd_list_equiv": 0.0573,
+  "time_to_healthy_s": null,
+  "evidence_ids": [
+    "ev-51d0c7a9e3b2",
+    "ev-0a7e4c19d58f",
+    "ev-7c3b9e2d1f04",
+    "ev-40e7e1a0c0d1"
+  ],
+  "route": {
+    "tier": "1",
+    "rule": "no_playbook",
+    "sie_score": 0.42,
+    "threshold": 0.8,
+    "evidence_ids": [
+      "ev-40e7e1a0c0d1"
+    ]
+  }
+}

@@ -9,6 +9,44 @@ JSON Schemas (draft 2020-12) for the data passed between components, plus one re
 | `runlog.schema.json` | everyone → eval harness (`eval/`) | One JSON line per tool or model call that matters for evaluation: tokens, cost, latency, args digest, result summary, and an `evidence_id` that verdicts cite. Write it with `verdict_common.runlog.append_runlog`. |
 | `verdict.schema.json` | Anish (`agent/`) → gate, verify, eval, report | The agent's answer: a cause set (labels from `faults/causes.yaml`) at a coverage level, a `decision` computed from receipts, the fix, gate/approval/verify summaries, cited claims, frontier tokens and list-price cost. |
 | `verify.schema.json` | Anish (`verify/`) → gate, undo, eval | Result of the independent health checks after a fix. `pass: false` means revert. |
+| `report.schema.json` | Anish (`postmortem/`, S4; extends ADD-08) → incident memory, approval page, eval | `runs/<incident_id>/report.json` (new, 0.1): the same data as `report.md`. Every fact carries the run-log `evidence_ids` it rests on, and passed the claim check (ids in this run's log, numbers in the cited payload) unless `generated_by` is `code_fallback`. Verdict box fields separate `outcome` from `provenance` (signatures). |
+
+## What changed in v1.0
+
+**Breaking (producers must write `"1.0"`):**
+- `verdict`:
+  - `decision` is now `fixed | fix_applied_unverified | ask_human | no_action | blocked`. It replaces 0.1's `proceed` and Sid's draft `status` (ADD-07).
+  - `cause_set[].cause` → `cause_label`, and each entry gains `target`.
+  - New required fields: `run_id`, `gate`, `verify`, `frontier_tokens`, `cost_usd_list_equiv`, `time_to_healthy_s`, `evidence_ids`.
+  - `fix` gains `action` (`patch | revert | resync`), `patch_sha256`, `revert_sha` and `verify_contract`. `patch` may be empty unless the action is `patch`, and `revert` needs a `revert_sha`.
+  - `approval` gains `policy` and `patch_sha256`.
+- `evidence`: promoted from `integration/schemas/` with strict id prefixes (`inc-`, `run-`, `ev-`) and an optional `sie: on|off`.
+
+**Additive (0.1 documents stay valid until Dec 6; new writers use `"1.0"`):**
+- `runlog`: optional `prev_hash` / `hash` (ADD-06 tamper-evident chain).
+- `verify`: optional `durable`, `scope_ok` (ADD-02), `doc_type`, `signature` (ADD-06).
+- `incident`: version only.
+
+**Optional verdict fields:**
+- `verify_evidence_id`: required when `decision` is `fixed`, null otherwise.
+- `outcome {applied, claimed_fixed, commit}`: P5's request.
+- `route`, `human_evidence {path, evidence_ids}` (ADD-01), `gate.guard_verdict` (ADD-13), `error`.
+
+## Verdict decision rules (enforced by the schema)
+- `fixed` requires a fix, `approval.approved == true`, `verify.pass == true` and `verify_evidence_id` (the run-log id of that passing verify). Code sets it, never the model.
+- Every other decision has `verify_evidence_id` null or absent.
+- `fix_applied_unverified` requires a fix.
+
+## Evidence fact kinds the agent reads
+Fact `kind` is a free dotted string. These kinds have fixed meanings:
+
+| kind | subject | value | score |
+|---|---|---|---|
+| `class.fault_cause` | the Deployment or Service | `{"label": <causes.yaml label>, "scores": {label: p, ...}}` | the top label's probability |
+| `class.decide` | same | `{"label": "act" \| "escalate"}` | p |
+| `container.oom_killed`, `log.first_error_line`, `alert.firing`, … | the pod/container/alert | producer-defined | optional model confidence |
+
+Tier 0 routing reads `class.fault_cause` and `class.decide` through one adapter (`agent/route.py`). With `--sie off` they are absent and routing uses rules only.
 
 ## What changed in v1.0
 
