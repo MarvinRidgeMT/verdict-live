@@ -106,16 +106,22 @@ def image_digests(probe: Probe) -> dict[str, list[str]] | None:
     return {k: sorted(v) for k, v in sorted(digests.items())}
 
 
-def heldout_check(split: str, root: Path, probe: Probe) -> str:
+def heldout_check(split: str, root: Path) -> str:
+    """`faults verify-heldout` on this machine (held-out split only). Never raises: the end
+    manifest is written while a run may be unwinding from another error."""
     if split != "heldout":
         return "n/a (train split)"
-    out = subprocess.run(
-        [sys.executable, "-m", "faults", "verify-heldout"],
-        cwd=root,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        out = subprocess.run(
+            [sys.executable, "-m", "faults", "verify-heldout"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=300,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return f"failed ({type(exc).__name__})"
     return "ok" if out.returncode == 0 else f"failed (exit {out.returncode})"
 
 
@@ -157,7 +163,7 @@ def collect_manifest(
         )
         return manifest
     manifest.update(
-        heldout_check=heldout_check(split, root, probe),
+        heldout_check=heldout_check(split, root),
         tools={name: probe(cmd) for name, cmd in TOOL_COMMANDS.items()},
         node_image=probe(["docker", "inspect", "-f", "{{.Config.Image}}", KIND_NODE]),
         image_digests=image_digests(probe),
