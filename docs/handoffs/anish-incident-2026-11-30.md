@@ -14,7 +14,16 @@ Reference for the team: `docs/platform/incident-and-mcp-read.md`. PR: MarvinRidg
   - Codex round 2 did not run (usage limit until 12:49 PM). An independent reviewer
     subagent re-checked the fixes instead: 5 closed, 2 closed with caveats, 3 partial, plus
     9 follow-ups. All fixed in 6e0748b and 1e9f745.
-- Run Codex round 2 when it resets: `codex exec resume 01a231c1-ca97-7031-a089-6d705ebcd9ad`.
+  - Codex round 2 (12:50): REVISE with 2 critical, 3 warnings, 3 suggestions. All fixed in
+    f764479, except a text-level leak filter, which was declined with reasons in the commit
+    message and the reference doc.
+  - Codex round 3 (19:00): security findings closed under the agreed leak model; 2 functional
+    warnings + 1 suggestion fixed in 2260b99. Round 4: one submit-failure edge case, fixed in
+    296f4f3. Round 5: **APPROVED** ("No issues found").
+  - The text-level leak filter stays out (Anish decided, 2026-12-01); don't reopen it.
+  - To run another round, `resume` needs a prompt:
+    `codex exec resume 01a231c1-ca97-7031-a089-6d705ebcd9ad "Re-review the fixes described in
+    /tmp/claude-code-p4inc01.md. End with VERDICT: APPROVED or VERDICT: REVISE."`
 - P9's L1.2 adversarial payloads are pinned in `mcp_read/tests/test_audit_l12.py`.
 - Live, read-only, against the rebuilt kind-verdict (07:27), with a reader kubeconfig minted
   after the rebuild:

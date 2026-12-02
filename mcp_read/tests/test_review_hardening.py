@@ -1,5 +1,7 @@
 """Fixes from the Codex review of PR #12 (round 1), one test per finding."""
 
+import subprocess
+
 import pytest
 
 from mcp_read.gitread import GitReader, PathDenied, normalize_path
@@ -112,7 +114,7 @@ def test_self_check_uses_rules_review_in_every_visible_namespace(tmp_path):
     with pytest.raises(UnsafeConfiguration, match="jobs.batch"):
         self_check(cfg, runner)
     listed = sorted(c[-1] for c in runner.cmds if "--list" in c)
-    assert listed == ["boutique", "default", "kube-system"]
+    assert listed == ["boutique", "kube-system"]
 
 
 def test_refreshed_kubeconfig_is_verified_before_use(tmp_path, monkeypatch):
@@ -481,3 +483,77 @@ def test_ordinary_env_names_are_not_redacted(name):
     from mcp_read.sanitize import scrub
 
     assert scrub({"name": name, "value": "v"}) == {"name": name, "value": "v"}
+
+
+# == Codex round 2 ===============================================================================
+
+
+def test_sensitive_keys_dropped_at_every_level():
+    from mcp_read.sanitize import scrub
+
+    payload = {
+        "variant_id": "x",
+        "alerts": [{"status": "firing", "fault": "y", "labels": {"alertname": "A"}}],
+        "nested": {"ground_truth": {"cause": "z"}, "ok": 1},
+    }
+    assert scrub(payload) == {
+        "alerts": [{"status": "firing", "labels": {"alertname": "A"}}],
+        "nested": {"ok": 1},
+    }
+
+
+def test_namespace_listing_failure_refuses(tmp_path):
+    cfg = tmp_path / "reader.kubeconfig"
+    cfg.write_text("x")
+
+    class NoNamespaces(FakeRunner):
+        def __call__(self, cmd):
+            if cmd[3:5] == ["get", "namespaces"]:
+                self.cmds.append(cmd)
+                return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="forbidden")
+            return super().__call__(cmd)
+
+    with pytest.raises(UnsafeConfiguration, match="cannot list namespaces"):
+        self_check(cfg, NoNamespaces())
+
+
+@pytest.mark.parametrize(
+    "exc", [FileNotFoundError("kubectl"), subprocess.TimeoutExpired(["kubectl"], 20)]
+)
+def test_runner_crashes_become_a_refusal(tmp_path, exc):
+    cfg = tmp_path / "reader.kubeconfig"
+    cfg.write_text("x")
+
+    def runner(cmd):
+        raise exc
+
+    with pytest.raises(UnsafeConfiguration, match="kubectl"):
+        self_check(cfg, runner)
+
+
+@pytest.mark.parametrize(
+    "promql",
+    [
+        '{job="x", __name__ # hide\n =~".*"}',
+        "up # comment",
+        "sum(rate(x[5m])) # [7d]",
+    ],
+)
+def test_promql_comments_are_refused(promql):
+    from mcp_read.prom import PromQLRejected, guard_promql
+
+    with pytest.raises(PromQLRejected, match="comment"):
+        guard_promql(promql, 30)
+
+
+def test_hash_inside_a_string_is_not_a_comment():
+    from mcp_read.prom import guard_promql
+
+    guard_promql('up{job="a#b"}', 30)
+
+
+def test_missing_kubeconfig_without_verifier_is_a_kube_error(tmp_path):
+    from mcp_read import kube
+
+    with pytest.raises(kube.KubeError, match="not found"):
+        kube.RefreshingKubeReader(tmp_path / "missing")

@@ -1,0 +1,16 @@
+method: commit
+time_to_alert_s: 100
+mutations:
+- resource: NetworkPolicy/boutique/productcatalogservice
+  path: spec.ingress
+  value:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: frontend
+    ports:
+    - port: 3551
+      protocol: TCP
+health:
+- resource: NetworkPolicy/boutique/productcatalogservice
+  op: eq_clean

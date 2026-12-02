@@ -6,6 +6,9 @@
     if not prepared.testable:
         show(prepared.reason_if_not)   # "not testable on a copy: ..."
 
+Pass `live=kubectl_fetch()` (from `verify.shadow.drift`) to also refuse when the live target
+or a ConfigMap it reads differs from Git (drift); without it nothing touches the cluster.
+
 Bad agent input never raises; it becomes `testable=False` with a reason.
 """
 
@@ -16,6 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from verdict_common.ids import new_id
+from verify.shadow.drift import Fetch, check_drift
 from verify.shadow.manifests import ObjKey, apply_patch, parse_objects, read_tree
 from verify.shadow.patchfile import PatchRejected
 from verify.shadow.render import ShadowBundle, ShadowRenderError, render_shadow
@@ -46,21 +50,26 @@ def prepare_fixtest(
     repo: Path,
     rev: str = "HEAD",
     fixtest_id: str | None = None,
+    live: Fetch | None = None,
 ) -> Prepared:
     """Validate `patch` against `platform/manifests/` at `rev` in `repo` and render the copy.
 
     Never raises: a bug or an unexpected input becomes a refusal (logged with its
-    traceback), because the approval page must always get an answer.
+    traceback), because the approval page must always get an answer. With `live`, the
+    target and the ConfigMaps it reads are read from the cluster and compared with Git at
+    `rev` once the scope check passes; any difference is a refusal.
     """
     fixtest_id = fixtest_id or new_id(ID_PREFIX)
     try:
-        return _prepare(patch, contract, repo, rev, fixtest_id)
+        return _prepare(patch, contract, repo, rev, fixtest_id, live)
     except Exception as exc:  # noqa: BLE001 - last resort; logged, never swallowed silently
         log.exception("fix test %s: unexpected error while checking the fix", fixtest_id)
         return _refused(fixtest_id, f"internal error while checking the fix ({type(exc).__name__})")
 
 
-def _prepare(patch: str, contract: str, repo: Path, rev: str, fixtest_id: str) -> Prepared:
+def _prepare(
+    patch: str, contract: str, repo: Path, rev: str, fixtest_id: str, live: Fetch | None
+) -> Prepared:
     try:
         files = read_tree(repo, rev)
         before = parse_objects(files)
@@ -71,6 +80,12 @@ def _prepare(patch: str, contract: str, repo: Path, rev: str, fixtest_id: str) -
     decision = decide(before, after, contract)
     if not decision.testable or decision.target is None:
         return Prepared(testable=False, reason_if_not=decision.reason, fixtest_id=fixtest_id)
+
+    if live is not None:
+        drift = check_drift(decision.target, before, live)
+        if not drift.ok:
+            log.info("fix test %s: drift refusal %s", fixtest_id, "; ".join(drift.paths))
+            return Prepared(testable=False, reason_if_not=drift.reason, fixtest_id=fixtest_id)
 
     try:
         bundle = render_shadow(

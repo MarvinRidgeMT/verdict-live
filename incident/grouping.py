@@ -24,6 +24,7 @@ from verdict_common.ids import is_valid_id, new_id
 log = logging.getLogger("incident")
 
 SETTLING, BUILDING, BUILT, INVALID, FAILED = "settling", "building", "built", "invalid", "failed"
+READY = "ready"  # frozen at its settle deadline, waiting for a free build slot
 RETENTION = timedelta(hours=6)
 
 
@@ -240,19 +241,32 @@ class IncidentTracker:
         state.alerts[key] = {**alert, "update": True}
         return Change(iid, "update", alert)
 
-    def due(self, now: datetime | None = None) -> list[IncidentState]:
-        """Freeze and return incidents whose settle window has ended. The alert snapshot used
-        for incident.json is taken here, under the lock, so later updates can't change it."""
+    def due(self, now: datetime | None = None, limit: int | None = None) -> list[IncidentState]:
+        """Freeze every incident whose settle window has ended (snapshot taken now, under the
+        lock, so later alerts are updates), then hand out up to ``limit`` of the frozen ones
+        for building, oldest first. The others wait as READY until a slot frees."""
         now = now or now_utc()
-        ready = []
+        picked: list[IncidentState] = []
         with self._lock:
             for state in self.registry.recent():
                 if state.status == SETTLING and now >= state.settle_deadline:
-                    state.status = BUILDING
+                    state.status = READY
                     state.frozen_at = now
                     state.snapshot = [dict(a) for a in state.alerts.values()]
-                    ready.append(state)
-        return ready
+            waiting = sorted(
+                (s for s in self.registry.recent() if s.status == READY),
+                key=lambda s: s.settle_deadline,
+            )
+            for state in waiting[: len(waiting) if limit is None else max(0, limit)]:
+                state.status = BUILDING
+                picked.append(state)
+        return picked
+
+    def requeue(self, state: IncidentState) -> None:
+        """Put an incident whose build couldn't be submitted back in the READY queue."""
+        with self._lock:
+            if state.status == BUILDING:
+                state.status = READY
 
     def snapshot_alerts(self, state: IncidentState) -> list[dict[str, Any]]:
         """Alerts captured at freeze time (later updates are not in incident.json)."""

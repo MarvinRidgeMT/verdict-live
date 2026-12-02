@@ -1,0 +1,22 @@
+id: oom-cart-fast
+family: oom
+split: train
+method: commit
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: cartservice
+  container: server
+params:
+  memory_limit: 24Mi
+onset_delay_s:
+- 0
+- 30
+decoy_commit: false
+distractor: null
+expected_alerts:
+- ContainerOOMKilled
+- PodCrashLooping
+- DeploymentRolloutStuck
+timeout_s: 600
+difficulty: easy

@@ -131,9 +131,14 @@ def rule_problems(listing: str) -> list[str]:
 def _namespaces(kubeconfig: Path, runner: Runner, configured: tuple[str, ...]) -> list[str]:
     proc = runner(_kubectl(kubeconfig, "get", "namespaces", "-o", "name"))
     seen = {ln.split("/", 1)[1] for ln in proc.stdout.split() if ln.startswith("namespace/")}
-    if proc.returncode != 0:
-        seen = set()
-    return sorted(seen | set(configured) | {"default"})
+    if proc.returncode != 0 or not seen:
+        # Fail closed: without the full list, a write RoleBinding in an unseen namespace
+        # would go unreviewed (can-i --all-namespaces doesn't see namespaced grants).
+        raise UnsafeConfiguration(
+            "cannot list namespaces with this kubeconfig, so its rules can't be reviewed "
+            f"everywhere: {(proc.stderr or proc.stdout).strip()[:200]}"
+        )
+    return sorted(seen | set(configured))
 
 
 def _rules_review(kubeconfig: Path, runner: Runner, namespaces: tuple[str, ...]) -> list[str]:
@@ -156,7 +161,14 @@ def self_check(
         raise UnsafeConfiguration(
             f"reader kubeconfig not found at {kubeconfig}; run `make kubeconfigs` first"
         )
-    allowed = _probe(kubeconfig, runner, namespaces) + _rules_review(kubeconfig, runner, namespaces)
+    try:
+        allowed = _probe(kubeconfig, runner, namespaces) + _rules_review(
+            kubeconfig, runner, namespaces
+        )
+    except (OSError, subprocess.SubprocessError) as exc:  # kubectl missing, hung, ...
+        raise UnsafeConfiguration(
+            f"could not run kubectl for the read-only self-check: {type(exc).__name__}: {exc}"
+        ) from exc
     if allowed:
         raise UnsafeConfiguration(
             "refusing to start: the kubeconfig is not read-only; it can " + "; ".join(allowed)

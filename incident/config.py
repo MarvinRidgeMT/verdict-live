@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -13,12 +14,24 @@ from mcp_read.paths import REPO_ROOT, runs_dir
 log = logging.getLogger("incident")
 
 
+MAX_SECONDS = 86_400.0  # no timing setting needs more than a day
+
+
 def _float(name: str, default: float) -> float:
-    try:
-        return float(os.environ.get(name, default))
-    except ValueError:
-        log.error("%s is not a number; using %s", name, default)
+    """A finite number of seconds in 0..MAX_SECONDS, else the default (logged)."""
+    raw = os.environ.get(name)
+    if raw is None:
         return default
+    try:
+        value = float(raw)
+    except ValueError:
+        value = math.nan
+    if not (math.isfinite(value) and 0 <= value <= MAX_SECONDS):
+        log.error(
+            "%s=%r is not a number of seconds in 0..%d; using %s", name, raw, MAX_SECONDS, default
+        )
+        return default
+    return value
 
 
 def parse_subscribers(raw: str) -> tuple[str, ...]:

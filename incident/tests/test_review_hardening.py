@@ -240,3 +240,106 @@ def test_healthz_reports_absolute_runs_dir(isolated_runs, sources):
     with TestClient(app) as client:
         runs = client.get("/healthz").json()["runs_dir"]
     assert Path(runs).is_absolute() and Path(runs) == isolated_runs.resolve()
+
+
+# == Codex round 2 (incident) ====================================================================
+
+
+def test_due_respects_capacity_and_freezes_on_time():
+    from datetime import timedelta
+
+    from incident.grouping import READY, IncidentTracker
+
+    tracker = IncidentTracker(settle_s=0)
+    t0 = now_utc()
+    for i in range(5):
+        tracker.ingest(webhook(fp=f"fp-{i}", key=f"g{i}"), now=t0 + timedelta(seconds=i))
+    later = t0 + timedelta(minutes=1)
+    assert len(tracker.due(later, limit=2)) == 2
+    waiting = [s for s in tracker.registry.recent() if s.status == READY]
+    assert len(waiting) == 3 and all(s.frozen_at == later and s.snapshot for s in waiting)
+    # A waiting incident is frozen: a new alert in its group is an update, not a merge.
+    key = waiting[0].group_key
+    (change,) = tracker.ingest(webhook(fp="late", key=key), now=later + timedelta(seconds=1))
+    assert change.action == "update"
+    assert len(tracker.due(later, limit=0)) == 0
+    assert len(tracker.due(later, limit=10)) == 3
+
+
+def test_requeue_returns_an_incident_to_ready():
+    from datetime import timedelta
+
+    from incident.grouping import BUILDING, READY, IncidentTracker
+
+    tracker = IncidentTracker(settle_s=0)
+    t0 = now_utc()
+    tracker.ingest(webhook(), now=t0)
+    (state,) = tracker.due(t0 + timedelta(seconds=1), limit=1)
+    assert state.status == BUILDING
+    tracker.requeue(state)
+    assert state.status == READY
+    assert tracker.due(t0 + timedelta(seconds=2), limit=1) == [state]
+
+
+def test_partial_pods_and_events_are_reported(sources):
+    flags = {"n": 0}
+
+    def out_of_time():
+        flags["n"] += 1
+        return flags["n"] > 1  # first namespace ok, then out of time
+
+    pods, _, partial = builder._collect_pods(
+        sources.kube, ["boutique", "other"], set(), now_utc(), out_of_time
+    )
+    assert partial and pods
+    flags["n"] = 0
+    events, partial = builder._collect_events(
+        sources.kube, ["boutique", "other"], now_utc().replace(year=2000), out_of_time
+    )
+    assert partial
+
+
+def test_git_head_survives_the_build_deadline(sources, monkeypatch):
+    monkeypatch.setattr(builder, "BUILD_DEADLINE_S", 0.0)
+    alert = normalize_alert(
+        {"status": "firing", "labels": {"alertname": "X"}, "startsAt": "2026-11-30T12:00:00Z"}
+    )
+    incident, meta = build_incident("inc-0123456789ab", [alert], sources, now_utc())
+    assert incident["cluster"]["manifests_head"]
+    assert builder.validate_incident(incident) == []
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "-5", "1e12"])
+def test_float_settings_must_be_sane(monkeypatch, value):
+    from incident.config import Settings
+
+    monkeypatch.setenv("INCIDENT_SETTLE_S", value)
+    monkeypatch.setenv("INCIDENT_UPDATE_WINDOW_S", value)
+    s = Settings.from_env()
+    assert s.settle_s == 30.0 and s.update_window_s == 600.0
+
+
+def test_failed_submit_requeues_the_whole_unsubmitted_batch(isolated_runs, sources, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    import incident.app as app_module
+    from incident.grouping import BUILDING
+
+    class FailOnce(ThreadPoolExecutor):
+        failed = False
+
+        def submit(self, *a, **k):
+            if not FailOnce.failed:
+                FailOnce.failed = True
+                raise RuntimeError("pool hiccup")
+            return super().submit(*a, **k)
+
+    monkeypatch.setattr(app_module, "ThreadPoolExecutor", FailOnce)
+    s = settings(isolated_runs)
+    app = create_app(s, sources_factory=lambda: sources)
+    with TestClient(app) as client:
+        for i in range(2):
+            client.post("/alerts", json=webhook(fp=f"fp-{i}", key=f"g{i}"))
+        assert wait_for(lambda: len(index_lines(isolated_runs)) == 2, timeout=10)
+        views = client.get("/incidents").json()
+    assert FailOnce.failed and not [v for v in views if v["status"] == BUILDING]

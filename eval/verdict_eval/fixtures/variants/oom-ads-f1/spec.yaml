@@ -1,0 +1,10 @@
+id: oom-ads-f1
+family: oom
+split: heldout
+method: drift
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: adservice
+  container: server
+timeout_s: 600

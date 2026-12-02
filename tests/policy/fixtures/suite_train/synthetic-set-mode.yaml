@@ -1,0 +1,2 @@
+id: synthetic-set-mode
+params: {mode: set, selector: {app: payment-service}}

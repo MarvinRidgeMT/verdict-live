@@ -238,7 +238,7 @@ class RefreshingKubeReader(KubeReader):
         try:
             if mtime is None:
                 if self.verify is None:
-                    raise KubeError(f"kubeconfig not found: {self.path}")
+                    raise KubeError(0, f"kubeconfig not found: {self.path}")
                 self.verify(self.path)  # raises its own "not found" refusal
             with tempfile.TemporaryDirectory(prefix="verdict-kubeconfig-") as tmp:
                 snapshot = Path(tmp) / "kubeconfig"

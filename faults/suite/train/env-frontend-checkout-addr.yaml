@@ -1,0 +1,22 @@
+id: env-frontend-checkout-addr
+family: crashloop_env
+split: train
+method: commit
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: frontend
+  container: server
+params:
+  mode: remove
+  env: CHECKOUT_SERVICE_ADDR
+onset_delay_s:
+- 0
+- 30
+decoy_commit: false
+distractor: null
+expected_alerts:
+- PodCrashLooping
+- DeploymentRolloutStuck
+timeout_s: 600
+difficulty: easy

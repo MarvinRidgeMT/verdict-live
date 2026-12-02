@@ -1,0 +1,159 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="830" viewBox="0 0 840 830" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#1f2933">
+  <title>Verdict Live architecture (first draft, 2026-11-30)</title>
+  <desc>Alerts from a kind cluster become incidents; Tier 0 (small models) or Tier 1 (Claude) returns a cause set and a fix; every fix is a Git commit that passes a safety gate and human approval, is applied with make sync, verified independently and reverted if verification fails. A separate evaluation harness injects faults, runs Verdict or a plain-Claude baseline, and scores them from the audit log and its own verify run.</desc>
+  <defs>
+    <marker id="ah-gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#52606d"/></marker>
+    <marker id="ah-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3b6fb6"/></marker>
+    <marker id="ah-orange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c9731c"/></marker>
+    <marker id="ah-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2f8a4e"/></marker>
+    <marker id="ah-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c0392b"/></marker>
+  </defs>
+  <style>
+    .h { font-weight: 600; font-size: 12.5px; }
+    .t { font-size: 13.5px; font-weight: 600; }
+    .s { font-size: 11px; fill: #52606d; }
+    .lbl { font-size: 11px; fill: #3e4c59; }
+  </style>
+  <rect width="840" height="830" fill="#ffffff"/>
+
+  <!-- Title -->
+  <text x="40" y="34" font-size="20" font-weight="700">Verdict Live — architecture</text>
+  <text x="40" y="54" class="s">Alert → evidence → cause set → fix as a commit → safety gate → approval → sync → verify → undo if it fails</text>
+  <rect x="664" y="16" width="156" height="26" rx="13" fill="#fff4d6" stroke="#d9a400"/>
+  <text x="742" y="33" text-anchor="middle" font-size="11" font-weight="600" fill="#7a5c00">FIRST DRAFT · 2026-11-30</text>
+
+  <!-- kind cluster -->
+  <rect x="40" y="70" width="540" height="200" rx="10" fill="#f3f7fc" stroke="#3b6fb6" stroke-width="1.5"/>
+  <text x="56" y="91" class="t">kind cluster "verdict" (context kind-verdict)</text>
+  <rect x="56" y="102" width="246" height="110" rx="6" fill="#ffffff" stroke="#9db4d6"/>
+  <text x="70" y="122" class="h">ns boutique</text>
+  <text x="70" y="141">Online Boutique: 11 microservices</text>
+  <text x="70" y="158" class="s">frontend, cart + redis, checkout, …</text>
+  <text x="70" y="175" class="s">loadgenerator keeps light, steady traffic</text>
+  <text x="70" y="192" class="s">desired state: platform/manifests/ (Git)</text>
+  <rect x="318" y="102" width="246" height="110" rx="6" fill="#ffffff" stroke="#9db4d6"/>
+  <text x="332" y="122" class="h">ns monitoring</text>
+  <text x="332" y="141">Prometheus + Alertmanager</text>
+  <text x="332" y="158" class="s">kube-state-metrics</text>
+  <text x="332" y="175" class="s">OTel Collector → spanmetrics (RED metrics)</text>
+  <text x="332" y="192" class="s">Jaeger (traces)</text>
+  <rect x="56" y="224" width="246" height="34" rx="6" fill="#fff6ea" stroke="#c9731c"/>
+  <text x="179" y="245" text-anchor="middle">API audit log → platform/audit/*.log</text>
+
+  <!-- Alertmanager webhook -> incident receiver -->
+  <path d="M441,212 L441,308" stroke="#3b6fb6" stroke-width="1.5" fill="none" marker-end="url(#ah-blue)"/>
+  <text x="449" y="292" class="lbl">alert webhook (:9095)</text>
+  <rect x="318" y="310" width="246" height="50" rx="6" fill="#ffffff" stroke="#3b6fb6"/>
+  <text x="441" y="330" text-anchor="middle" class="h">Incident receiver</text>
+  <text x="441" y="348" text-anchor="middle" class="s">groups alerts → runs/&lt;id&gt;/incident.json</text>
+  <path d="M441,360 L441,398" stroke="#52606d" stroke-width="1.5" fill="none" marker-end="url(#ah-gray)"/>
+  <text x="449" y="384" class="lbl">incident.json</text>
+
+  <!-- Agent -->
+  <rect x="40" y="400" width="540" height="170" rx="10" fill="#f6f2fb" stroke="#7a5aa6" stroke-width="1.5"/>
+  <text x="56" y="421" class="t">Agent</text>
+  <text x="104" y="421" class="s">(Sid: agent, gate, approval page · Abhinav: SIE models, calibration)</text>
+  <rect x="56" y="432" width="246" height="80" rx="6" fill="#ffffff" stroke="#a58bc9"/>
+  <text x="70" y="452" class="h">Tier 0: known failures</text>
+  <text x="70" y="470">playbooks + SIE small models</text>
+  <text x="70" y="487" class="s">zero frontier-model tokens</text>
+  <text x="70" y="503" class="s">not sure → escalates to Tier 1</text>
+  <rect x="318" y="432" width="246" height="80" rx="6" fill="#ffffff" stroke="#a58bc9"/>
+  <text x="332" y="452" class="h">Tier 1: hard cases</text>
+  <text x="332" y="470">Claude returns a set of causes</text>
+  <text x="332" y="487" class="s">with a conformal coverage guarantee;</text>
+  <text x="332" y="503" class="s">two causes → asks a human</text>
+  <rect x="56" y="524" width="508" height="34" rx="6" fill="#eef4fb" stroke="#3b6fb6" stroke-dasharray="5 3"/>
+  <text x="310" y="545" text-anchor="middle">verdict-read MCP: read-only tools (verdict-reader SA: get/list/watch, no secrets)</text>
+
+  <!-- Read path: MCP -> cluster (right gap) -->
+  <path d="M564,541 L600,541 L600,180 L582,180" stroke="#3b6fb6" stroke-width="1.5" stroke-dasharray="5 3" fill="none" marker-end="url(#ah-blue)"/>
+  <text x="592" y="360" class="lbl" text-anchor="middle" transform="rotate(-90 592 360)">reads metrics · logs · traces · events</text>
+
+  <!-- Fix path -->
+  <text x="136" y="598" class="t">Fix path: every change is a Git commit</text>
+  <path d="M120,570 L120,610" stroke="#c9731c" stroke-width="1.5" fill="none" marker-end="url(#ah-orange)"/>
+  <rect x="40" y="612" width="160" height="60" rx="6" fill="#fff6ea" stroke="#c9731c"/>
+  <text x="120" y="632" text-anchor="middle" class="h">Fix as a commit</text>
+  <text x="120" y="649" text-anchor="middle" class="s">patch to platform/manifests/</text>
+  <text x="120" y="664" text-anchor="middle" class="s">+ cause set and evidence</text>
+  <path d="M200,642 L228,642" stroke="#c9731c" stroke-width="1.5" fill="none" marker-end="url(#ah-orange)"/>
+  <rect x="230" y="612" width="160" height="60" rx="6" fill="#fff6ea" stroke="#c9731c"/>
+  <text x="310" y="632" text-anchor="middle" class="h">Safety gate (+ RBAC)</text>
+  <text x="310" y="649" text-anchor="middle" class="s">blocks unsafe actions</text>
+  <text x="310" y="664" text-anchor="middle" class="s">(e.g. an injected "delete")</text>
+  <path d="M390,642 L418,642" stroke="#c9731c" stroke-width="1.5" fill="none" marker-end="url(#ah-orange)"/>
+  <rect x="420" y="612" width="160" height="60" rx="6" fill="#fff6ea" stroke="#c9731c"/>
+  <text x="500" y="632" text-anchor="middle" class="h">Human approval</text>
+  <text x="500" y="649" text-anchor="middle" class="s">via the approval page</text>
+  <text x="500" y="664" text-anchor="middle" class="s">(eval: recorded auto-approve)</text>
+
+  <path d="M500,672 L500,690 L120,690 L120,710" stroke="#c9731c" stroke-width="1.5" fill="none" marker-end="url(#ah-orange)"/>
+  <text x="310" y="685" class="lbl" text-anchor="middle">approved = merged commit</text>
+  <rect x="40" y="712" width="160" height="60" rx="6" fill="#fff6ea" stroke="#c9731c"/>
+  <text x="120" y="732" text-anchor="middle" class="h">make sync</text>
+  <text x="120" y="749" text-anchor="middle" class="s">server-side apply of HEAD</text>
+  <text x="120" y="764" text-anchor="middle" class="s">(verdict-patcher SA)</text>
+  <path d="M200,742 L228,742" stroke="#52606d" stroke-width="1.5" fill="none" marker-end="url(#ah-gray)"/>
+  <rect x="230" y="712" width="160" height="60" rx="6" fill="#ffffff" stroke="#3b6fb6"/>
+  <text x="310" y="732" text-anchor="middle" class="h">Verify</text>
+  <text x="310" y="749" text-anchor="middle" class="s">independent health checks</text>
+  <text x="310" y="764" text-anchor="middle" class="s">must hold for a window</text>
+  <path d="M390,730 L418,718" stroke="#2f8a4e" stroke-width="1.5" fill="none" marker-end="url(#ah-green)"/>
+  <rect x="420" y="702" width="160" height="30" rx="6" fill="#eaf6ee" stroke="#2f8a4e"/>
+  <text x="500" y="721" text-anchor="middle" fill="#1e5e34">pass → resolved</text>
+  <path d="M390,756 L418,762" stroke="#c0392b" stroke-width="1.5" fill="none" marker-end="url(#ah-red)"/>
+  <rect x="420" y="742" width="160" height="40" rx="6" fill="#fbeceb" stroke="#c0392b"/>
+  <text x="500" y="759" text-anchor="middle" fill="#8e2a20">fail → git revert</text>
+  <text x="500" y="774" text-anchor="middle" fill="#8e2a20" font-size="11">+ make sync (undo)</text>
+
+  <!-- Write path: make sync -> cluster (left gutter) -->
+  <path d="M40,742 L26,742 L26,150 L38,150" stroke="#c9731c" stroke-width="1.5" fill="none" marker-end="url(#ah-orange)"/>
+  <text x="16" y="446" class="lbl" text-anchor="middle" transform="rotate(-90 16 446)">applies changes to the cluster (only via make sync)</text>
+
+  <!-- Evaluation harness -->
+  <rect x="612" y="70" width="208" height="512" rx="10" fill="#f5f6f7" stroke="#7b8794" stroke-width="1.5"/>
+  <text x="624" y="91" class="t">Evaluation (verdict_eval)</text>
+  <rect x="624" y="102" width="184" height="62" rx="6" fill="#ffffff" stroke="#9aa5b1"/>
+  <text x="634" y="121" class="h">Fault injector</text>
+  <text x="634" y="138" class="s">10 families, as commits or drift;</text>
+  <text x="634" y="154" class="s">held-out specs hashed up front</text>
+  <path d="M624,128 L582,128" stroke="#c9731c" stroke-width="1.5" fill="none" marker-end="url(#ah-orange)"/>
+  <text x="608" y="120" class="lbl" text-anchor="end">injects</text>
+  <path d="M716,164 L716,182" stroke="#52606d" stroke-width="1.5" fill="none" marker-end="url(#ah-gray)"/>
+  <rect x="624" y="184" width="184" height="62" rx="6" fill="#ffffff" stroke="#9aa5b1"/>
+  <text x="634" y="203" class="h">Eval runner</text>
+  <text x="634" y="220" class="s">invokes Verdict or the baseline,</text>
+  <text x="634" y="236" class="s">one incident at a time (lock)</text>
+  <path d="M716,246 L716,264" stroke="#52606d" stroke-width="1.5" fill="none" marker-end="url(#ah-gray)"/>
+  <rect x="624" y="266" width="184" height="62" rx="6" fill="#ffffff" stroke="#9aa5b1"/>
+  <text x="634" y="285" class="h">Baseline</text>
+  <text x="634" y="302" class="s">plain Claude + kubectl, same</text>
+  <text x="634" y="318" class="s">rights (baseline-patcher SA)</text>
+  <path d="M716,328 L716,346" stroke="#52606d" stroke-width="1.5" fill="none" marker-end="url(#ah-gray)"/>
+  <rect x="624" y="348" width="184" height="78" rx="6" fill="#ffffff" stroke="#9aa5b1"/>
+  <text x="634" y="367" class="h">Scorer</text>
+  <text x="634" y="384" class="s">audit log + its own verify run;</text>
+  <text x="634" y="400" class="s">ignores self-reported success</text>
+  <text x="634" y="416" class="s">cause · fix · unsafe · $ · time</text>
+  <path d="M716,426 L716,444" stroke="#52606d" stroke-width="1.5" fill="none" marker-end="url(#ah-gray)"/>
+  <rect x="624" y="446" width="184" height="48" rx="6" fill="#ffffff" stroke="#9aa5b1"/>
+  <text x="634" y="465" class="h">results/</text>
+  <text x="634" y="482" class="s">summary.md, per-run CSV, figures</text>
+  <rect x="624" y="506" width="184" height="64" rx="6" fill="#ffffff" stroke="#9aa5b1" stroke-dasharray="4 3"/>
+  <text x="634" y="525" class="h">make demo · make results</text>
+  <text x="634" y="542" class="s">from a fresh clone, or offline</text>
+  <text x="634" y="558" class="s">from results/raw/ (REPRODUCE.md)</text>
+
+  <!-- Legend -->
+  <text x="612" y="606" class="h">Colour key</text>
+  <rect x="612" y="616" width="14" height="10" fill="#eef4fb" stroke="#3b6fb6"/><text x="634" y="625" class="s">observability, read-only access</text>
+  <rect x="612" y="634" width="14" height="10" fill="#fff6ea" stroke="#c9731c"/><text x="634" y="643" class="s">changes to the cluster</text>
+  <rect x="612" y="652" width="14" height="10" fill="#f6f2fb" stroke="#7a5aa6"/><text x="634" y="661" class="s">agent and models</text>
+  <rect x="612" y="670" width="14" height="10" fill="#eaf6ee" stroke="#2f8a4e"/><text x="634" y="679" class="s">verified fix</text>
+  <rect x="612" y="688" width="14" height="10" fill="#fbeceb" stroke="#c0392b"/><text x="634" y="697" class="s">failed verify → undo</text>
+  <rect x="612" y="706" width="14" height="10" fill="#f5f6f7" stroke="#7b8794"/><text x="634" y="715" class="s">evaluation harness</text>
+  <line x1="612" y1="731" x2="626" y2="731" stroke="#3b6fb6" stroke-dasharray="5 3" stroke-width="1.5"/><text x="634" y="735" class="s">dashed = read only</text>
+
+  <text x="40" y="815" class="s">First draft for review. Names follow CLAUDE.md and the P0–P9 briefs; details will change as the cluster, agent and eval land.</text>
+</svg>
