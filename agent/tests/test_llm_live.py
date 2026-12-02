@@ -21,6 +21,16 @@ SCHEMA = {
 
 
 def _client(cfg: dict) -> LlmClient:
+    """Route `api` (pre-registered) needs ANTHROPIC_API_KEY; set VERDICT_MODEL_ROUTE=plan to
+    use the Max-plan login instead."""
+    import os
+
+    from agent.llm import route_name
+
+    if route_name(cfg, os.environ) == "api" and not os.environ.get("ANTHROPIC_API_KEY"):
+        pytest.skip(
+            "route api: export ANTHROPIC_API_KEY (the eval key) or VERDICT_MODEL_ROUTE=plan"
+        )
     return LlmClient({**cfg, "effort": "low"})
 
 
@@ -37,7 +47,7 @@ def test_live_claude_p_auth_json_and_token_logging(cfg, run_log) -> None:
     assert lines and all(ln["model"] == cfg["model"] for ln in lines)
     for line in lines:
         validate_runlog_line(line)
-        assert line["extra"]["route"] == "claude_code"
+        assert line["extra"]["route"] in ("api", "plan")
     cache = f"{res.cache_read_tokens}/{res.cache_write_tokens}"
     print(
         f"\n[live] {res.model}: in {res.input_tokens} out {res.output_tokens} cache r/w {cache} "

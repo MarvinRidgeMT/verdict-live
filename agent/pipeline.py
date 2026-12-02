@@ -28,7 +28,7 @@ from agent import report, route, tier0, tier1
 from agent.apply import apply_and_check
 from agent.config import REPO_ROOT, repo_path
 from agent.evidence import EvidenceError, load_evidence
-from agent.llm import USAGE_LIMIT_MARK, LlmClient, UsageLimitError
+from agent.llm import USAGE_LIMIT_MARK, LlmClient, LlmInfraError, UsageLimitError
 from agent.runlog import RunLogger
 from agent.types import ApplyResult, Approval, Cause, GateResult, Proposal, RouteDecision
 from verdict_common.ids import is_valid_id, new_id
@@ -176,6 +176,18 @@ def run(
             _act(st, incident, args, cfg, log, environ, sie_on, ask, interactive, deadline)
     except EvidenceError as exc:
         st.error = f"evidence: {exc}"
+    except LlmInfraError as exc:  # out of API credit / no credential: infra, never exit 75
+        log.log(
+            component="tier1",
+            tier="1",
+            ok=False,
+            tool="claude",
+            result_summary=f"INFRA: {exc}",
+            extra={"failure": "infra"},
+        )
+        st.error = f"infra: {exc}"
+        verdict = _finish(st, incident, run_id, log, args.run_dir, decision="ask_human")
+        return Outcome(verdict, EXIT_INFRA)
     except UsageLimitError as exc:
         reset = f"{int(exc.retry_at)} " if exc.retry_at else ""
         log.log(

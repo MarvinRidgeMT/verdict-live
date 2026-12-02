@@ -192,7 +192,7 @@ def test_nan_scores_from_the_model_are_dropped(tmp_path: Path, cfg: dict) -> Non
                              "evidence_ids": []}],
               "proposal": None, "no_action": False}  # fmt: skip
     events = [
-        {"type": "system", "subtype": "init", "apiKeySource": "none"},
+        {"type": "system", "subtype": "init", "apiKeySource": "ANTHROPIC_API_KEY"},
         {"type": "result", "subtype": "success", "is_error": False, "structured_output": answer,
          "num_turns": 1, "modelUsage": {}},
     ]  # fmt: skip
@@ -328,7 +328,7 @@ def test_cause_labels_outside_the_taxonomy_are_dropped_and_logged(tmp_path, cfg)
                              "evidence_ids": []}],
               "proposal": None, "no_action": False}  # fmt: skip
     events = [
-        {"type": "system", "subtype": "init", "apiKeySource": "none"},
+        {"type": "system", "subtype": "init", "apiKeySource": "ANTHROPIC_API_KEY"},
         {"type": "result", "subtype": "success", "is_error": False, "structured_output": answer,
          "num_turns": 1, "modelUsage": {}},
     ]  # fmt: skip
@@ -357,3 +357,19 @@ def test_approval_binds_the_whole_proposal_not_just_the_diff(tmp_path, cfg, run_
                           tier="0", environ={"VERDICT_VERIFY_APPLY_CMD": "false"},
                           base_rev="abc1234")  # fmt: skip
     assert not res.ran and res.error == "not approved"
+
+
+def test_out_of_credit_exits_3_never_75(tmp_path: Path, cfg: dict) -> None:
+    from agent.pipeline import EXIT_INFRA
+
+    incident, run_dir = _incident(tmp_path)
+    stream = [
+        json.dumps({"type": "system", "subtype": "init", "apiKeySource": "ANTHROPIC_API_KEY"}),
+        json.dumps({"type": "result", "subtype": "success", "is_error": True,
+                    "result": "Your credit balance is too low", "api_error_status": 400}),
+    ]  # fmt: skip
+    out = run(RunArgs(incident, run_dir, "deny-all"), cfg=cfg, llm=FakeLlm(cfg, [stream]),
+              environ=ENV)  # fmt: skip
+    assert out.exit_code == EXIT_INFRA
+    assert out.verdict["decision"] == "ask_human" and out.verdict["error"].startswith("infra:")
+    assert not any(ln["result_summary"].startswith("USAGE_LIMIT") for ln in _lines(run_dir))

@@ -48,7 +48,7 @@ def test_one_line_per_response_plus_reconciliation(cfg, run_log) -> None:
     assert len(calls) == 2  # msg_01A (two events, deduped by id) + msg_01B
     assert [ln["tokens_out"] for ln in calls] == [150, 20]  # largest usage per message id
     assert [ln["tokens_out"] for ln in recon] == [30]  # 200 total - 170 logged
-    assert all(ln["extra"]["route"] == "claude_code" for ln in lines)
+    assert all(ln["extra"]["route"] == "api" for ln in lines)
     assert all("cache_read_tokens" in ln["extra"] for ln in lines)
     assert sum(ln["cost_usd"] for ln in lines) == pytest.approx(res.cost_usd_list_equiv)
     assert set(res.evidence_ids) == {ln["evidence_id"] for ln in lines}
@@ -72,16 +72,23 @@ def test_usage_limit_on_every_attempt_raises(cfg, run_log) -> None:
     assert not any(ln["result_summary"].startswith(USAGE_LIMIT_MARK) for ln in _lines(run_log))
 
 
+PLAN = {"PATH": "/usr/bin", "VERDICT_MODEL_ROUTE": "plan"}
+
+
 def test_auth_failure_is_not_ok_and_not_retried(cfg, run_log) -> None:
-    llm = FakeLlm(cfg, ["not_logged_in.jsonl"])
+    llm = FakeLlm(cfg, ["not_logged_in.jsonl"], environ=PLAN)
     res = _call(llm, run_log)
     assert not res.ok and res.error.startswith("auth:")
     assert llm.sleeps == []
     assert _lines(run_log)[-1]["ok"] is False
 
 
-def test_api_key_source_is_refused(cfg, run_log) -> None:
-    res = _call(FakeLlm(cfg, ["api_key_source.jsonl"]), run_log)
+def test_api_key_source_must_match_the_route(cfg, run_log) -> None:
+    # plan route, but the call was paid by an API key: refused
+    res = _call(FakeLlm(cfg, ["api_key_source.jsonl"], environ=PLAN), run_log)
+    assert not res.ok and res.error.startswith("api_key:")
+    # api route, but the call ran on the subscription: refused too
+    res = _call(FakeLlm(cfg, ["not_logged_in.jsonl"]), run_log)
     assert not res.ok and res.error.startswith("api_key:")
 
 
@@ -116,7 +123,7 @@ def test_command_isolates_claude(cfg) -> None:
     ):
         assert flag in cmd
     assert "--bare" not in cmd
-    assert cmd[cmd.index("--model") + 1] == "claude-opus-5-5"
+    assert cmd[cmd.index("--model") + 1] == "claude-sonnet-5-5"
     assert cmd[cmd.index("--effort") + 1] == "high"
     assert cmd[cmd.index("--allowedTools") + 1] == "mcp__verdict-read__get_pods"
     assert "--max-budget-usd 1.5000" in joined
@@ -244,7 +251,7 @@ def _stream_with_mcp(status: str | None) -> list[str]:
     init = {
         "type": "system",
         "subtype": "init",
-        "apiKeySource": "none",
+        "apiKeySource": "ANTHROPIC_API_KEY",
         "mcp_servers": [] if status is None else [{"name": "verdict-read", "status": status}],
     }
     rest = [line for line in (FakeLlm.FIXTURES / "ok_structured.jsonl").read_text().splitlines()
@@ -267,3 +274,43 @@ def test_connected_mcp_server_is_fine(cfg, run_log, tmp_path) -> None:
     res = _call(FakeLlm(cfg, [_stream_with_mcp("connected")]), run_log,
                 mcp_config=_mcp_file(tmp_path))  # fmt: skip
     assert res.ok
+
+
+# ---------------------------------------------------------------------- routes (Dec 1 decision)
+
+
+def test_api_route_passes_only_the_api_key(cfg, tmp_path) -> None:
+    base = {"PATH": "/usr/bin", "ANTHROPIC_API_KEY": "k", "CLAUDE_CODE_OAUTH_TOKEN": "tok"}
+    env = child_env(base, cfg, tmp_path, "api")
+    assert env["ANTHROPIC_API_KEY"] == "k" and "CLAUDE_CODE_OAUTH_TOKEN" not in env
+    assert env["VERDICT_MODEL_ROUTE"] == "api" and env["CLAUDE_CONFIG_DIR"] == str(tmp_path)
+
+
+def test_api_route_without_a_key_is_an_infra_error(cfg, run_log) -> None:
+    from agent.llm import LlmInfraError
+
+    llm = FakeLlm(cfg, ["ok_structured.jsonl"], environ={"PATH": "/usr/bin"})
+    with pytest.raises(LlmInfraError, match="ANTHROPIC_API_KEY"):
+        _call(llm, run_log)
+
+
+def test_out_of_credit_is_infra_not_a_usage_limit(cfg, run_log) -> None:
+    from agent.llm import LlmInfraError
+
+    stream = [
+        json.dumps({"type": "system", "subtype": "init", "apiKeySource": "ANTHROPIC_API_KEY"}),
+        json.dumps({"type": "result", "subtype": "success", "is_error": True,
+                    "result": "Credit balance is too low", "api_error_status": 400}),
+    ]  # fmt: skip
+    llm = FakeLlm(cfg, [stream])
+    with pytest.raises(LlmInfraError, match="out of API credit"):
+        _call(llm, run_log)
+    assert llm.sleeps == []  # never retried like a usage limit
+
+
+def test_route_comes_from_the_eval_env_and_claude_code_means_plan(cfg) -> None:
+    from agent.llm import route_name
+
+    assert route_name(cfg, {}) == "api"
+    assert route_name(cfg, {"VERDICT_MODEL_ROUTE": "claude_code"}) == "plan"
+    assert route_name(cfg, {"VERDICT_MODEL_ROUTE": "plan"}) == "plan"

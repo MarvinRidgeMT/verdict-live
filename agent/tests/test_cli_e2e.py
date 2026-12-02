@@ -55,6 +55,7 @@ def _env(**extra: str) -> dict[str, str]:
     keep = {k: v for k, v in os.environ.items() if not k.startswith(("VERDICT_", "RUN_ID"))}
     keep.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
     keep.pop("KUBECONFIG", None)
+    keep["ANTHROPIC_API_KEY"] = "test-api-key-not-real"  # route api; the fake claude ignores it
     return {**keep, "VERDICT_VERIFY_APPLY_CMD": NO_REAL_APPLY, **extra}
 
 

@@ -52,6 +52,7 @@ OK_EXIT = {"evidence": {0}, "agent": {0, 2}}  # agent exit 2 = asked a human, a 
 def _fake_agent_config(root: Path) -> Path:
     cfg = yaml.safe_load((REPO / "agent" / "config.yaml").read_text())
     cfg["model_route"]["claude_bin"] = str(FAKE_CLAUDE)
+    cfg["model_route"]["route"] = "plan"  # no API key in CI; the fake reports apiKeySource none
     path = root / "agent-test-config.yaml"
     path.write_text(yaml.safe_dump(cfg))
     return path
