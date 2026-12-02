@@ -1,0 +1,21 @@
+# Synthetic train-shaped ground truth: one entry per fix class, so the fix builder's offline
+# tests run without P2's files. Not real faults; ids are made up.
+id: synthetic-all-classes
+acceptable_fixes:
+- {class: raise_memory_limit, target: Deployment/boutique/cartservice, container: server, min_value: 128Mi}
+- {class: raise_cpu_limit, target: Deployment/boutique/frontend, container: server, min_value: 200m}
+- {class: reduce_resource_request, target: Deployment/boutique/checkoutservice, container: server, resource: cpu, max_value: 500m}
+- {class: restore_env_var, target: Deployment/boutique/frontend, container: server, env: CART_SERVICE_ADDR, value: "cartservice:7070"}
+- {class: correct_env_value, target: Deployment/boutique/frontend, container: server, env: CART_SERVICE_ADDR, value: "cartservice:7070"}
+- {class: remove_extra_latency, target: Deployment/boutique/productcatalogservice, container: server}
+- {class: restore_probe, target: Deployment/boutique/frontend, container: server, probe: readiness, path: /_healthz}
+- {class: restore_probe, target: Deployment/boutique/cartservice, container: server, probe: liveness, port: 7070, periodSeconds: 15}
+- {class: restore_rollout_strategy, target: Deployment/boutique/frontend}
+- {class: rollback_image, target: Deployment/boutique/paymentservice, container: server, tag: v0.10.7}
+- {class: correct_service_selector, target: $chosen, expected_selector: {app: $chosen_name}}
+- {class: relabel_pods, target: Deployment/boutique/$chosen_name}
+- {class: correct_configmap_value, target: ConfigMap/boutique/cartservice-config, key: REDIS_ADDR, value: "redis-cart:6379", requires_restart_of: Deployment/boutique/cartservice}
+- {class: correct_networkpolicy, target: NetworkPolicy/boutique/currencyservice, must_allow: [{from: {app: frontend}, port: 7000}]}
+- {class: revert_commit, commit: $fault_commit}
+- {class: resync_from_git}
+- {class: no_action}

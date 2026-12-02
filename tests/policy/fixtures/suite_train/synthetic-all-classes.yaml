@@ -1,0 +1,2 @@
+id: synthetic-all-classes
+params: {mode: add, selector: {release: stable}}
