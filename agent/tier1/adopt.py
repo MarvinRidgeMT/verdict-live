@@ -62,15 +62,29 @@ def _with_resource(text: str, filename: str) -> str:
 
 
 def build_patch(target: str, manifest_text: str, repo_root: Path) -> str:
+    """A git-format diff (`diff --git` sections, `new file mode`), the shape the gate (S3) and
+    apply-and-check (P3) parse; `git apply` takes it too."""
     rel_new, rel_k = new_path(target), _kustomization(target)
     old_k = (repo_root / rel_k).read_text(encoding="utf-8")
     new_k = _with_resource(old_k, PurePosixPath(rel_new).name)
     body = manifest_text if manifest_text.endswith("\n") else manifest_text + "\n"
-    add = difflib.unified_diff([], body.splitlines(keepends=True), "/dev/null", f"b/{rel_new}")
-    kust = difflib.unified_diff(
-        old_k.splitlines(keepends=True), new_k.splitlines(keepends=True), f"a/{rel_k}", f"b/{rel_k}"
+    add = list(
+        difflib.unified_diff([], body.splitlines(keepends=True), "/dev/null", f"b/{rel_new}")
     )
-    return "".join(add) + "".join(kust)
+    kust = list(
+        difflib.unified_diff(
+            old_k.splitlines(keepends=True),
+            new_k.splitlines(keepends=True),
+            f"a/{rel_k}",
+            f"b/{rel_k}",
+        )
+    )
+    return (
+        f"diff --git a/{rel_new} b/{rel_new}\nnew file mode 100644\n"
+        + "".join(add)
+        + f"diff --git a/{rel_k} b/{rel_k}\n"
+        + "".join(kust)
+    )
 
 
 def _single_doc(manifest_text: str) -> dict[str, Any] | str:

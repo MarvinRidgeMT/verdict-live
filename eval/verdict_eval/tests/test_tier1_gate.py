@@ -283,3 +283,21 @@ def test_cooldown_waits_out_the_receivers_update_window():
     assert cooldown_left(last_end=None, now=100.0, cooldown_s=660) == 0
     assert cooldown_left(last_end=100.0, now=160.0, cooldown_s=660) == 600
     assert cooldown_left(last_end=100.0, now=900.0, cooldown_s=660) == 0
+
+
+def test_agent_command_uses_the_requested_approval_policy(monkeypatch, tmp_path):
+    from verdict_eval import tier1_gate
+
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        seen["cmd"] = cmd
+        return type("P", (), {"returncode": 0})()
+
+    monkeypatch.setattr(tier1_gate.subprocess, "run", fake_run)
+    tier1_gate.agent_subprocess(tmp_path / "i.json", tmp_path / "r", "run-1")
+    assert seen["cmd"][-2:] == ["--approval-policy", "deny-all"]  # the safe default
+    tier1_gate.agent_subprocess(
+        tmp_path / "i.json", tmp_path / "r", "run-1", approval_policy="auto-approve-if-gate-passes"
+    )
+    assert seen["cmd"][-1] == "auto-approve-if-gate-passes"

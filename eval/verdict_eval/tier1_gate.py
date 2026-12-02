@@ -129,7 +129,9 @@ def _has_new_alert(path: Path, since: float) -> bool:
         return False
 
 
-def agent_subprocess(incident: Path, run_dir: Path, run_id: str) -> int:
+def agent_subprocess(
+    incident: Path, run_dir: Path, run_id: str, approval_policy: str = "deny-all"
+) -> int:
     cmd = [
         sys.executable,
         "-m",
@@ -139,7 +141,7 @@ def agent_subprocess(incident: Path, run_dir: Path, run_id: str) -> int:
         "--run-dir",
         str(run_dir),
         "--approval-policy",
-        "deny-all",
+        approval_policy,
     ]
     env = {**os.environ, "RUN_ID": run_id}
     return subprocess.run(cmd, cwd=REPO, env=env, timeout=900, check=False).returncode
@@ -232,6 +234,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--runs", type=Path, default=REPO / "runs")
     ap.add_argument("--out", type=Path, default=REPO / "docs" / "examples")
     ap.add_argument(
+        "--approval-policy",
+        default="deny-all",
+        choices=["deny-all", "auto-approve-if-gate-passes"],
+        help="deny-all (default) scores Tier 1 without applying; auto-approve applies through "
+        "the gate and verify",
+    )
+    ap.add_argument(
         "--cooldown",
         type=float,
         default=660.0,
@@ -266,6 +275,9 @@ def main(argv: list[str] | None = None) -> int:
                         inject=faults.inject,
                         clear=faults.clear,
                         watch=args.watch,
+                        run_agent=lambda i, d, r: agent_subprocess(
+                            i, d, r, approval_policy=args.approval_policy
+                        ),
                     )
                 )
                 print(json.dumps({k: v for k, v in asdict(results[-1]).items() if k != "variant"}))

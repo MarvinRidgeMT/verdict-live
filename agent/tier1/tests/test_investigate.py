@@ -119,3 +119,23 @@ def test_spend_and_turns_are_tracked(ctx):
     c = clock()
     investigate(ctx, llm, c)
     assert c.spent_usd == 0.4 and c.turns_used == 5
+
+
+def test_turns_alone_never_trigger_wrap_up():
+    """Each claude -p call has its own --max-turns cap; a normal investigation plus Skeptic
+    used >80% of the combined turns with 15% of the time and money, and the live run wrapped
+    up before the fix (2026-12-02). Wrap-up comes from time and list-price only."""
+    c = clock()
+    c.tick_turns(21)  # of 22
+    assert not c.wrap_up and not c.exhausted
+    assert "turns 21/22" in c.line(None)
+
+
+def test_wrap_up_reason_names_the_budget():
+    t = FakeTime()
+    c = Tier1Clock(Tier1Settings(), now=t)
+    t.t = 340
+    assert c.wrap_up and "time" in c.wrap_up_reason()
+    c2 = clock()
+    c2.spend(1.3)
+    assert "list-price" in c2.wrap_up_reason()

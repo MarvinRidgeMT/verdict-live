@@ -52,13 +52,23 @@ class Tier1Clock:
 
     @property
     def wrap_up(self) -> bool:
-        return self._snap().wrap_up or self.spent_usd >= round(
-            WRAP_UP_FRACTION * self.budget_usd, 6
-        )
+        # Time and list-price only: each claude -p call already has its own --max-turns cap,
+        # and counting turns across calls wrapped up a normal run before its fix (live gate,
+        # 2026-12-02: 15% of the time and money used). Turns stay in the clock line.
+        return bool(self.wrap_up_reason())
+
+    def wrap_up_reason(self) -> str:
+        snap = self._snap()
+        if snap.elapsed_s >= WRAP_UP_FRACTION * snap.budget_s:
+            return f"time {snap.elapsed_s:.0f}s of {snap.budget_s:.0f}s"
+        if self.spent_usd >= round(WRAP_UP_FRACTION * self.budget_usd, 6):
+            return f"list-price ${self.spent_usd:.2f} of ${self.budget_usd:.2f}"
+        return ""
 
     @property
     def exhausted(self) -> bool:
-        return self._snap().exhausted or self.spent_usd >= self.budget_usd
+        snap = self._snap()
+        return snap.elapsed_s >= snap.budget_s or self.spent_usd >= self.budget_usd
 
     @property
     def remaining_s(self) -> float:
