@@ -15,7 +15,7 @@
 | #27 ADD-05 | merged | requests.md rows. |
 | #24 ADD-11 | merged | Retargeted to main; test compared task hashes rendered from two different roots (broke once metrics.md existed). |
 | #19 ADD-10 | merged | Merged from the paused session's local tip: 7 itbench fix commits that had never been pushed. |
-| #16, #20, #28 | left open | Per M0. #20 needs a gt-path history scrub (S0 note). |
+| #16, #20, #28 | left open | Per M0. #20 is superseded by #31 (S4 ported all of its postmortem work, incl. its last two commits); once #31 merges, #20 can be closed unmerged (owner's call), so it needs no history scrub. |
 | #26 (Abhinav) | left open | Commented: conflicts in Makefile, pyproject.toml, requests.md. |
 
 Live e2e: see the 2026-12-02 note in `docs/integration/gates-state.yaml`.
