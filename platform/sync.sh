@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # make sync: apply platform/manifests at HEAD to kind-verdict (GitOps-lite).
 #
-#   platform/sync.sh [--timeout 300s]
+#   platform/sync.sh [--repair-drift] [--timeout 300s]
 #
 # - Refuses if platform/manifests/ has uncommitted changes: the commit is the change.
 # - Builds with kustomize and stamps every object's metadata with
@@ -12,6 +12,12 @@
 # - Run it through scripts/with-cluster-lock (make sync does).
 # - Server-side apply, field manager verdict-sync, --force-conflicts (Git wins over
 #   anyone who patched the same fields by hand), under the cluster lock.
+# - Fails on drift: after the apply, any field of a synced object that another field
+#   manager owns and verdict-sync does not (scripts/sync_drift.py). Server-side apply
+#   never removes such a field when Git drops it (e.g. after `kubectl replace` or
+#   `kubectl patch`), and `kubectl diff --server-side` does not show it, so live state
+#   would silently differ from Git. --repair-drift (make sync-repair) removes those fields
+#   and takes the manager off the object; see docs/platform/sync.md.
 # - Waits for every Deployment/StatefulSet/DaemonSet to finish rolling out, unless
 #   VERDICT_SYNC_WAIT=0 (apply and stamp only; for faults whose rollout never finishes).
 # - Leaves objects created outside Git alone (no pruning). --prune is reserved for a
@@ -23,11 +29,13 @@ set -euo pipefail
 source "$(dirname "$0")/../scripts/lib.sh"
 
 timeout=300s
+repair=false
 while [[ $# -gt 0 ]]; do
   case $1 in
     --prune) die "--prune is not implemented yet (objects removed from Git stay in the cluster; delete them by hand)" ;;
+    --repair-drift) repair=true ;;
     --timeout) timeout=$2; shift ;;
-    *) die "unknown argument: $1 (usage: platform/sync.sh [--prune] [--timeout 300s])" ;;
+    *) die "unknown argument: $1 (usage: platform/sync.sh [--repair-drift] [--timeout 300s])" ;;
   esac
   shift
 done
@@ -82,6 +90,34 @@ if ! "${apply[@]}" -f "$work/namespaces.yaml" >"$work/apply.out" 2>&1 \
 fi
 cat "$work/apply.out"
 
+# Drift: fields Git no longer has that another manager keeps alive (see header).
+drifted=0
+check_drift() {
+  "${KCTL[@]}" get -f "$work/namespaces.yaml" -f "$work/all.yaml" -o json \
+    --show-managed-fields >"$work/live.json" || return 2
+  "$PY" "$ROOT/scripts/sync_drift.py" "$work/live.json" >"$work/drift.out"
+}
+if $ok; then
+  rc=0; check_drift || rc=$?
+  if [[ $rc -eq 1 ]] && $repair; then
+    log "drift found; removing fields verdict-sync does not own"
+    cat "$work/drift.out"
+    "$PY" "$ROOT/scripts/sync_drift.py" --repair "$work/live.json" "${KCTL[@]}" || true
+    rc=0; check_drift || rc=$?
+  fi
+  if [[ $rc -eq 1 ]]; then
+    drifted=$(grep -c ' owned by ' "$work/drift.out" || true)
+    echo "${RED}drift:${RESET} live fields Git cannot remove (owned by another field manager):" >&2
+    cat "$work/drift.out" >&2
+    echo "Fix: make sync-repair (removes them and takes the manager off), or remove them" \
+      "with the tool that wrote them. See docs/platform/sync.md." >&2
+    ok=false
+  elif [[ $rc -ne 0 ]]; then
+    echo "${RED}drift check failed${RESET} (could not read the synced objects back)" >&2
+    ok=false
+  fi
+fi
+
 rollouts_failed=0
 if [[ "${VERDICT_SYNC_WAIT:-1}" == "0" ]]; then
   log "VERDICT_SYNC_WAIT=0: not waiting for rollouts"
@@ -97,7 +133,7 @@ fi
 
 applied=$(grep -c -E 'serverside-applied|configured|created|unchanged' "$work/apply.out" || true)
 end_ms=$(python3 -c 'import time; print(int(time.time()*1000))')
-summary="sync ${sha:0:12}: ${applied} objects applied, ${rollouts_failed} rollouts unfinished, $(( (end_ms - start_ms) / 1000 ))s"
+summary="sync ${sha:0:12}: ${applied} objects applied, ${drifted} drifted, ${rollouts_failed} rollouts unfinished, $(( (end_ms - start_ms) / 1000 ))s"
 if $ok; then echo "${GREEN}ok${RESET} $summary"; else echo "${RED}FAILED${RESET} $summary" >&2; fi
 
 # A sync that cannot record itself counts as failed: the eval relies on the run log.

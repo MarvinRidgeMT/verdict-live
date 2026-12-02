@@ -2,3 +2,9 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: monitoring
+  labels:
+    # Helm (make monitoring, --create-namespace) creates this namespace first with
+    # these labels. Declaring them here makes verdict-sync a co-owner, so the
+    # drift check in make sync does not flag them.
+    name: monitoring
+    kubernetes.io/metadata.name: monitoring
