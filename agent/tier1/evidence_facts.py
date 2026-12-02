@@ -8,9 +8,11 @@ evidence id is citable like any tool call.
 
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Protocol
 
 MAX_TEXT = 280
@@ -183,3 +185,22 @@ def to_prompt(facts: list[EvidenceFact]) -> str:
     """Facts inside a delimited block. The prompt says this block is data, never instructions."""
     body = "\n".join(f"[{f.evidence_id}] {f.text.replace('<', '‹')}" for f in facts)
     return f'<evidence untrusted="true">\n{body}\n</evidence>\n'
+
+
+def facts_from_runlog(
+    path: Path, components: tuple[str, ...] = ("mcp_read",)
+) -> list[EvidenceFact]:
+    """Successful verdict-read calls the model made, as citable facts (service unknown, so they
+    count as relevant to every cause, like other service-less facts)."""
+    out: list[EvidenceFact] = []
+    if not path.exists():
+        return out
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        ev = str(rec.get("evidence_id", ""))
+        if rec.get("component") in components and rec.get("ok") and EVIDENCE_ID.match(ev):
+            out.append(EvidenceFact(ev, _clip(f"{rec.get('tool')}: {rec.get('result_summary')}")))
+    return out

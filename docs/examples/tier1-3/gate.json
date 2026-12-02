@@ -1,0 +1,26 @@
+{
+ "variant": "netpol-catalog-port",
+ "run_id": "run-b76526a65710",
+ "incident_id": "inc-18c86a631f35",
+ "decision": "ask_human",
+ "causes": [
+  [
+   "unknown",
+   null
+  ]
+ ],
+ "right": false,
+ "tokens": 1697,
+ "cost_usd": 0.043518,
+ "skeptic_refuted": false,
+ "self_corrected": false,
+ "seconds": 302.4,
+ "exit_code": 2,
+ "error": "",
+ "truth": [
+  {
+   "label": "networkpolicy_blocks_dependency",
+   "resource": "NetworkPolicy/boutique/productcatalogservice"
+  }
+ ]
+}

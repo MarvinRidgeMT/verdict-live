@@ -103,3 +103,44 @@ def test_settings_reject_unknown_keys(tmp_path):
     cfg.write_text("tier1:\n  wieghts: {}\n")
     with pytest.raises(ValueError, match="wieghts"):
         load_settings(cfg)
+
+
+def test_tool_calls_in_the_run_log_become_citable_facts(tmp_path):
+    from agent.tier1.evidence_facts import facts_from_runlog
+
+    log = tmp_path / "runlog.jsonl"
+    log.write_text(
+        json.dumps(
+            {
+                "component": "mcp_read",
+                "tool": "get_resource",
+                "ok": True,
+                "evidence_id": "ev-00000000aaaa",
+                "result_summary": "NetworkPolicy x",
+            }
+        )
+        + "\n"
+        + json.dumps(
+            {
+                "component": "tier1.investigate",
+                "tool": "validate",
+                "ok": True,
+                "evidence_id": "ev-00000000bbbb",
+                "result_summary": "3 hypotheses",
+            }
+        )
+        + "\n"
+        + json.dumps(
+            {
+                "component": "mcp_read",
+                "tool": "prom_query",
+                "ok": False,
+                "evidence_id": "ev-00000000cccc",
+                "result_summary": "error",
+            }
+        )
+        + "\n"
+    )
+    facts = facts_from_runlog(log)
+    assert [(f.evidence_id, f.service) for f in facts] == [("ev-00000000aaaa", None)]
+    assert facts[0].text.startswith("get_resource: ")

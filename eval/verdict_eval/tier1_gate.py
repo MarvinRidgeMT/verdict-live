@@ -88,6 +88,14 @@ def summarize_runlog(lines: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def cooldown_left(last_end: float | None, now: float, cooldown_s: float) -> float:
+    """Seconds still to wait so P4's receiver opens a new incident instead of filing this
+    run's alerts as updates of the previous one (its update window is 600 s)."""
+    if last_end is None:
+        return 0
+    return max(0.0, cooldown_s - (now - last_end))
+
+
 def gate_passed(cascade: list[GateRun], two_fault: list[GateRun]) -> bool:
     """Dec 3 gate: the cascade right in >= 2/3 runs, and the two-fault variant abstains."""
     return sum(r.right for r in cascade) * 3 >= 2 * len(cascade) > 0 and all(
@@ -224,6 +232,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--runs", type=Path, default=REPO / "runs")
     ap.add_argument("--out", type=Path, default=REPO / "docs" / "examples")
     ap.add_argument(
+        "--cooldown",
+        type=float,
+        default=660.0,
+        help="seconds between runs (receiver update window + margin)",
+    )
+    ap.add_argument(
         "--watch",
         type=Path,
         default=None,
@@ -236,8 +250,10 @@ def main(argv: list[str] | None = None) -> int:
 
     variants = [v.strip() for v in sys.stdin.read().split() if v.strip()]
     results = []
+    last_end: float | None = None
     for variant in variants:
         for _ in range(args.repeat):
+            time.sleep(cooldown_left(last_end, time.time(), args.cooldown))
             # Hold the cluster lock for the whole round trip (inject -> agent -> clear), as P2's
             # live tests do: inject alone releases it, and another session's fault landing
             # mid-run would contaminate the result. inject/clear re-enter the lock.
@@ -253,6 +269,7 @@ def main(argv: list[str] | None = None) -> int:
                     )
                 )
                 print(json.dumps({k: v for k, v in asdict(results[-1]).items() if k != "variant"}))
+            last_end = time.time()
     save(results, args.runs, args.out)
     return 0 if all(r.right for r in results) else 1
 

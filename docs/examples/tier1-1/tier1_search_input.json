@@ -1,0 +1,55 @@
+{
+ "alerting": [
+  "frontend"
+ ],
+ "n_evidence": 2,
+ "candidates": [
+  {
+   "cause_label": "networkpolicy_blocks_dependency",
+   "target": "NetworkPolicy/boutique/cartservice",
+   "service": "cartservice",
+   "supporting": [
+    "ev-bfefd5ab7d29",
+    "ev-d01becca3328"
+   ],
+   "contradicting": [],
+   "checks": [
+    "false",
+    "true",
+    "unknown"
+   ],
+   "decide_score": null,
+   "source": "hypothesis"
+  },
+  {
+   "cause_label": "service_selector_mismatch",
+   "target": "Service/boutique/cartservice",
+   "service": "cartservice",
+   "supporting": [
+    "ev-d01becca3328"
+   ],
+   "contradicting": [],
+   "checks": [
+    "false",
+    "false"
+   ],
+   "decide_score": null,
+   "source": "hypothesis"
+  },
+  {
+   "cause_label": "memory_limit_too_low",
+   "target": "Deployment/boutique/cartservice",
+   "service": "cartservice",
+   "supporting": [
+    "ev-d01becca3328"
+   ],
+   "contradicting": [],
+   "checks": [
+    "false",
+    "false"
+   ],
+   "decide_score": null,
+   "source": "hypothesis"
+  }
+ ]
+}

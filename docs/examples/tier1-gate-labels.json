@@ -1,0 +1,32 @@
+{
+ "tier1-gate-run-47611b421221": {
+  "split": "train",
+  "variant": "netpol-catalog-port",
+  "causes": [
+   {
+    "cause_label": "networkpolicy_blocks_dependency",
+    "target": "NetworkPolicy/boutique/productcatalogservice"
+   }
+  ]
+ },
+ "tier1-gate-run-95af2b4cac6c": {
+  "split": "train",
+  "variant": "netpol-catalog-port",
+  "causes": [
+   {
+    "cause_label": "networkpolicy_blocks_dependency",
+    "target": "NetworkPolicy/boutique/productcatalogservice"
+   }
+  ]
+ },
+ "tier1-gate-run-b76526a65710": {
+  "split": "train",
+  "variant": "netpol-catalog-port",
+  "causes": [
+   {
+    "cause_label": "networkpolicy_blocks_dependency",
+    "target": "NetworkPolicy/boutique/productcatalogservice"
+   }
+  ]
+ }
+}

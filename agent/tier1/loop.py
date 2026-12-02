@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +40,7 @@ from agent.tier1.conformal import conformal_set
 from agent.tier1.depgraph import DepGraph
 from agent.tier1.investigate import READ_TOOLS, AskHuman, Tier1Context, investigate
 from agent.tier1.llm_port import LlmClient
+from agent.tier1.mcp_config import reader_kubeconfig, write_run_mcp_config
 from agent.tier1.model import Hypothesis
 from agent.tier1.observe import CheckResult, Telemetry, check
 from agent.tier1.settings import settings_from_config
@@ -107,6 +108,14 @@ def _escalate(st: _State, reason: Reason, detail: str) -> Tier1Result:
     except Exception:  # a failing run log must not turn a hand-off into a crash
         pass
     return _result(st, reason=f"{reason.value}: {detail}")
+
+
+def _add_tool_facts(st: _State) -> None:
+    """Tool results the model saw (and may cite) join the facts the search scores."""
+    known = {f.evidence_id for f in st.ctx.facts}
+    extra = [f for f in ef.facts_from_runlog(st.ctx.run_log.path) if f.evidence_id not in known]
+    if extra:
+        st.ctx = replace(st.ctx, facts=st.ctx.facts + tuple(extra))
 
 
 def _checks(st: _State, hyps: tuple[Hypothesis, ...], t: Telemetry) -> list[list[CheckResult]]:
@@ -260,6 +269,7 @@ def _run(
         if found.reason == "model_error":
             return _escalate(st, Reason.MODEL_ERROR_NO_DECISION, found.detail)
         return _result(st, reason=f"{found.reason}: {found.detail[:200]}")
+    _add_tool_facts(st)
     checks = _checks(st, found.hypotheses, t)
     st.candidates, notes = build_candidates(
         list(found.hypotheses),
@@ -301,9 +311,12 @@ def _context(incident, evidence, config, run_log, repo_root, timeout_s, budget_u
     graph = DepGraph.load_pinned()
     incident_id = run_log.incident_id or incident["incident_id"]
     gatelog = GateLog(run_log.path, run_log.run_id, incident_id)
+    # Evidence facts (SIE) first, plus the incident's own alerts, pods, events and commits:
+    # the evidence alone can be thin (the SIE mock gives 1-2 facts).
     facts = ef.facts_from_evidence_json(dict(evidence), graph.services)
-    if not facts:
-        facts = ef.facts_from_incident(dict(incident), graph.services, gatelog)
+    facts = (facts + ef.facts_from_incident(dict(incident), graph.services, gatelog))[
+        : ef.MAX_FACTS
+    ]
     paths = config.get("paths") or {}
     mcp_path = repo_root / paths["mcp_config"] if paths.get("mcp_config") else None
     if mcp_path is not None and not mcp_path.exists():
@@ -315,6 +328,12 @@ def _context(incident, evidence, config, run_log, repo_root, timeout_s, budget_u
             summary="no verdict-read MCP config: investigating from evidence only, without tools",
         )
         mcp_path = None
+    if mcp_path is not None:
+        mcp_path = write_run_mcp_config(
+            mcp_path, repo_root, run_log.path.parent, runlog=run_log.path,
+            run_id=run_log.run_id, incident_id=incident_id,
+            reader_kubeconfig=reader_kubeconfig(config, repo_root),
+        )  # fmt: skip
     ctx = Tier1Context(
         incident_id=incident_id,
         run_id=run_log.run_id,
@@ -361,7 +380,11 @@ def run(
                 log=ctx.gatelog,
             ),
         )
-        t = telemetry if telemetry is not None else make_telemetry(repo_root)
+        t = (
+            telemetry
+            if telemetry is not None
+            else make_telemetry(repo_root, kubeconfig=reader_kubeconfig(config, repo_root))
+        )
     except UsageLimitError:
         raise
     except Exception as exc:  # bad config/incident/taxonomy/budgets: still a decision (rule 6)

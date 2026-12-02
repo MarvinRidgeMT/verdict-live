@@ -32,6 +32,8 @@ def fake_config(tmp_path: Path) -> Path:
     cfg = yaml.safe_load(DEFAULT_CONFIG_PATH.read_text())
     cfg["model_route"]["claude_bin"] = str(FIXTURES / "fake_claude.py")
     cfg["retry"]["backoff_s"] = [0]
+    # Never let a unit test read the live cluster (Tier 1's telemetry and verdict-read).
+    cfg["paths"]["reader_kubeconfig"] = str(tmp_path / "no-reader.kubeconfig")
     path = tmp_path / "agent-test.yaml"
     path.write_text(yaml.safe_dump(cfg))
     return path

@@ -275,3 +275,11 @@ def test_wait_skips_incidents_whose_alerts_all_predate_the_injection(tmp_path):
         + "\n"
     )
     assert wait_for_incident(runs, since, 1) == fresh
+
+
+def test_cooldown_waits_out_the_receivers_update_window():
+    from verdict_eval.tier1_gate import cooldown_left
+
+    assert cooldown_left(last_end=None, now=100.0, cooldown_s=660) == 0
+    assert cooldown_left(last_end=100.0, now=160.0, cooldown_s=660) == 600
+    assert cooldown_left(last_end=100.0, now=900.0, cooldown_s=660) == 0

@@ -418,3 +418,63 @@ def test_bad_turn_limits_still_ask_human(repo, run_log):
         telemetry=RuleTelemetry(),
     )
     assert out.proposal is None and "loop_error_no_decision" in out.ask_human_reason
+
+
+def test_mcp_config_is_rewritten_to_start_from_the_repo(repo, run_log):
+    """Live gate, 2026-12-02: claude -p runs in an empty temp dir, so `uv run python -m
+    mcp_read` found no project and the model had no tools. Tier 1 writes a per-run config."""
+    import json as _json
+
+    (repo / ".mcp.json").write_text(
+        _json.dumps(
+            {
+                "mcpServers": {
+                    "verdict-read": {
+                        "type": "stdio",
+                        "command": "uv",
+                        "args": ["run", "--quiet", "python", "-m", "mcp_read"],
+                        "env": {},
+                    }
+                }
+            }
+        )
+    )
+    llm = ScriptedLlm(
+        [
+            llm_result({"hypotheses": [UPSTREAM_H]}),
+            llm_result(skeptic(IRRELEVANT)),
+            llm_result(fix_answer(repo)),
+        ]
+    )
+    run(
+        repo,
+        run_log,
+        llm,
+        RuleTelemetry([FRONT_TO_CATALOG]),
+        incident("frontend", "recommendationservice"),
+        evidence("frontend", "recommendationservice"),
+    )
+    path = llm.calls[0]["mcp_config"]
+    assert path is not None and Path(path).parent == run_log.path.parent
+    server = _json.loads(Path(path).read_text())["mcpServers"]["verdict-read"]
+    assert server["args"][:3] == ["run", "--directory", str(repo)]
+    env = server["env"]
+    assert env["VERDICT_RUNLOG"] == str(run_log.path) and env["RUN_ID"] == RUN_ID
+    assert env["INCIDENT_ID"] == INCIDENT_ID and env["VERDICT_TIER"] == "1"
+    assert Path(env["VERDICT_READER_KUBECONFIG"]).is_absolute()
+
+
+def test_incident_facts_are_added_to_thin_evidence(repo, run_log):
+    llm = ScriptedLlm([llm_result(None, text="x"), llm_result(None, text="x")])
+    inc = incident("frontend")
+    inc["recent_commits"] = [
+        {
+            "sha": "abc1234def",
+            "ts": AFTER,
+            "message": "lock down catalog",
+            "files": ["platform/manifests/boutique/x.yaml"],
+        }
+    ]
+    run(repo, run_log, llm, RuleTelemetry(), inc, evidence("frontend"))
+    prompt = llm.calls[0]["prompt"]
+    assert "frontend error rate high" in prompt and "lock down catalog" in prompt

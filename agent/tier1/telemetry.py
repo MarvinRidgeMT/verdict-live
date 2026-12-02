@@ -65,15 +65,24 @@ class LiveTelemetry:
         return datetime.now(UTC)
 
 
-def make_telemetry(repo_root: Path, environ: Mapping[str, str] | None = None) -> Telemetry:
+def make_telemetry(
+    repo_root: Path,
+    environ: Mapping[str, str] | None = None,
+    kubeconfig: Path | None = None,
+) -> Telemetry:
+    """Live telemetry with the reader kubeconfig (the agent config's
+    `paths.reader_kubeconfig`, overridable by $VERDICT_READER_KUBECONFIG); NullTelemetry if it
+    or mcp_read is missing."""
     env = os.environ if environ is None else environ
-    kubeconfig = Path(
-        env.get("VERDICT_READER_KUBECONFIG", repo_root / ".secrets" / "reader.kubeconfig")
-    )
+    if kubeconfig is None:
+        kubeconfig = Path(
+            env.get("VERDICT_READER_KUBECONFIG", repo_root / ".secrets" / "reader.kubeconfig")
+        )
     if not kubeconfig.exists():
         return NullTelemetry()
     try:
         import requests
+
         from mcp_read.kube import reader_from_kubeconfig
         from mcp_read.prom import PromClient
     except ImportError:
