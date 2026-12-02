@@ -310,6 +310,6 @@ is still to do. Every round-trip cleared back to a green `make status`.
 | configmap_typo | cm-cart-port | 190 s | HighErrorRate, DependencyErrorRate | after the config-hash roll |
 | wrong_selector | sel-catalog-canary | 80 s | ServiceNoEndpoints | |
 | two_faults | two-cart-oom-catalog-delay | 80 s | ContainerOOMKilled | first of the two |
-| benign_noise | benign-ads-cpu-a | **none** at 200m | none | 200m: no alert in 600 s. 120m stalled the rollout in P3's runs. Calibrating between (D1) |
+| benign_noise | benign-ads-off-a | **none** at 200m | none | 200m: no alert in 600 s. 120m stalled the rollout in P3's runs. Calibrating between (D1) |
 
 Every variant's `timeout_s` (480–900 s) leaves at least 2× headroom over these times.

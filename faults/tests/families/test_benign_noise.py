@@ -34,7 +34,7 @@ SERVICES = (
     "shippingservice",
     "redis-cart",
 )
-TRAIN_IDS = ("benign-ads-cpu-a", "benign-ads-cpu-d", "benign-ads-cpu-b", "benign-ads-cpu-c")
+TRAIN_IDS = ("benign-ads-off-a", "benign-ads-off-d", "benign-ads-off-b", "benign-ads-off-c")
 
 
 def _comp(params: dict, method: str = "commit") -> Component:
@@ -222,9 +222,9 @@ def test_validate_reports_nothing_for_our_ids():
 
 
 def test_distractor_id_stays_available():
-    v = load_catalog(include_heldout=False).variant("benign-ads-cpu-a")
-    # the value is calibrated live (D1); the id and mode must stay for distractor users
-    assert v.split == "train" and v.components[0].params["mode"] == "cpu_limit"
+    v = load_catalog(include_heldout=False).variant("benign-ads-off-a")
+    # the id and mode must stay for distractor users (scale_to_zero after live calibration, D1)
+    assert v.split == "train" and v.components[0].params["mode"] == "scale_to_zero"
 
 
 def test_scale_to_zero_plan_sets_replicas_to_zero():
