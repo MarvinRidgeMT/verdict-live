@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from evidence import smoke
 
 
@@ -89,3 +91,45 @@ def test_rerender_rebuilds_from_cache_without_new_calls(fake_sie, tmp_path):
     again = json.loads((tmp_path / "smoke.json").read_text())
     assert [r["cold_ms"] for r in again["rows"]] == cold  # measured timings kept
     assert "credits" in again["rows"][0]
+
+
+def test_second_report_measures_again_instead_of_reading_the_cache(fake_sie, tmp_path):
+    _report(tmp_path, ["embed"])
+    _report(tmp_path, ["embed"])
+    assert len(fake_sie.calls) == 8
+
+
+def test_rerender_after_a_budget_stop_uses_only_measured_calls(fake_sie, tmp_path):
+    _report(tmp_path, ["embed"], max_usd=1e-12)
+    smoke.rerender(out_json=tmp_path / "smoke.json", out_md=tmp_path / "smoke.md")  # no crash
+
+
+def test_rerender_prices_from_billed_credits(fake_sie, tmp_path, monkeypatch):
+    def billed(model, items, output_types=None, is_query=None):
+        fake_sie.calls.append("encode")
+        req = {"id": items[0]["text"][:20], "usage": {"input_tokens": 9, "credits_charged": 1}}
+        return [{"dense": [0.0], "request": req}]
+
+    monkeypatch.setattr(fake_sie, "encode", billed)
+    _report(tmp_path, ["embed"])
+    smoke.rerender(out_json=tmp_path / "smoke.json", out_md=tmp_path / "smoke.md")
+    row = json.loads((tmp_path / "smoke.json").read_text())["rows"][0]
+    assert row["credits"] == 4 and row["cost_usd_est"] == 4 * 0.00001
+
+
+def test_broken_markers_refuse_instead_of_eating_text(fake_sie, tmp_path):
+    md = tmp_path / "smoke.md"
+    md.write_text(f"# T\n\n{smoke.BEGIN}\nhand-written after an orphan marker\n")
+    with pytest.raises(ValueError, match="marker"):
+        _report(tmp_path, ["embed"])
+    assert "hand-written" in md.read_text()
+
+
+def test_rerender_keeps_a_row_whose_calls_are_not_cached(fake_sie, tmp_path):
+    _report(tmp_path, ["embed", "rerank"])
+    before = json.loads((tmp_path / "smoke.json").read_text())["rows"][1]
+    for f in (tmp_path / "sie-cache" / "calls").rglob("*.json"):
+        f.unlink()  # cache gone: nothing can be rebuilt
+    smoke.rerender(out_json=tmp_path / "smoke.json", out_md=tmp_path / "smoke.md")
+    after = json.loads((tmp_path / "smoke.json").read_text())["rows"][1]
+    assert after["example"] == before["example"] and after["cost_usd_est"] == before["cost_usd_est"]

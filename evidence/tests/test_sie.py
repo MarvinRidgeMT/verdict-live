@@ -166,3 +166,63 @@ def test_cost_falls_back_to_token_price_without_credits(fake_sie):
     sie.encode("embed", ["OOMKilled exit 137"])
     rec = json.loads(sie.ledger_path().read_text().splitlines()[-1])
     assert rec["credits"] is None and rec["cost_source"] == "tokens"
+
+
+# --- review fixes ----------------------------------------------------------------------------
+
+
+def _batch(n: int, credits: int = 2, tokens: int = 30, req_id: str = "req-1"):
+    """SIE repeats the request-scoped usage on every item of a batch (sie_sdk/types.py)."""
+    usage = {"input_tokens": tokens, "credits_charged": credits}
+    return [{"dense": [0.0], "request": {"id": req_id, "usage": usage}} for _ in range(n)]
+
+
+def test_batch_credits_and_tokens_count_once_per_request(fake_sie, monkeypatch):
+    monkeypatch.setattr(fake_sie, "encode", lambda *a, **k: _batch(3))
+    sie.encode("embed", ["a", "b", "c"])
+    rec = json.loads(sie.ledger_path().read_text().splitlines()[-1])
+    assert rec["credits"] == 2 and rec["units"] == 30
+
+
+def test_extract_cache_key_unchanged_without_options():
+    payload = {"texts": ["x"], "labels": ["l"], "instruction": None, "schema": None}
+    assert sie._extract_payload(["x"], ["l"], None, None, None) == payload
+
+
+def test_failing_observer_never_breaks_a_call(fake_sie):
+    def boom(job, result, cached):
+        raise RuntimeError("observer bug")
+
+    with sie.observe(boom):
+        assert sie.encode("embed", ["ok"])
+
+
+def test_key_in_an_sdk_error_is_redacted(fake_sie, monkeypatch, tmp_path):
+    secret = "-".join(["sk", "sie", "redact", "me", "please"])
+    monkeypatch.setenv("SIE_API_KEY", secret)
+    log = tmp_path / "runlog.jsonl"
+    sie.set_run_context(str(log), new_id("run"), new_id("inc"))
+
+    def leaky(*a, **k):
+        raise ConnectionError(f"401 for key {secret}")
+
+    monkeypatch.setattr(fake_sie, "score", leaky)
+    with pytest.raises(sie.SieUnavailable) as err:
+        sie.score("rerank", "q", ["a"])
+    assert secret not in str(err.value) and secret not in log.read_text()
+
+
+def test_chat_runlog_records_completion_tokens(fake_sie, tmp_path):
+    log = tmp_path / "runlog.jsonl"
+    sie.set_run_context(str(log), new_id("run"), new_id("inc"))
+    sie.chat("guard_second", "x")
+    line = json.loads(log.read_text().splitlines()[-1])
+    assert line["tokens_in"] == 21 and line["tokens_out"] == 7
+
+
+def test_fresh_skips_cache_reads_but_still_writes(fake_sie):
+    sie.encode("embed", ["same"])
+    with sie.fresh():
+        sie.encode("embed", ["same"])
+    sie.encode("embed", ["same"])
+    assert fake_sie.calls == ["encode", "encode"]

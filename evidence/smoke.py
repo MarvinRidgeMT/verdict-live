@@ -246,7 +246,8 @@ def run_report(
     start_total = sie.ledger_total()
     rows: list[dict[str, Any]] = []
     billed = _CreditCounter()
-    with sie.observe(billed):
+    # fresh(): skip cache reads so a rerun measures real calls, not disk hits.
+    with sie.fresh(), sie.observe(billed):
         for job in jobs:
             rows.append(_measure(job, warm, max_usd, start_total, billed))
     total = round(sie.ledger_total() - start_total, 8)
@@ -330,10 +331,14 @@ def rerender(*, warm: int = 3, out_json: Path = OUT_JSON, out_md: Path = OUT_MD)
             if not row["ok"]:
                 continue
             _, fn, texts = _probe_spec(row["job"])
-            for i, text in enumerate(texts[: warm + 1]):
-                result = fn(text)
-                if i == 0:
-                    row.update(_describe(result))
+            measured = 1 + len(row["warm_ms"])  # fewer after a budget stop
+            try:
+                described = [_describe(fn(text)) for text in texts[:measured]]
+            except sie.SieError as exc:  # not cached (e.g. cache key changed): keep the row
+                print(f"rerender: kept {row['job']} as it was ({exc})", file=sys.stderr)
+                billed.by_job.pop(row["job"], None)
+                continue
+            row.update(described[0])
             credits = billed.by_job.get(row["job"])
             row["credits"] = credits
             if credits is not None:
@@ -386,12 +391,16 @@ def _write_md(path: Path, block: str) -> None:
     generated = f"{BEGIN}\n{block}{END}"
     if path.is_file():
         text = path.read_text(encoding="utf-8")
-        if BEGIN in text and END in text:
-            head, rest = text.split(BEGIN, 1)
-            _, tail = rest.split(END, 1)
-            path.write_text(head + generated + tail, encoding="utf-8")
+        n_begin, n_end = text.count(BEGIN), text.count(END)
+        if n_begin == n_end == 0:
+            path.write_text(text.rstrip() + "\n\n" + generated + "\n", encoding="utf-8")
             return
-        path.write_text(text.rstrip() + "\n\n" + generated + "\n", encoding="utf-8")
+        if n_begin != 1 or n_end != 1 or text.index(END) < text.index(BEGIN):
+            # Guessing here could delete hand-written text: refuse and let a person fix it.
+            raise ValueError(f"{path}: expected one begin marker followed by one end marker")
+        head, rest = text.split(BEGIN, 1)
+        _, tail = rest.split(END, 1)
+        path.write_text(head + generated + tail, encoding="utf-8")
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(f"# SIE smoke test\n\n{generated}\n", encoding="utf-8")

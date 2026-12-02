@@ -184,22 +184,45 @@ def _text_chars(payload: Any) -> int:
     return 0
 
 
-def _usage_tokens(result: Any) -> int | None:
-    """Input tokens the server reported (request.usage or usage), summed over a batch."""
+def _request_usages(result: Any) -> list[Mapping[str, Any]]:
+    """One usage dict per HTTP request. SIE repeats the request-scoped `request.usage` on every
+    item of a batch (sie_sdk/types.py), so items sharing a request id count once."""
     items = result if isinstance(result, list) else [result]
-    total, found = 0, False
+    seen: set[str] = set()
+    out: list[Mapping[str, Any]] = []
     for item in items:
         if not isinstance(item, Mapping):
             continue
-        usage = (item.get("request") or {}).get("usage") or item.get("usage") or {}
+        request = item.get("request") or {}
+        usage = request.get("usage") or item.get("usage")
         if not isinstance(usage, Mapping):
             continue
-        # extract/encode/score report input_tokens; chat completions report prompt_tokens.
-        tokens = usage.get("input_tokens", usage.get("prompt_tokens"))
-        if isinstance(tokens, int):
-            total += tokens
+        rid = request.get("id")
+        if isinstance(rid, str):
+            if rid in seen:
+                continue
+            seen.add(rid)
+        out.append(usage)
+    return out
+
+
+def _sum_ints(usages: list[Mapping[str, Any]], *keys: str) -> int | None:
+    total, found = 0, False
+    for usage in usages:
+        value = next((usage[k] for k in keys if k in usage), None)
+        if isinstance(value, int) and not isinstance(value, bool):
+            total += value
             found = True
     return total if found else None
+
+
+def _usage_tokens(result: Any) -> int | None:
+    """Input tokens reported: extract/encode/score say input_tokens, chat says prompt_tokens."""
+    return _sum_ints(_request_usages(result), "input_tokens", "prompt_tokens")
+
+
+def _output_tokens(result: Any) -> int:
+    return _sum_ints(_request_usages(result), "completion_tokens", "output_tokens") or 0
 
 
 # https://superlinked.com/docs/cloud/faq ("Account and credits"): "One credit is worth $0.00001".
@@ -207,18 +230,8 @@ USD_PER_CREDIT = 0.00001
 
 
 def _billed_credits(result: Any) -> int | None:
-    """Credits SIE Serverless billed (request.usage.credits_charged), summed over a batch."""
-    items = result if isinstance(result, list) else [result]
-    total, found = 0, False
-    for item in items:
-        if not isinstance(item, Mapping):
-            continue
-        usage = (item.get("request") or {}).get("usage") or {}
-        credits = usage.get("credits_charged") if isinstance(usage, Mapping) else None
-        if isinstance(credits, int) and not isinstance(credits, bool):
-            total += credits
-            found = True
-    return total if found else None
+    """Credits SIE Serverless billed (request.usage.credits_charged), once per request."""
+    return _sum_ints(_request_usages(result), "credits_charged")
 
 
 def price_for(job: str) -> float:
@@ -261,6 +274,7 @@ def _runlog(
     ok: bool,
     summary: str,
     payload: Any,
+    tokens_out: int = 0,
 ) -> str | None:
     """Write a run-log line when this process belongs to a run. Returns the evidence id."""
     path = _run_ctx.get("path") or os.environ.get("VERDICT_RUNLOG")
@@ -280,7 +294,7 @@ def _runlog(
         tier="0",
         model=model,
         tokens_in=tokens,
-        tokens_out=0,
+        tokens_out=tokens_out,
         cost_usd=round(cost, 8),
         latency_ms=round(latency_ms, 3),
         tool=f"sie.{job}",
@@ -294,6 +308,25 @@ def _runlog(
 
 _observers: list[Callable[[str, Any, bool], None]] = []
 _cache_only_depth = 0
+_fresh_depth = 0
+
+
+@contextlib.contextmanager
+def fresh() -> Iterator[None]:
+    """Inside the block calls skip the cache read (and pay); results are still cached.
+    The smoke report uses it so a rerun measures real latency instead of disk hits."""
+    global _fresh_depth
+    _fresh_depth += 1
+    try:
+        yield
+    finally:
+        _fresh_depth -= 1
+
+
+def _redact(text: str) -> str:
+    """Never let the API key reach an exception message, the run log or a report."""
+    key = os.environ.get("SIE_API_KEY", "").strip()
+    return text.replace(key, "<redacted>") if len(key) >= 8 else text
 
 
 @contextlib.contextmanager
@@ -318,15 +351,17 @@ def cache_only() -> Iterator[None]:
 
 
 def _notify(job: str, result: Any, cached: bool) -> None:
+    # Observers are bookkeeping (the smoke report); a bug in one must never fail the call.
     for fn in list(_observers):
-        fn(job, result, cached)
+        with contextlib.suppress(Exception):
+            fn(job, result, cached)
 
 
 def _call(job: str, call: str, payload: dict[str, Any], invoke: Callable[[Any, str], Any]) -> Any:
     spec = _check_enabled(job)
     model = spec["model"]
     key = cache_key(model, call, payload)
-    cached = _cache_get(key)
+    cached = None if _fresh_depth else _cache_get(key)
     if cached is not None:
         _notify(job, cached, True)
         return cached
@@ -344,8 +379,9 @@ def _call(job: str, call: str, payload: dict[str, Any], invoke: Callable[[Any, s
         raise
     except Exception as exc:  # sie_sdk errors, network, HTTP: all mean "use the fallback"
         latency = (time.perf_counter() - t0) * 1000
-        _runlog(job, model, 0, 0.0, latency, False, f"{type(exc).__name__}: {exc}", payload)
-        raise SieUnavailable(f"{job} ({model}): {type(exc).__name__}: {exc}"[:300]) from exc
+        detail = _redact(f"{type(exc).__name__}: {exc}")
+        _runlog(job, model, 0, 0.0, latency, False, detail, payload)
+        raise SieUnavailable(f"{job} ({model}): {detail}"[:300]) from exc
     latency = (time.perf_counter() - t0) * 1000
     result = _jsonable(raw)
     reported = _usage_tokens(result)
@@ -370,7 +406,7 @@ def _call(job: str, call: str, payload: dict[str, Any], invoke: Callable[[Any, s
             "cached": False,
         }
     )
-    _runlog(job, model, units, cost, latency, True, f"{call} ok", payload)
+    _runlog(job, model, units, cost, latency, True, f"{call} ok", payload, _output_tokens(result))
     _cache_put(key, result)
     _notify(job, result, False)
     return result
@@ -419,6 +455,25 @@ def score(job: str, query: str, texts: Sequence[str]) -> list[dict[str, Any]]:
     return sorted(out, key=lambda e: -e["score"])
 
 
+def _extract_payload(
+    texts: Sequence[str],
+    labels: Sequence[str] | None,
+    instruction: str | None,
+    output_schema: dict[str, Any] | None,
+    options: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """The cache-key payload. `options` only when set, so keys from before it existed still hit."""
+    payload: dict[str, Any] = {
+        "texts": list(texts),
+        "labels": list(labels or []),
+        "instruction": instruction,
+        "schema": output_schema,
+    }
+    if options:
+        payload["options"] = options
+    return payload
+
+
 def extract(
     job: str,
     texts: Sequence[str],
@@ -436,13 +491,7 @@ def extract(
     (https://superlinked.com/models/fastino-gliguard-llmguardrails-300m).
     """
     opts = dict(options) if options else None
-    payload = {
-        "texts": list(texts),
-        "labels": list(labels or []),
-        "instruction": instruction,
-        "schema": output_schema,
-        "options": opts,
-    }
+    payload = _extract_payload(texts, labels, instruction, output_schema, opts)
     return _call(
         job,
         "extract",
