@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from agent.gate import approve, patch_sha256
+from agent.gate import approve, patch_sha256, proposal_sha256
 from agent.llm import USAGE_LIMIT_MARK, FakeLlm
 from agent.pipeline import EXIT_ASK_HUMAN, EXIT_USAGE_LIMIT, RunArgs, contract_errors, run
 from agent.types import Approval, GateResult, Proposal
@@ -79,6 +79,10 @@ def test_evidence_for_another_incident_is_refused(tmp_path: Path, cfg: dict) -> 
     assert out.exit_code == EXIT_ASK_HUMAN and "not inc-" in out.verdict["error"]
 
 
+def _approved(p: Proposal, base_rev: str | None = None) -> Approval:
+    return Approval("auto", True, True, "x", None, patch_sha256(p), proposal_sha256(p, base_rev))
+
+
 def _proposal() -> Proposal:
     target = {"kind": "Deployment", "name": "cartservice", "namespace": "boutique"}
     return Proposal("--- a\n+++ b\n", "why", ("ev-0123456789ab",), "x", target, "oom")
@@ -119,7 +123,7 @@ def test_apply_ignores_a_stale_receipt(tmp_path, cfg, run_log) -> None:
     (tmp_path / "apply.json").write_text(json.dumps({"outcome": "verified", "applied": True,
                                                     "verify": {"pass": True}}))  # fmt: skip
     p = _proposal()
-    approval = Approval("auto", True, True, "x", None, patch_sha256(p))
+    approval = _approved(p)
     env = {"PATH": "/usr/bin:/bin", "VERDICT_VERIFY_APPLY_CMD": "true"}
     res = apply_and_check(p, approval, incident_id="inc-3f9a1c0b7e2d", incident_dir=tmp_path,
                           run_dir=tmp_path, config=cfg, run_log=run_log, tier="1",
@@ -247,7 +251,7 @@ def test_model_chosen_contract_names_are_checked(tmp_path, cfg, run_log, contrac
 
     target = {"kind": "Deployment", "name": "c", "namespace": "boutique"}
     p = Proposal("--- a\n+++ b\n", "r", (), "c", target, contract or "-")
-    approval = Approval("auto", True, True, "x", None, patch_sha256(p))
+    approval = _approved(p)
     res = apply_and_check(p, approval, incident_id="inc-3f9a1c0b7e2d", incident_dir=tmp_path,
                           run_dir=tmp_path, config=cfg, run_log=run_log, tier="1",
                           environ={"VERDICT_VERIFY_APPLY_CMD": "true"})  # fmt: skip
@@ -274,7 +278,7 @@ def _apply(tmp_path, cfg, run_log, cmd, wall_s=None):
 
     target = {"kind": "Deployment", "name": "c", "namespace": "boutique"}
     p = Proposal("--- a\n+++ b\n", "r", (), "c", target, "oom")
-    approval = Approval("auto", True, True, "x", None, patch_sha256(p))
+    approval = _approved(p)
     return apply_and_check(p, approval, incident_id="inc-3f9a1c0b7e2d", incident_dir=tmp_path,
                            run_dir=tmp_path, config=cfg, run_log=run_log, tier="1",
                            environ={**os.environ, "VERDICT_VERIFY_APPLY_CMD": cmd},
@@ -333,3 +337,23 @@ def test_cause_labels_outside_the_taxonomy_are_dropped_and_logged(tmp_path, cfg)
     assert [c["cause_label"] for c in out.verdict["cause_set"]] == ["b"]
     line = next(ln for ln in _lines(run_dir) if ln["component"] == "labels")
     assert line["extra"]["unknown_labels"] == ["invented.label"] and line["ok"] is False
+
+
+def test_approval_binds_the_whole_proposal_not_just_the_diff(tmp_path, cfg, run_log) -> None:
+    from agent.apply import apply_and_check
+
+    t1 = {"kind": "Deployment", "name": "a", "namespace": "boutique"}
+    t2 = {"kind": "Deployment", "name": "b", "namespace": "boutique"}
+    resync_a = Proposal("", "r", (), "c", t1, "oom", action="resync")
+    resync_b = Proposal("", "r", (), "c", t2, "oom", action="resync")
+    revert_1 = Proposal("", "r", (), "c", t1, "oom", revert_sha="aaaaaaa", action="revert")
+    revert_2 = Proposal("", "r", (), "c", t1, "oom", revert_sha="bbbbbbb", action="revert")
+    assert patch_sha256(resync_a) == patch_sha256(resync_b)  # empty diffs: same diff hash
+    assert proposal_sha256(resync_a, "abc1234") != proposal_sha256(resync_b, "abc1234")
+    assert proposal_sha256(revert_1, "abc1234") != proposal_sha256(revert_2, "abc1234")
+    assert proposal_sha256(resync_a, "abc1234") != proposal_sha256(resync_a, "def5678")
+    res = apply_and_check(revert_2, _approved(revert_1, "abc1234"), incident_id="inc-3f9a1c0b7e2d",
+                          incident_dir=tmp_path, run_dir=tmp_path, config=cfg, run_log=run_log,
+                          tier="0", environ={"VERDICT_VERIFY_APPLY_CMD": "false"},
+                          base_rev="abc1234")  # fmt: skip
+    assert not res.ran and res.error == "not approved"

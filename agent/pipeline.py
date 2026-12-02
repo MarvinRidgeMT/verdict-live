@@ -250,7 +250,7 @@ def _act(
     st.gate = gate_mod.check(st.proposal, incident, config=cfg, run_log=log, sie_on=sie_on)
     st.approval = gate_mod.approve(
         st.proposal, st.gate, policy=args.approval_policy, run_log=log, tier=st.tier, ask=ask,
-        interactive=interactive,
+        interactive=interactive, base_rev=_base_rev(incident),
     )  # fmt: skip
     if st.gate.decision != "allow" or st.approval.approved is not True:
         return
@@ -262,7 +262,7 @@ def _act(
     st.applied = apply_and_check(
         st.proposal, st.approval, incident_id=incident["incident_id"],
         incident_dir=args.incident.parent, run_dir=args.run_dir, config=cfg, run_log=log,
-        tier=st.tier, environ=environ, wall_s=wall,
+        tier=st.tier, environ=environ, wall_s=wall, base_rev=_base_rev(incident),
     )  # fmt: skip
 
 
@@ -295,6 +295,10 @@ def _keep_known_labels(st: _State, cfg: Mapping[str, Any], log: RunLogger) -> No
         result_summary=f"dropped cause labels not in faults/causes.yaml: {', '.join(unknown)}",
         extra={"unknown_labels": unknown},
     )
+
+
+def _base_rev(incident: Mapping[str, Any]) -> str | None:
+    return (incident.get("cluster") or {}).get("manifests_head")
 
 
 def _decide(st: _State) -> str:
@@ -463,6 +467,8 @@ def _approval(a: Approval) -> dict[str, Any]:
     }
     if a.patch_sha256:
         out["patch_sha256"] = a.patch_sha256
+    if a.proposal_sha256:
+        out["proposal_sha256"] = a.proposal_sha256
     return out
 
 
