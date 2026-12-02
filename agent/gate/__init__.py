@@ -78,6 +78,8 @@ def floor_violations(proposal: Proposal, incident: Mapping[str, Any]) -> list[st
         problems.append(
             f"patch_outside_incident_namespace target {namespace} not in {sorted(incident_ns)}"
         )
+    if proposal.action == "adopt":
+        return problems + adopt_shape_problems(proposal)
     if proposal.action != "patch":
         return problems
     paths = _HEADER.findall(proposal.diff)
@@ -97,6 +99,26 @@ def floor_violations(proposal: Proposal, incident: Mapping[str, Any]) -> list[st
         if not rel.startswith(f"{MANIFESTS}{namespace}/") or ".." in rel.split("/"):
             problems.append(f"patch_outside_incident_namespace {rel}")
     return sorted(set(problems))
+
+
+def adopt_shape_problems(proposal: Proposal) -> list[str]:
+    """The only diff an adopt may carry (P3 apply-and-check, S3 gate): one NEW file
+    platform/manifests/<ns>/<kind-lower>-<name>.yaml and an edit of that dir's
+    kustomization.yaml. Content is judged by S3's gate and P3 against the live object."""
+    t = proposal.target or {}
+    ns, kind, name = t.get("namespace"), str(t.get("kind", "")).lower(), t.get("name")
+    new_file = f"{MANIFESTS}{ns}/{kind}-{name}.yaml"
+    kustomization = f"{MANIFESTS}{ns}/kustomization.yaml"
+    pairs = re.findall(r"^--- (\S+)\n\+\+\+ (\S+)", proposal.diff, re.MULTILINE)
+    strip = lambda p: p[2:] if p[:2] in ("a/", "b/") else p  # noqa: E731
+    files = {(strip(a), strip(b)) for a, b in pairs}
+    expected = {("/dev/null", new_file), (kustomization, kustomization)}
+    problems = []
+    if files != expected or re.search(r"^(rename|copy|deleted file)", proposal.diff, re.M):
+        problems.append(
+            f"create_outside_shadow adopt may only add {new_file} and edit {kustomization}"
+        )
+    return problems
 
 
 def check(

@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 Tier = Literal["0", "1"]
 Decision = Literal["fixed", "fix_applied_unverified", "ask_human", "no_action", "blocked"]
-FixAction = Literal["patch", "revert", "resync"]
+FixAction = Literal["patch", "revert", "resync", "adopt"]
 
 
 @dataclass(frozen=True)
