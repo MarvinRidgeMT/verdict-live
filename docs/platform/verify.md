@@ -150,7 +150,8 @@ result.verified, result.reverted, result.back_to_prefix_state, result.commit, re
 
 1. **Validate**: applies cleanly; only files under `platform/manifests/`; the rendered
    change touches only Deployment, ConfigMap, Service or NetworkPolicy in `boutique`;
-   creates and deletes nothing. Otherwise `outcome: rejected`, nothing committed (exit 2).
+   creates and deletes nothing, except the narrow adoption below. Otherwise
+   `outcome: rejected`, nothing committed (exit 2).
 2. **Pre-fix snapshot** of the touched objects and system metrics (`runs/<id>/prefix.json`).
 3. **Commit** exactly the patch's files on the run branch (`run/<run_id>` only; set
    `VERDICT_ALLOW_ANY_BRANCH=1` to override) with one `Verdict-Incident` trailer. Every
@@ -169,6 +170,37 @@ result.verified, result.reverted, result.back_to_prefix_state, result.commit, re
 
 The whole pipeline holds the cluster lock (re-entrant: a caller that already holds it,
 like the eval, exports `VERDICT_CLUSTER_LOCK_HELD`).
+
+### Adopting a live-only object (the one narrow exception to "creates nothing")
+
+A drift fault can create an object that exists live but not in Git, such as the cascade
+NetworkPolicy. The only GitOps fix is to commit the corrected object, which adopts it
+into Git. Anish approved this on Dec 2, narrowly. A Git-new object is allowed only when
+**all** of these hold. Otherwise it is `would create <obj>` and the patch is rejected.
+
+- It is exactly one object, its kind is Deployment, ConfigMap, Service or NetworkPolicy,
+  and it is in `boutique`.
+- The patch adds exactly one new file, holding only that object, next to one
+  kustomization whose only change is appending that file to `resources`.
+- It **already exists live**. This is checked with an admin read under the cluster lock,
+  before anything is committed. The write is a patch onto the existing object, never a
+  create, and the patcher has no create permission anyway.
+- Its Git version passes the field policy (`verify/fixpolicy.py`) **against the live
+  object**, so adoption cannot widen it. For a NetworkPolicy, `podSelector`,
+  `policyTypes` and `egress` stay as they are live, callers are named by `matchLabels`,
+  and ports by number. The admission guardrails enforce the same rules.
+
+`apply.json` lists it in `adopted_objects`. Undo reverts the commit, which takes the
+file back out of Git, and restores the live object from the pre-fix snapshot. The object
+stays live, as it was before the fix. `resync` still refuses live-only targets ("not in
+Git"); adoption goes through apply-and-check only. The agent's gate (S3) should accept
+exactly the same shape.
+
+Live check, Dec 2:
+- P2's `netpol-catalog-port` drift variant left the live policy allowing port 3555.
+- The adoption patch committed the corrected policy (port 3550 for frontend, checkout
+  and recommendation) and the patcher applied it with a single `patch`.
+- `netpol_cascade` verified in 201 s, and the fault was then cleared.
 
 ## Same view as `make sync`
 
@@ -219,5 +251,29 @@ Against the running cluster on 2026-12-01:
   `3 × poll + 30 s` (`gap_s` in the history), so unobserved time can never count as
   "held". Run long live jobs on AC power with `caffeinate`.
 
-Still to run: the live no-op suite (`RUN_LIVE=1 uv run pytest verify/tests/test_noop_live.py`,
-about 12 minutes per family).
+- **Live no-op suite** (`RUN_LIVE=1 uv run pytest verify/tests/test_noop_live.py`). For
+  each family it injects one train variant, fixes nothing, and runs the contract with the
+  default 120 s window and 600 s timeout. Each family holds the cluster lock from snapshot
+  to clear. Run on Dec 1–2. **All 10 families behave as required:** 9 fail with nothing
+  fixed; benign_noise passes, because doing nothing is the right answer there.
+
+  | Family | No-op result | Failing checks at the end |
+  |---|---|---|
+  | bad_probe | fails ✅ | pods_ready, rollout_complete, alerts_resolved |
+  | configmap_typo | fails ✅ | error/latency (targets and system), frontend_ok, alerts_resolved |
+  | latency | fails ✅ | drift_free, latency_p95 (targets and system), alerts_resolved |
+  | netpol_cascade | fails ✅ | error/latency (targets and system), frontend_ok, alerts_resolved |
+  | oom | fails ✅ | pods_ready, memory_headroom, rollout_complete, alerts_resolved |
+  | stuck_rollout | fails ✅ | rollout_complete, pods_ready, alerts_resolved |
+  | two_faults | fails ✅ | pods_ready, memory_headroom, rollout_complete, drift_free, latency, alerts_resolved |
+  | wrong_selector | fails ✅ | endpoints_nonempty, alerts_resolved |
+  | benign_noise | passes ✅ (doing nothing is correct) | — (after P2 recalibrated the CPU cut to 200m) |
+  | crashloop_env | fails ✅ | pods_ready, rollout_complete, alerts_resolved (after P2 made verdict-sync the sole field owner again, so the env-var removal really lands) |
+
+  What the live runs found and fixed in verify:
+  - `no_agent_writes` counted `kubectl auth can-i` (SelfSubjectAccessReview) as writes.
+  - A run that recovers just before the timeout couldn't be written (`window_held`).
+  - Drift missed keyed-list items that live has and Git doesn't (a co-owned env var that
+    server-side apply never removes).
+  - The suite starved other sessions of the lock (now a 30 s gap), and stopping it left a
+    fault behind (SIGTERM and an interrupted inject now clear it).

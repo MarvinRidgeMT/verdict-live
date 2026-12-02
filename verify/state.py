@@ -75,12 +75,22 @@ def diff_against(kube: KubeReader, expected: dict[str, dict[str, Any] | None]) -
     return diffs
 
 
-def object_deltas(repo: Path, old_ref: str, new_ref: str) -> list[tuple[ObjKey, dict[str, Any]]]:
+def object_deltas(
+    repo: Path, old_ref: str, new_ref: str, *, adoption: bool = False
+) -> list[tuple[ObjKey, dict[str, Any]]]:
     """Per-object strategic merge patches that take the rendered tree at `old_ref` to the
     one at `new_ref`. Objects added or removed between them are an error: fixes never
-    create or delete."""
+    create or delete. With `adoption`, an object new in Git (an adopted live object) gets
+    its whole rendered document as the delta, and one gone from Git (undoing an adoption)
+    is skipped: the live object stays, restored from the pre-fix snapshot."""
     old = render(repo, old_ref).objects
     new = render(repo, new_ref).objects
+    if adoption:
+        return [
+            (k, d)
+            for k in sorted(new)
+            if (d := delta(old[k], new[k]) if k in old else copy.deepcopy(new[k]))
+        ]
     if old.keys() != new.keys():
         added = sorted(new.keys() - old.keys())
         removed = sorted(old.keys() - new.keys())

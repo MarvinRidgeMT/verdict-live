@@ -24,10 +24,17 @@ CFG = with_overrides(
     {
         "paths.causes": str(FIXTURES_DIR / "causes.yaml"),
         "prices": {
-            "claude-opus-5-5": {"input": 4, "output": 20, "cache_write": 5, "cache_read": 0.2}
+            load_config()["models"]["tier1"]["model"]: {
+                "input": 4,
+                "output": 20,
+                "cache_write": 5,
+                "cache_read": 0.2,
+            }
         },
     },
 )
+MODEL = CFG["models"]["tier1"]["model"]
+TURNS = CFG["models"]["tier1"]["max_turns"]
 INCIDENT = FIXTURES_DIR / "variants" / "oom-ads-f1" / "incident.json"
 KUBECONFIG = """apiVersion: v1
 kind: Config
@@ -138,7 +145,7 @@ def test_task_renders_labels_metrics_and_urls_and_has_stable_sha():
 
 def test_model_list_uses_the_tier1_block_and_never_a_literal_key():
     entry = model_list(CFG)["tier1"]
-    assert entry["model"] == "anthropic/claude-opus-5-5"
+    assert entry["model"] == f"anthropic/{MODEL}"
     assert entry["max_tokens"] == 16000
     assert entry["api_key"] == "{{ env.ANTHROPIC_API_KEY }}"
     assert "temperature" not in entry  # tier1.temperature is null: not sent
@@ -147,7 +154,7 @@ def test_model_list_uses_the_tier1_block_and_never_a_literal_key():
 def test_holmes_config_caps_steps_and_limits_bash_to_kubectl_pipes_and_helpers():
     hc = holmes_config(CFG, skills=True)
     assert hc["model"] == "tier1"
-    assert hc["max_steps"] == 30
+    assert hc["max_steps"] == TURNS
     bash = hc["toolsets"]["bash"]["config"]
     assert bash["builtin_allowlist"] == "none"
     assert bash["allow"][0] == "kubectl"
@@ -221,7 +228,7 @@ def test_prepare_inputs_writes_only_what_holmes_needs(tmp_path):
     ]
     assert shown == ["4f1c2a9"]
     run = json.loads((in_dir / "run.json").read_text())
-    assert run["token_cap"] == 600000 and run["wall_s"] == 600 and run["max_steps"] == 30
+    assert run["token_cap"] == 600000 and run["wall_s"] == 600 and run["max_steps"] == TURNS
     assert run["jaeger_url"] == "http://verdict-control-plane:30686"
     assert "memory_limit_too_low" in run["labels"]
     assert meta["task_sha256"] == render_task(CFG, c.root)[1]
@@ -267,7 +274,7 @@ def test_runlog_lines_are_schema_valid_and_priced(tmp_path):
         assert _compat.contract_errors(line, "runlog.schema.json") == []
         assert line["component"] == "baseline.holmes" and line["tier"] == "baseline"
     llm, tool = lines
-    assert llm["model"] == "claude-opus-5-5" and llm["tokens_in"] == 120
+    assert llm["model"] == MODEL and llm["tokens_in"] == 120
     assert llm["tokens_out"] == 40
     assert llm["extra"]["cache_read_tokens"] == 900 and llm["extra"]["cache_write_tokens"] == 300
     assert llm["extra"]["task_sha256"] == "f" * 64
@@ -411,9 +418,18 @@ def test_a_rate_limit_is_an_infra_error_like_the_baselines(tmp_path):
 def test_holmes_spend_is_not_counted_against_the_max_plan():
     from verdict_eval.budget import estimate, plan_totals
 
-    both = estimate(CFG, {"oom": 2}, ["baseline", "holmes"], 3)
-    alone = estimate(CFG, {"oom": 2}, ["baseline"], 3)
+    plan = with_overrides(CFG, {"model_route.route": "plan"})
+    both = estimate(plan, {"oom": 2}, ["baseline", "holmes"], 3)
+    alone = estimate(plan, {"oom": 2}, ["baseline"], 3)
     assert both.usd > alone.usd  # list-price equivalent includes Holmes
     assert both.plan_usd == pytest.approx(alone.usd)  # but the plan check doesn't
-    usd, _ = plan_totals(CFG, [("baseline", "oom"), ("holmes", "oom")])
-    assert usd == pytest.approx(plan_totals(CFG, [("baseline", "oom")])[0])
+    usd, _ = plan_totals(plan, [("baseline", "oom"), ("holmes", "oom")])
+    assert usd == pytest.approx(plan_totals(plan, [("baseline", "oom")])[0])
+
+
+def test_holmes_spend_counts_against_api_credits_on_the_api_route():
+    from verdict_eval.budget import plan_totals
+
+    api = with_overrides(CFG, {"model_route.route": "api"})
+    with_holmes, _ = plan_totals(api, [("baseline", "oom"), ("holmes", "oom")])
+    assert with_holmes > plan_totals(api, [("baseline", "oom")])[0]

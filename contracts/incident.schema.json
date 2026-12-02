@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://verdict-live.local/contracts/incident.schema.json",
-  "$comment": "DRAFT v0.1 — owner Anish; Sid finalizes with team",
+  "$comment": "v1.0 (2026-12-01), owner Anish (incident/); finalized by Anish for the team. Additive over 0.1.",
   "title": "Incident",
   "description": "Evidence snapshot built by incident/ from an Alertmanager webhook (Anish -> Abhinav, Sid). Holds pointers to logs and traces, never log text. Must contain nothing that reveals ground truth.",
   "type": "object",
@@ -11,7 +11,10 @@
     "log_pointers", "trace_pointers", "recent_commits", "cluster"
   ],
   "properties": {
-    "schema_version": { "type": "string", "const": "0.1" },
+    "schema_version": {
+      "description": "1.0 since 2026-12-01. 0.1 is still accepted: v1.0 only added optional fields here, so 0.1 documents from branches that predate the bump stay valid (drop 0.1 after Dec 6).",
+      "type": "string", "enum": ["1.0", "0.1"]
+    },
     "incident_id": { "$ref": "#/$defs/incident_id" },
     "created_at": { "$ref": "#/$defs/ts" },
     "window": {

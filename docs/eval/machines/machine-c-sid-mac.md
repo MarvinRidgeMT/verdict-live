@@ -1,7 +1,7 @@
 # Eval machine C: Sid's Mac
 
 Measured 2026-12-02 on branch `sid/eval-machine-mac`. Regenerate the JSON at the bottom
-with `scripts/machine-manifest.sh --practice-seconds <n>`; run the same script on another
+with `scripts/platform-facts.sh --practice-seconds <n>`; run the same script on another
 machine and compare with `diff <(jq -S . a.json) <(jq -S . b.json)`.
 
 ## Machine

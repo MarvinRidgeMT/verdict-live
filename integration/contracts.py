@@ -3,8 +3,8 @@
     violations("verdict", doc, "runs/run-x/verdict.json")
     -> ["agent (Sid) -> verify/eval (Anish): runs/run-x/verdict.json field 'tier': ..."]
 
-Schemas come from contracts/ (P0) when present, else from integration/schemas/: a draft
-evidence schema, and a verbatim copy of P3's apply schema until anish/verify merges.
+Schemas come from contracts/ when present, else from integration/schemas/ (now only the
+apply schema: a verbatim copy of P3's until anish/verify merges).
 """
 
 from __future__ import annotations

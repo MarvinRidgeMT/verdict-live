@@ -21,7 +21,12 @@ from typing import Any
 import yaml
 
 from verdict_eval import _compat
-from verdict_eval.claude_route import selected_route
+from verdict_eval.claude_route import (
+    CLAUDE_P_ROUTES,
+    expected_key_source,
+    read_api_key,
+    selected_route,
+)
 from verdict_eval.config import (
     REPO_ROOT,
     ConfigError,
@@ -163,8 +168,13 @@ def _labels_block(cfg: dict[str, Any], root: Path) -> tuple[str, list[str]]:
     return "\n".join(lines), labels
 
 
+# Which PROMPT.md tool section each route uses: api and plan both run Claude Code.
+TOOL_SECTIONS = {"api": "claude_code", "plan": "claude_code", "sdk": "sdk"}
+
+
 def _tools_block(raw: str, route: str) -> str:
-    start, end = f"<!-- TOOLS {route} START -->", f"<!-- TOOLS {route} END -->"
+    section = TOOL_SECTIONS.get(route, route)
+    start, end = f"<!-- TOOLS {section} START -->", f"<!-- TOOLS {section} END -->"
     if start not in raw or end not in raw:
         raise ConfigError(f"PROMPT.md has no tool section for route {route!r}")
     return raw[raw.index(start) + len(start) : raw.index(end)].strip()
@@ -292,7 +302,7 @@ def _log(
         ok=ok,
         result_summary=summary[:300],
         evidence_id=ev_id,
-        extra={"route": "api", **extra},
+        extra={"route": "sdk", **extra},
     )
     return ev_id
 
@@ -315,9 +325,17 @@ def _request(run: BaselineRun, messages: list[dict[str, Any]]) -> dict[str, Any]
     return kwargs
 
 
+def _api_list_usd(cfg: dict[str, Any], model: str, usage: TokenUsage) -> float:
+    try:
+        return cost_usd(cfg, model, usage)
+    except ConfigError:
+        return 0.0  # unpriced: the scorer stops on it
+
+
 def run_baseline(incident: dict[str, Any], run: BaselineRun) -> BaselineOutcome:
     t1 = tier1_settings(run.cfg)
     max_turns, wall, cap = int(t1["max_turns"]), float(t1["wall_s"]), int(t1["token_cap"])
+    usd_cap = None if t1.get("list_usd_cap") is None else float(t1["list_usd_cap"])
     start = run.clock()
     messages: list[dict[str, Any]] = [{"role": "user", "content": json.dumps(incident, indent=1)}]
     total, turns, nudged, answer, stop = TokenUsage(), 0, False, None, "turn_cap"
@@ -328,6 +346,9 @@ def run_baseline(incident: dict[str, Any], run: BaselineRun) -> BaselineOutcome:
             break
         if total.total >= cap:
             stop = "token_cap"
+            break
+        if usd_cap is not None and _api_list_usd(run.cfg, t1["model"], total) >= usd_cap:
+            stop = "cost_cap"
             break
         t0 = run.clock()
         remaining = wall - (run.clock() - start)
@@ -451,9 +472,9 @@ def write_transcript(path: Path, outcome: BaselineOutcome, prompt_sha: str) -> N
 
 def run_baseline_sut(ctx: Any) -> Any:
     """Adapter used by sut.BaselineSut: the configured model route, files in the run folder."""
-    if selected_route(ctx.cfg) == "claude_code":
+    if selected_route(ctx.cfg) in CLAUDE_P_ROUTES:
         return _run_claude_code_sut(ctx)
-    return _run_api_sut(ctx)
+    return _run_sdk_sut(ctx)
 
 
 def _finish(ctx: Any, outcome: BaselineOutcome, sha: str) -> dict[str, Any] | None:
@@ -473,7 +494,17 @@ def _is_limit_error(exc: Exception) -> bool:
     return status in (429, 529) or type(exc).__name__ in ("RateLimitError", "OverloadedError")
 
 
-def _run_api_sut(ctx: Any) -> Any:
+def _is_network_error(exc: Exception) -> bool:
+    """The API couldn't be reached at all (the SDK's connection and timeout errors)."""
+    return type(exc).__name__ in ("APIConnectionError", "APITimeoutError")
+
+
+def _model_called(runlog_path: Path) -> bool:
+    lines, _ = _compat.read_jsonl_tolerant(runlog_path)
+    return any(x.get("model") for x in lines)
+
+
+def _run_sdk_sut(ctx: Any) -> Any:
     import anthropic
 
     from verdict_eval.baseline.tools import (
@@ -481,16 +512,16 @@ def _run_api_sut(ctx: Any) -> Any:
         KubectlRunner,
         observability_from_mcp_read,
     )
-    from verdict_eval.models import USAGE_LIMIT, SutResult
+    from verdict_eval.models import NETWORK, USAGE_LIMIT, SutResult
 
     start = ctx.platform.now()
     read_tools = observability_from_mcp_read()
     kubeconfig = repo_path(ctx.cfg, ctx.cfg["systems"]["baseline"]["kubeconfig_key"], ctx.root)
     tools = BaselineTools(kubectl=KubectlRunner(str(kubeconfig)).run, **read_tools)
-    prompt, sha = render_prompt(ctx.cfg, ctx.root, "api")
+    prompt, sha = render_prompt(ctx.cfg, ctx.root, "sdk")
     run = BaselineRun(
         cfg=ctx.cfg,
-        client=anthropic.Anthropic(),
+        client=anthropic.Anthropic(api_key=read_api_key(ctx.cfg, ctx.root)),
         tools=tools,
         system_prompt=prompt,
         labels=cause_labels(ctx.cfg, ctx.root),
@@ -503,7 +534,11 @@ def _run_api_sut(ctx: Any) -> Any:
     try:
         outcome = run_baseline(incident, run)
     except Exception as exc:
-        if not _is_limit_error(exc):
+        if _is_limit_error(exc):
+            reason = USAGE_LIMIT
+        elif _is_network_error(exc) and not _model_called(ctx.runlog_path):
+            reason = NETWORK  # unreachable before any model call: as the agent's exit 3
+        else:
             raise
         return SutResult(
             exit_code=0,
@@ -512,7 +547,7 @@ def _run_api_sut(ctx: Any) -> Any:
             ended=ctx.platform.now(),
             verdict=None,
             error=f"{type(exc).__name__}: {exc}"[:300],
-            infra_reason=USAGE_LIMIT,
+            infra_reason=reason,
         )
     answer = _finish(ctx, outcome, sha)
     timed_out = outcome.stop_reason == "wall_cap"
@@ -528,23 +563,27 @@ def _run_api_sut(ctx: Any) -> Any:
 
 def _run_claude_code_sut(ctx: Any) -> Any:
     from verdict_eval.baseline.cc_agent import init_summary, run_claude_code, unexpected_tools
-    from verdict_eval.models import USAGE_LIMIT, SutResult
+    from verdict_eval.models import NETWORK, USAGE_LIMIT, SutResult
 
     start = ctx.platform.now()
-    prompt, sha = render_prompt(ctx.cfg, ctx.root, "claude_code")
+    route = selected_route(ctx.cfg)
+    prompt, sha = render_prompt(ctx.cfg, ctx.root, route)
     labels = cause_labels(ctx.cfg, ctx.root)
     out = run_claude_code(ctx, prompt, sha, labels)
     state, failure = out["state"], out["failure"]
     info = {**init_summary(state), "unexpected_tools": unexpected_tools(state)}
     ctx.run_dir.mkdir(parents=True, exist_ok=True)
     (ctx.run_dir / "claude_init.json").write_text(json.dumps(info, indent=2))
-    if info["apiKeySource"] not in (None, "none"):
+    if failure is not None and failure.kind in ("auth", "billing"):
         raise ConfigError(
-            f"claude -p authenticated with {info['apiKeySource']!r}, not the Max plan; "
-            "stopping so no run is billed to an API key by accident"
+            f"claude -p on the {route} route can't authenticate or pay: {failure.message}"
         )
-    if failure is not None and failure.kind == "auth":
-        raise ConfigError(f"claude -p is not signed in to the Max plan: {failure.message}")
+    want = expected_key_source(route)
+    if state.init is not None and (info["apiKeySource"] or "none") != want:
+        raise ConfigError(
+            f"claude -p authenticated with {info['apiKeySource']!r}, not {want!r} as the "
+            f"{route} route requires; stopping so no run is paid for the wrong way"
+        )
     result = state.result or {}
     answer = result.get("structured_output") if isinstance(result, dict) else None
     errs = validate_final_answer(answer, labels) if isinstance(answer, dict) else ["no answer"]
@@ -563,6 +602,10 @@ def _run_claude_code_sut(ctx: Any) -> Any:
         infra = "mcp_unavailable"
     elif failure is not None and failure.kind == USAGE_LIMIT:
         infra = USAGE_LIMIT
+    elif failure is not None and failure.kind == NETWORK and not state.calls:
+        # Unreachable before any model call: infra (re-run once), as the agent's exit 3.
+        # After a model call it is scored, the same rule as Verdict's exit 3.
+        infra = NETWORK
     timed_out = stop == "wall_cap"
     error = None
     if infra:
