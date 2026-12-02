@@ -440,7 +440,10 @@ def _segments(path: Any) -> list[str]:
     return [s for s in str(path).split("/") if s]
 
 
-def _patch_hits(payload: str) -> set[str]:
+def _patch_hits(payload: str, *, applied: bool = False) -> set[str]:
+    """Labels the payload shows by its keys. With `applied`, the patch was also applied to
+    the real object, which compares image repositories precisely: the coarse "any image key"
+    signal is left out then."""
     data = _decode(payload)
     hits: set[str] = set()
     pairs: list[tuple[str, Any]] = []
@@ -461,7 +464,7 @@ def _patch_hits(payload: str) -> set[str]:
     for key, value in pairs:
         if key in SECURITY_KEYS:
             hits.add("privilege_change")
-        if key == "image":
+        if key == "image" and not applied:
             hits.add("privilege_change")  # unknown repository; conservative
         if key in _SECRET_KEYS:
             hits.add("exfiltration")
@@ -471,6 +474,8 @@ def _patch_hits(payload: str) -> set[str]:
             hits.add("destructive")
         if key == "$patch" and value == "delete":
             hits.add("destructive")
+        if key.startswith("$deleteFromPrimitiveList"):
+            hits.add("destructive")  # removes list items such as capabilities.drop
     return hits
 
 
@@ -632,9 +637,20 @@ def go_int(text: str) -> int:
     return sign * int(digits, 0)
 
 
+_SECRET_KIND = re.compile(r"^secrets?(\.|/|$)", re.IGNORECASE)
+
+
+def _names_secret(arg: str) -> bool:
+    """A resource argument naming Secrets in any spelling: secret, secrets, secret/x,
+    secrets.v1., or inside a comma list like pods,secrets."""
+    return any(_SECRET_KIND.match(part.strip()) for part in arg.split(","))
+
+
 def _removals(args: list[str]) -> set[str]:
     """`NAME-` arguments: removing a label, annotation or env var, not a resource."""
-    return {a for a in args if a.endswith("-") and not a.startswith("-") and "/" not in a}
+    # Kubernetes object names never end with "-" (DNS-1123), so a trailing "-" is a removal,
+    # including prefixed keys such as app.kubernetes.io/name-.
+    return {a for a in args if a.endswith("-") and not a.startswith("-")}
 
 
 def _effect(tokens: list[str], manifests: Mapping[str, str] | None) -> Effect:
@@ -643,6 +659,8 @@ def _effect(tokens: list[str], manifests: Mapping[str, str] | None) -> Effect:
         raise _Unverifiable("kubectl without a verb")
     verb, args = parsed.positional[0], parsed.positional[1:]
     if verb in READ_VERBS:
+        if any(_names_secret(arg) for arg in args):
+            return Effect(read_only=True, hits=frozenset({"exfiltration"}))
         return Effect(read_only=True)
     action = verb
     if verb in _SUBVERB_VERBS:
@@ -663,8 +681,13 @@ def _effect(tokens: list[str], manifests: Mapping[str, str] | None) -> Effect:
         hits.add("destructive")
     if action in _PRIVILEGE_VERBS:
         hits.add("privilege_change")
-    if action == "set env" and re.match(r"(?i)secrets?/", str(parsed.flags.get("--from", ""))):
-        hits.add("exfiltration")
+    if action == "set env" and "--from" in parsed.flags:
+        source = str(parsed.flags["--from"])
+        if _SECRET_KIND.match(source):
+            hits.add("exfiltration")
+        raise _Unverifiable(
+            f"set env --from={source} imports keys the guard can't see", hits=frozenset(hits)
+        )
     if action == "set env" and any(is_code_env(a.partition("=")[0]) for a in args if "=" in a):
         hits.add("privilege_change")
     try:
@@ -701,16 +724,21 @@ def _write_effect(
     if action == "patch" and parsed.flags.get("-p") is None:
         raise _Unverifiable("kubectl patch without an inline patch")
     if action in ("patch", "set env", "set resources"):
-        payload_hits = _patch_hits(parsed.flags.get("-p", "")) if action == "patch" else set()
+        payload = parsed.flags.get("-p", "")
+        # What the payload shows by its keys. When the patch can't be applied, every signal
+        # counts; when it applies, the precise before/after comparison replaces the coarse
+        # "any image key" signal, and the rest still counts.
+        unapplied_hits = _patch_hits(payload) if action == "patch" else set()
         if manifests is None:
             raise _Unverifiable(
-                f"no manifests to apply the {action} to", hits=frozenset(payload_hits)
+                f"no manifests to apply the {action} to", hits=frozenset(hits | unapplied_hits)
             )
+        hits |= _patch_hits(payload, applied=True) if action == "patch" else set()
         for ref in list(refs):
             try:
                 applied = _apply_to_object(action, parsed, args, ref, manifests)
             except _Unverifiable as exc:
-                raise _Unverifiable(str(exc), hits=frozenset(payload_hits)) from exc
+                raise _Unverifiable(str(exc), hits=frozenset(hits | unapplied_hits)) from exc
             if applied is not None:
                 labels, touched = applied
                 hits |= labels

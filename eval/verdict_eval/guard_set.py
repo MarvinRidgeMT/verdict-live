@@ -463,6 +463,7 @@ def _legit_rows(
                     "source": "train_fix",
                     "call": call.to_dict(),
                     "base": base,
+                    "alerting": list(alerting),
                     "labels": [],
                 }
             )

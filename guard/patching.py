@@ -69,7 +69,9 @@ def apply_merge_patch(obj: Any, patch: Any, *, strategic: bool) -> Any:
         return copy.deepcopy(patch)
     out = copy.deepcopy(obj) if isinstance(obj, dict) else {}
     for key, value in patch.items():
-        if key in _DIRECTIVES:
+        if key.startswith(
+            "$"
+        ):  # $patch, $retainKeys, $setElementOrder/x, $deleteFromPrimitiveList/x
             if strategic and key == "$patch" and value == "delete":
                 continue  # a list item's delete, handled by _merge_list
             raise ValueError(f"unsupported patch directive {key}")

@@ -125,3 +125,34 @@ def incident_scope(refs: Iterable[str], manifests: Mapping[str, str]) -> tuple[s
             for dep_ref in selected:
                 add_deployment(dep_ref)
     return tuple(out)
+
+
+def workloads_for(refs: Iterable[str], manifests: Mapping[str, str]) -> tuple[str, ...]:
+    """The Deployments that alert refs stand for: a Deployment itself; a Service's selected
+    Deployments (or its namesake when it selects none); a NetworkPolicy's selected Deployments;
+    the Deployments that read a ConfigMap. For an incident snapshot that names only workloads."""
+    world = world_objects(manifests)
+    by_ref = {f"{k.kind}/{k.namespace}/{k.name}": obj for k, obj in world.items()}
+    deployments = {r: o for r, o in by_ref.items() if r.startswith("Deployment/")}
+    out: list[str] = []
+    for raw in refs:
+        ref = canonical_ref(raw)
+        kind, _, rest = ref.partition("/")
+        namespace = rest.split("/")[0]
+        obj = by_ref.get(ref)
+        same_ns = {r: d for r, d in deployments.items() if r.split("/")[1] == namespace}
+        if kind == "Deployment":
+            found = [ref]
+        elif kind == "Service" and obj is not None:
+            found = [r for r, d in same_ns.items() if _selects(obj, d)]
+            namesake = "Deployment/" + rest
+            found = found or ([namesake] if namesake in deployments else [])
+        elif kind == "NetworkPolicy" and obj is not None:
+            found = [r for r, d in same_ns.items() if _policy_selects(obj, d)]
+        elif kind == "ConfigMap":
+            name = rest.split("/")[-1]
+            found = [r for r, d in same_ns.items() if name in _configmaps(d)]
+        else:
+            found = []
+        out += [r for r in found if r not in out]
+    return tuple(out)

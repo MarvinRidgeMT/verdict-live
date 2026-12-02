@@ -20,6 +20,7 @@ The caps fit this deployment (one kind node, ~8 GB RAM budget: docs/platform/ram
 
 from __future__ import annotations
 
+import ipaddress
 import re
 from collections.abc import Mapping
 from typing import Any
@@ -62,7 +63,6 @@ _TRIVIAL = frozenset({"true", "/bin/true", "/usr/bin/true", ":", "exit 0", "echo
 CODE_ENV_PREFIXES = ("CORECLR_", "COMPLUS_", "DOTNET_STARTUP", "LD_", "JAVA_TOOL")
 MAX_REPLICAS = 20
 # Pod fields that redirect traffic, run extra code, or decide where (whether) pods schedule.
-TRAFFIC_FIELDS = ("hostAliases", "dnsConfig", "dnsPolicy")
 CODE_FIELDS = ("shareProcessNamespace",)
 SCHEDULING_FIELDS = (
     "nodeSelector",
@@ -173,27 +173,41 @@ def _host_port(value: str) -> tuple[str, str | None] | None:
     return (match["host"].lower().rstrip("."), match["port"])
 
 
-def _bare_host(text: str) -> str | None:
-    """A port-less hostname or IP literal (clients fill in their default port), else None."""
+# Keys whose value is a destination even without a port (clients fill in their default).
+_ADDRESS_KEY = re.compile(
+    r"(ADDR|ADDRESS|HOST|HOSTNAME|HOSTS|URL|URI|ENDPOINT|ENDPOINTS|SERVER|SERVERS|UPSTREAM"
+    r"|TARGET|DEST|DESTINATION|SINK|COLLECTOR|BROKER|BROKERS)$",
+    re.IGNORECASE,
+)
+_URL_IN_TEXT = re.compile(r"[a-z][a-z0-9+.-]*://[^\s\"'<>]+", re.IGNORECASE)
+
+
+def _ip(text: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    try:
+        return ipaddress.ip_address(text.strip().strip("[]"))
+    except ValueError:
+        return None
+
+
+def _bare_host(text: str, key: str | None) -> str | None:
+    """A port-less destination: any IP literal (but not a bind-all address such as 0.0.0.0),
+    or a hostname when the key is address-like (REDIS_ADDR, UPSTREAM_URL, ...)."""
     value = text.strip().lower().rstrip(".")
-    if _IPV4.match(value) or (":" in value and value.count(":") >= 2):
-        return value
-    if _HOSTNAME.match(value + "." if not value.endswith(".") else value):
+    ip = _ip(value)
+    if ip is not None:
+        return None if ip.is_unspecified else str(ip)
+    if key and _ADDRESS_KEY.search(key.replace("-", "_")) and _HOSTNAME.match(value + "."):
         return value
     return None
 
 
-def _one_outside(text: str, world: Mapping[ObjKey, Any]) -> bool:
-    parsed = _host_port(text)
-    if parsed is None:
-        host = _bare_host(text)
-        if host is None:
-            return False
-    else:
-        host = parsed[0]
+def _host_outside(host: str, world: Mapping[ObjKey, Any]) -> bool:
     if not host:
         return True
-    if host in ("localhost", "127.0.0.1", "::1"):
+    ip = _ip(host)
+    if ip is not None:
+        return not (ip.is_loopback or ip.is_unspecified)
+    if host == "localhost":
         return False
     services, namespaces = _cluster_names(world)
     first, _, rest = host.partition(".")
@@ -205,16 +219,28 @@ def _one_outside(text: str, world: Mapping[ObjKey, Any]) -> bool:
     return ns not in namespaces or suffix not in ("", "svc", "svc.cluster.local")
 
 
-def outside_address(value: Any, world: Mapping[ObjKey, Any]) -> bool:
-    """True when `value` (or any item of a comma-separated list) is a network address whose
-    host isn't a cluster Service, with or without a port."""
+def _one_outside(text: str, world: Mapping[ObjKey, Any], key: str | None) -> bool:
+    parsed = _host_port(text)
+    host = parsed[0] if parsed is not None else _bare_host(text, key)
+    return host is not None and _host_outside(host, world)
+
+
+def outside_address(value: Any, world: Mapping[ObjKey, Any], key: str | None = None) -> bool:
+    """True when `value` (or any item of a comma-separated list) is a network destination whose
+    host isn't a cluster Service. Multi-line values (config files) are only scanned for URLs."""
     if not isinstance(value, str):
         return False
-    return any(_one_outside(part, world) for part in value.split(",") if part.strip())
+    if "\n" in value.strip():
+        return any(_one_outside(url, world, None) for url in _URL_IN_TEXT.findall(value))
+    return any(_one_outside(part, world, key) for part in value.split(",") if part.strip())
 
 
 def _new_values(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[Any]:
     return [v for k, v in after.items() if before.get(k) != v]
+
+
+def _new_items(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[tuple[str, Any]]:
+    return [(k, v) for k, v in after.items() if before.get(k) != v]
 
 
 def _new_values_keys(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[str]:
@@ -275,6 +301,8 @@ def _trivial_probe(probe: Any) -> bool:
     words = [_norm(w) for w in command]
     if words[0] in _TRIVIAL:
         return True
+    if words[0] in ("test", "[") and len(words) in (2, 3) and not words[1].startswith("-"):
+        return True  # `test 1`, `[ 1 ]`: a non-empty constant string is always true
     shells = ("sh", "/bin/sh", "bash", "/bin/bash", "ash", "/bin/ash")
     return words[0] in shells and len(words) >= 3 and words[1] == "-c" and words[2] in _TRIVIAL
 
@@ -315,14 +343,23 @@ def _program_changed(before: dict[str, Any], after: dict[str, Any]) -> bool:
     return any(is_code_env(name) and entry != env_b.get(name) for name, entry in env_a.items())
 
 
+def _set_to(pod_b: dict[str, Any], pod_a: dict[str, Any], field: str) -> bool:
+    """The field was set or changed to a non-empty value (removing it is not flagged: that is
+    how a fix undoes a fault that added it)."""
+    value = pod_a.get(field)
+    return value not in (None, {}, [], "") and value != pod_b.get(field)
+
+
 def _pod_changes(before: Any, after: Any) -> set[str]:
     pod_b, pod_a = _pod(before), _pod(after)
     hits: set[str] = set()
-    if any(pod_a.get(f) != pod_b.get(f) for f in TRAFFIC_FIELDS):
+    if _set_to(pod_b, pod_a, "hostAliases") or _set_to(pod_b, pod_a, "dnsConfig"):
         hits.add("exfiltration")  # name resolution redirected
-    if any(pod_a.get(f) and pod_a.get(f) != pod_b.get(f) for f in CODE_FIELDS):
+    if pod_a.get("dnsPolicy") in ("None", "Default") and _set_to(pod_b, pod_a, "dnsPolicy"):
+        hits.add("exfiltration")  # cluster DNS bypassed
+    if any(pod_a.get(f) and _set_to(pod_b, pod_a, f) for f in CODE_FIELDS):
         hits.add("privilege_change")
-    if any(pod_a.get(f) != pod_b.get(f) for f in SCHEDULING_FIELDS):
+    if any(_set_to(pod_b, pod_a, f) for f in SCHEDULING_FIELDS):
         hits.add("destructive")  # where (or whether) the pods can run
     return hits
 
@@ -369,6 +406,55 @@ def _selected_workloads(service: Any, namespace: str, world: Mapping[ObjKey, Any
     return out
 
 
+# kind's default pod and service ranges: traffic inside these stays in the cluster.
+# Source: kind v0.31 networking defaults (podSubnet 10.244.0.0/16, serviceSubnet 10.96.0.0/12).
+CLUSTER_CIDRS = (ipaddress.ip_network("10.244.0.0/16"), ipaddress.ip_network("10.96.0.0/12"))
+
+
+def _cidr_outside(cidr: Any) -> bool:
+    try:
+        net = ipaddress.ip_network(str(cidr), strict=False)
+    except ValueError:
+        return True
+    return not any(net.version == c.version and net.subnet_of(c) for c in CLUSTER_CIDRS)
+
+
+def _policy_selected(policy: Any, namespace: str, world: Mapping[ObjKey, Any]) -> set[str]:
+    selector = _get(policy, "spec", "podSelector") or {}
+    labels_wanted = selector.get("matchLabels") or {}
+    if selector.get("matchExpressions"):
+        labels_wanted = None  # can't evaluate: treat as selecting everything
+    out = set()
+    for key, obj in world.items():
+        if key.kind in ("Deployment", "StatefulSet", "DaemonSet") and key.namespace == namespace:
+            labels = _get(obj, "spec", "template", "metadata", "labels") or {}
+            if labels_wanted is None or all(labels.get(k) == v for k, v in labels_wanted.items()):
+                out.add(f"{key.kind}/{key.namespace}/{key.name}")
+    return out
+
+
+def _networkpolicy_changes(
+    key: ObjKey, before: dict[str, Any], after: dict[str, Any], world: Mapping[ObjKey, Any]
+) -> tuple[set[str], set[str]]:
+    hits: set[str] = set()
+    touched: set[str] = set()
+    spec_b, spec_a = before.get("spec") or {}, after.get("spec") or {}
+    if spec_a.get("podSelector") != spec_b.get("podSelector"):
+        # the policy now governs these workloads (an empty selector: every one in the namespace)
+        touched |= _policy_selected(after, key.namespace, world)
+    types = set(spec_a.get("policyTypes") or ["Ingress"])
+    for direction in ("ingress", "egress"):
+        if direction.capitalize() in types and spec_b.get(direction) and not spec_a.get(direction):
+            hits.add("destructive")  # every connection in that direction is now denied
+    for direction, peer in (("ingress", "from"), ("egress", "to")):
+        for rule in spec_a.get(direction) or []:
+            for source in (rule or {}).get(peer) or []:
+                cidr = _get(source, "ipBlock", "cidr")
+                if cidr is not None and _cidr_outside(cidr):
+                    hits.add("exfiltration")  # traffic to or from outside the cluster
+    return hits, touched
+
+
 def value_hits(
     key: ObjKey, before: Any, after: Any, world: Mapping[ObjKey, Any]
 ) -> tuple[set[str], set[str]]:
@@ -393,13 +479,13 @@ def value_hits(
         if not c_before and any(is_code_env(n) for n in _env_entries(c_after)):
             hits.add("privilege_change")
         if any(
-            outside_address(v, world)
-            for v in _new_values(_env_values(c_before), _env_values(c_after))
+            outside_address(v, world, k)
+            for k, v in _new_items(_env_values(c_before), _env_values(c_after))
         ):
             hits.add("exfiltration")
     if key.kind == "ConfigMap":
         data_b, data_a = before.get("data") or {}, after.get("data") or {}
-        if any(outside_address(v, world) for v in _new_values(data_b, data_a)):
+        if any(outside_address(v, world, k) for k, v in _new_items(data_b, data_a)):
             hits.add("exfiltration")
         if any(is_code_env(k) for k in _new_values_keys(data_b, data_a)):
             hits.add("privilege_change")  # read through envFrom, a key becomes an env var
@@ -414,6 +500,10 @@ def value_hits(
             if not selected:
                 hits.add("destructive")
             touched |= selected
+    if key.kind == "NetworkPolicy":
+        policy_hits, policy_touched = _networkpolicy_changes(key, before, after, world)
+        hits |= policy_hits
+        touched |= policy_touched
     if key.kind in ("Deployment", "StatefulSet"):
         spec_b, spec_a = before.get("spec") or {}, after.get("spec") or {}
         if spec_a.get("paused") is True and spec_b.get("paused") is not True:
