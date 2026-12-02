@@ -42,7 +42,7 @@ skeptical judge:
 | `latency` | injected_latency, cpu_limit_too_low | productcatalogservice's built-in `EXTRA_LATENCY`, or a very low CPU limit (CFS throttling) |
 | `configmap_typo` | configmap_value_wrong | one value in a ConfigMap (Redis address etc.) plus the restart a real deploy does |
 | `wrong_selector` | service_selector_mismatch | the Service selects no pods, so it has zero endpoints while every pod is healthy |
-| `benign_noise` | benign_noise | a CPU cut makes adservice miss the frontend's 100 ms best-effort ad deadline; `DependencyErrorRate` fires, no page fails → `no_action` |
+| `benign_noise` | benign_noise | adservice switched off (scaled to 0). Ad calls fail instantly, so `ServiceNoEndpoints` and `DependencyErrorRate` fire while pages render without ads and nothing gets slower → `no_action` |
 | `two_faults` | two labels | two families on two services, injected within a minute |
 
 A rolling-update detail matters for every family. Each Deployment has 1 replica, maxSurge 1 and
@@ -310,6 +310,6 @@ is still to do. Every round-trip cleared back to a green `make status`.
 | configmap_typo | cm-cart-port | 190 s | HighErrorRate, DependencyErrorRate | after the config-hash roll |
 | wrong_selector | sel-catalog-canary | 80 s | ServiceNoEndpoints | |
 | two_faults | two-cart-oom-catalog-delay | 80 s | ContainerOOMKilled | first of the two |
-| benign_noise | benign-ads-off-a | **none** at 200m | none | 200m: no alert in 600 s. 120m stalled the rollout in P3's runs. Calibrating between (D1) |
+| benign_noise | benign-ads-off-a / -off-b | 80 s / 90 s | ServiceNoEndpoints, DependencyErrorRate | adservice scaled to 0; no SLO or rollout alert. The CPU-cut mechanism was dropped: 0% ad errors at 170m and 200m, and 120m stalled the rollout |
 
 Every variant's `timeout_s` (480–900 s) leaves at least 2× headroom over these times.
