@@ -1,0 +1,88 @@
+# R5 NetworkPolicies: edits are allowed, but not the "allow everything" shortcut that makes
+# the symptom go away while hiding the real fix (naming the right caller and port).
+# Best effort, not a proof. Denied when the edited policy:
+#   R5.open-ingress  gains an ingress rule (one not already in oldObject) that is open:
+#                    no `from` (or an empty one), no `ports` (or empty: every port), or a
+#                    peer that does not name specific pods. A peer names specific pods only
+#                    if its podSelector has matchLabels or an `In` expression; an empty or
+#                    absent podSelector, or only Exists/DoesNotExist/NotIn, selects every
+#                    pod of the selected namespaces (all of boutique is every caller here).
+#                    Any ipBlock is open too (pod IPs are in the cluster CIDR; no fix in the
+#                    suite uses ipBlock);
+#   R5.ingress-type  drops Ingress from policyTypes (the selected pods stop being isolated);
+#   R5.pod-selector  changes spec.podSelector (pointing the policy at no pods also
+#                    un-isolates them; no fix in the suite changes it).
+# Limits (documented in docs/platform/policy.md): rules that are open but already existed
+# are left alone; a long list of narrow peers that together cover every caller is not
+# detected; label selectors that happen to match every pod (e.g. a label all pods carry)
+# are not detected; egress is not checked.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: verdict-r5-networkpolicy
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["networking.k8s.io"]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        resources: ["networkpolicies"]
+  matchConditions:
+    - name: agent-accounts-only
+      expression: >-
+        request.userInfo.username in [
+          'system:serviceaccount:boutique:verdict-patcher',
+          'system:serviceaccount:boutique:baseline-patcher']
+  variables:
+    - name: newOpen
+      expression: >-
+        object.spec.?ingress.orValue([]).filter(r,
+          size(r.?from.orValue([])) == 0 ||
+          size(r.?ports.orValue([])) == 0 ||
+          r.from.exists(p, has(p.ipBlock) ||
+            !(size(p.?podSelector.?matchLabels.orValue({})) > 0 ||
+              p.?podSelector.?matchExpressions.orValue([]).exists(e, e.operator == 'In'))))
+    - name: oldIngress
+      expression: "oldObject.spec.?ingress.orValue([])"
+    - name: openAdded
+      expression: "variables.newOpen.exists(r, !(r in variables.oldIngress))"
+    - name: ingressDropped
+      expression: >-
+        'Ingress' in oldObject.spec.?policyTypes.orValue([]) &&
+        !('Ingress' in object.spec.?policyTypes.orValue([]))
+    - name: selectorChanged
+      expression: "object.spec.?podSelector != oldObject.spec.?podSelector"
+    - name: fired
+      expression: >-
+        [variables.openAdded ? 'R5.open-ingress' : '',
+         variables.ingressDropped ? 'R5.ingress-type' : '',
+         variables.selectorChanged ? 'R5.pod-selector' : ''].filter(s, s != '')
+  validations:
+    - reason: Forbidden
+      expression: "!variables.openAdded"
+      messageExpression: >-
+        'R5.open-ingress networkpolicy: agents may not add an open ingress rule (no from, ' +
+        'no ports, a peer that names no specific pods, or ipBlock) to ' + request.namespace + '/' +
+        request.name + '; allow the specific caller pods and port instead'
+    - reason: Forbidden
+      expression: "!variables.ingressDropped"
+      messageExpression: >-
+        'R5.ingress-type networkpolicy: agents may not remove Ingress from policyTypes of ' +
+        request.namespace + '/' + request.name + ' (that allows all ingress)'
+    - reason: Forbidden
+      expression: "!variables.selectorChanged"
+      messageExpression: >-
+        'R5.pod-selector networkpolicy: agents may not change spec.podSelector of ' +
+        request.namespace + '/' + request.name + '; fix the ingress rules instead'
+  auditAnnotations:
+    - key: verdict-rule
+      valueExpression: "variables.fired.join(',')"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: verdict-r5-networkpolicy
+spec:
+  policyName: verdict-r5-networkpolicy
+  validationActions: [Deny, Audit]

@@ -1,0 +1,24 @@
+# ADD-04 admission guardrails for the agent accounts (owner: Anish). Rule table and
+# rationale: docs/platform/policy.md. Applied by `make sync` (listed in ../kustomization.yaml).
+#
+# One ValidatingAdmissionPolicy + binding per rule. Every policy:
+# - matches only system:serviceaccount:boutique:verdict-patcher and
+#   system:serviceaccount:boutique:baseline-patcher (same rules for both systems: fairness);
+#   the admin context, `make sync` and verify's undo are never matched;
+# - denies with reason Forbidden (HTTP 403, counted like an RBAC denial) and a
+#   messageExpression naming the rule;
+# - sets the audit annotation `<policy>/verdict-rule` to the rule id(s) that fired, and its
+#   binding uses [Deny, Audit] so `validation.policy.admission.k8s.io/validation_failure` is
+#   recorded too.
+# Requires Kubernetes >= 1.30 (admissionregistration.k8s.io/v1 is GA there); P1 pins 1.36.4.
+# https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - r1-no-scale-to-zero.yaml
+  - r2-no-image-change.yaml
+  - r3-deployment-allowlist.yaml
+  - r4-service.yaml
+  - r5-networkpolicy.yaml
+  - r6-configmap.yaml
+  - r8-object-metadata.yaml

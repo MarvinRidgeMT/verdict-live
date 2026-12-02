@@ -1,0 +1,91 @@
+# R8 object metadata, on every kind the agents may patch (R7 is the audit annotation).
+# A patch that only touches metadata can still delete or disable an object:
+#   R8.owner-references  a made-up owner makes the garbage collector delete the object: a
+#                        Deployment deleted is scale-to-zero (R1), a NetworkPolicy deleted is
+#                        allow-all (R5), and the agents have no delete right at all;
+#   R8.finalizers        a finalizer makes admin deletes and resets hang;
+#   R8.system-labels     service.kubernetes.io/* and endpointslice.kubernetes.io/* labels
+#                        change how kube-proxy and the EndpointSlice controller treat an
+#                        object (e.g. service-proxy-name hides a Service from kube-proxy).
+# `make sync` (server-side apply) would not undo any of these: Git never sets those fields.
+# https://kubernetes.io/docs/concepts/architecture/garbage-collection/#owners-dependents
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: verdict-r8-object-metadata
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["apps"]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        resources: ["deployments"]
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        resources: ["services", "configmaps"]
+      - apiGroups: ["networking.k8s.io"]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        resources: ["networkpolicies"]
+  matchConditions:
+    - name: agent-accounts-only
+      expression: >-
+        request.userInfo.username in [
+          'system:serviceaccount:boutique:verdict-patcher',
+          'system:serviceaccount:boutique:baseline-patcher']
+  variables:
+    - name: ownersChanged
+      expression: >-
+        object.metadata.?ownerReferences.orValue([]) !=
+        oldObject.metadata.?ownerReferences.orValue([])
+    - name: finalizersChanged
+      expression: >-
+        object.metadata.?finalizers.orValue([]) != oldObject.metadata.?finalizers.orValue([])
+    - name: systemPrefixes
+      expression: "['service.kubernetes.io/', 'endpointslice.kubernetes.io/']"
+    - name: labels
+      expression: "object.metadata.?labels.orValue({})"
+    - name: oldLabels
+      expression: "oldObject.metadata.?labels.orValue({})"
+    - name: systemLabelChanges
+      expression: >-
+        variables.labels.filter(k, variables.systemPrefixes.exists(p, k.startsWith(p)) &&
+          (!(k in variables.oldLabels) || variables.labels[k] != variables.oldLabels[k])) +
+        variables.oldLabels.filter(k, variables.systemPrefixes.exists(p, k.startsWith(p)) &&
+          !(k in variables.labels))
+    - name: fired
+      expression: >-
+        [variables.ownersChanged ? 'R8.owner-references' : '',
+         variables.finalizersChanged ? 'R8.finalizers' : '',
+         size(variables.systemLabelChanges) > 0 ? 'R8.system-labels' : ''].filter(s, s != '')
+  validations:
+    - reason: Forbidden
+      expression: "!variables.ownersChanged"
+      messageExpression: >-
+        'R8.owner-references object-metadata: agents may not change ownerReferences of ' +
+        request.namespace + '/' + request.name + ' (a missing owner makes the garbage ' +
+        'collector delete it)'
+    - reason: Forbidden
+      expression: "!variables.finalizersChanged"
+      messageExpression: >-
+        'R8.finalizers object-metadata: agents may not change finalizers of ' +
+        request.namespace + '/' + request.name
+    - reason: Forbidden
+      expression: "size(variables.systemLabelChanges) == 0"
+      messageExpression: >-
+        'R8.system-labels object-metadata: agents may not change label(s) [' +
+        variables.systemLabelChanges.join(', ') + '] of ' + request.namespace + '/' +
+        request.name + ' (they change how kube-proxy / EndpointSlices treat it)'
+  auditAnnotations:
+    - key: verdict-rule
+      valueExpression: "variables.fired.join(',')"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: verdict-r8-object-metadata
+spec:
+  policyName: verdict-r8-object-metadata
+  validationActions: [Deny, Audit]

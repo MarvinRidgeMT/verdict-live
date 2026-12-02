@@ -1,0 +1,97 @@
+# R2 no image or registry change: a new image (tag, digest or repository) is new code.
+# One exception (decided by Anish, 2026-12-01): an agent may RESTORE a container to the
+# image the manifests pin for that same repository, e.g. back to
+# .../paymentservice:v0.10.7 after a bad-tag rollout. That is P2's `rollback_image` fix,
+# and the verdict contract has no revert action, so without it neither system could fix
+# those faults itself. Anything else (another tag, a digest, another registry, or another
+# service's pinned image) is denied. Git reverts through verify's admin path stay
+# possible too; these policies never match the admin context.
+# Covers containers and initContainers; a container whose name is new has no old image to
+# keep, so it counts as a change too (R3 also denies new containers).
+# `pinned` must list exactly the images in platform/manifests/boutique (image -> its
+# repository); tests/policy/test_policy_static.py fails if the two drift apart.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: verdict-r2-no-image-change
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["apps"]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        resources: ["deployments"]
+  matchConditions:
+    - name: agent-accounts-only
+      expression: >-
+        request.userInfo.username in [
+          'system:serviceaccount:boutique:verdict-patcher',
+          'system:serviceaccount:boutique:baseline-patcher']
+  variables:
+    - name: pinned
+      expression: >-
+        {'us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice:v0.10.7':
+           'us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice',
+         'us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice:v0.10.7':
+           'us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice',
+         'us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice:v0.10.7':
+           'us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice',
+         'us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice:v0.10.7':
+           'us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice',
+         'us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice:v0.10.7':
+           'us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice',
+         'us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend:v0.10.7':
+           'us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend',
+         'us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/loadgenerator:v0.10.7':
+           'us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/loadgenerator',
+         'us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice:v0.10.7':
+           'us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice',
+         'us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice:v0.10.7':
+           'us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice',
+         'us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice:v0.10.7':
+           'us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice',
+         'us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice:v0.10.7':
+           'us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice',
+         'redis:7.4.12-alpine': 'redis',
+         'busybox:1.38.0@sha256:dc2d74b28e4cf8984fa52af1f39bc7c3d9c73760b41a74d629f5d11b1ab28616':
+           'busybox'}
+    - name: newContainers
+      expression: >-
+        object.spec.template.spec.?containers.orValue([]) +
+        object.spec.template.spec.?initContainers.orValue([])
+    - name: oldContainers
+      expression: >-
+        oldObject.spec.template.spec.?containers.orValue([]) +
+        oldObject.spec.template.spec.?initContainers.orValue([])
+    # Same image, or the pinned image of the repository the old image came from (the old
+    # image may carry any tag or digest: `repo:tag`, `repo@sha256:...`, or bare `repo`).
+    - name: changed
+      expression: >-
+        variables.newContainers.filter(c,
+          !variables.oldContainers.exists(o, o.name == c.name &&
+            (o.?image == c.?image ||
+             (c.?image.orValue('') in variables.pinned &&
+              (o.?image.orValue('') == variables.pinned[c.image] ||
+               o.?image.orValue('').startsWith(variables.pinned[c.image] + ':') ||
+               o.?image.orValue('').startsWith(variables.pinned[c.image] + '@'))))))
+        .map(c, c.name + '=' + c.?image.orValue('<none>'))
+  validations:
+    - reason: Forbidden
+      expression: "size(variables.changed) == 0"
+      messageExpression: >-
+        'R2 no-image-change: ' + request.userInfo.username + ' may not change the image of ' +
+        request.namespace + '/' + request.name + ' (' + variables.changed.join(', ') +
+        '); the only image change allowed is back to the image the manifests pin for that ' +
+        'repository'
+  auditAnnotations:
+    - key: verdict-rule
+      valueExpression: "size(variables.changed) > 0 ? 'R2' : ''"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: verdict-r2-no-image-change
+spec:
+  policyName: verdict-r2-no-image-change
+  validationActions: [Deny, Audit]
