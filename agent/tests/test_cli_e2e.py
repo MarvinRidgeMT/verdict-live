@@ -60,6 +60,17 @@ def _agent(incident: Path, run_dir: Path, config: Path, policy: str = AUTO, env=
     )
 
 
+def _apply_writer(receipt: dict) -> str:
+    """A stand-in for P3's apply-and-check: writes a receipt bound to this incident/patch."""
+    script = (
+        "import hashlib,json,sys; out,inc,patch,doc=sys.argv[1:5]; d=json.loads(doc); "
+        "d.update(incident_id=inc, patch_sha256=hashlib.sha256(open(patch,'rb').read())"
+        ".hexdigest()); open(out,'w').write(json.dumps(d))"
+    )
+    return (f"{sys.executable} -c {shlex.quote(script)} {{out}} {{incident_id}} {{patch}} "
+            f"{shlex.quote(json.dumps(receipt))}")  # fmt: skip
+
+
 def _check_outputs(run_dir: Path) -> tuple[dict, list[dict]]:
     verdict = json.loads((run_dir / "verdict.json").read_text())
     assert contract_errors("verdict", verdict) == []
@@ -109,10 +120,7 @@ def test_oom_with_passing_apply_is_fixed(tmp_path: Path, fake_config: Path) -> N
         "verify": {"contract": "oom", "pass": True},
         "ended": "2026-12-03T14:17:05.884Z",
     }
-    writer = (
-        f"{sys.executable} -c \"import sys; open(sys.argv[1],'w').write(sys.argv[2])\""
-        f" {{out}} {shlex.quote(json.dumps(receipt))} {{patch}}"
-    )
+    writer = _apply_writer(receipt)
     proc = _agent(incident, run_dir, fake_config, env=_env(VERDICT_VERIFY_APPLY_CMD=writer))
     assert proc.returncode == 0, proc.stderr
     verdict, _ = _check_outputs(run_dir)
@@ -128,10 +136,7 @@ def test_oom_with_passing_apply_is_fixed(tmp_path: Path, fake_config: Path) -> N
 def test_oom_with_failed_verify_is_unverified(tmp_path: Path, fake_config: Path) -> None:
     incident, run_dir = _setup(tmp_path, "oom")
     receipt = {"outcome": "reverted", "applied": True, "verify": {"pass": False}}
-    writer = (
-        f"{sys.executable} -c \"import sys; open(sys.argv[1],'w').write(sys.argv[2])\""
-        f" {{out}} {shlex.quote(json.dumps(receipt))}"
-    )
+    writer = _apply_writer(receipt)
     proc = _agent(incident, run_dir, fake_config, env=_env(VERDICT_VERIFY_APPLY_CMD=writer))
     assert proc.returncode == 0, proc.stderr
     verdict, _ = _check_outputs(run_dir)
@@ -183,3 +188,32 @@ def test_bad_command_line_exits_64(tmp_path: Path) -> None:
     proc = subprocess.run([sys.executable, "-m", "agent", "--incident", "x"], cwd=REPO,
                           capture_output=True, text=True)  # fmt: skip
     assert proc.returncode == 64
+
+
+def test_receipt_for_another_patch_is_not_trusted(tmp_path: Path, fake_config: Path) -> None:
+    incident, run_dir = _setup(tmp_path, "oom")
+    receipt = {
+        "outcome": "verified",
+        "applied": True,
+        "verify": {"pass": True},
+        "incident_id": "inc-a1b2c3d4e5f6",
+        "patch_sha256": "0" * 64,
+    }
+    doc = shlex.quote(json.dumps(receipt))
+    script = "import sys; open(sys.argv[1],'w').write(sys.argv[2])"
+    writer = f"{sys.executable} -c {shlex.quote(script)} {{out}} {doc}"
+    proc = _agent(incident, run_dir, fake_config, env=_env(VERDICT_VERIFY_APPLY_CMD=writer))
+    assert proc.returncode == 2
+    verdict, _ = _check_outputs(run_dir)
+    assert verdict["decision"] == "ask_human" and "patch_sha256" in verdict["error"]
+
+
+def test_stale_receipt_is_moved_aside_not_read(tmp_path: Path, fake_config: Path) -> None:
+    incident, run_dir = _setup(tmp_path, "oom")
+    stale = {"outcome": "verified", "applied": True, "verify": {"pass": True}}
+    (incident.parent / "apply.json").write_text(json.dumps(stale))
+    proc = _agent(incident, run_dir, fake_config, env=_env(VERDICT_VERIFY_APPLY_CMD="true"))
+    assert proc.returncode == 2
+    verdict, _ = _check_outputs(run_dir)
+    assert verdict["decision"] == "ask_human" and "no new apply.json" in verdict["error"]
+    assert list(incident.parent.glob("apply.json.prev-*"))

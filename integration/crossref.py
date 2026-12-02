@@ -57,6 +57,12 @@ def _cited_ids(verdict: dict[str, Any]) -> list[tuple[str, str]]:
                 out.append((f"{section}[{i}].evidence_ids[{j}]", eid))
     for j, eid in enumerate(verdict.get("evidence_ids") or []):
         out.append((f"evidence_ids[{j}]", eid))
+    for field in ("gate", "verify"):
+        eid = (verdict.get(field) or {}).get("evidence_id")
+        if eid:
+            out.append((f"{field}.evidence_id", eid))
+    if verdict.get("verify_evidence_id"):
+        out.append(("verify_evidence_id", verdict["verify_evidence_id"]))
     return out
 
 

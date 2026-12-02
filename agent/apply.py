@@ -24,6 +24,8 @@ from integration.config import ComponentUnavailable, render, resolve_mode
 from integration.config import load_config as load_integration_config
 from integration.steps import wait_or_kill
 
+OUTCOMES = ("rejected", "apply_failed", "verified", "reverted", "revert_failed")
+
 
 def apply_and_check(
     proposal: Proposal,
@@ -36,6 +38,7 @@ def apply_and_check(
     run_log: RunLogger,
     tier: str,
     environ: Mapping[str, str] | None = None,
+    wall_s: float | None = None,
 ) -> ApplyResult:
     """Run apply-and-check for exactly the approved patch and read back apply.json."""
     started = time.monotonic()
@@ -67,21 +70,25 @@ def apply_and_check(
         run_dir=run_dir,
         out=out,
     )
-    before = out.stat().st_mtime if out.exists() else None
+    _move_aside(out)  # a receipt from an earlier attempt must never be read as this one
     try:
         proc = subprocess.Popen(argv, cwd=REPO_ROOT, start_new_session=True, env=_env(environ))
-        code = wait_or_kill(proc, float(acfg.get("wall_s", 720)))
+        code = wait_or_kill(proc, wall_s if wall_s is not None else float(acfg.get("wall_s", 720)))
     except OSError as exc:
         return _logged(run_log, tier, started, ApplyResult(ran=False, error=str(exc)[:200]))
-    receipt = _read_receipt(out, before)
+    receipt = _read_receipt(out)
     if receipt is None:
         why = "killed (wall clock)" if code is None else f"exit {code}"
         res = ApplyResult(ran=True, error=f"apply-and-check {why}, no new apply.json", path=None)
         return _logged(run_log, tier, started, res)
+    problem = receipt_problem(receipt, incident_id, approval.patch_sha256, contract)
+    if problem:
+        res = ApplyResult(ran=True, error=f"apply.json rejected: {problem}", path=str(out))
+        return _logged(run_log, tier, started, res)
     verify = receipt.get("verify") or {}
     res = ApplyResult(
         ran=True,
-        applied=bool(receipt.get("applied")),
+        applied=receipt["applied"] is True,
         outcome=receipt.get("outcome"),
         verify_pass=verify.get("pass") if isinstance(verify.get("pass"), bool) else None,
         verify_contract=verify.get("contract") or receipt.get("contract") or contract,
@@ -99,15 +106,45 @@ def _env(environ: Mapping[str, str] | None) -> dict[str, str] | None:
     return None if environ is None else dict(environ)
 
 
-def _read_receipt(path: Path, before: float | None) -> dict[str, Any] | None:
-    """apply.json written by this run (never a stale one from an earlier attempt)."""
+def _move_aside(path: Path) -> None:
+    if path.exists():
+        path.replace(path.with_name(f"{path.name}.prev-{time.time_ns()}"))
+
+
+def _read_receipt(path: Path) -> dict[str, Any] | None:
     try:
-        if before is not None and path.stat().st_mtime <= before:
-            return None
-        doc = json.loads(path.read_text(encoding="utf-8"))
+        doc = json.loads(path.read_text(encoding="utf-8"), parse_constant=_no_constants)
     except (OSError, ValueError):
         return None
     return doc if isinstance(doc, dict) else None
+
+
+def _no_constants(name: str) -> Any:
+    raise ValueError(f"non-finite number {name} in apply.json")
+
+
+def receipt_problem(
+    receipt: Mapping[str, Any], incident_id: str, patch_sha: str | None, contract: str
+) -> str | None:
+    """Why this apply.json can't be the receipt for this incident's approved patch."""
+    if receipt.get("incident_id") != incident_id:
+        return f"incident_id {receipt.get('incident_id')!r} is not {incident_id}"
+    if receipt.get("patch_sha256") != patch_sha:
+        return "patch_sha256 does not match the approved patch"
+    if not isinstance(receipt.get("applied"), bool):
+        return "applied is not a boolean"
+    if receipt.get("outcome") not in OUTCOMES:
+        return f"unknown outcome {receipt.get('outcome')!r}"
+    verify = receipt.get("verify")
+    if verify is not None and not isinstance(verify, dict):
+        return "verify is not an object"
+    verify = verify or {}
+    for key in ("pass", "durable", "scope_ok"):
+        if key in verify and verify[key] is not None and not isinstance(verify[key], bool):
+            return f"verify.{key} is not a boolean"
+    if verify.get("contract") not in (None, contract):
+        return f"verified contract {verify.get('contract')!r}, requested {contract!r}"
+    return None
 
 
 def _logged(run_log: RunLogger, tier: str, started: float, res: ApplyResult) -> ApplyResult:

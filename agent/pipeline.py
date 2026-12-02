@@ -33,6 +33,9 @@ from agent.types import ApplyResult, Approval, Cause, GateResult, Proposal, Rout
 from verdict_common.ids import is_valid_id, new_id
 
 EXIT_OK, EXIT_ASK_HUMAN, EXIT_INFRA, EXIT_USAGE_LIMIT = 0, 2, 3, 75
+REPORT_RESERVE_S = 20.0  # always keep this much of the run's wall clock to write the verdict
+MIN_TIER1_S = 30.0
+MIN_APPLY_S = 30.0
 SCHEMA_VERSION = "1.0"
 CONTRACTS = REPO_ROOT / "contracts"
 MAX_FACT_CLAIMS = 8
@@ -154,6 +157,10 @@ def run(
     log = RunLogger(
         Path(environ.get("VERDICT_RUNLOG") or args.run_dir / "runlog.jsonl"), run_id, incident_id
     )
+    # A valid answer exists from the first moment: if the eval kills us mid-run, it finds an
+    # ask_human verdict instead of nothing. Every later write replaces it atomically.
+    failure_verdict(args.run_dir, incident_id, run_id, "run in progress (provisional verdict)")
+    deadline = started_wall + wall_s - REPORT_RESERVE_S
     sie_on = _sie_on(args, cfg, environ)
     st = _State(coverage=float(cfg["coverage_level"]))
     try:
@@ -162,9 +169,9 @@ def run(
             environ=environ,
         )  # fmt: skip
         st.claims = _fact_claims(evidence)
-        _investigate(st, incident, evidence, cfg, log, llm, environ, sie_on, started_wall, wall_s)
+        _investigate(st, incident, evidence, cfg, log, llm, environ, sie_on, deadline)
         if st.proposal is not None:
-            _act(st, incident, args, cfg, log, environ, sie_on, ask, interactive)
+            _act(st, incident, args, cfg, log, environ, sie_on, ask, interactive, deadline)
     except EvidenceError as exc:
         st.error = f"evidence: {exc}"
     except UsageLimitError as exc:
@@ -194,8 +201,7 @@ def _investigate(
     llm: LlmClient | None,
     environ: Mapping[str, str],
     sie_on: bool,
-    started_wall: float,
-    wall_s: float,
+    deadline: float,
 ) -> None:
     decision = route.route(incident, evidence, config=cfg, sie_on=sie_on, run_log=log)
     st.route = decision
@@ -207,8 +213,11 @@ def _investigate(
                 Cause(t0.proposal.cause_label, t0.proposal.target, 1.0, t0.proposal.evidence_ids),
             )
             return
-    remaining = wall_s - (time.monotonic() - started_wall) - 60  # leave time to apply/report
-    timeout = max(30.0, min(float(cfg["budget"]["tier1_seconds"]), remaining))
+    remaining = deadline - time.monotonic() - MIN_APPLY_S  # leave time to apply
+    if remaining < MIN_TIER1_S:
+        st.tier, st.error = "1", f"no time left for Tier 1 ({max(0, remaining):.0f}s)"
+        return
+    timeout = min(float(cfg["budget"]["tier1_seconds"]), remaining)
     t1 = tier1.run(
         incident, evidence, decision, config=cfg, run_log=log, llm=llm or LlmClient(cfg),
         repo_root=REPO_ROOT, timeout_s=timeout, budget_usd=_budget_usd(cfg, environ),
@@ -230,6 +239,7 @@ def _act(
     sie_on: bool,
     ask: Callable[[str], str] | None,
     interactive: bool | None,
+    deadline: float,
 ) -> None:
     assert st.proposal is not None
     st.gate = gate_mod.check(st.proposal, incident, config=cfg, run_log=log, sie_on=sie_on)
@@ -239,10 +249,15 @@ def _act(
     )  # fmt: skip
     if st.gate.decision != "allow" or st.approval.approved is not True:
         return
+    remaining = deadline - time.monotonic()
+    if remaining < MIN_APPLY_S:
+        st.error = f"approved fix not applied: no time left ({max(0, remaining):.0f}s)"
+        return
+    wall = min(float((cfg.get("apply") or {}).get("wall_s", 720)), remaining)
     st.applied = apply_and_check(
         st.proposal, st.approval, incident_id=incident["incident_id"],
         incident_dir=args.incident.parent, run_dir=args.run_dir, config=cfg, run_log=log,
-        tier=st.tier, environ=environ,
+        tier=st.tier, environ=environ, wall_s=wall,
     )  # fmt: skip
 
 
@@ -421,6 +436,7 @@ def _all_cited(verdict: Mapping[str, Any]) -> list[str]:
             ids += item.get("evidence_ids") or []
     for section in ("gate", "verify"):
         ids.append((verdict.get(section) or {}).get("evidence_id"))
+    ids += (verdict.get("route") or {}).get("evidence_ids") or []
     ids.append(verdict.get("verify_evidence_id"))
     return list(dict.fromkeys(i for i in ids if i))
 
@@ -430,7 +446,11 @@ def write_verdict(verdict: dict[str, Any], run_dir: Path, log: RunLogger | None)
     errors = contract_errors("verdict", verdict)
     if errors:
         raise InfraError(f"agent built an invalid verdict: {errors[0]}")
-    (run_dir / "verdict.json").write_text(json.dumps(verdict, indent=2) + "\n", encoding="utf-8")
+    try:
+        text = json.dumps(verdict, indent=2, allow_nan=False) + "\n"
+    except ValueError as exc:  # NaN/Infinity pass the schema but are not JSON
+        raise InfraError(f"agent built a verdict with a non-finite number: {exc}") from exc
+    _atomic_write(run_dir / "verdict.json", text)
     report.write(verdict, run_dir=run_dir)
     if log is not None:
         log.log(
@@ -443,6 +463,13 @@ def write_verdict(verdict: dict[str, Any], run_dir: Path, log: RunLogger | None)
             + (f"; {verdict['error']}" if verdict.get("error") else ""),
         )
     return verdict
+
+
+def _atomic_write(path: Path, text: str) -> None:
+    """Readers see the old verdict or the new one, never half a file."""
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
 
 
 def failure_verdict(

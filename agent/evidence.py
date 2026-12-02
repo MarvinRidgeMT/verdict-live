@@ -116,6 +116,8 @@ def load_evidence(
         validate_evidence(doc, incident_id)
     except (OSError, ValueError, EvidenceError) as exc:
         _fail(run_log, f"invalid evidence.json from {source}: {exc}", started)
+    if doc.get("run_id") != run_id:  # a hand-off quirk, not a reason to stop: say so
+        note += f"; evidence run_id {doc.get('run_id')} differs from {run_id}"
     run_log.log(
         component="evidence",
         tier="0",

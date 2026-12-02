@@ -179,3 +179,20 @@ def test_child_env_drops_parent_claude_session_internals(cfg) -> None:
     ):
         assert gone not in env, gone
     assert env["CLAUDE_CODE_OAUTH_TOKEN"] == "tok" and env["PATH"] == "/usr/bin"
+
+
+def test_child_env_is_an_allowlist(cfg) -> None:
+    base = {
+        "PATH": "/usr/bin",
+        "HOME": "/h",
+        "LC_ALL": "C",
+        "FAULT": "oom-cart-fast",
+        "EVAL_VARIANT": "x",
+        "VERDICT_RUN_ID": "run-1",
+        "GITHUB_TOKEN": "t",
+        "MAKEFLAGS": "x",
+    }
+    env = child_env(base, cfg, None)
+    assert {"PATH", "HOME", "LC_ALL"} <= set(env)
+    for gone in ("FAULT", "EVAL_VARIANT", "VERDICT_RUN_ID", "GITHUB_TOKEN", "MAKEFLAGS"):
+        assert gone not in env, gone

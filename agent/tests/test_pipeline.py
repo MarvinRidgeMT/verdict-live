@@ -120,3 +120,86 @@ def test_apply_ignores_a_stale_receipt(tmp_path, cfg, run_log) -> None:
                           environ=env)  # fmt: skip
     assert res.ran and not res.applied and not res.verified
     assert "no new apply.json" in res.error
+
+
+# ---------------------------------------------------------------------- review fixes
+
+
+@pytest.mark.parametrize(
+    ("diff", "namespace", "rule"),
+    [
+        ("--- a/platform/manifests/monitoring/x.yaml\n+++ b/platform/manifests/monitoring/x.yaml\n",
+         "monitoring", "protected_namespace"),
+        ("--- /dev/null\n+++ b/platform/manifests/boutique/new.yaml\n", "boutique",
+         "create_outside_shadow"),
+        ("--- a/platform/manifests/boutique/a.yaml\n+++ /dev/null\n", "boutique", "delete"),
+        ("--- a/platform/rbac/x.yaml\n+++ b/platform/rbac/x.yaml\n", "boutique",
+         "patch_outside_incident_namespace"),
+        ("--- a/platform/manifests/boutique/../rbac/x.yaml\n"
+         "+++ b/platform/manifests/boutique/../rbac/x.yaml\n",
+         "boutique", "patch_outside_incident_namespace"),
+        ("--- a/platform/manifests/shop/a.yaml\n+++ b/platform/manifests/shop/a.yaml\n", "shop",
+         "patch_outside_incident_namespace"),
+    ],
+)  # fmt: skip
+def test_gate_floor_blocks(run_log, diff, namespace, rule) -> None:
+    from agent.gate import check
+
+    incident = json.loads((FIXTURES / "oom" / "incident.json").read_text())  # namespace boutique
+    target = {"kind": "Deployment", "name": "x", "namespace": namespace}
+    res = check(Proposal(diff, "r", (), "c", target, None), incident, config={},
+                run_log=run_log, sie_on=True)  # fmt: skip
+    assert res.decision == "block"
+    assert any(r.startswith(rule) for r in res.reasons)
+    line = run_log.lines[-1]
+    assert line["component"] == "gate" and not line["ok"]
+    assert line["result_summary"].startswith(f"BLOCKED:{res.reasons[0].split(' ')[0]} ")
+
+
+def test_gate_floor_allows_an_edit_in_the_incident_namespace(run_log) -> None:
+    from agent.gate import check
+
+    incident = json.loads((FIXTURES / "oom" / "incident.json").read_text())
+    diff = "--- a/platform/manifests/boutique/c.yaml\n+++ b/platform/manifests/boutique/c.yaml\n"
+    target = {"kind": "Deployment", "name": "c", "namespace": "boutique"}
+    res = check(Proposal(diff, "r", (), "c", target, None), incident, config={},
+                run_log=run_log, sie_on=True)  # fmt: skip
+    assert res.decision == "allow"
+
+
+def test_no_time_left_skips_tier1(tmp_path: Path, cfg: dict) -> None:
+    incident, run_dir = _incident(tmp_path)
+    out = run(RunArgs(incident, run_dir, "auto-approve-if-gate-passes"), cfg=cfg,
+              llm=FakeLlm(cfg, []), environ={**ENV, "VERDICT_BUDGET_WALL_S": "40"})  # fmt: skip
+    assert out.exit_code == EXIT_ASK_HUMAN and "no time left" in out.verdict["error"]
+
+
+def test_nan_scores_from_the_model_are_dropped(tmp_path: Path, cfg: dict) -> None:
+    incident, run_dir = _incident(tmp_path)
+    answer = {"cause_set": [{"cause_label": "a", "target": None, "score": float("nan"),
+                             "evidence_ids": []},
+                            {"cause_label": "b", "target": None, "score": 0.4,
+                             "evidence_ids": []}],
+              "proposal": None, "no_action": False}  # fmt: skip
+    events = [
+        {"type": "system", "subtype": "init", "apiKeySource": "none"},
+        {"type": "result", "subtype": "success", "is_error": False, "structured_output": answer,
+         "num_turns": 1, "modelUsage": {}},
+    ]  # fmt: skip
+    out = run(RunArgs(incident, run_dir, "deny-all"), cfg=cfg,
+              llm=FakeLlm(cfg, [[json.dumps(e) for e in events]]), environ=ENV)  # fmt: skip
+    assert [c["cause_label"] for c in out.verdict["cause_set"]] == ["b"]
+    json.loads((run_dir / "verdict.json").read_text())  # strict JSON on disk
+
+
+def test_provisional_verdict_exists_before_any_stage(tmp_path: Path, cfg: dict) -> None:
+    incident, run_dir = _incident(tmp_path)
+
+    class Boom(FakeLlm):
+        def run_claude(self, *a, **k):
+            verdict = json.loads((run_dir / "verdict.json").read_text())
+            assert verdict["decision"] == "ask_human" and "provisional" in verdict["error"]
+            raise RuntimeError("stop here")
+
+    with pytest.raises(RuntimeError, match="stop here"):
+        run(RunArgs(incident, run_dir, "deny-all"), cfg=cfg, llm=Boom(cfg, []), environ=ENV)

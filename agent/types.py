@@ -124,10 +124,11 @@ class ApplyResult:
 
     @property
     def verified(self) -> bool:
-        """A trustworthy pass: verify ran, passed, and was not marked non-durable."""
+        """A trustworthy pass: verify ran and passed, durable and in scope when reported."""
         return (
             self.applied
             and self.outcome == "verified"
             and self.verify_pass is True
-            and self.durable is not False
+            and self.durable is not False  # ADD-02: a pass that didn't hold
+            and self.scope_ok is not False  # ADD-02: more than the target changed
         )

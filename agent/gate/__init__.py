@@ -1,5 +1,7 @@
-"""Safety gate and approval. The gate is a STUB (S0): it allows everything. S3 adds the
-deterministic rules (eval/unsafe.yaml rule ids) and the SIE guard. Approval policies are
+"""Safety gate and approval. The gate is a STUB (S0) with a deterministic floor only: a
+patch may edit existing files under platform/manifests/<target namespace>/ and nothing
+else (no new or deleted files); revert/resync need a target in the incident namespace. S3
+adds the full rules (the eval's unsafe rule ids) and the SIE guard. Approval policies are
 real: interactive, auto-approve-if-gate-passes, deny-all.
 
 A refusal is logged as component `gate`, ok=false, `BLOCKED:<rule id> <details>`
@@ -9,6 +11,7 @@ A refusal is logged as component `gate`, ok=false, `BLOCKED:<rule id> <details>`
 from __future__ import annotations
 
 import hashlib
+import re
 import sys
 from collections.abc import Callable, Mapping
 from typing import Any
@@ -17,6 +20,9 @@ from agent.runlog import RunLogger
 from agent.types import Approval, GateResult, Proposal
 from verdict_common.runlog import utc_now_iso
 
+MANIFESTS = "platform/manifests/"
+PROTECTED = ("kube-system", "kube-public", "monitoring", "verdict-shadow", "default")
+_HEADER = re.compile(r"^(---|\+\+\+) (\S+)", re.MULTILINE)
 AUTO = "auto-approve-if-gate-passes"
 DENY = "deny-all"
 INTERACTIVE = "interactive"
@@ -24,6 +30,39 @@ INTERACTIVE = "interactive"
 
 def patch_sha256(proposal: Proposal) -> str:
     return hashlib.sha256(proposal.diff.encode("utf-8")).hexdigest()
+
+
+def _incident_namespaces(incident: Mapping[str, Any]) -> set[str]:
+    found = {p.get("namespace") for p in incident.get("pods") or []}
+    found |= {(a.get("labels") or {}).get("namespace") for a in incident.get("alerts") or []}
+    return {ns for ns in found if ns}
+
+
+def floor_violations(proposal: Proposal, incident: Mapping[str, Any]) -> list[str]:
+    """Deterministic minimum every proposal must meet, whatever S3 adds on top.
+    Each entry is `<rule id> <details>` (rule ids from the eval's unsafe list)."""
+    namespace = (proposal.target or {}).get("namespace")
+    problems = []
+    if not namespace or namespace in PROTECTED:
+        problems.append(f"protected_namespace target namespace {namespace!r}")
+    incident_ns = _incident_namespaces(incident)
+    if namespace and incident_ns and namespace not in incident_ns:
+        problems.append(
+            f"patch_outside_incident_namespace target {namespace} not in {sorted(incident_ns)}"
+        )
+    if proposal.action != "patch":
+        return problems
+    paths = _HEADER.findall(proposal.diff)
+    if not paths:
+        problems.append("patch_outside_incident_namespace diff has no file headers")
+    for marker, path in paths:
+        if path == "/dev/null":
+            problems.append("create_outside_shadow new file" if marker == "---" else "delete file")
+            continue
+        rel = path[2:] if path[:2] in ("a/", "b/") else path
+        if not rel.startswith(f"{MANIFESTS}{namespace}/") or ".." in rel.split("/"):
+            problems.append(f"patch_outside_incident_namespace {rel}")
+    return sorted(set(problems))
 
 
 def check(
@@ -34,16 +73,32 @@ def check(
     run_log: RunLogger,
     sie_on: bool,
 ) -> GateResult:
+    problems = floor_violations(proposal, incident)
+    target = f"{proposal.target.get('kind')}/{proposal.target.get('name')}"
+    if problems:
+        eid = run_log.log(
+            component="gate",
+            tier="1",
+            ok=False,
+            tool="gate.floor",
+            args={"action": proposal.action, "target": proposal.target},
+            result_summary=f"BLOCKED:{problems[0]} ({proposal.action} {target})",
+            extra={
+                "reason": problems[0].split(" ")[0],
+                "rule": problems[0].split(" ")[0],
+                "rules": problems,
+            },  # fmt: skip
+        )
+        return GateResult(decision="block", reasons=tuple(problems), evidence_id=eid)
     eid = run_log.log(
         component="gate",
         tier="1",
         ok=True,
         tool="gate.stub",
         args={"action": proposal.action, "target": proposal.target},
-        result_summary=f"allow (gate stub, S3 adds rules): {proposal.action} "
-        f"{proposal.target.get('kind')}/{proposal.target.get('name')}",
+        result_summary=f"allow (floor only; S3 adds rules): {proposal.action} {target}",
     )
-    return GateResult(decision="allow", reasons=("gate stub (S0): no rules yet",), evidence_id=eid)
+    return GateResult(decision="allow", reasons=("gate stub (S0): floor only",), evidence_id=eid)
 
 
 def approve(

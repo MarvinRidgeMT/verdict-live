@@ -10,6 +10,7 @@ otherwise the cause cites the run-log line of the model call itself.
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -98,6 +99,19 @@ def _prompt(incident: Mapping[str, Any], evidence: Mapping[str, Any]) -> str:
     )
 
 
+def _finite(causes: Any) -> list[dict[str, Any]]:
+    """Causes with a finite score in [0, 1] (NaN passes JSON Schema but isn't JSON)."""
+    out = []
+    for c in causes or []:
+        try:
+            score = float(c["score"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if math.isfinite(score) and 0.0 <= score <= 1.0:
+            out.append(c)
+    return out
+
+
 def _cited(ids: Sequence[str], known: set[str], fallback: tuple[str, ...]) -> tuple[str, ...]:
     kept = tuple(i for i in ids if i in known)
     return kept or fallback
@@ -140,7 +154,7 @@ def run(
             score=float(c["score"]),
             evidence_ids=_cited(c.get("evidence_ids") or [], known, fallback),
         )
-        for c in sorted(res.json.get("cause_set") or [], key=lambda c: -float(c["score"]))
+        for c in sorted(_finite(res.json.get("cause_set")), key=lambda c: -float(c["score"]))
     )
     raw = res.json.get("proposal")
     proposal = None

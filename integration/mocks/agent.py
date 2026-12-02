@@ -347,9 +347,16 @@ def main(argv: list[str] | None = None) -> int:
     approved = (body["approval"] or {}).get("approved") is True
     applied, apply_path = None, args.incident.parent / "apply.json"
     if body["fix"] and approved and not args.no_apply:
+        if apply_path.exists():  # never read an earlier attempt's receipt as this one's
+            apply_path.replace(apply_path.with_name(f"apply.json.prev-{time.time_ns()}"))
         code = call_apply(cfg, incident, args.incident.parent, args.run_dir, body["fix"]["patch"])
         print(f"[tier0.mock] apply-and-check exit {code}")
         applied = _read_apply(apply_path)
+        if applied is not None and applied.get("incident_id") not in (
+            None,
+            incident["incident_id"],
+        ):
+            applied = None  # a receipt for another incident
     verdict = write_verdict(
         incident, body, cfg, args.run_dir, args.approval_policy, applied, apply_path
     )
