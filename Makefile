@@ -30,3 +30,4 @@ include integration/integration.mk
 include scripts/ci/ci.mk
 include eval/history.mk
 include verdict_demo/demo.mk
+include eval/verdict_eval/baselines/holmes/holmes.mk
