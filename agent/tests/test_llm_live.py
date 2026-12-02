@@ -76,9 +76,13 @@ def test_live_claude_cannot_read_repo_files(cfg, run_log) -> None:
 def test_live_verdict_read_tools_reach_the_run_log(cfg, run_log) -> None:
     """Needs the cluster and .mcp.json (P4): the model must be able to call verdict-read, and
     the call must land in this run's log with a citable evidence id (S2's finding)."""
+    from agent.config import repo_path
+
     mcp = REPO_ROOT / ".mcp.json"
     if not mcp.is_file():
         pytest.skip(".mcp.json not present")
+    if not repo_path(cfg["paths"]["reader_kubeconfig"]).is_file():
+        pytest.skip("no reader kubeconfig in this checkout (`make kubeconfigs`)")
     res = _client(cfg).run_claude(
         'Call the list_pods tool once, then return word="done".',
         "Use the tools you are given. Answer with the requested JSON only.", max_turns=4,
