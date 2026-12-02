@@ -89,6 +89,12 @@ Superlinked's rule: use the agent only for what varies. Every row that can be de
 16. **Receipts are bound.** `apply.json` counts only if it names this incident and the approved patch's sha256, uses real booleans and the requested contract. An earlier attempt's file is moved aside first. `scope_ok: false` or `durable: false` is never `fixed`. Signatures (ADD-06) are checked once they merge (`verify.signed`).
 17. **A verdict always exists.** A provisional `ask_human` verdict is written as soon as the incident is read. Every later write is atomic (`os.replace`) and strict JSON (no NaN). Tier 1 and apply are capped to the run's remaining wall clock.
 
+18. **Time budget inside the eval's 600 s run.**
+    - `apply` is 60 s window + 240 s verify timeout + 30 s margin = `wall_s` 330.
+    - The pipeline reserves that whole 330 s before Tier 1 starts. A killed apply-and-check leaves the cluster in an unknown state, which is worse than a shorter investigation.
+    - So in the eval, Tier 1 gets about 240 s. `tier1_seconds: 420` stays as the cap for longer runs.
+    - Asked by P5 (2026-12-01).
+
 ## Live check (`claude -p` on the Max plan)
 
 `RUN_LIVE=1 uv run pytest agent/tests/test_llm_live.py -s` makes two tiny calls at low effort:
