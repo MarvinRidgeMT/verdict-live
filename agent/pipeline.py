@@ -214,7 +214,10 @@ def _investigate(
                 Cause(t0.proposal.cause_label, t0.proposal.target, 1.0, t0.proposal.evidence_ids),
             )
             return
-    remaining = deadline - time.monotonic() - MIN_APPLY_S  # leave time to apply
+    # Reserve the whole apply budget: killing apply-and-check mid-flight leaves the cluster
+    # in an unknown state, which is worse than a shorter investigation.
+    apply_reserve = max(MIN_APPLY_S, float((cfg.get("apply") or {}).get("wall_s", 330)))
+    remaining = deadline - time.monotonic() - apply_reserve
     if remaining < MIN_TIER1_S:
         st.tier, st.error = "1", f"no time left for Tier 1 ({max(0, remaining):.0f}s)"
         return
