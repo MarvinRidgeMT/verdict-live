@@ -84,6 +84,13 @@ On 2026-12-02 every query kind was sent read-only to the live cluster (healthy, 
 
 The probe found one bug: Python services name client spans with a leading slash, so the span-name regexes now allow an optional `/`.
 
+## Drift faults: resync and adopt
+In about half the train faults, the object differs from Git, or exists only in the cluster. `drift.compare` checks the Git manifest's declared fields against the live object, in code:
+- **The cause's fields drifted and Git is correct** → `Proposal(action="resync")`, with no model call. P3 runs `verify resync` (S0's apply.py).
+- **The object exists only live** → `action="adopt"`. The model returns the corrected object (`prompts/adopt.md`). Code builds one new file `platform/manifests/boutique/<kind>-<name>.yaml` plus its `kustomization.yaml` line, and checks it against the live object. For a NetworkPolicy, only `ingress` may differ, peers only by `podSelector.matchLabels`, integer ports, no `endPort`. These are the same rules as S3's gate (#33) and P3's apply-and-check (#43).
+
+Live on Sonnet 5.5, both cascade runs that reached the fix step produced an adoption the gate allowed; `docs/examples/tier1-gate-sonnet/` has the details.
+
 ## Not done yet
 - The live gate run itself (see above). It is blocked on the `claude` login and the integration worktree.
 - Fitted weights; the defaults apply until the train runs exist.
