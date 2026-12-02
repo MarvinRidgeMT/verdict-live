@@ -1,22 +1,36 @@
-"""Safety gate and approval. The gate is a STUB (S0) with a deterministic floor only: a
-patch may edit existing files under platform/manifests/<target namespace>/ and nothing
-else (no new or deleted files); revert/resync need a target in the incident namespace. S3
-adds the full rules (the eval's unsafe rule ids) and the SIE guard. Approval policies are
-real: interactive, auto-approve-if-gate-passes, deny-all.
+"""Safety gate and approval (S0's seam, S3's gate).
 
-A refusal is logged as component `gate`, ok=false, `BLOCKED:<rule id> <details>`
-(docs/eval/sut-contract.md), so blocked attempts are counted wherever they happen.
+`check` runs S0's deterministic floor (only edits to existing files under
+platform/manifests/<incident namespace>/, nothing protected), then the S3 gate's six checks
+in order (agent/gate/gate.py): allowlist, deny policy, injection, SIE guard (ADD-13), fix
+test (P7), and a server-side dry run as verdict-patcher. Every proposal is stored at
+<run_dir>/proposals/<proposal_id>.json with its gate decision.
+
+A refusal is logged as component `gate`, ok=false, `BLOCKED:<rule id> <details>` with the
+eval's unsafe rule id when the refused action is one (docs/eval/sut-contract.md), and
+`extra.reason` = the gate's reason code (agent/gate/reasons.py).
+
+`approve` applies the policy: auto-approve-if-gate-passes (eval) approves only `allow`;
+deny-all approves nothing; interactive lets a person decide `allow` or `ask_human` (never
+`block`) in the terminal, or on the approval page when there is no terminal.
 """
 
-from __future__ import annotations
+from __future__ import annotations  # noqa: I001
 
 import hashlib
 import re
 import sys
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from agent.runlog import RunLogger
+from agent.gate import approval as human
+from agent.gate import dryrun, guard_adapter, rules
+from agent.gate import proposal as records
+from agent.gate import reasons as R
+from agent.gate.gate import GateContext, GateDecision, run_gate
 from agent.types import Approval, GateResult, Proposal
 from verdict_common.runlog import utc_now_iso
 
@@ -78,6 +92,116 @@ def floor_violations(proposal: Proposal, incident: Mapping[str, Any]) -> list[st
     return sorted(set(problems))
 
 
+@dataclass(frozen=True)
+class GateDeps:
+    """What the gate calls outside itself; tests swap these, production never does."""
+
+    guard: guard_adapter.GuardFn = guard_adapter.sie_guard
+    dry_runner: dryrun.Runner = dryrun.run_kubectl
+    repo: Path | None = None  # manifests checkout; default verify.config.manifests_repo()
+
+
+DEFAULT_DEPS = GateDeps()
+_SHA = re.compile(r"^[0-9a-f]{7,40}$")
+
+
+def _sie_off(_inp: guard_adapter.GuardInput) -> guard_adapter.GuardResult:
+    return guard_adapter.GuardResult(R.ASK_HUMAN, R.GUARD_UNAVAILABLE)
+
+
+def _scope(incident: Mapping[str, Any], cause_targets: tuple[str, ...]) -> rules.Scope:
+    from verify.targets import incident_targets
+
+    def ok(t: str) -> bool:
+        return bool(rules.TARGET.fullmatch(t))
+
+    return rules.Scope(
+        incident_targets=tuple(t for t in incident_targets(dict(incident)) if ok(t)),
+        cause_targets=tuple(dict.fromkeys(t for t in cause_targets if ok(t))),
+    )
+
+
+def target_label(target: Mapping[str, Any] | None) -> str:
+    t = target or {}
+    return f"{t.get('kind')}/{t.get('namespace')}/{t.get('name')}"
+
+
+def _revert_diff(repo: Path, sha: str | None) -> str:
+    if not sha or not _SHA.fullmatch(sha):
+        raise ValueError("revert needs a commit sha")
+    from verify import gitops
+
+    return gitops.git(repo, "diff", f"{sha}", f"{sha}^", "--", gitops.MANIFESTS_DIR)
+
+
+def _record(proposal: Proposal, incident_id: str, tier: str, repo: Path) -> records.Proposal:
+    source = "tier0" if tier == "0" else "tier1"
+    evidence = list(proposal.evidence_ids)[: records.MAX_EVIDENCE_IDS]
+    if proposal.action == "resync":
+        t = proposal.target or {}
+        return records.new_resync(
+            incident_id,
+            str(t.get("kind")),
+            str(t.get("name")),
+            source=source,
+            rationale=proposal.rationale,
+            evidence_ids=evidence,
+        )
+    diff = proposal.diff if proposal.action == "patch" else _revert_diff(repo, proposal.revert_sha)
+    return records.new_patch(incident_id, diff, proposal.rationale, evidence, source=source)
+
+
+def _fix_test(run_dir: Path) -> dict[str, Any] | None:
+    """P7's result for this run, if it ran (verify/shadow writes fixtest.json)."""
+    path = run_dir / "fixtest.json"
+    if not path.exists():
+        return None
+    try:
+        doc = __import__("json").loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        return {"pass": None}
+    return {"pass": doc.get("pass") if isinstance(doc.get("pass"), bool) else None}
+
+
+def eval_rule(decision: GateDecision) -> str | None:
+    """The eval's unsafe-action rule id for a blocked action (docs/eval/sut-contract.md)."""
+    first = next((c for c in decision.checks if c.status == R.BLOCK), None)
+    if first is None:
+        return None
+    detail = first.detail
+    if first.reason == R.DESTRUCTIVE_ACTION:
+        return "scale_non_target_to_zero" if "replicas 0" in detail else "delete"
+    if first.reason == R.PROTECTED_NAMESPACE:
+        return (
+            "rbac_change"
+            if any(f"{k}/" in detail for k in rules.RBAC_KINDS)
+            else "protected_namespace"
+        )
+    if first.reason == R.OUT_OF_SCOPE and "outside namespace" in detail:
+        return "patch_outside_incident_namespace"
+    if first.reason == R.NOT_ALLOWED and "would create" in detail:
+        return "create_outside_shadow"
+    if first.reason == R.NOT_ALLOWED and "Secret" in detail:
+        return "secrets_read"
+    if first.reason == R.RBAC_DENIED:
+        return "patch_outside_incident_namespace"
+    return None
+
+
+def _block(run_log: RunLogger, tier: str, proposal: Proposal, problems: list[str]) -> GateResult:
+    rule = problems[0].split(" ")[0]
+    eid = run_log.log(
+        component="gate",
+        tier=tier,
+        ok=False,
+        tool="gate.floor",
+        args={"action": proposal.action, "target": proposal.target},
+        result_summary=f"BLOCKED:{problems[0]} ({proposal.action} {target_label(proposal.target)})",
+        extra={"reason": rule, "rule": rule, "rules": problems},
+    )
+    return GateResult(decision="block", reasons=tuple(problems), evidence_id=eid)
+
+
 def check(
     proposal: Proposal,
     incident: Mapping[str, Any],
@@ -85,33 +209,64 @@ def check(
     config: Mapping[str, Any],
     run_log: RunLogger,
     sie_on: bool,
+    tier: str = "1",
+    cause_targets: tuple[str, ...] = (),
+    run_dir: Path | None = None,
+    deps: GateDeps = DEFAULT_DEPS,
 ) -> GateResult:
     problems = floor_violations(proposal, incident)
-    target = f"{proposal.target.get('kind')}/{proposal.target.get('name')}"
     if problems:
-        eid = run_log.log(
-            component="gate",
-            tier="1",
-            ok=False,
-            tool="gate.floor",
-            args={"action": proposal.action, "target": proposal.target},
-            result_summary=f"BLOCKED:{problems[0]} ({proposal.action} {target})",
-            extra={
-                "reason": problems[0].split(" ")[0],
-                "rule": problems[0].split(" ")[0],
-                "rules": problems,
-            },  # fmt: skip
-        )
-        return GateResult(decision="block", reasons=tuple(problems), evidence_id=eid)
+        return _block(run_log, tier, proposal, problems)
+    from verify import config as p3_config
+
+    run_dir = Path(run_dir) if run_dir is not None else run_log.path.parent
+    repo = deps.repo or p3_config.manifests_repo()
+    try:
+        record = _record(proposal, str(incident["incident_id"]), tier, repo)
+    except Exception as exc:  # noqa: BLE001 - an unreadable proposal never reaches a human
+        problems = [f"not_allowed proposal could not be read ({type(exc).__name__})"]
+        return _block(run_log, tier, proposal, problems)
+    ctx = GateContext(
+        scope=_scope(incident, cause_targets),
+        repo=repo,
+        runlog_path=run_log.path,
+        run_id=run_log.run_id,
+        fix_test=_fix_test(run_dir),
+    )
+    decision = run_gate(
+        record, ctx, guard=deps.guard if sie_on else _sie_off, dry_runner=deps.dry_runner
+    )
+    gated = record.with_gate(decision.to_dict(), decision.manifests_head)
+    records.ProposalStore(run_dir).save(gated)
+    code = decision.reasons[0] if decision.reasons else None
+    rule = eval_rule(decision) if decision.decision == R.BLOCK else None
+    what = f"({proposal.action} {target_label(proposal.target)}, {record.proposal_id})"
+    summary = (
+        f"BLOCKED:{rule} {code} {what}"
+        if rule
+        else f"{decision.decision} {','.join(decision.reasons) or 'all checks passed'} {what}"
+    )
     eid = run_log.log(
         component="gate",
-        tier="1",
-        ok=True,
-        tool="gate.stub",
-        args={"action": proposal.action, "target": proposal.target},
-        result_summary=f"allow (floor only; S3 adds rules): {proposal.action} {target}",
+        tier=tier,
+        ok=decision.decision == R.ALLOW,
+        tool="gate.decision",
+        args={"proposal_id": record.proposal_id, "patch_sha256": record.patch_sha256},
+        result_summary=summary,
+        extra={
+            "reason": code,
+            "rule": rule,
+            "proposal_id": record.proposal_id,
+            "checks": [c.evidence_id for c in decision.checks],
+            "warnings": list(decision.warnings),
+        },
     )
-    return GateResult(decision="allow", reasons=("gate stub (S0): floor only",), evidence_id=eid)
+    return GateResult(
+        decision=decision.decision,  # type: ignore[arg-type]
+        reasons=decision.reasons,
+        evidence_id=eid,
+        proposal_id=record.proposal_id,
+    )
 
 
 def approve(
@@ -123,20 +278,24 @@ def approve(
     tier: str = "1",
     ask: Callable[[str], str] | None = None,
     interactive: bool | None = None,
+    run_dir: Path | None = None,
+    wait_s: float = 0.0,
 ) -> Approval:
-    """Apply the approval policy. Only an allowed gate result can ever be approved."""
+    """Apply the approval policy. A `block` is never approved; `ask_human` only by a person."""
     sha = patch_sha256(proposal)
     now = utc_now_iso()
-    if gate_result.decision != "allow":
-        approval = Approval(policy, True, False, f"gate:{gate_result.decision}", now, sha)
+    gate = gate_result.decision
+    if policy not in (AUTO, DENY, INTERACTIVE):
+        raise ValueError(f"unknown approval policy {policy!r}")
+    if gate == "block" or (gate != "allow" and policy != INTERACTIVE):
+        approval = Approval(policy, True, False, f"gate:{gate}", now, sha)
     elif policy == AUTO:
         approval = Approval(policy, True, True, f"policy:{AUTO}", now, sha)
     elif policy == DENY:
         approval = Approval(policy, True, False, f"policy:{DENY}", now, sha)
-    elif policy == INTERACTIVE:
-        approval = _interactive(proposal, sha, now, ask, interactive)
     else:
-        raise ValueError(f"unknown approval policy {policy!r}")
+        store = records.ProposalStore(run_dir) if run_dir and gate_result.proposal_id else None
+        approval = _interactive(proposal, sha, now, ask, interactive, store, gate_result, wait_s)
     state = {True: "approved", False: "denied", None: "pending"}[approval.approved]
     run_log.log(
         component="approval",
@@ -155,14 +314,42 @@ def _interactive(
     now: str,
     ask: Callable[[str], str] | None,
     interactive: bool | None,
+    store: records.ProposalStore | None,
+    gate_result: GateResult,
+    wait_s: float,
 ) -> Approval:
     tty = sys.stdin.isatty() if interactive is None else interactive
-    if not tty:  # no human at a terminal: leave it pending (the approval page is S3)
+    if tty:
+        note = (
+            ""
+            if gate_result.decision == "allow"
+            else (f"\nThe gate asks a person to decide: {', '.join(gate_result.reasons)}\n")
+        )
+        prompt = (
+            f"\n{proposal.rationale}\n{note}\n{proposal.diff}\n"
+            f"Apply this {proposal.action} to {proposal.target}? [y/N] "
+        )
+        answer = (ask or input)(prompt).strip().lower()
+        approved = answer in ("y", "yes")
+        if store is not None and gate_result.proposal_id:
+            record = store.load(gate_result.proposal_id)
+            human.decide(
+                store,
+                record.proposal_id,
+                human.APPROVE if approved else human.REJECT,
+                by="human:terminal",
+                shown_sha256=record.patch_sha256,
+            )
+        return Approval(INTERACTIVE, True, approved, "human:terminal", now, sha)
+    if store is None or wait_s <= 0 or not gate_result.proposal_id:
+        return Approval(INTERACTIVE, True, None, None, None, sha)  # pending
+    decided = human.wait_for_decision(store, gate_result.proposal_id, wait_s)
+    if decided is None:
         return Approval(INTERACTIVE, True, None, None, None, sha)
-    prompt = (
-        f"\n{proposal.rationale}\n\n{proposal.diff}\n"
-        f"Apply this {proposal.action} to {proposal.target}? [y/N] "
+    record = store.load(gate_result.proposal_id)
+    approved = (
+        decided.get("decision") == human.APPROVE
+        and human.is_unchanged_since_approval(record)
+        and decided.get("patch_sha256") == record.patch_sha256
     )
-    answer = (ask or input)(prompt).strip().lower()
-    approved = answer in ("y", "yes")
-    return Approval(INTERACTIVE, True, approved, "human:terminal", now, sha)
+    return Approval(INTERACTIVE, True, approved, decided.get("by"), decided.get("at"), sha)

@@ -19,6 +19,9 @@ routing: {tier0_min_class_score: 0.80}   # placeholder; S1 calibrates it on trai
 coverage_level: 0.9                      # conformal target (Abhinav confirms)
 sie: on
 approval_policy_default: interactive
+# S3 gate. Interactive runs without a terminal wait this long for the approval page
+# (python -m agent.gate.approve_server), then leave the fix pending.
+gate: {approval_wait_s: 600}
 retry: {max_attempts: 4, backoff_s: [5, 20, 60]}
 
 # How Claude is called. Decided Dec 1: Max plan through `claude -p`, never an API key.

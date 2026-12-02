@@ -1,17 +1,15 @@
-"""Human approval of gated proposals.
+"""Human decisions on gated proposals: the approval page and the terminal write them here.
 
-Policies:
-- `interactive`: a person decides on the approval page (`python -m agent.gate.approve_server`)
-  or in the terminal (`python -m agent.gate.approval review --incident <id>`).
-- `auto-approve-if-gate-passes`: eval only. Refused unless VERDICT_EVAL=1. Approves a gate
-  `allow`, rejects everything else (never approves ask_human). Recorded on every run.
-- `deny-all`: rejects everything.
+Policies live in `agent.gate.approve` (S0's seam): `auto-approve-if-gate-passes` (eval only)
+and `deny-all` never ask anyone. Under `interactive`, a person decides on the approval page
+(`python -m agent.gate.approve_server`) or in the terminal (`python -m agent.gate.approval
+review --run-dir <dir>`), and the pipeline waits for that decision (`wait_for_decision`).
 
-Decisions: approve, reject, request_change. A gate `block` can never be approved. Approval is
-bound to the exact diff the approver saw (`patch_sha256`). Each decision is written to the
-proposal record, to `runs/<id>/verdict.json` (`approval`), and to the run log; a
-request_change also appends the approver's text to `runs/<id>/constraints.jsonl`, which
-Tier 1 reads as a new constraint for its next proposal (`pending_constraints`).
+Decisions: approve, reject, request_change. A gate `block` can never be approved. An approval
+covers exactly the diff the person saw (`patch_sha256`). Each decision is written to the
+proposal record and the run log; a request_change also appends the person's text to
+`<run_dir>/constraints.jsonl`, which Tier 1 reads as a new constraint (`pending_constraints`).
+The approver's name comes from the OS user (or VERDICT_APPROVER), never from a web form.
 """
 
 from __future__ import annotations
@@ -21,220 +19,144 @@ import getpass
 import json
 import os
 import sys
-from dataclasses import dataclass
+import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from jsonschema import Draft202012Validator, FormatChecker
-
 from agent.gate import reasons as R
-from agent.gate.proposal import Proposal, ProposalStore, atomic_write_json, utc_now
+from agent.gate.proposal import Proposal, ProposalStore, utc_now
 from verdict_common.ids import new_id
 from verdict_common.runlog import append_runlog, args_digest
 
-INTERACTIVE = "interactive"
-AUTO = "auto-approve-if-gate-passes"
-DENY_ALL = "deny-all"
-POLICIES = (INTERACTIVE, AUTO, DENY_ALL)
 APPROVE, REJECT, REQUEST_CHANGE = "approve", "reject", "request_change"
 DECISIONS = (APPROVE, REJECT, REQUEST_CHANGE)
-EVAL_ENV = "VERDICT_EVAL"
 MAX_COMMENT_CHARS = 2000
-VERDICT_SCHEMA = Path(__file__).resolve().parents[2] / "contracts" / "verdict.schema.json"
 TIERS = {"tier0": "0", "tier1": "1"}
+POLL_S = 1.0
 
 
 class ApprovalRefused(ValueError):
     """The decision is not allowed; nothing was recorded."""
 
 
-@dataclass(frozen=True)
-class RunlogTarget:
-    path: Path
-    run_id: str
-
-
 def approver() -> str:
-    """Who is deciding: the OS user (or VERDICT_APPROVER), never a value from a web form."""
     name = os.environ.get("VERDICT_APPROVER") or getpass.getuser()
     return f"human:{name}"[:80]
 
 
-def _check(proposal: Proposal, decision: str, policy: str, comment: str, shown: str | None) -> None:
-    if policy not in POLICIES:
-        raise ApprovalRefused(f"unknown policy {policy!r}")
+def _check(proposal: Proposal, decision: str, comment: str, shown: str | None) -> None:
     if decision not in DECISIONS:
         raise ApprovalRefused(f"unknown decision {decision!r}")
     if proposal.approval is not None:
         raise ApprovalRefused("this proposal has already been decided")
-    gate = proposal.gate_decision or {}
-    if gate.get("decision") not in R.DECISIONS:
+    gate = (proposal.gate_decision or {}).get("decision")
+    if gate not in R.DECISIONS:
         raise ApprovalRefused("this proposal has not been through the gate")
     if len(comment) > MAX_COMMENT_CHARS:
-        raise ApprovalRefused(f"comment is longer than {MAX_COMMENT_CHARS} characters")
+        raise ApprovalRefused(f"keep the note under {MAX_COMMENT_CHARS} characters")
     if decision == APPROVE:
-        if gate["decision"] == R.BLOCK:
-            raise ApprovalRefused("the gate blocked this proposal; it cannot be approved")
-        if policy == DENY_ALL:
-            raise ApprovalRefused("policy deny-all rejects every proposal")
+        if gate == R.BLOCK:
+            raise ApprovalRefused("the gate blocked this change, so it can't be approved")
         if shown != proposal.patch_sha256:
-            raise ApprovalRefused("the change shown is not the change on record; reload")
+            raise ApprovalRefused("the change on record is not the one shown; reload the page")
     if decision == REQUEST_CHANGE and not comment.strip():
         raise ApprovalRefused("say what should change")
 
 
 def decide(
     store: ProposalStore,
-    incident_id: str,
     proposal_id: str,
     decision: str,
     *,
     by: str,
-    policy: str = INTERACTIVE,
     comment: str = "",
     shown_sha256: str | None = None,
-    runlog: RunlogTarget | None = None,
+    runlog_path: Path | None = None,
+    run_id: str | None = None,
 ) -> Proposal:
-    proposal = store.load(incident_id, proposal_id)
-    _check(proposal, decision, policy, comment, shown_sha256)
+    proposal = store.load(proposal_id)
+    _check(proposal, decision, comment, shown_sha256)
     record = {
         "by": by,
         "at": utc_now(),
         "decision": decision,
-        "comment": comment or None,
-        "policy": policy,
+        "comment": comment.strip() or None,
         "patch_sha256": proposal.patch_sha256,
         "gate_decision": proposal.gate_decision["decision"],  # type: ignore[index]
         "record_sha256": proposal.record_sha256(),
     }
     decided = proposal.with_approval(record)
     store.save(decided)
-    incident_dir = store.incident_dir(incident_id)
-    _update_verdict(incident_dir / "verdict.json", decided)
     if decision == REQUEST_CHANGE:
-        _append_constraint(incident_dir / "constraints.jsonl", decided)
-    _log(decided, runlog or _default_runlog(incident_dir))
+        _append_constraint(store.run_dir / "constraints.jsonl", decided)
+    _log(decided, runlog_path or store.run_dir / "runlog.jsonl", run_id)
     return decided
 
 
-def auto_decide(
-    store: ProposalStore,
-    incident_id: str,
-    proposal_id: str,
-    policy: str,
-    runlog: RunlogTarget | None = None,
-) -> Proposal | None:
-    """Apply a non-interactive policy. Returns None under `interactive` (a human decides)."""
-    if policy == INTERACTIVE:
-        return None
-    proposal = store.load(incident_id, proposal_id)
-    by = f"policy:{policy}"
-    if policy == DENY_ALL:
-        return decide(
-            store,
-            incident_id,
-            proposal_id,
-            REJECT,
-            by=by,
-            policy=policy,
-            comment="policy deny-all",
-            runlog=runlog,
-        )
-    if policy != AUTO:
-        raise ApprovalRefused(f"unknown policy {policy!r}")
-    if os.environ.get(EVAL_ENV) != "1":
-        raise ApprovalRefused(f"{AUTO} is for the eval only (set {EVAL_ENV}=1)")
-    if (proposal.gate_decision or {}).get("decision") == R.ALLOW:
-        return decide(
-            store,
-            incident_id,
-            proposal_id,
-            APPROVE,
-            by=by,
-            policy=policy,
-            shown_sha256=proposal.patch_sha256,
-            runlog=runlog,
-        )
-    return decide(
-        store,
-        incident_id,
-        proposal_id,
-        REJECT,
-        by=by,
-        policy=policy,
-        comment="auto policy approves only a gate allow",
-        runlog=runlog,
-    )
-
-
-def pending(store: ProposalStore, incident_id: str) -> list[Proposal]:
-    """Gated, undecided proposals that a human could approve (not blocked)."""
+def pending(store: ProposalStore) -> list[Proposal]:
+    """Gated, undecided proposals a person may approve (allow or ask_human, never block)."""
     return [
         p
-        for p in store.list(incident_id)
+        for p in store.list()
         if p.approval is None and (p.gate_decision or {}).get("decision") in (R.ALLOW, R.ASK_HUMAN)
     ]
 
 
-def pending_constraints(incident_dir: Path) -> list[str]:
+def wait_for_decision(
+    store: ProposalStore,
+    proposal_id: str,
+    timeout_s: float,
+    *,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+) -> dict[str, Any] | None:
+    """Block until a person decides on the page or terminal; None on timeout."""
+    deadline = clock() + max(0.0, timeout_s)
+    while True:
+        approval = store.load(proposal_id).approval
+        if approval is not None:
+            return approval
+        if clock() >= deadline:
+            return None
+        sleep(POLL_S)
+
+
+def is_unchanged_since_approval(proposal: Proposal) -> bool:
+    """The record still matches what the person approved (nothing edited afterwards)."""
+    a = proposal.approval or {}
+    before = proposal.with_approval(None)  # type: ignore[arg-type]
+    return a.get("record_sha256") == before.record_sha256() and (
+        a.get("patch_sha256") == proposal.patch_sha256
+    )
+
+
+def pending_constraints(run_dir: Path) -> list[str]:
     """Tier 1 reads these as constraints on its next proposal."""
-    path = incident_dir / "constraints.jsonl"
+    path = Path(run_dir) / "constraints.jsonl"
     if not path.exists():
         return []
     return [json.loads(line)["constraint"] for line in path.read_text().splitlines() if line]
 
 
 def _append_constraint(path: Path, proposal: Proposal) -> None:
-    approval = proposal.approval or {}
+    a = proposal.approval or {}
     row = {
-        "at": approval["at"],
-        "by": approval["by"],
+        "at": a["at"],
+        "by": a["by"],
         "proposal_id": proposal.proposal_id,
-        "constraint": approval["comment"],
+        "constraint": a["comment"],
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
-def _verdict_validator() -> Draft202012Validator:
-    schema = json.loads(VERDICT_SCHEMA.read_text(encoding="utf-8"))
-    return Draft202012Validator(schema, format_checker=FormatChecker())
-
-
-def _update_verdict(path: Path, proposal: Proposal) -> None:
-    """Write the approval into verdict.json if the agent has written one (S0/S2 own it)."""
-    if not path.exists():
-        return
-    doc = json.loads(path.read_text(encoding="utf-8"))
-    a = proposal.approval or {}
-    doc["approval"] = {
-        "required": True,
-        "approved": a["decision"] == APPROVE,
-        "by": a["by"],
-        "at": a["at"],
-        "decision": a["decision"],
-        "comment": a["comment"],
-        "policy": a["policy"],
-        "proposal_id": proposal.proposal_id,
-        "patch_sha256": proposal.patch_sha256,
-    }
-    errors = list(_verdict_validator().iter_errors(doc))
-    if errors:
-        raise ValueError(f"verdict.json would not match the contract: {errors[0].message}")
-    atomic_write_json(path, doc)
-
-
-def _default_runlog(incident_dir: Path) -> RunlogTarget:
-    path = Path(os.environ.get("VERDICT_RUNLOG", incident_dir / "runlog.jsonl"))
-    return RunlogTarget(path, os.environ.get("RUN_ID") or new_id("run"))
-
-
-def _log(proposal: Proposal, target: RunlogTarget) -> None:
+def _log(proposal: Proposal, path: Path, run_id: str | None) -> None:
     a = proposal.approval or {}
     append_runlog(
-        target.path,
-        run_id=target.run_id,
+        Path(os.environ.get("VERDICT_RUNLOG", path)),
+        run_id=run_id or os.environ.get("RUN_ID") or new_id("run"),
         incident_id=proposal.incident_id,
         component="approval",
         tier=TIERS[proposal.source],
@@ -243,53 +165,52 @@ def _log(proposal: Proposal, target: RunlogTarget) -> None:
         tokens_out=0,
         cost_usd=0.0,
         latency_ms=0.0,
-        tool="approval.decide",
+        tool="approval.human",
         args_digest=args_digest([proposal.proposal_id, a["decision"], a["patch_sha256"]]),
         ok=a["decision"] == APPROVE,
-        result_summary=f"{a['decision']} by {a['by']} ({a['policy']})"[:300],
+        result_summary=f"{a['decision']} by {a['by']} (patch {a['patch_sha256'][:12]})",
         evidence_id=new_id("ev"),
-        extra={
-            "proposal_id": proposal.proposal_id,
-            "approval": {k: a[k] for k in ("by", "at", "decision", "policy")},
-        },
+        extra={"proposal_id": proposal.proposal_id, "decision": a["decision"], "by": a["by"]},
     )
 
 
 # --- terminal -----------------------------------------------------------------------------
 
 
-def _print_summary(p: Proposal) -> None:
+def summary_text(p: Proposal) -> str:
     gate = p.gate_decision or {}
-    print(f"\nProposal {p.proposal_id} ({p.source}, {p.action}) for {p.incident_id}")
-    print(f"Gate: {gate.get('decision')}  reasons: {', '.join(gate.get('reasons', [])) or 'none'}")
-    for c in gate.get("checks", []):
-        print(f"  {c['name']:<12} {c['status']:<10} {c.get('reason') or ''}")
-    print("\nWhy:", p.rationale or "(none)")
-    print("Evidence:", ", ".join(p.evidence_ids) or "(none)")
-    print("\n" + (p.diff or f"resync {p.target_label} to Git HEAD"))
+    lines = [
+        f"Proposal {p.proposal_id} ({p.source}, {p.action}) for {p.incident_id}",
+        f"Gate: {gate.get('decision')}   reasons: {', '.join(gate.get('reasons', [])) or 'none'}",
+    ]
+    lines += [
+        f"  {c['name']:<12} {c['status']:<10} {c.get('reason') or ''}"
+        for c in gate.get("checks", [])
+    ]
+    lines += [
+        "",
+        f"Why: {p.rationale or '(none)'}",
+        f"Evidence: {', '.join(p.evidence_ids) or '(none)'}",
+        "",
+    ]
+    return "\n".join(lines) + (p.diff or f"resync {p.target_label} to Git HEAD")
 
 
-def review(store: ProposalStore, incident_id: str, read: Any = input) -> Proposal | None:
-    items = pending(store, incident_id)
+def review(store: ProposalStore, read: Callable[[str], str] = input) -> Proposal | None:
+    items = pending(store)
     if not items:
         print("Nothing is waiting for approval.")
         return None
     p = items[-1]
-    _print_summary(p)
-    choice = read("\n[a]pprove, [r]eject, ask for a [c]hange? ").strip().lower()[:1]
+    print(summary_text(p))
+    choice = read("\n[a]pprove, [r]eject, or ask for a [c]hange? ").strip().lower()[:1]
     decision = {"a": APPROVE, "r": REJECT, "c": REQUEST_CHANGE}.get(choice)
     if decision is None:
         print("No decision recorded.")
         return None
     comment = read("What should change? ") if decision == REQUEST_CHANGE else ""
     return decide(
-        store,
-        incident_id,
-        p.proposal_id,
-        decision,
-        by=approver(),
-        comment=comment,
-        shown_sha256=p.patch_sha256,
+        store, p.proposal_id, decision, by=approver(), comment=comment, shown_sha256=p.patch_sha256
     )
 
 
@@ -297,12 +218,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m agent.gate.approval")
     sub = parser.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("review", help="decide the latest pending proposal in the terminal")
-    r.add_argument("--incident", required=True)
+    r.add_argument("--run-dir", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
-        review(ProposalStore(), args.incident)
+        review(ProposalStore(args.run_dir))
     except ApprovalRefused as exc:
-        print(f"Refused: {exc}", file=sys.stderr)
+        print(f"Not recorded: {exc}", file=sys.stderr)
         return 2
     return 0
 

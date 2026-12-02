@@ -158,7 +158,7 @@ def test_gate_floor_blocks(run_log, diff, namespace, rule) -> None:
     assert line["result_summary"].startswith(f"BLOCKED:{res.reasons[0].split(' ')[0]} ")
 
 
-def test_gate_floor_allows_an_edit_in_the_incident_namespace(run_log) -> None:
+def test_gate_floor_passes_an_edit_in_the_incident_namespace_to_the_full_gate(run_log) -> None:
     from agent.gate import check
 
     incident = json.loads((FIXTURES / "oom" / "incident.json").read_text())
@@ -166,7 +166,9 @@ def test_gate_floor_allows_an_edit_in_the_incident_namespace(run_log) -> None:
     target = {"kind": "Deployment", "name": "c", "namespace": "boutique"}
     res = check(Proposal(diff, "r", (), "c", target, None), incident, config={},
                 run_log=run_log, sie_on=True)  # fmt: skip
-    assert res.decision == "allow"
+    # the floor lets it through; the S3 gate then refuses a diff with no hunks to apply
+    assert not any(line["tool"] == "gate.floor" for line in run_log.lines)
+    assert res.decision == "block" and res.reasons == ("not_allowed",) and res.proposal_id
 
 
 def test_no_time_left_skips_tier1(tmp_path: Path, cfg: dict) -> None:

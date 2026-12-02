@@ -195,10 +195,6 @@ def new_resync(
     )
 
 
-def runs_dir() -> Path:
-    return Path(os.environ.get("VERDICT_RUNS_DIR", "runs")).expanduser().resolve()
-
-
 def atomic_write_json(path: Path, doc: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".", suffix=".tmp")
@@ -213,41 +209,48 @@ def atomic_write_json(path: Path, doc: dict[str, Any]) -> None:
 
 
 class ProposalStore:
-    """runs/<incident_id>/proposals/<proposal_id>.json, written atomically."""
+    """<run_dir>/proposals/<proposal_id>.json, written atomically.
 
-    def __init__(self, root: Path | None = None) -> None:
-        self.root = Path(root) if root is not None else runs_dir()
+    The store lives in the agent's own --run-dir (docs/eval/sut-contract.md: the agent never
+    reads other runs). The approval page finds stores with `find_stores(runs_root)`.
+    """
 
-    def incident_dir(self, incident_id: str) -> Path:
-        return self.root / check_incident_id(incident_id)
+    def __init__(self, run_dir: Path) -> None:
+        self.run_dir = Path(run_dir)
+        self.folder = self.run_dir / "proposals"
 
-    def path(self, incident_id: str, proposal_id: str) -> Path:
-        name = f"{check_proposal_id(proposal_id)}.json"
-        return self.incident_dir(incident_id) / "proposals" / name
+    def path(self, proposal_id: str) -> Path:
+        return self.folder / f"{check_proposal_id(proposal_id)}.json"
 
     def save(self, proposal: Proposal) -> Path:
-        path = self.path(proposal.incident_id, proposal.proposal_id)
+        path = self.path(proposal.proposal_id)
         atomic_write_json(path, proposal.to_json())
         return path
 
-    def load(self, incident_id: str, proposal_id: str) -> Proposal:
-        path = self.path(incident_id, proposal_id)
-        proposal = Proposal.from_json(json.loads(path.read_text(encoding="utf-8")))
-        if (proposal.incident_id, proposal.proposal_id) != (incident_id, proposal_id):
+    def load(self, proposal_id: str) -> Proposal:
+        proposal = Proposal.from_json(json.loads(self.path(proposal_id).read_text("utf-8")))
+        if proposal.proposal_id != proposal_id:
             raise ValueError("proposal record does not match its path")
         return proposal
 
-    def list(self, incident_id: str) -> list[Proposal]:
-        folder = self.incident_dir(incident_id) / "proposals"
-        if not folder.is_dir():
+    def list(self) -> list[Proposal]:
+        if not self.folder.is_dir():
             return []
-        out = []
-        for path in sorted(folder.glob("prop-*.json")):
-            if PROPOSAL_ID.fullmatch(path.stem):
-                out.append(self.load(incident_id, path.stem))
+        out = [
+            self.load(path.stem)
+            for path in sorted(self.folder.glob("prop-*.json"))
+            if PROPOSAL_ID.fullmatch(path.stem)
+        ]
         return sorted(out, key=lambda p: p.created_at)
 
-    def incidents(self) -> list[str]:
-        if not self.root.is_dir():
-            return []
-        return sorted(p.name for p in self.root.iterdir() if INCIDENT_ID.fullmatch(p.name))
+
+def find_stores(runs_root: Path, max_depth: int = 3) -> list[ProposalStore]:
+    """Every run dir under `runs_root` (itself included) that has a proposals/ folder."""
+    root = Path(runs_root)
+    found = []
+    for depth in range(max_depth + 1):
+        pattern = "/".join(["*"] * depth + ["proposals"]) if depth else "proposals"
+        for folder in sorted(root.glob(pattern)):
+            if folder.is_dir() and not folder.is_symlink():
+                found.append(ProposalStore(folder.parent))
+    return found

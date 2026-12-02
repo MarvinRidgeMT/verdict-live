@@ -91,6 +91,7 @@ class GateResult:
     reasons: tuple[str, ...] = ()
     evidence_id: str | None = None
     guard_verdict: dict[str, Any] | None = None
+    proposal_id: str | None = None  # S3: the gated record, <run_dir>/proposals/<id>.json
 
 
 @dataclass(frozen=True)

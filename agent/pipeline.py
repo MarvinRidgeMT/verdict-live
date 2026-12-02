@@ -242,10 +242,15 @@ def _act(
     deadline: float,
 ) -> None:
     assert st.proposal is not None
-    st.gate = gate_mod.check(st.proposal, incident, config=cfg, run_log=log, sie_on=sie_on)
+    st.gate = gate_mod.check(
+        st.proposal, incident, config=cfg, run_log=log, sie_on=sie_on, tier=st.tier,
+        cause_targets=tuple(gate_mod.target_label(c.target) for c in st.causes if c.target),
+        run_dir=args.run_dir,
+    )  # fmt: skip
     st.approval = gate_mod.approve(
         st.proposal, st.gate, policy=args.approval_policy, run_log=log, tier=st.tier, ask=ask,
-        interactive=interactive,
+        interactive=interactive, run_dir=args.run_dir,
+        wait_s=float((cfg.get("gate") or {}).get("approval_wait_s", 0)),
     )  # fmt: skip
     if st.gate.decision != "allow" or st.approval.approved is not True:
         return

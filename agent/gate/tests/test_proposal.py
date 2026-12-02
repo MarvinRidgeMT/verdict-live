@@ -53,23 +53,23 @@ def test_new_patch_refuses_bad_input(kwargs):
 
 
 def test_store_round_trip_and_atomic_layout(tmp_path):
-    store = prop.ProposalStore(tmp_path)
+    store = prop.ProposalStore(tmp_path / "run")
     p = prop.new_patch(INC, DIFF, "r", [EV], source="tier1")
     path = store.save(p)
-    assert path == tmp_path / INC / "proposals" / f"{p.proposal_id}.json"
-    assert store.load(INC, p.proposal_id) == p
+    assert path == tmp_path / "run" / "proposals" / f"{p.proposal_id}.json"
+    assert store.load(p.proposal_id) == p
     doc = json.loads(path.read_text())
     assert set(prop.RECORD_FIELDS) <= set(doc)
-    assert [x.proposal_id for x in store.list(INC)] == [p.proposal_id]
+    assert [x.proposal_id for x in store.list()] == [p.proposal_id]
     assert not list(path.parent.glob("*.tmp"))
+    assert [s.run_dir for s in prop.find_stores(tmp_path)] == [tmp_path / "run"]
 
 
 def test_store_refuses_path_tricks(tmp_path):
     store = prop.ProposalStore(tmp_path)
-    with pytest.raises(ValueError):
-        store.load("inc-0123456789ab", "../../x")
-    with pytest.raises(ValueError):
-        store.load("../inc", "prop-0123456789ab")
+    for bad in ("../../x", "prop-0123456789ab/../../x", "prop-0123456789AB"):
+        with pytest.raises(ValueError):
+            store.load(bad)
 
 
 def test_with_gate_and_approval_return_new_records():
