@@ -7,7 +7,7 @@ Gate (six checks) behind S0's `agent.gate.check`/`approve` seam; proposal record
 
 ## Left / depends on others
 - ADD-13 guard (PR #26) not merged: check 4 returns `guard_unavailable` → every fix is `ask_human` until it lands, so `auto-approve-if-gate-passes` applies nothing. Intended fail-closed behaviour per the spec.
-- ADD-06 signing (PR #23) not merged: S0's `verify.signed` stays null; wire `verified_pass` and sign proposal records once it lands.
+- ADD-06 (merged #23): wired. `verify.signed` comes from `agent/apply.py` `signed_verify`; `fixed` needs it true. Still open: sign proposal records.
 - P7 live fix test: the gate reads `<run_dir>/fixtest.json` with `{pass, patch_sha256}`; P7 should write that.
 - S2 Skeptic: the page shows `<run_dir>/skeptic.json` (`verdict`, `summary`) when present.
 - S0 apply has no resync entry point yet (`verify.resync` exists in P3).

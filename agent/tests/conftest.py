@@ -40,3 +40,14 @@ def gate_doubles(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.syspath_prepend(str(GATE_DOUBLES))
     for name in [m for m in sys.modules if m == "guard" or m.startswith("guard.")]:
         monkeypatch.delitem(sys.modules, name)
+
+
+@pytest.fixture(autouse=True)
+def verify_key(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A throwaway ADD-06 platform key (never .secrets/verify.key) for signed receipts."""
+    from verdict_common.signing import generate_key
+
+    key = tmp_path_factory.mktemp("key", numbered=True) / "verify.key"
+    generate_key(key)
+    monkeypatch.setenv("VERDICT_VERIFY_KEY", str(key))
+    return key

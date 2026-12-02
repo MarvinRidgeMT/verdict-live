@@ -393,7 +393,7 @@ def _verify(a: ApplyResult | None) -> dict[str, Any] | None:
         "pass": a.verify_pass is True,
         "durable": a.durable,
         "scope_ok": a.scope_ok,
-        "signed": None,
+        "signed": a.signed,
         "apply_outcome": a.outcome,
         "evidence_id": a.evidence_id,
         "path": a.path,

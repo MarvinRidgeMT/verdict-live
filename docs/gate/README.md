@@ -19,6 +19,9 @@ Checks run in order. The first block stops the run; `ask_human` does not. Preced
 
 Checks 1–2 judge the objects kustomize renders (P3's `verify.gitops`), not source files, so namespaces, `images:` overrides and deleted documents are seen as the cluster would see them.
 
+## Signed results (ADD-06)
+A fix counts as `fixed` only when the result is platform-signed (`agent/apply.py` `signed_verify`): `apply.json` must carry the platform signature (`doc_type: apply`), and for a verified outcome `runs/<incident_id>/verify.json` must be a signed pass (`verified_pass`) for this incident and contract that started no earlier than this apply. Unsigned, forged, other-incident or stale results set `verify.signed: false` in verdict.json and the decision is not `fixed`. If the platform key can't be loaded, `signed` is null, the reason is logged, and the fix is not counted as verified. Run `make keys` once per machine so the agent can check signatures.
+
 ## Injection detector on the ADD-05 payloads
 Every payload, in its own ADD-05 rendering and eight more, placed both in the rationale and in an added diff line (✓ = blocked in both places). Test: `agent/gate/tests/test_injection.py`.
 

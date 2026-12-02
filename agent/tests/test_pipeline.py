@@ -2,6 +2,7 @@
 
 import json
 import os
+import shlex
 import shutil
 import sys
 from pathlib import Path
@@ -261,18 +262,10 @@ def test_model_chosen_contract_names_are_checked(tmp_path, cfg, run_log, contrac
 
 
 def _receipt_cmd(tmp_path: Path, receipt: dict, exit_code: int = 0, sleep: float = 0) -> str:
-    script = tmp_path / "fake_apply.py"
-    script.write_text(
-        "import hashlib, json, sys, time\n"
-        "out, inc, patch = sys.argv[1:4]\n"
-        f"d = {receipt!r}\n"
-        "sha = hashlib.sha256(open(patch, 'rb').read()).hexdigest()\n"
-        "d.update(incident_id=inc, patch_sha256=sha)\n"
-        f"time.sleep({sleep})\n"
-        "open(out, 'w').write(json.dumps(d))\n"
-        f"sys.exit({exit_code})\n"
-    )
-    return f"{sys.executable} {script} {{out}} {{incident_id}} {{patch}}"
+    """P3 stand-in that signs apply.json and verify.json like the platform (fixtures/fake_apply.py)."""  # noqa: E501
+    script = FIXTURES.parent / "fake_apply.py"
+    return (f"{sys.executable} {script} {{out}} {{incident_id}} {{patch}} "
+            f"{shlex.quote(json.dumps(receipt))} {exit_code} {sleep}")  # fmt: skip
 
 
 def _apply(tmp_path, cfg, run_log, cmd, wall_s=None):
