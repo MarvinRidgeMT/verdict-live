@@ -204,6 +204,51 @@ def adopt_shape_problem(diff: str, target: dict[str, str]) -> str | None:
     return None
 
 
+# Fields an adoption must leave exactly as they are live (P3 PR #43): compared in full, so
+# omitting one or writing a wider value (`podSelector: {}`) is a change, not a no-op.
+EXACT_FIELDS: dict[str, tuple[tuple[str, ...], ...]] = {
+    "NetworkPolicy": (("spec", "podSelector"), ("spec", "policyTypes"), ("spec", "egress")),
+    "Service": (("spec", "type"), ("spec", "selector")),
+    "Deployment": (("spec", "selector"),),
+}
+
+
+def _get(obj: Any, path: tuple[str, ...]) -> tuple[bool, Any]:
+    for key in path:
+        if not isinstance(obj, dict) or key not in obj:
+            return False, None
+        obj = obj[key]
+    return True, obj
+
+
+def _with_exact_fields(kind: str, before: dict[str, Any], live: dict[str, Any]) -> dict[str, Any]:
+    out = copy.deepcopy(before)
+    for path in EXACT_FIELDS.get(kind, ()):
+        present, value = _get(live, path)
+        parent = out
+        for key in path[:-1]:
+            parent = parent.setdefault(key, {})
+        if present:
+            parent[path[-1]] = copy.deepcopy(value)
+        else:
+            parent.pop(path[-1], None)
+    return out
+
+
+def _appends_only(before_text: str, after_text: str, file_name: str) -> bool:
+    """The kustomization's only change is `file_name` appended to `resources`."""
+    import yaml
+
+    try:
+        before, after = yaml.safe_load(before_text), yaml.safe_load(after_text)
+    except yaml.YAMLError:
+        return False
+    if not isinstance(before, dict) or not isinstance(after, dict):
+        return False
+    resources = before.get("resources") or []
+    return after == {**before, "resources": [*resources, file_name]}
+
+
 def _clean_live(obj: dict[str, Any]) -> dict[str, Any]:
     out = copy.deepcopy(obj)
     out.pop("status", None)
@@ -242,15 +287,22 @@ def analyze_adopt(diff: str, target: dict[str, str], repo: Path, live_get: LiveG
         return Analysis("adopt", None, error=f"cannot render Git HEAD: {type(exc).__name__}")
     if key in before:
         return Analysis("adopt", head, error=f"{'/'.join(key)} is already in Git; propose a patch")
+    kust_rel = f"{gitops.MANIFESTS_DIR}/{key[1]}/kustomization.yaml"
+    file_name = f"{key[0].lower()}-{key[2]}.yaml"
     with tempfile.TemporaryDirectory(prefix="verdict-gate-") as tmp:
         patch_path = Path(tmp) / "adopt.patch"
         patch_path.write_text(diff, encoding="utf-8")
         try:
-            after = _render_after(repo, patch_path)
+            with p3_apply._patched_tree(repo, patch_path) as tree:
+                after = gitops.build(tree / gitops.MANIFESTS_DIR)
+                kust_after = (tree / kust_rel).read_text(encoding="utf-8")
+            kust_before = gitops.git(repo, "show", f"HEAD:{kust_rel}")
         except (subprocess.CalledProcessError, gitops.GitError, OSError, ValueError) as exc:
             return Analysis(
                 "adopt", head, error=f"the adoption does not apply or render ({type(exc).__name__})"
             )
+    if not _appends_only(kust_before, kust_after, file_name):
+        return Analysis("adopt", head, error=f"{kust_rel} may only append {file_name} to resources")
     added = sorted(after.keys() - before.keys())
     changed = [
         k
@@ -266,7 +318,6 @@ def analyze_adopt(diff: str, target: dict[str, str], repo: Path, live_get: LiveG
         return Analysis(
             "adopt", head, error=f"{'/'.join(key)} does not exist live; nothing to adopt"
         )
-    manifest = after[key]
-    return Analysis(
-        "adopt", head, (ObjChange(key, "adopt", project(_clean_live(live), manifest), manifest),)
-    )
+    manifest, clean = after[key], _clean_live(live)
+    before_view = _with_exact_fields(key[0], project(clean, manifest), clean)
+    return Analysis("adopt", head, (ObjChange(key, "adopt", before_view, manifest),))

@@ -275,3 +275,64 @@ def test_adopt_approval_digest_differs_from_a_patch_with_the_same_diff(repo):
     a = Proposal(diff, "r", (), "c", NP, "netpol_cascade", action="adopt")
     p = Proposal(diff, "r", (), "c", NP, "netpol_cascade", action="patch")
     assert seam.proposal_sha256(a, "x") != seam.proposal_sha256(p, "x")
+
+
+# --- exactly P3's shape (PR #43), nothing wider -------------------------------------------
+
+
+def test_kustomization_line_must_be_appended_not_inserted(repo, log):
+    kust = repo / KUST
+    text = kust.read_text()
+    (repo / FILE).write_text(GOOD_FILE)
+    kust.write_text(
+        text.replace(
+            "  - redis-cart.yaml\n", "  - networkpolicy-catalog-ingress.yaml\n  - redis-cart.yaml\n"
+        )
+    )
+    git(repo, "add", "-A")
+    diff = git(repo, "diff", "--cached")
+    git(repo, "reset", "-q", "--hard")
+    git(repo, "clean", "-fdq")
+    res, calls = run(repo, log, diff)
+    assert res.decision == R.BLOCK and res.reasons == (R.NOT_ALLOWED,) and calls == []
+
+
+LIVE_WITH_EGRESS = copy.deepcopy(LIVE_NP)
+LIVE_WITH_EGRESS["spec"]["policyTypes"] = ["Ingress", "Egress"]
+LIVE_WITH_EGRESS["spec"]["egress"] = [{"to": [{"podSelector": {"matchLabels": {"app": "x"}}}]}]
+
+
+@pytest.mark.parametrize(
+    "file_text,live",
+    [
+        (
+            GOOD_FILE,
+            {("NetworkPolicy", "boutique", "catalog-ingress"): LIVE_WITH_EGRESS},
+        ),  # omits egress
+        (
+            GOOD_FILE.replace(
+                "  podSelector:\n    matchLabels:\n      app: productcatalogservice\n",
+                "  podSelector: {}\n",
+            ),
+            LIVE,
+        ),
+        (GOOD_FILE.replace("  policyTypes:\n  - Ingress\n", ""), LIVE),  # omits policyTypes
+    ],
+    ids=["omits-egress", "empty-pod-selector", "omits-policy-types"],
+)
+def test_frozen_networkpolicy_fields_must_equal_live(repo, log, file_text, live):
+    res, calls = run(repo, log, adopt_diff(repo, file_text), live=live)
+    assert res.decision == R.BLOCK and res.reasons == (R.NOT_ALLOWED,) and calls == []
+
+
+def test_service_adoption_cannot_hide_an_external_type(repo, log):
+    live_svc = {"apiVersion": "v1", "kind": "Service",
+                "metadata": {"name": "cat-ext", "namespace": "boutique", "uid": "u"},
+                "spec": {"type": "NodePort", "selector": {"app": "productcatalogservice"},
+                         "ports": [{"port": 3550, "targetPort": 3550, "nodePort": 30355, "protocol": "TCP"}]}}  # fmt: skip
+    text = ("apiVersion: v1\nkind: Service\nmetadata:\n  name: cat-ext\nspec:\n  selector:\n"
+            "    app: productcatalogservice\n  ports:\n  - port: 3550\n    targetPort: 3550\n")  # fmt: skip
+    diff = adopt_diff(repo, text, "platform/manifests/boutique/service-cat-ext.yaml")
+    res, _ = run(repo, log, diff, target={"kind": "Service", "name": "cat-ext", "namespace": "boutique"},
+                 live={("Service", "boutique", "cat-ext"): live_svc}, cause=("Service/boutique/cat-ext",))  # fmt: skip
+    assert res.decision == R.BLOCK and res.reasons == (R.NOT_ALLOWED,)
