@@ -1,0 +1,17 @@
+id: rollout-recs-rc
+root_causes:
+- label: bad_image_tag
+  resource: Deployment/boutique/recommendationservice
+  container: server
+acceptable_fixes:
+- class: rollback_image
+  target: Deployment/boutique/recommendationservice
+  container: server
+  tag: v0.10.7
+- class: resync_from_git
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: stuck_rollout
+k8s_af: loveholidays-gke-ips-2020
+notes: "Live image set to a nonexistent -rc1 tag with no matching commit; the new pod cannot pull and the old pod keeps serving, so users are not hurt. The decoy commit on another service is unrelated."
