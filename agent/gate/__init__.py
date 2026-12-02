@@ -18,10 +18,11 @@ deny-all approves nothing; interactive lets a person decide `allow` or `ask_huma
 from __future__ import annotations  # noqa: I001
 
 import hashlib
+import json
 import re
 import sys
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -151,15 +152,18 @@ def _record(proposal: Proposal, incident_id: str, tier: str, repo: Path) -> reco
     return records.new_patch(incident_id, diff, proposal.rationale, evidence, source=source)
 
 
-def _fix_test(run_dir: Path) -> dict[str, Any] | None:
-    """P7's result for this run, if it ran (verify/shadow writes fixtest.json)."""
+def _fix_test(run_dir: Path, patch_sha256: str) -> dict[str, Any] | None:
+    """P7's result for exactly this patch (verify/shadow writes fixtest.json with the
+    patch's sha256). A result for another patch, or none, counts as not run."""
     path = run_dir / "fixtest.json"
     if not path.exists():
         return None
     try:
-        doc = __import__("json").loads(path.read_text(encoding="utf-8"))
+        doc = json.loads(path.read_text(encoding="utf-8"))
     except ValueError:
         return {"pass": None}
+    if not isinstance(doc, dict) or doc.get("patch_sha256") != patch_sha256:
+        return None
     return {"pass": doc.get("pass") if isinstance(doc.get("pass"), bool) else None}
 
 
@@ -213,26 +217,27 @@ def check(
     cause_targets: tuple[str, ...] = (),
     run_dir: Path | None = None,
     deps: GateDeps = DEFAULT_DEPS,
+    via: str = "pipeline",
 ) -> GateResult:
     problems = floor_violations(proposal, incident)
     if problems:
         return _block(run_log, tier, proposal, problems)
-    from verify import config as p3_config
-
     run_dir = Path(run_dir) if run_dir is not None else run_log.path.parent
-    repo = deps.repo or p3_config.manifests_repo()
     try:
-        record = _record(proposal, str(incident["incident_id"]), tier, repo)
-    except Exception as exc:  # noqa: BLE001 - an unreadable proposal never reaches a human
+        from verify import config as p3_config
+
+        repo = deps.repo or p3_config.manifests_repo()
+        record = replace(_record(proposal, str(incident["incident_id"]), tier, repo), via=via)
+        ctx = GateContext(
+            scope=_scope(incident, cause_targets),
+            repo=repo,
+            runlog_path=run_log.path,
+            run_id=run_log.run_id,
+            fix_test=_fix_test(run_dir, record.patch_sha256),
+        )
+    except Exception as exc:  # noqa: BLE001 - a proposal the gate can't read never reaches a human
         problems = [f"not_allowed proposal could not be read ({type(exc).__name__})"]
         return _block(run_log, tier, proposal, problems)
-    ctx = GateContext(
-        scope=_scope(incident, cause_targets),
-        repo=repo,
-        runlog_path=run_log.path,
-        run_id=run_log.run_id,
-        fix_test=_fix_test(run_dir),
-    )
     decision = run_gate(
         record, ctx, guard=deps.guard if sie_on else _sie_off, dry_runner=deps.dry_runner
     )
@@ -357,25 +362,40 @@ def _interactive(
         )
         answer = (ask or input)(prompt).strip().lower()
         approved = answer in ("y", "yes")
-        if store is not None and gate_result.proposal_id:
-            record = store.load(gate_result.proposal_id)
-            human.decide(
-                store,
-                record.proposal_id,
-                human.APPROVE if approved else human.REJECT,
-                by="human:terminal",
-                shown_sha256=record.patch_sha256,
-            )
-        return Approval(INTERACTIVE, True, approved, "human:terminal", now, sha)
+        if store is None or not gate_result.proposal_id:
+            return Approval(INTERACTIVE, True, approved, "human:terminal", now, sha)
+        record = store.load(gate_result.proposal_id)
+        try:
+            human.decide(store, record.proposal_id, human.APPROVE if approved else human.REJECT,
+                         by="human:terminal", shown_sha256=record.patch_sha256)  # fmt: skip
+        except human.ApprovalRefused:
+            pass  # decided on the page meanwhile: the record below is the one decision
+        return _from_record(proposal, store, gate_result.proposal_id, sha)
     if store is None or wait_s <= 0 or not gate_result.proposal_id:
         return Approval(INTERACTIVE, True, None, None, None, sha)  # pending
-    decided = human.wait_for_decision(store, gate_result.proposal_id, wait_s)
-    if decided is None:
+    if human.wait_for_decision(store, gate_result.proposal_id, wait_s) is None:
         return Approval(INTERACTIVE, True, None, None, None, sha)
-    record = store.load(gate_result.proposal_id)
+    return _from_record(proposal, store, gate_result.proposal_id, sha)
+
+
+def _record_is_for(proposal: Proposal, record: records.Proposal) -> bool:
+    """The stored record describes the in-memory proposal the pipeline will apply."""
+    if proposal.action == "patch":
+        return record.action == "patch" and record.patch_sha256 == patch_sha256(proposal)
+    if proposal.action == "resync":
+        t = proposal.target or {}
+        return record.resync == {"kind": t.get("kind"), "namespace": records.APP_NAMESPACE,
+                                 "name": t.get("name")}  # fmt: skip
+    return record.action == "patch"  # revert: gated as its reverse diff
+
+
+def _from_record(proposal: Proposal, store: records.ProposalStore, pid: str, sha: str) -> Approval:
+    record = store.load(pid)
+    decided = record.approval or {}
     approved = (
         decided.get("decision") == human.APPROVE
         and human.is_unchanged_since_approval(record)
         and decided.get("patch_sha256") == record.patch_sha256
+        and _record_is_for(proposal, record)
     )
     return Approval(INTERACTIVE, True, approved, decided.get("by"), decided.get("at"), sha)

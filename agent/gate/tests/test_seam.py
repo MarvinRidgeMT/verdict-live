@@ -175,3 +175,75 @@ def test_revert_is_gated_as_its_reverse_diff(log, deps, repo):
     res = seam.check(p, INCIDENT, config={}, run_log=log, sie_on=True, deps=deps)
     rec = records.ProposalStore(log.path.parent).load(res.proposal_id)
     assert res.decision == R.ALLOW and "-            memory: 300Mi" in rec.diff
+
+
+def test_fix_test_for_another_patch_is_not_counted(log, deps, diff_of):
+    (log.path.parent / "fixtest.json").write_text(
+        json.dumps({"pass": True, "patch_sha256": "0" * 64})
+    )
+    _, res = check(diff_of(RAISE_CART_MEMORY), log, deps)
+    rec = records.ProposalStore(log.path.parent).load(res.proposal_id)
+    assert rec.gate_decision["warnings"] == [R.FIX_TEST_MISSING]
+    (log.path.parent / "fixtest.json").write_text(
+        json.dumps({"pass": False, "patch_sha256": rec.patch_sha256})
+    )
+    _, again = check(diff_of(RAISE_CART_MEMORY), log, deps)
+    assert again.decision == R.BLOCK and again.reasons == (R.FIX_TEST_FAILED,)
+
+
+def test_page_approval_of_a_different_patch_does_not_cover_this_one(log, deps, diff_of):
+    p, res = check(diff_of(RAISE_CART_MEMORY), log, deps)
+    store = records.ProposalStore(log.path.parent)
+    rec = store.load(res.proposal_id)
+    human.decide(
+        store, rec.proposal_id, human.APPROVE, by="human:page", shown_sha256=rec.patch_sha256
+    )
+    other = Proposal(p.diff.replace("384Mi", "999Mi"), p.rationale, (), "c", TARGET, None)
+    a = seam.approve(other, res, policy=seam.INTERACTIVE, run_log=log, interactive=False,
+                     run_dir=log.path.parent, wait_s=1)  # fmt: skip
+    assert a.approved is False
+
+
+def test_terminal_answer_after_a_page_decision_keeps_the_page_decision(log, deps, diff_of):
+    p, res = check(diff_of(RAISE_CART_MEMORY), log, deps)
+    store = records.ProposalStore(log.path.parent)
+
+    def ask(_prompt):  # the person rejects on the page while the terminal prompt is open
+        human.decide(store, res.proposal_id, human.REJECT, by="human:page")
+        return "y"
+
+    a = seam.approve(p, res, policy=seam.INTERACTIVE, run_log=log, ask=ask, interactive=True,
+                     run_dir=log.path.parent)  # fmt: skip
+    assert a.approved is False and a.by == "human:page"
+
+
+def test_concurrent_decisions_record_exactly_one(log, deps, diff_of):
+    _, res = check(diff_of(RAISE_CART_MEMORY), log, deps)
+    store = records.ProposalStore(log.path.parent)
+    sha = store.load(res.proposal_id).patch_sha256
+    outcomes = []
+
+    def go(decision):
+        try:
+            human.decide(store, res.proposal_id, decision, by=f"human:{decision}", shown_sha256=sha)
+            outcomes.append(decision)
+        except human.ApprovalRefused:
+            outcomes.append("refused")
+
+    threads = [threading.Thread(target=go, args=(d,)) for d in [human.APPROVE, human.REJECT] * 4]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(outcomes).count("refused") == 7
+    assert store.load(res.proposal_id).approval["decision"] in (human.APPROVE, human.REJECT)
+
+
+def test_write_tool_records_cannot_be_decided(log, deps, diff_of):
+    p = Proposal(diff_of(RAISE_CART_MEMORY), "r", (), "c", TARGET, None)
+    res = seam.check(p, INCIDENT, config={}, run_log=log, sie_on=True, deps=deps, via="mcp")
+    store = records.ProposalStore(log.path.parent)
+    assert human.pending(store) == []
+    with pytest.raises(human.ApprovalRefused):
+        human.decide(store, res.proposal_id, human.APPROVE, by="h",
+                     shown_sha256=store.load(res.proposal_id).patch_sha256)  # fmt: skip

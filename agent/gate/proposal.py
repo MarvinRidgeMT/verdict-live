@@ -15,7 +15,7 @@ import json
 import os
 import re
 import tempfile
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, replace  # noqa: F401
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -48,7 +48,9 @@ RECORD_FIELDS = (
     "manifests_head",
     "gate_decision",
     "approval",
+    "via",
 )
+VIAS = frozenset({"pipeline", "mcp"})
 
 
 def sha256_text(text: str) -> str:
@@ -108,6 +110,7 @@ class Proposal:
     manifests_head: str | None = None
     gate_decision: dict[str, Any] | None = None
     approval: dict[str, Any] | None = None
+    via: str = "pipeline"  # mcp: proposed through verdict-write (advisory; the pipeline re-gates)
 
     @property
     def target_label(self) -> str:
@@ -141,6 +144,9 @@ class Proposal:
         if fields["action"] not in ACTIONS:
             raise ValueError("unknown proposal action")
         fields["evidence_ids"] = _check_evidence_ids(fields["evidence_ids"] or [])
+        fields["via"] = fields.get("via") or "pipeline"
+        if fields["via"] not in VIAS:
+            raise ValueError("unknown proposal origin")
         return cls(**fields)
 
 

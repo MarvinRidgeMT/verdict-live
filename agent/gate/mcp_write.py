@@ -86,6 +86,7 @@ class Session:
             cause_targets=self.cause_targets(),
             run_dir=self.run_dir,
             deps=self.deps,
+            via="mcp",
         )
         return {
             "proposal_id": result.proposal_id,

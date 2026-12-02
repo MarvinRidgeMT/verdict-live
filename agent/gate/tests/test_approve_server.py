@@ -188,3 +188,11 @@ def test_index_and_evidence_and_path_tricks(client, run_dir):
     assert ev.status_code == 200 and "&lt;script&gt;" in ev.text and "<script>" not in ev.text
     for run in ("../runs", "/etc", "run-0123456789ab/../..", ""):
         assert client.get(f"/p/{p.proposal_id}?run={run}").status_code == 404
+
+
+def test_runs_root_that_is_itself_a_run_dir(run_dir):
+    p = gated(run_dir)
+    client = TestClient(approve_server.create_app(run_dir, secret=b"k"), base_url=BASE)
+    link = re.search(r"href='(/p/[^']+)'", client.get("/").text).group(1)
+    assert client.get(link.replace("&amp;", "&")).status_code == 200
+    assert p.proposal_id in link

@@ -15,12 +15,14 @@ The approver's name comes from the OS user (or VERDICT_APPROVER), never from a w
 from __future__ import annotations
 
 import argparse
+import fcntl
 import getpass
 import json
 import os
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -64,6 +66,18 @@ def _check(proposal: Proposal, decision: str, comment: str, shown: str | None) -
         raise ApprovalRefused("say what should change")
 
 
+@contextmanager
+def _locked(store: ProposalStore) -> Iterator[None]:
+    """One decision at a time per run (the page's worker threads, the terminal, the pipeline)."""
+    store.folder.mkdir(parents=True, exist_ok=True)
+    with (store.folder / ".decide.lock").open("a") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+
+
 def decide(
     store: ProposalStore,
     proposal_id: str,
@@ -75,7 +89,25 @@ def decide(
     runlog_path: Path | None = None,
     run_id: str | None = None,
 ) -> Proposal:
+    with _locked(store):
+        return _decide(store, proposal_id, decision, by, comment, shown_sha256, runlog_path, run_id)
+
+
+def _decide(
+    store: ProposalStore,
+    proposal_id: str,
+    decision: str,
+    by: str,
+    comment: str,
+    shown_sha256: str | None,
+    runlog_path: Path | None,
+    run_id: str | None,
+) -> Proposal:
     proposal = store.load(proposal_id)
+    if proposal.via != "pipeline":
+        raise ApprovalRefused(
+            "this was proposed through the write tool; decide the fix the pipeline gates"
+        )
     _check(proposal, decision, comment, shown_sha256)
     record = {
         "by": by,
@@ -99,7 +131,9 @@ def pending(store: ProposalStore) -> list[Proposal]:
     return [
         p
         for p in store.list()
-        if p.approval is None and (p.gate_decision or {}).get("decision") in (R.ALLOW, R.ASK_HUMAN)
+        if p.approval is None
+        and p.via == "pipeline"
+        and (p.gate_decision or {}).get("decision") in (R.ALLOW, R.ASK_HUMAN)
     ]
 
 

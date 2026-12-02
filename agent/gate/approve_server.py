@@ -13,6 +13,10 @@ Hardening (the page is reachable from any browser tab on this machine):
 - CSP `default-src 'none'`, no scripts, X-Frame-Options DENY, no-store;
 - the approver is the OS user running this server, never a form field;
 - a gate `block` shows no Approve button and is refused again on POST.
+
+Limits: anyone who can open a page on this machine (any local process or user that can reach
+127.0.0.1:8787) can fetch a form token and decide as this server's OS user. Run it on a
+single-user machine; it is not multi-user access control.
 """
 
 from __future__ import annotations
@@ -24,6 +28,7 @@ import html
 import json
 import re
 import secrets
+import threading
 from pathlib import Path
 from string import Template
 from typing import Any
@@ -101,7 +106,7 @@ class Tokens:
     """Single-use form tokens, HMAC-bound to the run and proposal."""
 
     def __init__(self, secret: bytes) -> None:
-        self.secret, self.used = secret, set()
+        self.secret, self.used, self.lock = secret, set(), threading.Lock()
 
     def _sig(self, run: str, pid: str, nonce: str) -> str:
         return hmac.new(self.secret, f"{run}|{pid}|{nonce}".encode(), hashlib.sha256).hexdigest()
@@ -112,13 +117,12 @@ class Tokens:
 
     def redeem(self, run: str, pid: str, token: str) -> bool:
         nonce, _, sig = token.partition(".")
-        if (
-            not nonce
-            or nonce in self.used
-            or not hmac.compare_digest(sig, self._sig(run, pid, nonce))
-        ):
+        if not nonce or not hmac.compare_digest(sig, self._sig(run, pid, nonce)):
             return False
-        self.used.add(nonce)
+        with self.lock:
+            if nonce in self.used:
+                return False
+            self.used.add(nonce)
         return True
 
 
@@ -239,6 +243,11 @@ def _decision_form(p: Proposal, run: str, token: str, error: str | None) -> str:
         extra = " The pipeline applies it next." if a.get("decision") == human.APPROVE else ""
         note = f" Note: {e(a['comment'])}" if a.get("comment") else ""
         return f'<p class="note done">{e(text)} by {e(a["by"])} at {e(a["at"])}.{extra}{note}</p>'
+    if p.via != "pipeline":
+        return (
+            '<p class="note">Proposed through the write tool. The pipeline gates the fix it '
+            "would apply and asks about that one; decide it there.</p>"
+        )
     blocked = (p.gate_decision or {}).get("decision") == R.BLOCK
     err = f'<p class="note block" role="alert">{e(error)}</p>' if error else ""
     approve = (
@@ -289,11 +298,10 @@ def create_app(
         return response
 
     def store_for(run: str) -> ProposalStore | None:
+        run = "" if run == "." else run  # the runs root itself holds proposals/
         parts = run.split("/")
-        if (
-            not run
-            or len(parts) > 4
-            or not all(_PART.fullmatch(x) and x not in (".", "..") for x in parts)
+        if run and (
+            len(parts) > 4 or not all(_PART.fullmatch(x) and x not in (".", "..") for x in parts)
         ):
             return None
         run_dir = (root / run).resolve()
@@ -398,14 +406,16 @@ def create_app(
         store = store_for(run)
         if store is None or not EVIDENCE_ID.fullmatch(eid):
             return _page("Not found", "<h1>Not found</h1>", 404)
-        for path in (store.run_dir / "runlog.jsonl",):
-            for line in path.read_text("utf-8").splitlines() if path.exists() else []:
-                if f'"{eid}"' in line:
-                    pretty = json.dumps(json.loads(line), indent=2, ensure_ascii=False)
-                    return _page(
-                        eid,
-                        f"<h1>Evidence <code>{e(eid)}</code></h1><pre class='diff'>{e(pretty)}</pre>",  # noqa: E501
-                    )
+        path = store.run_dir / "runlog.jsonl"
+        for line in path.read_text("utf-8").splitlines() if path.exists() else []:
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict) and row.get("evidence_id") == eid:
+                pretty = e(json.dumps(row, indent=2, ensure_ascii=False))
+                body = f"<h1>Evidence <code>{e(eid)}</code></h1><pre class='diff'>{pretty}</pre>"
+                return _page(eid, body)
         return _page(
             "Not found",
             f"<h1>Evidence <code>{e(eid)}</code></h1><p>Not in this run's log.</p>",
