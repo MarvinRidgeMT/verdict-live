@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "verdict-read": {
+      "type": "stdio",
+      "command": "uv",
+      "args": ["run", "--quiet", "python", "-m", "mcp_read"],
+      "env": {}
+    },
+    "verdict-write": {
+      "type": "stdio",
+      "command": "uv",
+      "args": ["run", "--quiet", "python", "-m", "agent.gate.mcp_write"],
+      "env": {
+        "VERDICT_INCIDENT": "${VERDICT_INCIDENT}",
+        "VERDICT_RUN_DIR": "${VERDICT_RUN_DIR}"
+      }
+    }
+  }
+}
