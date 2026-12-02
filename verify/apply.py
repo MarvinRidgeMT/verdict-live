@@ -23,7 +23,7 @@ import tempfile
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
@@ -35,11 +35,11 @@ from verify import config, gitops, runner
 from verify.applier import Applier, KubectlApplier
 from verify.fixpolicy import object_refusals
 from verify.gitops import MANIFESTS_DIR, ObjKey
-from verify.kube import KubeError
+from verify.kube import KubeError, get_object
 from verify.locking import held_cluster_lock
 from verify.rollback import UndoResult, _write, summarize, undo
 from verify.runner import ClusterEnv, iso_ms, utc_now
-from verify.state import capture, key_str, object_deltas, stamped
+from verify.state import _state_view, capture, key_str, object_deltas, stamped
 from verify.targets import _reads_configmap
 
 APPLY_SCHEMA = config.REPO_ROOT / "contracts" / "apply.schema.json"
@@ -53,6 +53,9 @@ class PatchPlan:
     changed: tuple[ObjKey, ...]
     config_readers: tuple[str, ...]
     refusals: tuple[str, ...]
+    # A live-only object being adopted into Git (at most one), and its rendered document.
+    adopted: tuple[ObjKey, ...] = ()
+    adopted_docs: tuple[dict[str, Any], ...] = field(default=(), repr=False)
 
     @property
     def ok(self) -> bool:
@@ -81,6 +84,7 @@ class ApplyResult:
     started: str
     ended: str
     path: str | None = None
+    adopted_objects: tuple[str, ...] = ()
 
     def to_json(self) -> dict[str, Any]:
         doc = {k: v for k, v in self.__dict__.items() if k != "path"}
@@ -112,15 +116,68 @@ def _docs_by_key(text: str) -> dict[tuple[str, str], dict[str, Any]]:
     return docs
 
 
+def _adoptable(created: list[ObjKey]) -> bool:
+    """One Git-new object of an allowed kind in the app namespace may be adopted (whether
+    it exists live is checked under the lock, before anything is committed)."""
+    return (
+        len(created) == 1
+        and created[0][0] in config.ALLOWED_FIX_KINDS
+        and created[0][1] == config.APP_NAMESPACE
+    )
+
+
+def _adoption_file_refusals(
+    repo: Path, tmp: Path, files: list[str], adopted: tuple[ObjKey, ...]
+) -> tuple[list[str], set[str]]:
+    """For an adoption: exactly one new file holding exactly the adopted object, and one
+    kustomization whose only change is that file appended to `resources`. Returns the
+    refusals and the files this rule accounts for."""
+    if not adopted:
+        return [], set()
+    kind, _, name = adopted[0]
+    new_files = [f for f in files if not gitops.git(repo, "show", f"HEAD:{f}", check=False)]
+    kusts = [f for f in files if Path(f).name in KUSTOMIZATION_NAMES]
+    if len(new_files) != 1 or len(kusts) != 1:
+        return ["an adoption is one new file plus one kustomization resources line"], set()
+    new, kust = new_files[0], kusts[0]
+    refusals = []
+    try:
+        docs = _docs_by_key((tmp / new).read_text())
+    except yaml.YAMLError as exc:
+        return [f"{new}: not valid YAML ({exc})"], set()
+    if list(docs) != [(kind, name)]:
+        refusals.append(f"{new}: must hold exactly the adopted {kind} {name}")
+    rel = Path(new).relative_to(Path(kust).parent).as_posix()
+    if Path(new).parent != Path(kust).parent:
+        refusals.append(f"{new}: must sit next to {kust}")
+    before = yaml.safe_load(gitops.git(repo, "show", f"HEAD:{kust}", check=False) or "") or {}
+    after = yaml.safe_load((tmp / kust).read_text()) or {}
+    expected = {**before, "resources": [*(before.get("resources") or []), rel]}
+    if after != expected:
+        refusals.append(f"{kust}: the only change allowed is appending {rel} to resources")
+    return refusals, {new, kust}
+
+
 def _file_refusals(
-    repo: Path, tmp: Path, files: list[str], changed: tuple[ObjKey, ...]
+    repo: Path,
+    tmp: Path,
+    files: list[str],
+    changed: tuple[ObjKey, ...],
+    adopted: tuple[ObjKey, ...] = (),
 ) -> list[str]:
     """Every edited source document must be one of the changed rendered objects, of an
     allowed kind. Otherwise a valid edit could carry an unrendered file (an RBAC file, a
     Secret manifest kustomize doesn't reference) into the commit."""
     rendered = {(k[0], k[2]) for k in changed}
-    refusals = []
+    refusals, accounted = _adoption_file_refusals(repo, tmp, files, adopted)
+    if adopted:
+        refusals = [
+            f"would create {key_str(adopted[0])} unless adopted; adoption needs: {r}"
+            for r in refusals
+        ]
     for rel in files:
+        if rel in accounted:
+            continue
         if Path(rel).name in KUSTOMIZATION_NAMES:
             refusals.append(f"{rel}: fixes may not change kustomizations")
             continue
@@ -176,8 +233,14 @@ def validate_patch(repo: Path, patch_path: Path) -> PatchPlan:
 
     before = gitops.render(repo, "HEAD").objects
     with _patched_tree(repo, patch_path) as tmp:
-        after = gitops.build(tmp / MANIFESTS_DIR)
-        for key in sorted(after.keys() - before.keys()):
+        try:
+            after = gitops.build(tmp / MANIFESTS_DIR)
+        except gitops.GitError as exc:
+            failed = (f"the patched manifests do not build: {exc}"[:500],)
+            return PatchPlan(tuple(files), (), (), failed)
+        created = sorted(after.keys() - before.keys())
+        adopted = tuple(created) if _adoptable(created) else ()
+        for key in created if not adopted else ():
             refusals.append(f"would create {key_str(key)} (fixes may not create objects)")
         for key in sorted(before.keys() - after.keys()):
             refusals.append(f"would delete {key_str(key)} (fixes may not delete objects)")
@@ -192,8 +255,8 @@ def validate_patch(repo: Path, patch_path: Path) -> PatchPlan:
                 refusals.append(
                     f"{kind} {namespace}/{name} is outside namespace {config.APP_NAMESPACE}"
                 )
-        refusals += _file_refusals(repo, tmp, files, changed)
-    if not changed and not refusals:
+        refusals += _file_refusals(repo, tmp, files, changed, adopted)
+    if not changed and not adopted and not refusals:
         refusals.append("patch changes no rendered object")
     cms = {name for kind, _, name in changed if kind == "ConfigMap"}
     readers = sorted(
@@ -203,7 +266,14 @@ def validate_patch(repo: Path, patch_path: Path) -> PatchPlan:
         and key[1] == config.APP_NAMESPACE
         and any(_reads_configmap(obj, cm) for cm in cms)
     )
-    return PatchPlan(tuple(files), changed, tuple(readers), tuple(refusals))
+    return PatchPlan(
+        tuple(files),
+        changed,
+        tuple(readers),
+        tuple(refusals),
+        adopted,
+        tuple(after[k] for k in adopted),
+    )
 
 
 @contextmanager
@@ -308,8 +378,19 @@ def apply_and_check(
     env = env or ClusterEnv.live(repo)
     applier = applier or KubectlApplier()
     with held_cluster_lock(f"verify apply-and-check {incident_id}"):
+        try:
+            adoption = _adoption_refusals(env.kube, plan)
+        except Exception as exc:  # noqa: BLE001 - nothing committed yet
+            adoption = [f"could not read the object to adopt: {exc}"[:500]]
+        if adoption:
+            rejected = _result(base, "rejected", plan, refusals=tuple(adoption))
+            return _finish(rejected, clock, started)
         touched = sorted(
-            {*plan.changed, *(("Deployment", config.APP_NAMESPACE, d) for d in plan.config_readers)}
+            {
+                *plan.changed,
+                *plan.adopted,
+                *(("Deployment", config.APP_NAMESPACE, d) for d in plan.config_readers),
+            }
         )
         try:
             prefix = {
@@ -343,11 +424,11 @@ def apply_and_check(
                 "verify.commit",
                 {"commit": commit},
                 True,
-                f"committed {commit[:10]} ({len(plan.changed)} objects)",
+                f"committed {commit[:10]} ({len(plan.changed) + len(plan.adopted)} objects)",
                 started,
                 clock,
             )
-            errors = _apply_commit(repo, commit, identity, applier)
+            errors = _apply_commit(repo, commit, identity, applier, plan.adopted)
             _log(
                 incident_id,
                 "verify.apply",
@@ -473,8 +554,48 @@ def _undo_or_none(errors: list[str], run_undo: Callable[[], UndoResult]) -> Undo
         return None
 
 
-def _apply_commit(repo: Path, commit: str, identity: str, applier: Applier) -> list[str]:
-    for key, patch in object_deltas(repo, f"{commit}^", commit):
+def _adoption_refusals(kube: Any, plan: PatchPlan) -> list[str]:
+    """Under the lock, before any commit: an adopted object must already exist live (so
+    the write is a patch, never a create) and its Git version must pass the field policy
+    against what is live, so adoption cannot widen it."""
+    refusals = []
+    for key, doc in zip(plan.adopted, plan.adopted_docs, strict=True):
+        live = get_object(kube, *key)
+        if live is None:
+            refusals.append(
+                f"would create {key_str(key)} (it does not exist live; fixes may not create)"
+            )
+            continue
+        refusals += [
+            f"adopting {key_str(key)}: {r}" for r in object_refusals(_live_view(live), doc)
+        ]
+    return refusals
+
+
+def _live_view(live: dict[str, Any]) -> dict[str, Any]:
+    """The part of a live object a manifest declares (no status, uid, managedFields...)."""
+    meta = live.get("metadata") or {}
+    out: dict[str, Any] = {
+        "apiVersion": live.get("apiVersion"),
+        "kind": live.get("kind"),
+        "metadata": {
+            k: meta[k] for k in ("name", "namespace", "labels", "annotations") if k in meta
+        },
+    }
+    for name in ("spec", "data", "binaryData", "immutable"):
+        if name in live:
+            out[name] = live[name]
+    return out
+
+
+def _apply_commit(
+    repo: Path, commit: str, identity: str, applier: Applier, adopted: tuple[ObjKey, ...] = ()
+) -> list[str]:
+    for key, patch in object_deltas(repo, f"{commit}^", commit, adoption=bool(adopted)):
+        if key in adopted:
+            # The object already exists live (checked under the lock): write the Git
+            # version onto it with a patch, which the patcher may do; it cannot create.
+            patch = _state_view(patch)
         try:
             applier.patch(key, stamped(patch, commit), identity)
         except KubeError as exc:
@@ -515,6 +636,7 @@ def _result(
         commit=commit,
         revert_commit=undo_result.revert_commit if undo_result else None,
         changed_objects=tuple(map(key_str, plan.changed)),
+        adopted_objects=tuple(map(key_str, plan.adopted)),
         restart_bumped=tuple(bumped or ()),
         refusals=refusals,
         apply_errors=tuple(errors or ()),
