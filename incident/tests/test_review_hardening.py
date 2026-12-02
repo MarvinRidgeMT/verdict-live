@@ -317,3 +317,29 @@ def test_float_settings_must_be_sane(monkeypatch, value):
     monkeypatch.setenv("INCIDENT_UPDATE_WINDOW_S", value)
     s = Settings.from_env()
     assert s.settle_s == 30.0 and s.update_window_s == 600.0
+
+
+def test_failed_submit_requeues_the_whole_unsubmitted_batch(isolated_runs, sources, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    import incident.app as app_module
+    from incident.grouping import BUILDING
+
+    class FailOnce(ThreadPoolExecutor):
+        failed = False
+
+        def submit(self, *a, **k):
+            if not FailOnce.failed:
+                FailOnce.failed = True
+                raise RuntimeError("pool hiccup")
+            return super().submit(*a, **k)
+
+    monkeypatch.setattr(app_module, "ThreadPoolExecutor", FailOnce)
+    s = settings(isolated_runs)
+    app = create_app(s, sources_factory=lambda: sources)
+    with TestClient(app) as client:
+        for i in range(2):
+            client.post("/alerts", json=webhook(fp=f"fp-{i}", key=f"g{i}"))
+        assert wait_for(lambda: len(index_lines(isolated_runs)) == 2, timeout=10)
+        views = client.get("/incidents").json()
+    assert FailOnce.failed and not [v for v in views if v["status"] == BUILDING]

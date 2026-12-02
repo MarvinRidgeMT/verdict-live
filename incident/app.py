@@ -216,14 +216,15 @@ def create_app(
         while True:
             try:
                 free = settings.max_concurrent_builds - in_flight[0]
-                for state in tracker.due(limit=max(0, free)):
-                    in_flight[0] += 1
+                batch = tracker.due(limit=max(0, free))
+                for i, state in enumerate(batch):
                     try:
                         future = pool.submit(process, state, tracker, settings, factory)
-                    except Exception:  # noqa: BLE001 - give the slot and the incident back
-                        in_flight[0] -= 1
-                        tracker.requeue(state)
+                    except Exception:  # noqa: BLE001 - give back this and every later incident
+                        for unsubmitted in batch[i:]:
+                            tracker.requeue(unsubmitted)
                         raise
+                    in_flight[0] += 1
                     future.add_done_callback(_report)
             except Exception:  # noqa: BLE001 - the loop must outlive any one bad tick
                 log.exception("incident builder loop tick failed; continuing")
