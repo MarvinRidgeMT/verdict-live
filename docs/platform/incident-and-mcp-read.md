@@ -12,7 +12,7 @@ P1's echo receiver on the same port: the Alertmanager webhook URL doesn't change
 |---|---|
 | `POST /alerts` | Alertmanager webhook v4. 422 if not a webhook (status must be `firing`/`resolved`, `startsAt`/`endsAt` RFC3339), 413 over 1 MiB or 200 alerts, 401 without the bearer token when `INCIDENT_WEBHOOK_TOKEN` is set |
 | `GET /healthz` | `{ok, settle_s, runs_dir (absolute), reader_kubeconfig, subscribers, incidents}` |
-| `GET /incidents` | recent incidents with status (`settling`, `building`, `built`, `invalid`, `failed`) and alerts |
+| `GET /incidents` | recent incidents with status (`settling`, `ready`, `building`, `built`, `invalid`, `failed`) and alerts |
 
 **Lifecycle.** Alerts with the same `groupKey` within the settle window (default 30 s) form one
 incident, which is then frozen and built. Later alerts for that group within 10 min go to
@@ -38,9 +38,10 @@ pointers: up to 20 error traces and the 5 slowest per affected service and each 
 exporter self-traces dropped. Commits to `platform/manifests/` from window start − 1 h at the
 deployed commit (the `verdict/commit` stamp). If any backend is down, that section is empty,
 the error goes to `build.json`, and the incident is still written. Bounds per build: 5
-namespaces, 10 trace services, 2 builds at a time (further due incidents keep settling until a
-slot frees), and a 60 s deadline after which the remaining optional sections are skipped
-(recorded in `build.json`). The deployed commit and Git head are resolved first and ignore the
+namespaces, 10 trace services, 2 builds at a time (every incident still freezes at its settle
+deadline; frozen ones wait as `ready` until a slot frees, and later alerts are updates), and a 60 s deadline after which the remaining optional sections are skipped
+(recorded in `build.json`; a pods, events or traces section cut short is marked `partial`).
+The deployed commit and Git head are resolved first and ignore the
 deadline, so a slow build still yields a valid incident. The deadline is soft by up to one
 request timeout per section. Timing settings must be finite seconds in 0..86400.
 

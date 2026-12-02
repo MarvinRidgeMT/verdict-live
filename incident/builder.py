@@ -127,12 +127,15 @@ def _collect_pods(
     named: set[str],
     start: datetime,
     out_of_time: Callable[[], bool] = lambda: False,
-) -> tuple[list[dict[str, Any]], set[str]]:
-    """Pods worth looking at, and the owning workloads of the unhealthy ones."""
+) -> tuple[list[dict[str, Any]], set[str], bool]:
+    """Pods worth looking at, the owning workloads of the unhealthy ones, and whether the build
+    deadline cut the namespace loop short."""
     pods, unhealthy_owners = [], set()
+    partial = False
     for ns in namespaces:
         if out_of_time():
             log.warning("build deadline reached; pods from %s on skipped", ns)
+            partial = True
             break
         owners = k.replicaset_owners(kube.list_objects("ReplicaSet", ns))
         for raw in kube.list_objects("Pod", ns):
@@ -168,7 +171,7 @@ def _collect_pods(
     # Cap by relevance (named and unhealthy first), then present in a stable name order.
     kept = sorted(pods, key=lambda p: (p["_priority"], p["namespace"], p["name"]))[:MAX_PODS]
     kept = [{k_: v for k_, v in p.items() if k_ != "_priority"} for p in kept]
-    return sorted(kept, key=lambda p: (p["namespace"], p["name"])), unhealthy_owners
+    return sorted(kept, key=lambda p: (p["namespace"], p["name"])), unhealthy_owners, partial
 
 
 def _log_pointers(pods: list[dict[str, Any]], since: str, until: str) -> list[dict[str, Any]]:
@@ -193,15 +196,18 @@ def _collect_events(
     namespaces: list[str],
     start: datetime,
     out_of_time: Callable[[], bool] = lambda: False,
-) -> list[dict[str, Any]]:
+) -> tuple[list[dict[str, Any]], bool]:
+    """Deduplicated events, and whether the build deadline cut the namespace loop short."""
     events = []
+    partial = False
     for ns in namespaces:
         if out_of_time():
             log.warning("build deadline reached; events from %s on skipped", ns)
+            partial = True
             break
         events.extend(k.normalize_events(kube.list_objects("Event", ns), since=start))
     events.sort(key=lambda e: e["ts"])
-    return events[-MAX_EVENTS:]
+    return events[-MAX_EVENTS:], partial
 
 
 def _collect_traces(
@@ -325,16 +331,20 @@ def build_incident(
         ),
         [],
     )
-    pods, unhealthy = section(
+    pods, unhealthy, partial_pods = section(
         "pods",
         lambda: _collect_pods(need(sources.kube, "kube"), namespaces, named, start, out_of_time),
-        ([], set()),
+        ([], set(), False),
     )
-    events = section(
+    if partial_pods:
+        errors["pods"] = f"partial: build deadline of {BUILD_DEADLINE_S:.0f}s reached"
+    events, partial_events = section(
         "events",
         lambda: _collect_events(need(sources.kube, "kube"), namespaces, start, out_of_time),
-        [],
+        ([], False),
     )
+    if partial_events:
+        errors["events"] = f"partial: build deadline of {BUILD_DEADLINE_S:.0f}s reached"
     traces, dropped_traces, partial_traces = section(
         "trace_pointers",
         lambda: _collect_traces(

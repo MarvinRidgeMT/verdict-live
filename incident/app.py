@@ -218,9 +218,13 @@ def create_app(
                 free = settings.max_concurrent_builds - in_flight[0]
                 for state in tracker.due(limit=max(0, free)):
                     in_flight[0] += 1
-                    pool.submit(process, state, tracker, settings, factory).add_done_callback(
-                        _report
-                    )
+                    try:
+                        future = pool.submit(process, state, tracker, settings, factory)
+                    except Exception:  # noqa: BLE001 - give the slot and the incident back
+                        in_flight[0] -= 1
+                        tracker.requeue(state)
+                        raise
+                    future.add_done_callback(_report)
             except Exception:  # noqa: BLE001 - the loop must outlive any one bad tick
                 log.exception("incident builder loop tick failed; continuing")
             await asyncio.sleep(settings.poll_s)
