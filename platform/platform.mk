@@ -53,3 +53,4 @@ measure: ## Sample node memory and healthy p95 for MINUTES (default 10)
 	scripts/measure.sh $(or $(MINUTES),10)
 
 include platform/verify.mk
+include platform/audit-chain.mk

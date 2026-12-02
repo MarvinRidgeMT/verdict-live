@@ -52,7 +52,8 @@ Tier 0 routing reads `class.fault_cause` and `class.decide` through one adapter 
 - `verify.pass` is true if and only if every check passed; the schema enforces it.
 - Timestamps are UTC ISO-8601. Run-log `ts` always has milliseconds and a `Z` suffix.
 - `tier` is a string everywhere: `"0"`, `"1"` (plus `"baseline"`, `"platform"` in the run log).
-- Nothing in any contract may reveal ground truth: no fault names in ids, labels, annotations, commit messages or summaries.
+- Nothing in any contract may reveal ground truth: no fault names in IDs, labels, annotations, commit messages or summaries.
+- **Signatures and chains (ADD-06, non-breaking):** `verify`, `undo`, `apply` and `resync` documents may carry an optional `signature: {alg: "HMAC-SHA256", key_id, value}` added by the platform (`verdict_common.signing`). Consumers treat unsigned or bad documents as **not verified** (`verified_pass(doc, incident_id=...)`). Run-log lines may carry optional `prev_hash` and `hash` fields, set only by `append_runlog`. See `docs/platform/audit-chain.md`.
 
 ## The rule
 **Bump `schema_version` on any breaking change and tell the team** (renamed or removed fields, new required fields, narrower types or enums). Adding an optional field is not breaking. Update the example and run `make test` in the same commit.
