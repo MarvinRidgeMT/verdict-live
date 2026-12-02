@@ -1,8 +1,8 @@
 # Job -> SIE model (owner: Abhinav). The only place model choices live; evidence/sie.py reads it.
-# Ids follow the SIE Serverless catalogue checked 2026-12-01 and sie-sdk 0.11.5's docstrings
-# (e.g. SIEClient.system_one's example uses "fastino/GLiNER2.5-Decide"). `verified: false` means
-# the exact id has not been confirmed with a live call yet: run `make sie-smoke` (needs SIE_API_KEY)
-# and set it to true. Docs: https://superlinked.com/docs/reference/sdk
+# Ids, call types and arguments checked against the SIE docs on 2026-12-02 (`docs:` per job) and
+# sie-sdk 0.11.5. `verified: true` means `make sie-smoke-report` got a valid answer from SIE
+# Serverless with exactly this id; results, timings and output shapes: docs/evidence/sie-smoke.md.
+# `args:` documents what the call needs (the smoke test sends these); callers pass their own.
 version: 1
 jobs:
   embed:
@@ -10,45 +10,64 @@ jobs:
     call: encode
     output_types: [dense, sparse]
     price: bge-m3
-    verified: false
+    docs: https://superlinked.com/docs/cloud/quickstart
+    verified: true  # 2026-12-02 live
   sparse_alt:
-    model: Splade_PP_en_v2
+    model: prithivida/Splade_PP_en_v2   # docs id; the bare "Splade_PP_en_v2" is not listed
     call: encode
     output_types: [sparse]
     price: splade-pp
-    verified: false
+    docs: https://superlinked.com/models/prithivida-splade_pp_en_v2
+    verified: true  # 2026-12-02 live
   rerank:
     model: Qwen/Qwen3-Reranker-0.6B
     call: score
     price: qwen3-reranker-0.6b
-    verified: false
+    docs: https://superlinked.com/models/qwen-qwen3-reranker-0-6b
+    verified: true  # 2026-12-02 live
   extract:
     model: fastino/gliner2-large-v1
     call: extract
+    args: {labels: "entity types, plain words"}
     price: gliner2-large
-    verified: false
+    docs: https://superlinked.com/models/fastino-gliner2-large-v1
+    verified: true  # 2026-12-02 live
   relex:
     model: knowledgator/gliner-relex-large-v1.0
     call: extract
+    # Entity types go in labels, relation types in options.relation_labels.
+    args: {labels: "entity types", options: {relation_labels: "relation types", threshold: 0.3,
+                                             relation_threshold: 0.7}}
     price: gliner-relex-large
-    verified: false
+    docs: https://superlinked.com/docs/extract/relations
+    verified: true  # 2026-12-02 live
   classify:
     model: knowledgator/gliclass-instruct-large-v1.0
     call: extract
+    args: {labels: "class names or one-line descriptions (512-token limit)"}
     price: gliclass-instruct-large
-    verified: false
+    docs: https://superlinked.com/models/knowledgator-gliclass-instruct-large-v1-0
+    verified: true  # 2026-12-02 live
   decide:
     model: fastino/GLiNER2.5-Decide
     call: system_one
+    # Questions by id: {type: noul|choice|score, instructions, criteria (choices / levels)}.
+    args: {questions: "see docs/evidence/sie-smoke.md#decide"}
     price: gliner2.5-decide
-    verified: false
+    docs: https://superlinked.com/models/fastino-gliner2-5-decide
+    verified: true  # 2026-12-02 live
   guard:
     model: fastino/gliguard-LLMGuardrails-300M
     call: extract
+    args: {labels: [safe, unsafe], options: {classification_task: prompt_safety}}
     price: gliguard-300m
-    verified: false
+    docs: https://superlinked.com/models/fastino-gliguard-llmguardrails-300m
+    verified: true  # 2026-12-02 live
   guard_second:
     model: Qwen/Qwen3Guard-Gen-4B
-    call: generate
+    call: chat   # served through /v1/chat/completions, not generate
+    args: {messages: "one user message with the text to check", max_completion_tokens: 64,
+           temperature: 0}
     price: qwen3guard-4b
-    verified: false
+    docs: https://superlinked.com/models/qwen-qwen3guard-gen-4b
+    verified: true  # 2026-12-02 live

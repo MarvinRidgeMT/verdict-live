@@ -28,10 +28,14 @@ ablation baseline.
 ## SIE client (`evidence/sie.py`)
 
 Jobs and model ids live only in `evidence/models.yaml`; prices in `evidence/prices.yaml`.
-Calls: `encode`, `score`, `extract`, `decide` (= `SIEClient.system_one`), `generate`.
+Calls: `encode`, `score`, `extract` (with `options`), `decide` (= `SIEClient.system_one`),
+`generate`, `chat` (= `SIEClient.chat_completions`; Qwen3Guard). Every job's exact id, call,
+arguments, output shape, cold/warm latency and cost: [sie-smoke.md](sie-smoke.md).
 
 - Disk cache `.cache/sie/calls/` keyed by sha256(model, call, inputs): reruns are free.
 - Ledger `.cache/sie/ledger.jsonl`; `SIE_MAX_USD` (default 15) stops new calls once reached.
+  Cost = billed `credits_charged` x $0.00001 when SIE reports it, else tokens x `prices.yaml`.
+  The ledger lives in each checkout's `.cache/`, so each worktree has its own total.
 - `VERDICT_SIE=off` all off; `VERDICT_SIE_OFF=rerank,decide` per job.
 - Any SDK/network error → `SieUnavailable`; callers fall back. A run-log line per uncached call
   (`component: sie.<job>`).

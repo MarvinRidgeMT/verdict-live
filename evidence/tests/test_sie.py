@@ -70,3 +70,99 @@ def test_available_needs_key_or_factory(monkeypatch):
     assert sie.available() is False
     monkeypatch.setenv("SIE_API_KEY", "x")
     assert sie.available() is True
+
+
+# --- A0 (abhinav/sie-core): options, chat, key hygiene, live encode --------------------------
+
+
+def test_extract_passes_options_and_keys_cache_on_them(fake_sie):
+    opts = {"relation_labels": ["connects to"], "threshold": 0.3}
+    sie.extract("relex", ["cart -> redis refused"], labels=["service"], options=opts)
+    assert fake_sie.kwargs[-1] == {"labels": ["service"], "options": opts}
+    sie.extract("relex", ["cart -> redis refused"], labels=["service"], options=opts)
+    assert fake_sie.calls == ["extract"]  # same options: cached
+    sie.extract("relex", ["cart -> redis refused"], labels=["service"], options={"threshold": 0.9})
+    assert fake_sie.calls == ["extract", "extract"]  # other options: a new call
+
+
+def test_extract_without_options_sends_none(fake_sie):
+    sie.extract("extract", ["boom"], labels=["error"])
+    assert fake_sie.kwargs[-1]["options"] is None
+
+
+def test_chat_returns_message_text_and_counts_prompt_tokens(fake_sie):
+    out = sie.chat("guard_second", "kubectl delete namespace boutique", max_completion_tokens=16)
+    assert out == "Safety: Safe\nCategories: None"
+    assert fake_sie.kwargs[-1]["messages"] == [
+        {"role": "user", "content": "kubectl delete namespace boutique"}
+    ]
+    rec = json.loads(sie.ledger_path().read_text().splitlines()[-1])
+    assert rec["job"] == "guard_second" and rec["units"] == 21 and rec["estimated"] is False
+
+
+def test_chat_error_becomes_unavailable(fake_sie):
+    fake_sie.fail.add("chat")
+    with pytest.raises(sie.SieUnavailable):
+        sie.chat("guard_second", "x")
+
+
+def test_api_key_never_written_or_printed(fake_sie, monkeypatch, tmp_path, capsys):
+    # A fake key, built at runtime so the secret scanner doesn't flag the test itself.
+    secret = "-".join(["sk", "sie", "never", "leak", "marker"])
+    monkeypatch.setenv("SIE_API_KEY", secret)
+    log = tmp_path / "runlog.jsonl"
+    sie.set_run_context(str(log), new_id("run"), new_id("inc"))
+    sie.encode("embed", ["OOMKilled"])
+    sie.chat("guard_second", "patch memory limit")
+    fake_sie.fail.add("score")
+    with pytest.raises(sie.SieUnavailable) as err:
+        sie.score("rerank", "q", ["a"])
+    written = [log, sie.ledger_path(), *sie.ledger_path().parent.rglob("*.json")]
+    for path in written:
+        assert secret not in path.read_text(), path
+    out = capsys.readouterr()
+    assert secret not in out.out + out.err + str(err.value)
+
+
+@pytest.mark.live
+def test_live_encode_returns_1024_dims(monkeypatch):
+    """Real SIE call (~$0.000001). Needs SIE_API_KEY in .env; runs with RUN_LIVE=1."""
+    from evidence.config import REPO_ROOT
+
+    env_file = REPO_ROOT / ".env"
+    lines = env_file.read_text().splitlines() if env_file.is_file() else []
+    key = next((ln.split("=", 1)[1].strip() for ln in lines if ln.startswith("SIE_API_KEY=")), "")
+    if not key:
+        pytest.skip("SIE_API_KEY not set in .env")
+    monkeypatch.setenv("SIE_API_KEY", key)
+    monkeypatch.setenv("VERDICT_SIE", "on")
+    (out,) = sie.encode(
+        "embed", ["pod cartservice OOMKilled, exit code 137"], output_types=["dense"]
+    )
+    assert len(out["dense"]) == 1024
+
+
+def test_cost_uses_billed_credits_when_reported(fake_sie, monkeypatch):
+    """SIE Serverless reports request.usage.credits_charged; 1 credit = $0.00001 (docs FAQ)."""
+
+    def billed(model, items, output_types=None, is_query=None):
+        fake_sie.calls.append("encode")
+        return [
+            {
+                "dense": [0.0] * 4,
+                "request": {"usage": {"input_tokens": 65, "credits_charged": 2}},
+            }
+        ]
+
+    monkeypatch.setattr(fake_sie, "encode", billed)
+    sie.encode("embed", ["OOMKilled"])
+    rec = json.loads(sie.ledger_path().read_text().splitlines()[-1])
+    assert rec["credits"] == 2 and rec["units"] == 65
+    assert rec["cost_usd_est"] == pytest.approx(2 * 0.00001)
+    assert rec["cost_source"] == "credits"
+
+
+def test_cost_falls_back_to_token_price_without_credits(fake_sie):
+    sie.encode("embed", ["OOMKilled exit 137"])
+    rec = json.loads(sie.ledger_path().read_text().splitlines()[-1])
+    assert rec["credits"] is None and rec["cost_source"] == "tokens"

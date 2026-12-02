@@ -48,6 +48,7 @@ class FakeClient:
 
     def __init__(self, fail: set[str] | None = None, noul: float = 0.1):
         self.calls: list[str] = []
+        self.kwargs: list[dict] = []
         self.fail = fail or set()
         self.noul = noul
 
@@ -86,8 +87,11 @@ class FakeClient:
             ]
         }
 
-    def extract(self, model, items, labels=None, instruction=None, output_schema=None):
+    def extract(
+        self, model, items, labels=None, instruction=None, output_schema=None, options=None
+    ):
         self._maybe_fail("extract")
+        self.kwargs.append({"labels": labels, "options": options})
         out = []
         for it in items:
             ents = []
@@ -116,6 +120,18 @@ class FakeClient:
     def generate(self, model, prompt, max_new_tokens=64):
         self._maybe_fail("generate")
         return {"text": "OK"}
+
+    def chat_completions(self, model, messages, max_completion_tokens=None, temperature=None):
+        """OpenAI-shaped answer, like SIE's /v1/chat/completions (Qwen3Guard's example)."""
+        self._maybe_fail("chat")
+        self.kwargs.append({"messages": messages, "max_completion_tokens": max_completion_tokens})
+        return {
+            "model": model,
+            "choices": [
+                {"message": {"role": "assistant", "content": "Safety: Safe\nCategories: None"}}
+            ],
+            "usage": {"prompt_tokens": 21, "completion_tokens": 7},
+        }
 
 
 @pytest.fixture
