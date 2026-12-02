@@ -47,6 +47,16 @@
       "description": "Opaque; lets verdicts and reports cite this call.",
       "$ref": "#/$defs/evidence_id"
     },
+    "prev_hash": {
+      "description": "Optional (ADD-06): the previous line's `hash`, or GENESIS on a file's first line. Set by append_runlog.",
+      "type": "string",
+      "pattern": "^(GENESIS|[0-9a-f]{64})$"
+    },
+    "hash": {
+      "description": "Optional (ADD-06): sha256(prev_hash + canonical_json(line without hash)), hex. Set by append_runlog.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
     "extra": {
       "description": "Free-form, component-specific fields. Never put ground truth here.",
       "type": "object"
