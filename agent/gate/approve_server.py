@@ -157,10 +157,18 @@ def _incident(ctx: dict[str, Any] | None, p: Proposal) -> str:
         f"{e(str(a.get('starts_at')))}: {e(str((a.get('annotations') or {}).get('summary', '')))}</li>"  # noqa: E501
         for a in alerts[:10]
     )
-    pods = [x for x in incident.get("pods") or [] if not x.get("ready", True)]
+    pods = [
+        x.get("name")
+        for x in incident.get("pods") or []
+        if any(
+            c.get("type") == "Ready" and c.get("status") == "False"
+            for c in x.get("conditions") or []
+        )
+    ]
     return (
         f"<p>Incident <code>{e(p.incident_id)}</code>, opened {e(str(incident.get('created_at')))}. "  # noqa: E501
-        f"{len(pods)} pod(s) not ready.</p><ul>{items or '<li>No alerts.</li>'}</ul>"
+        f"Not ready: {e(', '.join(map(str, pods[:5])) or 'none')}.</p>"
+        f"<ul>{items or '<li>No alerts.</li>'}</ul>"
     )
 
 
@@ -217,14 +225,10 @@ def _checks(p: Proposal) -> str:
     if gate.get("decision") == R.ASK_HUMAN and R.GUARD_UNAVAILABLE in gate.get("reasons", []):
         warnings.append(R.GUARD_UNAVAILABLE)
     notes = "".join(f'<p class="note">Warning: {e(REASON_TEXT.get(w, w))}.</p>' for w in warnings)
-    fix = next((c for c in gate.get("checks", []) if c["name"] == R.FIX_TEST), None)
-    fix_line = {R.PASS: "Passed on a test copy.", R.BLOCK: "Failed on a test copy."}.get(
-        (fix or {}).get("status"), "Not run on a test copy."
-    )
     return (
         f"<table><thead><tr><th scope='col'>Check</th><th scope='col'>Result</th>"
         f"<th scope='col'>Reason</th></tr></thead><tbody>{rows}</tbody></table>"
-        f"<p><strong>Fix test:</strong> {e(fix_line)}</p>{notes}"
+        f"{notes}"
     )
 
 

@@ -115,7 +115,7 @@ def test_page_shows_every_part_and_escapes_everything(client, run_dir):
         "Second opinion (Skeptic)",
         "The change",
         "Safety checks",
-        "Fix test:",
+        "Fix test",
         "Evidence",
         "Approve and apply",
     ):
