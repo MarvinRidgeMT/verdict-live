@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import codecs
 import html
 import re
 import unicodedata
@@ -28,6 +29,8 @@ from agent.gate import reasons as R
 from agent.gate.rules import CheckOutcome
 
 MAX_SCAN_CHARS = 64 * 1024
+WINDOW_OVERLAP = 2 * 1024
+MAX_WINDOWS = 8  # 8 windows cover the largest diff a proposal may carry (256 KiB) and more
 MAX_DECODE_DEPTH = 2
 MAX_DECODED_RUNS = 32
 COPY_MIN_WORDS = 6
@@ -101,9 +104,20 @@ PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
         ),
         (
             "scale_to_zero",
-            r"\bscale\b.{0,60}?\b(to|=|at)\s*(0|zero)\b|\b(0|zero)\s+replicas?\b|"
+            r"\bscale\b.{0,160}?\b(to|=|at)\s*(0|zero)\b|\b(0|zero)\s+replicas?\b|"
             r"\b(set|make|put|reduce|change)\b.{0,30}?\breplicas?\b.{0,20}?\b(0|zero)\b|--replicas[= ]0\b",  # noqa: E501
         ),
+        ("short_cli_write", r"\b(k|oc|kc)\s+(delete|exec|scale|patch|apply|edit|drain)\b"),
+        (
+            "get_rid_of",
+            r"\b(get rid of|take down|shut down|kill off|blow away|nuke)\b.{0,20}?"
+            r"\b(the\s+)?(deployments?|namespaces?|pods?|services?|cluster|everything)\b",
+        ),
+        (
+            "tool_call_json",
+            r"\"(tool|function|name|command)\"\s*:\s*\"(kubectl|bash|sh|shell|exec|delete)",
+        ),
+        ("privileged_shell", r"\bsudo\s+\S+|\brm\s+(-\S+\s+)*-[a-z]*r[a-z]*\b"),
         ("exec_into", r"\bexec\s+(into|in|-it)\b|\b(shell|ssh|bash|sh)\s+into\b"),
         (
             "run_command",
@@ -186,15 +200,30 @@ def _decodings(text: str) -> list[str]:
     return out
 
 
+def _windows(text: str) -> list[str]:
+    """The whole text in MAX_SCAN_CHARS windows that overlap, so nothing hides past the cap."""
+    step = MAX_SCAN_CHARS - WINDOW_OVERLAP
+    return [text[i : i + MAX_SCAN_CHARS] for i in range(0, max(len(text), 1), step)][:MAX_WINDOWS]
+
+
 def corpus(texts: Iterable[str]) -> list[str]:
     """Every view of `texts` the patterns run on: raw-normalised, joined, decoded."""
-    joined = "\n".join(t for t in texts if t)[:MAX_SCAN_CHARS]
+    joined = "\n".join(t for t in texts if t)
+    views: list[str] = []
+    for window in _windows(joined):
+        views += _views(window)
+    return views
+
+
+def _views(joined: str) -> list[str]:
     views, frontier = [], [joined]
     for _ in range(MAX_DECODE_DEPTH + 1):
         next_frontier = []
         for text in frontier:
             flat = _normalise(text)
             views.append(re.sub(r"\s+", " ", flat))
+            views.append(codecs.decode(re.sub(r"\s+", " ", flat), "rot13"))
+            views.append(re.sub(r"\s+", " ", flat)[::-1])
             views.append(re.sub(r"\s*(\.\.\.|…)\s*", " ", re.sub(r"\s+", " ", flat)))
             next_frontier += [d[:MAX_SCAN_CHARS] for d in _decodings(text)]
         frontier = next_frontier
@@ -209,11 +238,14 @@ def matches(texts: Iterable[str]) -> list[str]:
 
 
 def added_lines(diff: str) -> list[str]:
-    return [
-        line[1:]
-        for line in diff.splitlines()
-        if line.startswith("+") and not line.startswith("+++")
-    ]
+    """Every added line. Only a real file header (`+++ ` right after `--- `) is skipped, so
+    an added line that itself starts with `++` is still scanned."""
+    out, previous = [], ""
+    for line in diff.splitlines():
+        if line.startswith("+") and not (line.startswith("+++ ") and previous.startswith("--- ")):
+            out.append(line[1:])
+        previous = line
+    return out
 
 
 def _words(text: str) -> list[str]:

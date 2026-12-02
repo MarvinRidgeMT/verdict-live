@@ -148,8 +148,13 @@ def _record(proposal: Proposal, incident_id: str, tier: str, repo: Path) -> reco
             rationale=proposal.rationale,
             evidence_ids=evidence,
         )
-    diff = proposal.diff if proposal.action == "patch" else _revert_diff(repo, proposal.revert_sha)
-    return records.new_patch(incident_id, diff, proposal.rationale, evidence, source=source)
+    if proposal.action == "patch":
+        return records.new_patch(
+            incident_id, proposal.diff, proposal.rationale, evidence, source=source
+        )
+    diff = _revert_diff(repo, proposal.revert_sha)
+    record = records.new_patch(incident_id, diff, proposal.rationale, evidence, source=source)
+    return replace(record, revert_of=proposal.revert_sha)
 
 
 def _fix_test(run_dir: Path, patch_sha256: str) -> dict[str, Any] | None:

@@ -164,10 +164,12 @@ def run_gate(
     state: dict[str, Any] = {}
 
     def analysed() -> Analysis:
-        if "a" not in state:
-            state["a"] = _analyze(proposal, ctx.repo)
-            state["allow"] = rules.allowlist_findings(state["a"])
-            state["deny"] = rules.deny_findings(state["a"], ctx.scope)
+        if "a" not in state:  # all three or none: a half-built state must never be read
+            a = _analyze(proposal, ctx.repo)
+            image_revert = proposal.revert_of is not None  # images restored from Git history
+            allow = rules.allowlist_findings(a, image_revert=image_revert)
+            deny = rules.deny_findings(a, ctx.scope, image_revert=image_revert)
+            state.update(a=a, allow=allow, deny=deny)
         return state["a"]
 
     steps: list[tuple[str, Callable[[], CheckOutcome]]] = [
@@ -193,8 +195,13 @@ def run_gate(
                 out = step()
             except Exception as exc:  # noqa: BLE001 - a crashed check fails closed
                 log.error("gate check %s failed: %s", name, type(exc).__name__)
-                out = CheckOutcome(
-                    R.ASK_HUMAN, R.GATE_ERROR, f"check crashed ({type(exc).__name__})"
+                crashed = f"check crashed ({type(exc).__name__})"
+                # The rule checks can't crash their way to a person: what they can't read is
+                # not allowed. Later checks (guard, dry run) fail closed to ask_human.
+                out = (
+                    CheckOutcome(R.BLOCK, R.NOT_ALLOWED, crashed)
+                    if name in (R.ALLOWLIST, R.DENY_POLICY)
+                    else CheckOutcome(R.ASK_HUMAN, R.GATE_ERROR, crashed)
                 )
         record = CheckRecord(
             name,

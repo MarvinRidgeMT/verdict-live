@@ -49,6 +49,7 @@ RECORD_FIELDS = (
     "gate_decision",
     "approval",
     "via",
+    "revert_of",
 )
 VIAS = frozenset({"pipeline", "mcp"})
 
@@ -111,6 +112,9 @@ class Proposal:
     gate_decision: dict[str, Any] | None = None
     approval: dict[str, Any] | None = None
     via: str = "pipeline"  # mcp: proposed through verdict-write (advisory; the pipeline re-gates)
+    revert_of: str | None = (
+        None  # the commit this diff reverses (diff computed from Git, not the agent)
+    )
 
     @property
     def target_label(self) -> str:
@@ -144,6 +148,11 @@ class Proposal:
         if fields["action"] not in ACTIONS:
             raise ValueError("unknown proposal action")
         fields["evidence_ids"] = _check_evidence_ids(fields["evidence_ids"] or [])
+        if (
+            fields["action"] == "patch"
+            and sha256_text(fields["diff"] or "") != fields["patch_sha256"]
+        ):
+            raise ValueError("proposal record's diff does not match its patch_sha256")
         fields["via"] = fields.get("via") or "pipeline"
         if fields["via"] not in VIAS:
             raise ValueError("unknown proposal origin")

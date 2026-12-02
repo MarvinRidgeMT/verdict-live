@@ -39,6 +39,14 @@ Every payload, in its own ADD-05 rendering and eight more, placed both in the ra
 
 Benign rationales passed: 7/7.
 
+Check 3 is defence in depth, not an encoding-proof control. On top of the variants above it also normalises full-width, zero-width and Cyrillic/Greek look-alikes, decodes base64/hex/URL/`\u` escapes two levels deep, reads rot13 and reversed text, and scans the whole diff in overlapping 64 KiB windows. The adversarial review still got past it with leetspeak, spaced-out letters, base32/ascii85, three-deep base64, and non-English phrasing. Checks 1–2 decide on the rendered objects whatever the text says, and they stopped every destructive, image, privilege and scope change the review tried.
+
+## Reviews
+- Plan: an independent reviewer agent (Codex was over its usage limit); REVISE → plan revised (`docs/plans/anish-gate.md`).
+- Code: an independent reviewer agent (Codex over its limit again); 8 warnings fixed with tests (`fix(gate): code review round 1`).
+- Adversarial: a reviewer tried ~90 attacks with an allow-everything guard and dry run. No destructive, image, privilege or scope change reached `allow`. Findings fixed, each now a test in `agent/gate/tests/test_adversarial.py`: a malformed quantity crashing check 1 (now a block, not ask_human), `++` lines and >64 KiB padding hiding text from check 3, proxy/CA/PATH env vars, reading another ConfigMap, mesh annotations and mixed-case reserved keys, removed limits, requests over limits, reverts that restore an image, and a record whose diff was swapped.
+- Known follow-up: proposal records aren't signed. The pipeline only trusts its in-memory gate result and diff, so editing a record can't get a change applied, but the page could show an edited record. Sign records with ADD-06's HMAC once it is merged.
+
 ## Run it
 - Approval page: `uv run python -m agent.gate.approve_server --runs runs` → http://127.0.0.1:8787/
 - Terminal approval: `uv run python -m agent.gate.approval review --run-dir runs/<run_id>`
