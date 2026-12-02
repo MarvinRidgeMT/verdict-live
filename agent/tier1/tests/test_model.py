@@ -112,3 +112,12 @@ def test_validate_labels_reports_unknown_label():
     tax = load_taxonomy(FIXTURES / "causes.yaml")
     out = InvestigationOutput.model_validate({"hypotheses": [_hyp(cause_label="gremlins")]})
     assert validate_labels(out, tax) == ["unknown cause_label 'gremlins'"]
+
+
+def test_taxonomy_snapshot_matches_the_real_file_when_present():
+    from agent.tier1.taxonomy import DEFAULT_PATH, SNAPSHOT
+
+    snap = load_taxonomy(SNAPSHOT)
+    assert snap == load_taxonomy(FIXTURES / "causes.yaml")
+    if DEFAULT_PATH.exists():
+        assert snap == load_taxonomy(DEFAULT_PATH)

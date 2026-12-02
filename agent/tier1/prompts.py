@@ -22,7 +22,11 @@ def section(title: str, body: str) -> str:
 def incident_summary(incident: dict[str, Any], alerting: frozenset[str]) -> str:
     window = incident.get("window") or {}
     names = sorted(
-        {str(a.get("name")) for a in incident.get("alerts", []) if a.get("status") == "firing"}
+        {
+            f"{a.get('name')} [{a.get('severity')}]"
+            for a in incident.get("alerts", [])
+            if a.get("status") == "firing"
+        }
     )
     return (
         f"Window: {window.get('start')} to {window.get('end')}\n"

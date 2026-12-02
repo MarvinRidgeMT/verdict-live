@@ -33,6 +33,7 @@ class Tier1Clock:
         self._clock = Clock(settings.budget_s, turns, now=now)
         self.budget_usd = settings.budget_usd
         self.spent_usd = 0.0
+        self.tokens = 0
 
     @property
     def turns_used(self) -> int:
@@ -42,8 +43,9 @@ class Tier1Clock:
         for _ in range(max(0, n)):
             self._clock.tick_turn()
 
-    def spend(self, usd: float) -> None:
+    def spend(self, usd: float, tokens: int = 0) -> None:
         self.spent_usd = round(self.spent_usd + max(0.0, usd), 6)
+        self.tokens += max(0, int(tokens))
 
     def _snap(self, last_verify: VerifyRecord | None = None):
         return self._clock.snapshot(last_verify)

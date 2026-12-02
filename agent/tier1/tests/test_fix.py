@@ -140,6 +140,7 @@ def test_propose_returns_a_proposal(ctx, repo):
         "namespace": "boutique",
     }
     assert out.cause_label == "networkpolicy_blocks_dependency"
+    assert out.verify_contract == "netpol_cascade"
     assert out.evidence_ids and all(e.startswith("ev-") for e in out.evidence_ids)
     prompt = llm.calls[0]["prompt"]
     assert prompt.startswith("[clock] ") and "kind: NetworkPolicy" in prompt

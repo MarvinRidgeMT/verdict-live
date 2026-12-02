@@ -46,6 +46,23 @@ FILE_OPS = (
     "Binary files",
     "GIT binary patch",
 )
+# Which verify contract (verify/contracts.yaml, P3) checks a fix for each cause label.
+VERIFY_CONTRACT = {
+    "memory_limit_too_low": "oom",
+    "cpu_limit_too_low": "latency",
+    "missing_env_var": "crashloop_env",
+    "wrong_env_value": "crashloop_env",
+    "probe_misconfigured": "bad_probe",
+    "bad_image_tag": "stuck_rollout",
+    "unschedulable_resources": "stuck_rollout",
+    "rollout_strategy_blocks": "stuck_rollout",
+    "networkpolicy_blocks_dependency": "netpol_cascade",
+    "injected_latency": "latency",
+    "configmap_value_wrong": "configmap_typo",
+    "service_selector_mismatch": "wrong_selector",
+    "benign_noise": "benign_noise",
+}
+FALLBACK_CONTRACT = "baseline_health"
 GIT_APPLY_TIMEOUT_S = 15
 MAX_FILE_CHARS = 12_000
 
@@ -153,7 +170,7 @@ def _proposal(cause: Candidate, out: FixOutput, evidence_id: str) -> Proposal:
         evidence_ids=cited,
         cause_label=cause.cause_label,
         target={"kind": kind, "name": name, "namespace": namespace},
-        verify_contract=None,
+        verify_contract=VERIFY_CONTRACT.get(cause.cause_label, FALLBACK_CONTRACT),
     )
 
 
@@ -194,7 +211,7 @@ def propose(
             timeout_s=clock.remaining_s,
             budget_usd=clock.remaining_usd,
         )
-        clock.spend(result.cost_usd_list_equiv)
+        clock.spend(result.cost_usd_list_equiv, result.frontier_tokens)
         clock.tick_turns(result.num_turns)
         if not result.ok:
             return AskHuman("model_error", str(result.error))

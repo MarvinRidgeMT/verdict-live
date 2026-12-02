@@ -94,7 +94,8 @@ def test_oom_with_stub_apply_asks_a_human(tmp_path: Path, fake_config: Path) -> 
     assert "ev-ffffffffffff" not in json.dumps(verdict)  # model citations are checked
     assert verdict["fix"]["action"] == "patch"
     assert verdict["approval"]["approved"] is True
-    assert verdict["frontier_tokens"] == 900 + 120 + 2500
+    # Tier 1 made three calls: investigation, Skeptic, fix
+    assert verdict["frontier_tokens"] == 3 * (900 + 120 + 2500)
     assert verdict["cost_usd_list_equiv"] > 0
     components = [ln["component"] for ln in lines]
     for c in (
@@ -158,7 +159,9 @@ def test_benign_is_no_action(tmp_path: Path, fake_config: Path) -> None:
     proc = _agent(incident, run_dir, fake_config)
     assert proc.returncode == 0, proc.stderr
     verdict, _ = _check_outputs(run_dir)
-    assert (verdict["decision"], verdict["fix"], verdict["cause_set"]) == ("no_action", None, [])
+    assert (verdict["decision"], verdict["fix"]) == ("no_action", None)
+    # Tier 1 names the cause behind no_action (benign noise), with its evidence
+    assert [c["cause_label"] for c in verdict["cause_set"]] == ["benign_noise"]
 
 
 def test_deny_all_never_applies(tmp_path: Path, fake_config: Path) -> None:

@@ -111,7 +111,7 @@ def _ask(ctx, llm, clock, cause) -> SkepticOutput | str:
             run_log=ctx.run_log,
             budget_usd=clock.remaining_usd,
         )
-        clock.spend(result.cost_usd_list_equiv)
+        clock.spend(result.cost_usd_list_equiv, result.frontier_tokens)
         clock.tick_turns(result.num_turns)
         if not result.ok:
             return f"model error: {result.error}"

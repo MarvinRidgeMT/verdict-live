@@ -13,6 +13,9 @@ import yaml
 from agent.tier1.model import InvestigationOutput
 
 DEFAULT_PATH = Path(__file__).resolve().parents[2] / "faults" / "causes.yaml"
+# Copy of the public label list for branches where faults/causes.yaml (P2) isn't merged yet.
+# test_taxonomy_snapshot_matches checks it against the real file whenever that exists.
+SNAPSHOT = Path(__file__).resolve().parent / "causes_snapshot.yaml"
 
 
 @dataclass(frozen=True)
@@ -22,6 +25,8 @@ class CauseInfo:
 
 
 def load_taxonomy(path: Path = DEFAULT_PATH) -> tuple[CauseInfo, ...]:
+    if not path.exists():
+        path = SNAPSHOT
     doc = yaml.safe_load(path.read_text(encoding="utf-8"))
     causes = tuple(
         CauseInfo(label=str(c["label"]), description=str(c["description"]))

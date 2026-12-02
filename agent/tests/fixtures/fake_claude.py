@@ -2,9 +2,10 @@
 """Stand-in for `claude -p --output-format stream-json` in agent tests (never in eval).
 
 Selected only through `model_route.claude_bin` in a test config passed with
-`python -m agent --config`. Reads the Tier 1 prompt on stdin and answers from its FACTS:
-an OOMKilled fact -> a memory-limit cause and a fix; no container fact and only
-info-severity alerts -> no_action; anything else -> a cause set without a fix.
+`python -m agent --config`. Picks the Tier 1 call from its `--json-schema` (investigation,
+Skeptic or fix) and answers from the evidence lines in the prompt: an OOMKilled fact -> a
+memory-limit cause and a fix; info-only alerts -> benign noise (no_action); anything else ->
+two competing causes (ask_human).
 """
 
 import difflib
@@ -36,55 +37,82 @@ def memory_patch() -> tuple[str, str]:
     return "".join(diff), change
 
 
-TARGET = {"kind": "Deployment", "name": "cartservice", "namespace": "boutique"}
+TARGET = "Deployment/boutique/cartservice"
+EVIDENCE_LINE = re.compile(r"^\[(ev-[0-9a-f]{12})\] ([a-z0-9_.]+): ", re.M)
+
+
+def _schema() -> dict:
+    if "--json-schema" in sys.argv:
+        return json.loads(sys.argv[sys.argv.index("--json-schema") + 1])
+    return {}
+
+
+def _alerting(prompt: str) -> list[str]:
+    m = re.search(r"^Alerting services: (.*)$", prompt, re.M)
+    names = [s.strip() for s in m.group(1).split(",")] if m else []
+    return [n for n in names if n and not n.startswith("(")]
+
+
+def _hyp(label: str, target: str, cited: list[str]) -> dict:
+    return {
+        "cause_label": label,
+        "target_resource": target,
+        "supporting_evidence_ids": cited,
+        "contradicting_evidence_ids": [],
+        "predicted_observations": [],
+    }
+
+
+def investigate(prompt: str) -> dict:
+    """OOMKilled fact -> one memory-limit cause; only info alerts -> benign noise; else two
+    competing causes on the first alerting service (so Tier 1 asks a human)."""
+    ids = {kind: ev for ev, kind in EVIDENCE_LINE.findall(prompt)}
+    alerting = _alerting(prompt) or ["cartservice"]
+    target = f"Deployment/boutique/{alerting[0]}"
+    if "container.oom_killed" in ids:
+        oom = _hyp("memory_limit_too_low", TARGET, [ids["container.oom_killed"]])
+        oom["supporting_evidence_ids"].append("ev-ffffffffffff")  # unknown id: code drops it
+        return {"hypotheses": [oom]}
+    firing = re.search(r"^Firing alerts: (.*)$", prompt, re.M)
+    severities = set(re.findall(r"\[(\w+)\]", firing.group(1))) if firing else set()
+    if severities and severities <= {"info", "none"}:
+        return {"hypotheses": [_hyp("benign_noise", target, list(ids.values())[:1])]}
+    cited = list(ids.values())[:1]
+    return {
+        "hypotheses": [
+            _hyp("missing_env_var", target, cited),
+            _hyp("wrong_env_value", target, cited),
+        ]
+    }
+
+
+def skeptic(prompt: str) -> dict:
+    return {
+        "strongest_counter_evidence_ids": [],
+        "argument": "no counter-evidence found",
+        "refuting_check": {"kind": "restarts_rising", "deployment": "cartservice"},
+        "refutes_if": "false",
+    }
+
+
+def fix(prompt: str) -> dict:
+    patch, change = memory_patch()
+    return {
+        "patch": patch,
+        "target_resource": TARGET,
+        "rationale": f"Raise the memory limit {change}.",
+    }
 
 
 def answer(prompt: str) -> dict:
-    facts = json.loads(prompt.split("FACTS\n", 1)[1]) if "FACTS\n" in prompt else []
-    ids = {f["kind"]: f["evidence_id"] for f in facts}
-    incident = json.loads(prompt.split("INCIDENT\n", 1)[1].split("\n\nFACTS", 1)[0])
-    severities = {a["severity"] for a in incident.get("alerts", [])}
-    if "container.oom_killed" in ids:
-        cited = [ids["container.oom_killed"]]
-        patch, change = memory_patch()
-        return {
-            "cause_set": [
-                {
-                    "cause_label": "memory_limit_too_low",
-                    "target": TARGET,
-                    "score": 0.86,
-                    "evidence_ids": cited,
-                },
-                {
-                    "cause_label": "app.memory_leak",
-                    "target": TARGET,
-                    "score": 0.09,
-                    "evidence_ids": cited + ["ev-ffffffffffff"],
-                },  # unknown id: code must drop it
-            ],
-            "proposal": {
-                "diff": patch,
-                "rationale": f"Raise the memory limit {change}.",
-                "cause_label": "memory_limit_too_low",
-                "target": TARGET,
-                "verify_contract": "oom",
-            },
-            "no_action": False,
-        }
-    if severities <= {"info", "none"}:
-        return {"cause_set": [], "proposal": None, "no_action": True}
-    return {
-        "cause_set": [
-            {
-                "cause_label": "crashloop_env",
-                "target": TARGET,
-                "score": 0.55,
-                "evidence_ids": list(ids.values())[:1],
-            }
-        ],
-        "proposal": None,
-        "no_action": False,
-    }
+    props = _schema().get("properties") or {}
+    if "hypotheses" in props:
+        return investigate(prompt)
+    if "refuting_check" in props:
+        return skeptic(prompt)
+    if "patch" in props:
+        return fix(prompt)
+    return {"ok": True}
 
 
 def main() -> None:

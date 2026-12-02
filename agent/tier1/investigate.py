@@ -125,7 +125,7 @@ def investigate(
             run_log=ctx.run_log,
             budget_usd=clock.remaining_usd,
         )
-        clock.spend(result.cost_usd_list_equiv)
+        clock.spend(result.cost_usd_list_equiv, result.frontier_tokens)
         clock.tick_turns(result.num_turns)
         if not result.ok:
             _log(ctx, attempt, False, f"model error: {result.error}")

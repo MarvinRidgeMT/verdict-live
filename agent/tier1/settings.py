@@ -6,6 +6,7 @@ frozen in agent/config.yaml before the pre-registration commit.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 from typing import Any
@@ -62,10 +63,14 @@ def load_settings(config_path: Path | None = DEFAULT_CONFIG) -> Tier1Settings:
     S0's config has `max_turns: {tier1_investigate, skeptic, fix}` and
     `budget: {tier1_seconds, tier1_list_usd}` at the top level; those are read too.
     """
-    settings = Tier1Settings()
     if config_path is None or not config_path.exists():
-        return settings
-    doc = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+        return Tier1Settings()
+    return settings_from_config(yaml.safe_load(config_path.read_text(encoding="utf-8")) or {})
+
+
+def settings_from_config(doc: Mapping[str, Any]) -> Tier1Settings:
+    """Tier 1 settings from an already-loaded agent config (agent.config.load_config())."""
+    settings = Tier1Settings()
     shared: dict[str, Any] = {}
     turns = doc.get("max_turns") or {}
     for key, name in (("tier1_investigate", "investigate"), ("skeptic", "skeptic"), ("fix", "fix")):
@@ -76,6 +81,8 @@ def load_settings(config_path: Path | None = DEFAULT_CONFIG) -> Tier1Settings:
         shared["budget_s"] = budget["tier1_seconds"]
     if "tier1_list_usd" in budget:
         shared["budget_usd"] = budget["tier1_list_usd"]
+    if "coverage_level" in doc:
+        shared["coverage"] = doc["coverage_level"]
     tier1 = dict(doc.get("tier1") or {})
     tier1.pop("fit", None)  # provenance of the fitted weights, not a setting
     if "weights" in tier1:
