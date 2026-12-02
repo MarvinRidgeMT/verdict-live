@@ -41,7 +41,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 RUNLOG="${RUNLOG_PATH:-$ROOT/runs/platform.jsonl}"
-start_ms=$(python3 -c 'import time; print(int(time.time()*1000))')
+start_ms=$(python3 -c 'import time; print(time.monotonic_ns() // 1000000)')  # monotonic: WSL2 steps the wall clock
 
 dirty="$(git -C "$ROOT" status --porcelain -- platform/manifests)"
 if [[ -n "$dirty" ]]; then
@@ -137,7 +137,7 @@ elif $ok; then
 fi
 
 applied=$(grep -c -E 'serverside-applied|configured|created|unchanged' "$work/apply.out" || true)
-end_ms=$(python3 -c 'import time; print(int(time.time()*1000))')
+end_ms=$(python3 -c 'import time; print(time.monotonic_ns() // 1000000)')
 summary="sync ${sha:0:12}: ${applied} objects applied, ${drifted} drifted, ${rollouts_failed} rollouts unfinished, $(( (end_ms - start_ms) / 1000 ))s"
 if $ok; then echo "${GREEN}ok${RESET} $summary"; else echo "${RED}FAILED${RESET} $summary" >&2; fi
 
@@ -150,7 +150,7 @@ from verdict_common.runlog import append_runlog, args_digest
 path, ok, summary, sha, latency = sys.argv[1:]
 append_runlog(
     path, run_id=new_id("run"), incident_id=None, component="platform", tier="platform",
-    model=None, tokens_in=0, tokens_out=0, cost_usd=0.0, latency_ms=float(latency),
+    model=None, tokens_in=0, tokens_out=0, cost_usd=0.0, latency_ms=max(0.0, float(latency)),
     tool="sync", args_digest=args_digest({"commit": sha}),
     ok=ok == "true", result_summary=summary[:300], evidence_id=new_id("ev"),
 )

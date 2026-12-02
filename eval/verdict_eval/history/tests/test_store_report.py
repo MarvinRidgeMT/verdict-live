@@ -175,11 +175,10 @@ def test_ctrl_c_then_resume_finishes_without_duplicates(
     assert not list(out.glob("*.tmp"))
 
 
-def test_unwired_platform_gives_clear_error(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    assert cli.main(["plan"]) == 2
-    assert "P2" in capsys.readouterr().err
+def test_plan_uses_the_real_train_catalog(capsys: pytest.CaptureFixture[str]) -> None:
+    # `plan` needs no cluster: it reads P2's train catalog through ClusterPlatform.
+    assert cli.main(["plan"]) == 0
+    assert "train variants" in capsys.readouterr().out
 
 
 def test_summary_reports_failures(tmp_path: Path) -> None:
