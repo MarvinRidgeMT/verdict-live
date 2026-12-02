@@ -192,3 +192,35 @@ def test_run_variant_clears_even_when_the_agent_crashes(tmp_path):
         timeout_s=1,
     )
     assert cleared == ["run-1"] and not out.right and "agent died" in out.error
+
+
+def test_saved_labels_feed_the_weight_fit_directly(tmp_path):
+    from verdict_eval.tier1_gate import save
+
+    runs = tmp_path / "runs"
+    run_dir = runs / "tier1-gate-run-1"
+    run_dir.mkdir(parents=True)
+    (run_dir / "verdict.json").write_text("{}")
+    r = GateRun(
+        "v",
+        "run-1",
+        "inc-x",
+        "ask_human",
+        (),
+        True,
+        0,
+        0.0,
+        False,
+        False,
+        1.0,
+        2,
+        truth=({"label": NETPOL["label"], "resource": NETPOL["resource"]},),
+    )
+    labels = json.loads(save([r], runs, tmp_path / "out").read_text())
+    assert labels == {
+        "tier1-gate-run-1": {
+            "split": "train",
+            "variant": "v",
+            "causes": [{"cause_label": NETPOL["label"], "target": NETPOL["resource"]}],
+        }
+    }

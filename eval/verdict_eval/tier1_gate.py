@@ -50,6 +50,7 @@ class GateRun:
     seconds: float
     exit_code: int | None
     error: str = ""
+    truth: tuple[dict[str, Any], ...] = ()  # resolved ground truth (eval-side only)
 
 
 def _service(resource: str | None, graph: DepGraph) -> str | None:
@@ -176,6 +177,7 @@ def run_variant(
         round(time.time() - started, 1),
         exit_code,
         error,
+        tuple(truth) if not callable(truth) else (),
     )
 
 
@@ -192,7 +194,11 @@ def save(results: list[GateRun], runs: Path, out: Path) -> Path:
             if src.exists():
                 shutil.copy(src, dest / name)
         (dest / "gate.json").write_text(json.dumps(asdict(r), indent=1) + "\n")
-        labels[f"tier1-gate-{r.run_id}"] = {"split": "train", "variant": r.variant}
+        labels[f"tier1-gate-{r.run_id}"] = {
+            "split": "train",
+            "variant": r.variant,
+            "causes": [{"cause_label": t["label"], "target": t.get("resource")} for t in r.truth],
+        }
     path = out / "tier1-gate-labels.json"
     path.write_text(json.dumps(labels, indent=1) + "\n")
     return path
