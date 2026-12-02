@@ -94,6 +94,8 @@ def apply_delta(obj: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
 
 
 def _apply_list(field: str, current: list[Any], patch: list[Any]) -> list[Any]:
+    if not all(isinstance(i, dict) for i in current + patch):
+        return copy.deepcopy(patch)  # lists of plain values are replaced whole
     mk = _merge_key(field, current + [{k: v for k, v in p.items() if k != DELETE} for p in patch])
     if mk is None:
         return copy.deepcopy(patch)

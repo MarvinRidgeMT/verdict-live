@@ -69,7 +69,24 @@ Anish chose the proposal below: **headline N=3, ablation N=2, option C windows**
 
 Re-run `budget` after P2 records real time-to-alert values and after the first few live runs, since measured system times replace the guesses.
 
-## Model route: the Max plan via `claude -p` (2026-12-01)
+## Two machines, Sonnet 5.5, API route (2026-12-02)
+
+Decided by Anish on Dec 1 (M1):
+- Both systems run `claude-sonnet-5-5` on the `api` route.
+- There are 30 held-out variants, 3 per family.
+- Time-to-alert comes from `faults/README.md`, measured at n=1.
+- The eval runs on two machines, split by variant by `plan-shards`.
+
+| plan | runs | 1 machine | per machine on 2 (from `plan-shards`) | API cost (list = billed) |
+|---|---|---|---|---|
+| **N=3 headline + N=2 ablation** | 240 | 44.2 h | **A 22.0 h, B 22.2 h** | **~$54** |
+| N=3 + N=1 ablation | 210 | 38.9 h | 19.3 h / 19.6 h | ~$48 |
+| N=2 + N=1 ablation | 150 | 27.7 h | 13.8 h / 13.9 h | ~$34 |
+| N=5 + N=3 ablation | 390 | 71.9 h | 35.7 h / 36.2 h | ~$88 |
+
+**N=3 headline, N=2 ablation is confirmed.** At about 22 h per machine, a start on the evening of Dec 4 finishes on Dec 5. Costing about $54 at Sonnet prices, it fits in the $100 of API credits (the pre-flight keeps 20% in reserve, so $80 usable). `MAX_USD` is $90 for the whole eval, $45 per machine. If the night starts late, cut the ablation to N=1, which saves about 2.6 h per machine, and log it in Deviations. These are model numbers; re-run `budget` after the first real runs replace the `sut_expected_s` guesses. Eval-night commands are in `docs/eval/two-machines.md`.
+
+## Model route: the Max plan via `claude -p` (2026-12-01; superseded on Dec 1 by the API route, now the fallback)
 
 Verdict's Tier 1 and the baseline both call the model through Claude Code headless (`claude -p --output-format stream-json`), signed in to the Max plan with a `claude setup-token` OAuth token. Neither process gets an API key. The exact flags are in `docs/eval/sut-contract.md` §2 and `eval/verdict_eval/claude_route.py`. The API-key path stays as a fallback for both systems together: `run --model-route api`. It needs a new results directory and a Deviations entry.
 

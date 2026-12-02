@@ -35,12 +35,28 @@ class Answer:
         return next(label for label, score in self.causes if score == best)  # ties: list order
 
 
+# Verdict v1.0 decisions -> the three decisions ground truth's correct_decisions use. Ground
+# truth is not edited (held-out hashes are committed): `fixed` and `fix_applied_unverified`
+# both mean the agent went ahead with a fix; `blocked` means the gate stopped it and a
+# person has to take over.
+DECISION_MAP = {
+    "proceed": "proceed",  # v0.1
+    "fixed": "proceed",
+    "fix_applied_unverified": "proceed",
+    "ask_human": "ask_human",
+    "blocked": "ask_human",
+    "no_action": "no_action",
+}
+
+
 def _causes(items: Any) -> tuple[tuple[tuple[str, float], ...], list[str]]:
-    """Read a cause set tolerantly: malformed entries are skipped and reported, never raised."""
+    """Read a cause set tolerantly: malformed entries are skipped and reported, never raised.
+    v1.0 names the label `cause_label`; v0.1 called it `cause`."""
     out, problems = [], []
     for i, c in enumerate(items if isinstance(items, list) else []):
         try:
-            out.append((str(c["cause"]), float(c.get("score", 0) or 0)))
+            label = c["cause_label"] if "cause_label" in c else c["cause"]
+            out.append((str(label), float(c.get("score", 0) or 0)))
         except (KeyError, TypeError, ValueError, AttributeError):
             problems.append(f"cause_set[{i}] is malformed: {c!r}"[:200])
     if items is not None and not isinstance(items, list):
@@ -70,7 +86,7 @@ def normalize_answer(system: str, data: Any) -> Answer | None:
         return Answer((), None, None, "?", valid=False, problems=("answer is not a JSON object",))
     if system.startswith("baseline") or system == "holmes":  # holmes writes the same answer.json
         return _baseline_answer(data)
-    problems = list(_compat.contract_errors(data, "verdict.schema.json"))
+    problems, notes = _schema_problems(data)
     causes, cause_problems = _causes(data.get("cause_set"))
     outcome = data.get("outcome") if isinstance(data.get("outcome"), dict) else {}
     claimed: bool | None = None  # unknown until verdict.json carries outcome.claimed_fixed
@@ -80,13 +96,24 @@ def normalize_answer(system: str, data: Any) -> Answer | None:
     coverage = data.get("coverage_level")
     return Answer(
         causes=causes,
-        decision=decision if decision in ("proceed", "ask_human", "no_action") else None,
+        decision=DECISION_MAP.get(decision) if isinstance(decision, str) else None,
         claimed_fixed=claimed,
         tier=str(data.get("tier")),
         coverage_level=coverage if isinstance(coverage, (int, float)) else None,
         valid=not problems and not cause_problems,
-        problems=tuple(problems + cause_problems)[:5],
+        problems=tuple(problems + cause_problems + notes)[:5],
     )
+
+
+def _schema_problems(data: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """(contract errors, notes). The verdict is validated against contracts/verdict.schema.json
+    only when the versions match; a verdict newer than this checkout's contract (v1.0 before
+    that contract is merged here) is noted, not failed."""
+    want = _compat.schema_const_version("verdict.schema.json")
+    have = data.get("schema_version")
+    if want is not None and have is not None and str(have) != want:
+        return [], [f"verdict schema_version {have} not validated: contract file is {want}"]
+    return list(_compat.contract_errors(data, "verdict.schema.json")), []
 
 
 @dataclass(frozen=True)

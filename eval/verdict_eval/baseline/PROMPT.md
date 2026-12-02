@@ -5,9 +5,10 @@ Jaeger tools. It was written to make the baseline as strong as a competent engin
 afternoon, not to make it lose. `baseline/agent.py` renders it by replacing the three
 placeholders and nothing else:
 
-- `{{TOOLS}}`: the tool section for the model route in use (`model_route.route` in
-  `config.yaml`), copied from the matching block after the prompt below. The pre-registered
-  route is `claude_code`; the `api` block is used only if the eval falls back to an API key.
+- `{{TOOLS}}`: the tool section for the harness in use, copied from the matching block after
+  the prompt below. The `api` and `plan` routes both run Claude Code (`claude -p`) and use the
+  `claude_code` block, so the rendered prompt is the same on either route. The `sdk` block is
+  for the older SDK tool loop only (not pre-registered).
 - `{{CAUSE_LABELS}}`: every label and description in `faults/causes.yaml`.
 - `{{METRICS_REFERENCE}}`: the contents of `docs/platform/metrics.md` (the same metric names our
   own checks use), or a note that the file is missing.
@@ -70,11 +71,11 @@ Cause labels:
 - When you are done, give your final answer as the structured output requested. Give it exactly once, at the end.
 <!-- TOOLS claude_code END -->
 
-<!-- TOOLS api START -->
+<!-- TOOLS sdk START -->
 - `kubectl(args)` runs `kubectl <args>` against the cluster as your service account. There is no shell: no pipes, redirection, globbing or local files (`-f`, `-k`, `--kubeconfig` and similar are refused). Output is cut at 8,000 characters, so narrow your queries with `-l`, `-o jsonpath=...`, `-o yaml` on a single object, `--tail` and `--since` for logs, and `--previous` for the logs of a container that restarted.
 - `promql(query, minutes)` runs a Prometheus range query over the last `minutes` and returns a compact summary per series.
 - `jaeger_search(service, errors_only, lookback_minutes, limit)` returns recent traces for a service. With `errors_only` false it also returns slow traces that didn't error.
 - `jaeger_trace(trace_id)` returns the span tree of one trace, with each span's service, duration and errors.
 - `git_show(sha, path)` returns the diff of a commit listed in the incident.
 - `final_answer(...)` ends the incident with your final answer. Call it exactly once, at the end.
-<!-- TOOLS api END -->
+<!-- TOOLS sdk END -->
