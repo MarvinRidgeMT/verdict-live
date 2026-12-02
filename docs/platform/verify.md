@@ -196,6 +196,12 @@ stays live, as it was before the fix. `resync` still refuses live-only targets (
 Git"); adoption goes through apply-and-check only. The agent's gate (S3) should accept
 exactly the same shape.
 
+Live check, Dec 2:
+- P2's `netpol-catalog-port` drift variant left the live policy allowing port 3555.
+- The adoption patch committed the corrected policy (port 3550 for frontend, checkout
+  and recommendation) and the patcher applied it with a single `patch`.
+- `netpol_cascade` verified in 201 s, and the fault was then cleared.
+
 ## Same view as `make sync`
 
 P1's sync doesn't apply Git verbatim: after kustomize it adds a `verdict/config-hash`
