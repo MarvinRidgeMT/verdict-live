@@ -3,7 +3,7 @@
     uv run python -m verdict_eval.cause_truth history --history data/history   # eval side
     python -m evidence.calibrate fit --history data/history   # cause model, conformal, memory
     python -m evidence.calibrate report --history data/history  # same, writes nothing
-    uv run python -m verdict_eval.cause_truth runs --runs runs --map <train-run index>
+    uv run python -m verdict_eval.cause_truth runs --runs runs --labels <tier1 labels json>
     python -m evidence.calibrate fit-tier1 --runs runs          # conformal on Tier 1 probs
 
 True causes come only from <dir>/cause_truth.jsonl, which eval/verdict_eval/cause_truth.py
@@ -154,7 +154,7 @@ def cmd_fit(args: argparse.Namespace) -> int:
     final.meta |= {"variants": len({r["group"] for r in records}), "samples": len(records)}
     if not args.dry_run:
         final.save()
-        digest = conformal.save(cal)
+        digest = conformal.save(cal, conformal.EVIDENCE_CALIBRATION_PATH)
         memory.save(
             [
                 {
@@ -187,7 +187,7 @@ def cmd_fit(args: argparse.Namespace) -> int:
 
 def tier1_examples(runs: Path) -> list[conformal.Example]:
     """Train runs where the agent dumped tier1_probs.json ({"probs": {key: p}}) in its run dir;
-    truth from <runs>/cause_truth.jsonl (keyed by run dir relative to <runs>)."""
+    truth from <runs>/cause_truth.jsonl (keyed by run dir name under <runs>)."""
     truth = load_truth(runs)
     out = []
     for rel, t in sorted(truth.items()):

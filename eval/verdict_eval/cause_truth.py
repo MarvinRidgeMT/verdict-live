@@ -2,7 +2,7 @@
 
     python -m verdict_eval.cause_truth history --history data/history
         -> <history>/cause_truth.jsonl  {"sample_id", "group", "truth": ["label@Kind/ns/name"]}
-    python -m verdict_eval.cause_truth runs --runs runs --map <runner's train-run index>
+    python -m verdict_eval.cause_truth runs --runs runs --labels <tier1 train labels json>
         -> <runs>/cause_truth.jsonl      {"run_dir", "group", "truth": [...]}
 
 This lives in eval/ because it reads faults/ground_truth (the gt-path guard allows that only
@@ -58,21 +58,21 @@ def export_history(history: Path, gt_dir: Path = GROUND_TRUTH) -> Path:
     return out
 
 
-def export_runs(runs: Path, mapping: Path, gt_dir: Path = GROUND_TRUTH) -> Path:
-    """`mapping` is the eval runner's own record of train runs, one JSON object per line:
-    {"run_dir": <path relative to runs>, "variant_id": ..., "split": "train"}. It must live
-    outside the run dirs: the agent reads its run dir, so a variant id there would leak."""
+def export_runs(runs: Path, labels: Path) -> Path:
+    """`labels` is the labels file the eval writes for Tier 1 train runs (the format
+    verdict_eval.tier1_fit reads; tier1_gate writes tier1-gate-labels.json):
+        {"<run dir name>": {"split": "train", "causes": [{"cause_label", "target"}]}}
+    It lives outside the run dirs: the agent reads its run dir, so labels there would leak.
+    Only train entries whose run dir holds tier1_probs.json are exported."""
     out = runs / "cause_truth.jsonl"
+    doc = json.loads(labels.read_text(encoding="utf-8"))
     lines = []
-    for raw in mapping.read_text(encoding="utf-8").splitlines():
-        if not raw.strip():
+    for run_dir, entry in sorted(doc.items()):
+        if entry.get("split") != "train":
             continue
-        row = json.loads(raw)
-        if row.get("split") != "train":
-            continue
-        truth = truth_keys(row, gt_dir)
-        if truth:
-            lines.append({"run_dir": row["run_dir"], "group": row["variant_id"], "truth": truth})
+        truth = sorted(f"{c['cause_label']}@{c['target']}" for c in entry.get("causes") or [])
+        if truth and (runs / run_dir / "tier1_probs.json").is_file():
+            lines.append({"run_dir": run_dir, "group": entry.get("variant") or "", "truth": truth})
     out.write_text("".join(json.dumps(x) + "\n" for x in lines), encoding="utf-8")
     return out
 
@@ -83,12 +83,14 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("history").add_argument("--history", type=Path, default=Path("data/history"))
     p = sub.add_parser("runs")
     p.add_argument("--runs", type=Path, default=Path("runs"))
-    p.add_argument("--map", type=Path, required=True, help="runner's train-run index (jsonl)")
+    p.add_argument(
+        "--labels", type=Path, required=True, help="Tier 1 train labels (tier1_fit format)"
+    )
     args = ap.parse_args(argv)
     if args.cmd == "history":
         out = export_history(args.history)
     else:
-        out = export_runs(args.runs, args.map)
+        out = export_runs(args.runs, args.labels)
     print(f"wrote {out} ({sum(1 for _ in out.open())} rows)")
     return 0
 

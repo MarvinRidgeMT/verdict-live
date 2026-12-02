@@ -32,7 +32,7 @@ from agent.tier1.depgraph import DepGraph
 
 REPO = Path(__file__).resolve().parents[2]
 POLL_S = 5.0
-COPY = ("verdict.json", "runlog.jsonl", "tier1_search_input.json", "report.md")
+COPY = ("verdict.json", "runlog.jsonl", "tier1_search_input.json", "tier1_probs.json", "report.md")
 
 
 @dataclass(frozen=True)

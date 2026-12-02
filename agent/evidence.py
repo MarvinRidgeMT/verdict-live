@@ -153,3 +153,19 @@ def _fail(run_log: RunLogger, message: str, started: float) -> None:
 
 def evidence_ids(evidence: Mapping[str, Any]) -> tuple[str, ...]:
     return tuple(f["evidence_id"] for f in evidence.get("facts") or [])
+
+
+def _conformal_hook():
+    """Abhinav's conformal step (evidence.conformal), or None until conformal.json holds a frozen
+    calibration on Tier 1 probabilities. agent.tier1.conformal falls back to its labelled stub
+    when this module has no `conformal_set`."""
+    try:
+        from evidence.conformal import agent_hook  # noqa: PLC0415
+    except ImportError:
+        return None
+    return agent_hook()
+
+
+_hook = _conformal_hook()
+if _hook is not None:
+    conformal_set = _hook

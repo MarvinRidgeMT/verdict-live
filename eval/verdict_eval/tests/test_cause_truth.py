@@ -37,18 +37,30 @@ def test_ground_truth_file_and_export(tmp_path):
     assert got[1] == {"sample_id": "hist-000000000002", "group": "healthy", "truth": []}
 
 
-def test_export_runs_uses_runner_index(tmp_path):
-    gt = tmp_path / "gt"
-    gt.mkdir()
-    (gt / "v1.yaml").write_text("root_causes:\n- label: x\n  resource: Deployment/boutique/a\n")
-    idx = tmp_path / "index.jsonl"
-    idx.write_text(
-        json.dumps({"run_dir": "r1", "variant_id": "v1", "split": "train"})
-        + "\n"
-        + json.dumps({"run_dir": "r2", "variant_id": "v9", "split": "heldout"})
-        + "\n"
-    )
+def test_export_runs_reads_tier1_labels(tmp_path):
     runs = tmp_path / "runs"
-    runs.mkdir()
-    rows = [json.loads(x) for x in cause_truth.export_runs(runs, idx, gt).read_text().splitlines()]
-    assert rows == [{"run_dir": "r1", "group": "v1", "truth": ["x@Deployment/boutique/a"]}]
+    for name in ("tier1-gate-a", "tier1-gate-b"):
+        (runs / name).mkdir(parents=True)
+    (runs / "tier1-gate-a" / "tier1_probs.json").write_text('{"probs": {}}')
+    labels = tmp_path / "labels.json"
+    labels.write_text(
+        json.dumps(
+            {
+                "tier1-gate-a": {
+                    "split": "train",
+                    "variant": "v1",
+                    "causes": [{"cause_label": "x", "target": "Deployment/boutique/a"}],
+                },
+                "tier1-gate-b": {
+                    "split": "train",
+                    "variant": "v1",  # no tier1_probs.json: skipped
+                    "causes": [{"cause_label": "x", "target": "Deployment/boutique/b"}],
+                },
+                "tier1-gate-c": {"split": "heldout", "causes": []},
+            }
+        )
+    )
+    rows = [json.loads(x) for x in cause_truth.export_runs(runs, labels).read_text().splitlines()]
+    assert rows == [
+        {"run_dir": "tier1-gate-a", "group": "v1", "truth": ["x@Deployment/boutique/a"]}
+    ]

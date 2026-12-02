@@ -37,7 +37,7 @@ from agent.tier1.cause_search import (
     search,
 )
 from agent.tier1.clock import Tier1Clock
-from agent.tier1.conformal import conformal_set
+from agent.tier1.conformal import conformal_set, key_text
 from agent.tier1.depgraph import DepGraph
 from agent.tier1.investigate import READ_TOOLS, AskHuman, Tier1Context, investigate
 from agent.tier1.llm_port import LlmClient
@@ -51,6 +51,7 @@ from agent.types import Cause, Proposal, RouteDecision, Tier1Result
 
 APPLY_FIX = "apply_fix"
 SEARCH_INPUT = "tier1_search_input.json"
+PROBS_FILE = "tier1_probs.json"  # what evidence.calibrate fit-tier1 calibrates on (train runs)
 
 
 @dataclass
@@ -141,6 +142,7 @@ def _rank(st: _State) -> CauseSetResult:
     ctx = st.ctx
     found = search(st.candidates, ctx.alerting, len(ctx.facts), ctx.graph, ctx.settings)
     probs = inclusion_probs(found.ranked, ctx.settings.temperature)
+    _save_probs(probs, ctx.run_log.path.parent)
     conf = conformal_set(probs, ctx.settings.coverage, ctx.settings.stub_threshold)
     result = decide(found, probs, conf)
     top = [
@@ -167,6 +169,13 @@ def _rank(st: _State) -> CauseSetResult:
     )
     st.result = result
     return result
+
+
+def _save_probs(probs: dict, run_dir: Path) -> None:
+    """The inclusion probabilities handed to the conformal step, keyed "label@Kind/ns/name".
+    Written on every Tier 1 run (stub or real) so train runs can calibrate the conformal set."""
+    doc = {"probs": {key_text(k): round(float(p), 6) for k, p in probs.items()}}
+    (run_dir / PROBS_FILE).write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8")
 
 
 def _save_search_input(st: _State, run_dir: Path) -> None:
