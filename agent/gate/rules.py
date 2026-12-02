@@ -114,10 +114,18 @@ def _resource_findings(name: str, before: Any, resources: Any) -> list[str]:
     ):
         return [f"container {name}: resources must be a mapping of requests and limits"]
     out, values = [], {}
+    prior = before if isinstance(before, dict) else {}
     for section in ("requests", "limits"):
         for resource, value in (resources.get(section) or {}).items():
             bounds = {"memory": MEMORY_RANGE, "cpu": CPU_RANGE}.get(resource)
             q = _quantity(value)
+            old = (prior.get(section) or {}) if isinstance(prior.get(section), dict) else {}
+            if resource in old and old[resource] == value:
+                # Unchanged by this fix: the range bounds what a fix may *set*. A value the
+                # fault left out of range (OOM variants lower the request too) must not block
+                # a fix that leaves it alone. It still counts for requests <= limits below.
+                values[(section, resource)] = q
+                continue
             if bounds is None:
                 out.append(f"container {name}: {section}.{resource} may not be set by a fix")
             elif q is None or not bounds[0] <= q <= bounds[1]:
