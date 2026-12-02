@@ -196,3 +196,74 @@ def test_child_env_is_an_allowlist(cfg) -> None:
     assert {"PATH", "HOME", "LC_ALL"} <= set(env)
     for gone in ("FAULT", "EVAL_VARIANT", "VERDICT_RUN_ID", "GITHUB_TOKEN", "MAKEFLAGS"):
         assert gone not in env, gone
+
+
+# ---------------------------------------------------------------------- MCP (S2's finding)
+
+MCP_JSON = {
+    "mcpServers": {
+        "verdict-read": {
+            "type": "stdio",
+            "command": "uv",
+            "args": ["run", "--quiet", "python", "-m", "mcp_read"],
+            "env": {},
+        }
+    }
+}
+
+
+def _mcp_file(tmp_path):
+    path = tmp_path / ".mcp.json"
+    path.write_text(json.dumps(MCP_JSON))
+    return path
+
+
+def test_mcp_config_is_rewritten_to_work_from_an_empty_dir(cfg, run_log, tmp_path) -> None:
+    from agent.config import REPO_ROOT
+    from agent.llm import prepare_mcp_config
+
+    environ = {"VERDICT_PROM_URL": "http://p:9090", "FAULT": "x", "VERDICT_EVAL_X": "y"}
+    out, servers = prepare_mcp_config(_mcp_file(tmp_path), tmp_path, cfg=cfg, run_log=run_log,
+                                      tier="1", environ=environ)  # fmt: skip
+    spec = json.loads(out.read_text())["mcpServers"]["verdict-read"]
+    assert servers == ("verdict-read",)
+    assert spec["args"][:3] == ["run", "--directory", str(REPO_ROOT)]
+    assert spec["args"][3:] == ["--quiet", "python", "-m", "mcp_read"]
+    env = spec["env"]
+    assert env["VERDICT_RUNLOG"] == str(run_log.path.resolve())
+    assert (env["RUN_ID"], env["INCIDENT_ID"], env["VERDICT_TIER"]) == (
+        run_log.run_id,
+        run_log.incident_id,
+        "1",
+    )
+    assert env["VERDICT_PROM_URL"] == "http://p:9090"
+    assert "FAULT" not in env and "VERDICT_EVAL_X" not in env
+
+
+def _stream_with_mcp(status: str | None) -> list[str]:
+    init = {
+        "type": "system",
+        "subtype": "init",
+        "apiKeySource": "none",
+        "mcp_servers": [] if status is None else [{"name": "verdict-read", "status": status}],
+    }
+    rest = [line for line in (FakeLlm.FIXTURES / "ok_structured.jsonl").read_text().splitlines()
+            if json.loads(line)["type"] != "system"]  # fmt: skip
+    return [json.dumps(init), *rest]
+
+
+@pytest.mark.parametrize("status", [None, "failed", "needs-auth"])
+def test_missing_or_failed_mcp_server_stops_the_call(cfg, run_log, tmp_path, status) -> None:
+    llm = FakeLlm(cfg, [_stream_with_mcp(status)])
+    res = _call(llm, run_log, mcp_config=_mcp_file(tmp_path),
+                allowed_tools=["mcp__verdict-read__list_pods"])  # fmt: skip
+    assert not res.ok and res.error.startswith("mcp_unavailable:")
+    [call] = llm.calls
+    mcp_arg = call["cmd"][call["cmd"].index("--mcp-config") + 1]
+    assert "verdict-mcp-" in mcp_arg  # the rewritten per-call copy, not the repo file
+
+
+def test_connected_mcp_server_is_fine(cfg, run_log, tmp_path) -> None:
+    res = _call(FakeLlm(cfg, [_stream_with_mcp("connected")]), run_log,
+                mcp_config=_mcp_file(tmp_path))  # fmt: skip
+    assert res.ok

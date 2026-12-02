@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import json
 import re
-import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
 from mcp_read.httpread import bounded_get
 from mcp_read.kube import HttpSession
-from mcp_read.timeutil import iso
+from mcp_read.timeutil import iso, now_utc
 
 TIMEOUT_S = 10.0
 MAX_SEARCH_LIMIT = 50
@@ -264,7 +263,7 @@ def span_tree(trace: dict[str, Any], max_spans: int = MAX_TREE_SPANS) -> list[st
 
 
 def now_s() -> float:
-    return time.time()
+    return now_utc().timestamp()
 
 
 # -- OTLP (api/v3) -> legacy trace shape ---------------------------------------------------------

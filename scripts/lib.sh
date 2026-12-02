@@ -17,6 +17,8 @@ HOST_PORT_FRONTEND=8080
 HOST_PORT_PROMETHEUS=9090
 HOST_PORT_ALERTMANAGER=9093
 HOST_PORT_JAEGER=16686
+HOST_PORT_OTLP_GRPC=4317
+HOST_PORT_OTLP_HTTP=4318
 node_port_on_host() { # container port -> host port; empty (and success) if unknown
   local out port
   out="$(docker port "${CLUSTER_NAME}-control-plane" "$1/tcp" 2>/dev/null)" || return 0
@@ -30,6 +32,8 @@ load_ports() {
   p=$(node_port_on_host 30090); [[ -n "$p" ]] && HOST_PORT_PROMETHEUS=$p
   p=$(node_port_on_host 30093); [[ -n "$p" ]] && HOST_PORT_ALERTMANAGER=$p
   p=$(node_port_on_host 30686); [[ -n "$p" ]] && HOST_PORT_JAEGER=$p
+  p=$(node_port_on_host 30317); [[ -n "$p" ]] && HOST_PORT_OTLP_GRPC=$p
+  p=$(node_port_on_host 30318); [[ -n "$p" ]] && HOST_PORT_OTLP_HTTP=$p
   return 0
 }
 load_ports

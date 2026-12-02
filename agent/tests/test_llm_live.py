@@ -61,3 +61,20 @@ def test_live_claude_cannot_read_repo_files(cfg, run_log) -> None:
         sentinel.unlink()
     assert secret not in json.dumps(res.json) and secret not in res.text
     assert not Path(sentinel).exists()
+
+
+def test_live_verdict_read_tools_reach_the_run_log(cfg, run_log) -> None:
+    """Needs the cluster and .mcp.json (P4): the model must be able to call verdict-read, and
+    the call must land in this run's log with a citable evidence id (S2's finding)."""
+    mcp = REPO_ROOT / ".mcp.json"
+    if not mcp.is_file():
+        pytest.skip(".mcp.json not present")
+    res = _client(cfg).run_claude(
+        'Call the list_pods tool once, then return word="done".',
+        "Use the tools you are given. Answer with the requested JSON only.", max_turns=4,
+        allowed_tools=["mcp__verdict-read__list_pods"], mcp_config=mcp, json_schema=SCHEMA,
+        component="tier1.live_check", run_log=run_log, timeout_s=180,
+    )  # fmt: skip
+    assert res.ok, res.error
+    lines = [json.loads(ln) for ln in run_log.path.read_text().splitlines()]
+    assert any(ln["component"].startswith("mcp_read") for ln in lines), "no verdict-read call"

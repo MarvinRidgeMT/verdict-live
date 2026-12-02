@@ -330,6 +330,71 @@ def resolve_mcp_config(mcp_config: str | Path | None) -> Path | None:
     return path
 
 
+# Settings the verdict-read server reads (mcp_read/server.py, calllog.py), passed through
+# from the agent's own environment when set. Not the model: the MCP server is our code.
+MCP_ENV_PASSTHROUGH = (
+    "VERDICT_PROM_URL", "VERDICT_JAEGER_URL", "VERDICT_NAMESPACE", "VERDICT_RUNS_DIR",
+    "VERDICT_MANIFESTS_REF", "VERDICT_READ_MAX_CHARS", "VERDICT_READ_MAX_RESPONSE_BYTES",
+)  # fmt: skip
+MCP_DOWN_STATUSES = ("failed", "needs-auth", "disabled")
+
+
+def prepare_mcp_config(
+    source: Path,
+    dest_dir: Path,
+    *,
+    cfg: Mapping[str, Any],
+    run_log: RunLogger,
+    tier: str,
+    environ: Mapping[str, str],
+) -> tuple[Path, tuple[str, ...]]:
+    """A per-call copy of .mcp.json that works from claude's empty working dir.
+
+    `uv run` servers get `--directory <repo>` (from an empty dir uv can't find the project:
+    "No module named mcp_read"). Each server gets an explicit env: this run's log, run and
+    incident ids and tier (so its calls land in our run log with citable evidence ids), the
+    reader kubeconfig, and the mcp_read settings above. Returns (path, server names)."""
+    data = json.loads(source.read_text(encoding="utf-8"))
+    servers: dict[str, Any] = {}
+    reader = repo_path((cfg.get("paths") or {}).get("reader_kubeconfig") or "")
+    for name, raw in (data.get("mcpServers") or {}).items():
+        spec = dict(raw)
+        args = [str(a) for a in spec.get("args") or []]
+        if Path(str(spec.get("command", ""))).name == "uv" and args[:1] == ["run"]:
+            if "--directory" not in args:
+                args = ["run", "--directory", str(REPO_ROOT), *args[1:]]
+        spec["args"] = args
+        env = {str(k): str(v) for k, v in (spec.get("env") or {}).items()}
+        env.update({k: environ[k] for k in MCP_ENV_PASSTHROUGH if environ.get(k)})
+        env.update(
+            VERDICT_REPO_ROOT=str(REPO_ROOT),
+            VERDICT_RUNLOG=str(Path(run_log.path).resolve()),
+            RUN_ID=run_log.run_id,
+            VERDICT_TIER=tier,
+        )
+        if run_log.incident_id:
+            env["INCIDENT_ID"] = run_log.incident_id
+        if reader.is_file():
+            env["VERDICT_READER_KUBECONFIG"] = str(reader.resolve())
+        spec["env"] = env
+        servers[name] = spec
+    out = dest_dir / "mcp.json"
+    out.write_text(json.dumps({"mcpServers": servers}, indent=2), encoding="utf-8")
+    return out, tuple(servers)
+
+
+def unavailable_servers(init: Mapping[str, Any], expected: Sequence[str]) -> list[str]:
+    """Configured MCP servers the init event reports missing or down."""
+    if not expected:
+        return []
+    status = {
+        str(s.get("name")): str(s.get("status"))
+        for s in init.get("mcp_servers") or []
+        if isinstance(s, dict)
+    }
+    return sorted(n for n in expected if n not in status or status[n] in MCP_DOWN_STATUSES)
+
+
 def child_env(
     base: Mapping[str, str], cfg: Mapping[str, Any], config_dir: Path | None
 ) -> dict[str, str]:
@@ -443,28 +508,50 @@ class LlmClient:
         budget_usd: float | None = None,
     ) -> LlmResult:
         """One headless Claude Code run, retried on usage limits. See module docstring."""
+        timeout = float(timeout_s or self.cfg["budget"]["tier1_seconds"])
+        deadline = time.monotonic() + timeout
+        source = resolve_mcp_config(mcp_config)
+        with tempfile.TemporaryDirectory(prefix="verdict-mcp-") as mcp_tmp:
+            mcp_path, servers = (None, ())
+            if source is not None:
+                mcp_path, servers = prepare_mcp_config(
+                    source, Path(mcp_tmp), cfg=self.cfg, run_log=run_log, tier=tier,
+                    environ=self.environ,
+                )  # fmt: skip
+            route = {**self.cfg["model_route"], "claude_bin": _claude_bin(self.cfg)}
+            cmd = build_command(
+                {**self.cfg, "model_route": route},
+                system=system,
+                allowed_tools=allowed_tools,
+                mcp_config=mcp_path,
+                max_turns=max_turns,
+                json_schema=json_schema,
+                max_budget_usd=budget_usd,
+            )
+            return self._run_attempts(
+                cmd, prompt, component, tier, run_log, deadline, budget_usd, servers
+            )
+
+    def _run_attempts(
+        self,
+        cmd: list[str],
+        prompt: str,
+        component: str,
+        tier: str,
+        run_log: RunLogger,
+        deadline: float,
+        budget_usd: float | None,
+        servers: tuple[str, ...],
+    ) -> LlmResult:
         retry = self.cfg.get("retry") or {}
         attempts = max(1, int(retry.get("max_attempts", 1)))
         backoff = list(retry.get("backoff_s") or [0])
-        timeout = float(timeout_s or self.cfg["budget"]["tier1_seconds"])
-        deadline = time.monotonic() + timeout
-        mcp_path = resolve_mcp_config(mcp_config)
-        route = {**self.cfg["model_route"], "claude_bin": _claude_bin(self.cfg)}
-        cmd = build_command(
-            {**self.cfg, "model_route": route},
-            system=system,
-            allowed_tools=allowed_tools,
-            mcp_config=mcp_path,
-            max_turns=max_turns,
-            json_schema=json_schema,
-            max_budget_usd=budget_usd,
-        )
         spent = 0.0
         ids: list[str] = []
         last: Failure | None = None
         for attempt in range(attempts):
             res, failure, cost = self._attempt(
-                cmd, prompt, component, tier, run_log, deadline, budget_usd, spent
+                cmd, prompt, component, tier, run_log, deadline, budget_usd, spent, servers
             )
             spent += cost
             ids += list(res.evidence_ids)
@@ -502,12 +589,14 @@ class LlmClient:
         deadline: float,
         budget_usd: float | None,
         spent_before: float,
+        servers: tuple[str, ...] = (),
     ) -> tuple[LlmResult, Failure | None, float]:
         token_env = str(self.cfg["model_route"].get("oauth_token_env") or "")
         isolated = bool(token_env and self.environ.get(token_env))
         state = StreamState()
         started = time.monotonic()
         over_budget = False
+        mcp_down: list[str] | None = None
         with tempfile.TemporaryDirectory(prefix="verdict-claude-") as tmp:
             work = Path(tmp) / "work"
             work.mkdir()
@@ -525,10 +614,17 @@ class LlmClient:
                 if state.init and state.init.get("apiKeySource") not in (None, "none"):
                     proc.kill()
                     break
+                if state.init and mcp_down is None:
+                    mcp_down = unavailable_servers(state.init, servers)
+                    if mcp_down:
+                        proc.kill()
+                        break
             stderr, timed_out = proc.stderr, proc.timed_out
         latency_ms = (time.monotonic() - started) * 1000
         failure = classify(state, stderr)
-        if over_budget:
+        if mcp_down:  # the model would investigate blind: stop, don't let it guess
+            failure = Failure("mcp_unavailable", f"MCP server(s) not connected: {mcp_down}")
+        elif over_budget:
             failure = Failure("budget", f"list-price cost passed the cap ${budget_usd:.2f}")
         elif timed_out:
             failure = Failure("timeout", "wall-clock budget reached; claude -p was stopped")

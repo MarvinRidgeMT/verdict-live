@@ -349,3 +349,28 @@ def test_resume_refuses_different_arguments(tmp_path):
     with pytest.raises(ValueError, match="variants"):
         r.load_or_create_plan(vs[:1], ["stub_random"], 1, 3, resume=True)
     assert r.load_or_create_plan(vs, ["stub_random"], 1, 3, resume=True)
+
+
+class _NeverStarted(StubRandom):
+    """A system whose container failed before any model call (e.g. Holmes's docker run)."""
+
+    def run(self, ctx):
+        from verdict_eval.models import SutSetupError
+
+        raise SutSetupError("docker run failed with exit code 125")
+
+
+def test_a_system_that_never_got_to_work_is_infra_error_and_rerun_once(tmp_path):
+    r, rows = _one(tmp_path, lambda n: _NeverStarted(n))
+    assert [x["status"] for x in rows] == ["infra_error", "infra_error"]
+    assert not any(x["scored"] for x in rows)
+    assert len([m for m in _compat.read_jsonl(r.manifest_path) if m.get("rerun_of")]) == 1
+
+
+def test_a_crashing_system_is_still_scored_as_sut_crash(tmp_path):
+    class _Crash(StubRandom):
+        def run(self, ctx):
+            raise RuntimeError("boom after acting")
+
+    _, rows = _one(tmp_path, lambda n: _Crash(n))
+    assert [x["status"] for x in rows] == ["sut_crash"] and rows[0]["scored"]

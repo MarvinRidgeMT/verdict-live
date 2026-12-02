@@ -315,6 +315,10 @@ def make_sut(name: str) -> Sut:
         return VerdictSut(name)
     if name == "baseline":
         return BaselineSut()
+    if name == "holmes":
+        from verdict_eval.baselines.holmes.adapter import make_holmes_sut
+
+        return make_holmes_sut()
     if name == "stub_random":
         return StubRandom()
     if name == "stub_oracle":
