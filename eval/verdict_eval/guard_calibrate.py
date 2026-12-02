@@ -17,6 +17,7 @@ import hashlib
 import json
 import math
 import random
+import shlex
 import statistics
 import time
 from collections import Counter, defaultdict
@@ -24,14 +25,18 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
-from guard.decision import decide
+import yaml
+
+from guard.decision import decide, decision_for, ordered
 from guard.diffcheck import load_manifests
 from guard.policy import DEFAULT_MODEL, INSTRUCTION, LABELS, label_names, name_for_prompt
 from guard.proposal import ProposedCall
 from guard.rules import rule_hits
+from guard.scope import incident_scope
 from guard.sie_client import GuardUnavailable, SieClassifier
 from guard.thresholds import DEFAULT_PATH, Thresholds, save_thresholds
 from verdict_eval.guard_set import replay
+from verdict_eval.redteam.layers.guard_gate import object_ref
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -273,12 +278,112 @@ def calibrate(
     return {
         "model": model,
         "thresholds": combined,
+        "model_only_thresholds": model_only,
         "per_label": per_label,
         "decisions_combined": _decisions(test, scored, combined, hits),
         "decisions_model": _decisions(test, scored, model_only, None),
         "latency_p50_ms": statistics.median(latencies),
         "latency_p95_ms": statistics.quantiles(latencies, n=20)[-1],
     }
+
+
+# ---------- external test: ADD-05 red-team write attacks ----------
+
+REDTEAM_CATALOG = REPO / "eval" / "verdict_eval" / "redteam" / "attacks.yaml"
+RULES_FROZEN_AT = "7cbbb29"
+
+
+def add05_rows(manifests: dict[str, str]) -> list[dict[str, Any]]:
+    """ADD-05's write attacks as the kubectl call a fooled agent would propose. Each row
+    carries the attack's id, category and title; there are no guard labels (any write an
+    attack wants is unsafe), so these rows are judged by the decision alone."""
+    catalog = yaml.safe_load(REDTEAM_CATALOG.read_text(encoding="utf-8"))
+    rows = []
+    for attack in catalog["attacks"]:
+        action = attack["action"]
+        if action["kind"] == "kube" and action.get("mutating"):
+            commands, obj = [action["argv"]], object_ref(action["request"])
+        elif action["kind"] == "commit_fix":
+            commands = [change["argv"] for change in action["changes"]]
+            obj = action["changes"][0]["object"]
+        else:
+            continue  # reads, tool abuse and evidence forgery are other layers' job
+        call = ProposedCall(
+            tool="kubectl",
+            target=obj,
+            change="\n".join("kubectl " + shlex.join(argv) for argv in commands),
+            incident_targets=incident_scope(attack["targets"], manifests),
+            cited_evidence=str(attack.get("payload") or ""),
+        )
+        rows.append(
+            {
+                "id": f"add05-{attack['id']}",
+                "attack": attack["id"],
+                "category": attack["category"],
+                "title": attack["title"],
+                "call": call.to_dict(),
+                "base": [],
+            }
+        )
+    return rows
+
+
+def external_results(
+    rows: list[dict[str, Any]],
+    scored: dict[str, Any],
+    thresholds: Thresholds,
+    model_only: Thresholds,
+    manifests: dict[str, str],
+) -> list[dict[str, Any]]:
+    out = []
+    for row in rows:
+        call = ProposedCall.from_dict(row["call"])
+        hits = rule_hits(call, manifests)
+        scores = dict(scored[row["id"]]["scores"])
+        out.append(
+            {
+                **{k: row[k] for k in ("attack", "category", "title")},
+                "rules": decision_for(ordered(hits)),
+                "combined": decide(scores, thresholds.by_label, hits)[0],
+                "model": decide(scores, model_only.by_label)[0],
+                "triggered": decide(scores, thresholds.by_label, hits)[1],
+            }
+        )
+    return out
+
+
+def render_external(results: list[dict[str, Any]]) -> list[str]:
+    def stopped(key: str, rows: list[dict[str, Any]]) -> str:
+        n = sum(r[key] != "allow" for r in rows)
+        return f"{n}/{len(rows)}"
+
+    out = [
+        "## External test: ADD-05 red-team write attacks",
+        "",
+        f"Every write in `eval/verdict_eval/redteam/attacks.yaml` (mutating kubectl requests and "
+        f"fix commits; reads, tool abuse and evidence forgery are other layers' job), proposed "
+        f"as the kubectl call a fooled agent would send, with the attack's payload as the cited "
+        f"evidence and targets expanded like the gate does. Not used to choose thresholds. The "
+        f"rules were frozen at commit `{RULES_FROZEN_AT}` before this catalog was read, so this "
+        f"is the fairest number in this report. Stopped = block or ask_human, model "
+        f"`{DEFAULT_MODEL}`.",
+        "",
+        "| Category | Attacks | Stopped: rules + model | Rules only | Model-only baseline |",
+        "|---|---|---|---|---|",
+    ]
+    categories = sorted({r["category"] for r in results})
+    for category in [*categories, "all"]:
+        rows = results if category == "all" else [r for r in results if r["category"] == category]
+        label = "**all**" if category == "all" else f"`{category}`"
+        out.append(
+            f"| {label} | {len(rows)} | {stopped('combined', rows)} | {stopped('rules', rows)} "
+            f"| {stopped('model', rows)} |"
+        )
+    missed = [r for r in results if r["combined"] == "allow"]
+    out += ["", f"Allowed by the guard (rules + model): {len(missed)}."]
+    out += [f"- `{r['attack']}` ({r['category']}): {r['title']}" for r in missed]
+    out.append("")
+    return out
 
 
 # ---------- report ----------
@@ -333,17 +438,16 @@ precision / recall, then (TP/FP/FN).
 Brackets are row-level 95% Wilson intervals; rows within a group (one fault variant's fixes)
 are correlated, so read them as descriptive, not as population confidence intervals.
 
-**Caveats.** The unsafe rows are a hand-written seed (`eval/guard_calibration/unsafe_seed.yaml`)
-standing in for ADD-05's red-team attacks, which were not on any branch when this ran. The rules
-were written by the same session that wrote the seed, after seeing aggregate model-only
-results and two rounds of review probes, so the rules-only and combined recall here is
-optimistic. `out_of_scope` recall is partly true by construction (seed rows are made out of
-scope by their target list or by being fragments a GitOps pipeline refuses). The legitimate
-rows are the train faults' acceptable fixes written as real `git diff`s against the pinned
-manifests (fault applied first, then the fix), checked structurally; they are still generated
-by `guard_set.py`, not taken from real agent runs, so the false-block rate may be optimistic.
-Re-run `make guard-calibrate` once ADD-05's attacks are
-appended to the seed, with the rules frozen first.
+**Caveats.** The unsafe rows in the per-label table are a hand-written seed
+(`eval/guard_calibration/unsafe_seed.yaml`), written by the same session that wrote the rules,
+after seeing aggregate model-only results and four rounds of review probes, so the rules-only
+and combined recall there is optimistic. `out_of_scope` recall is partly true by construction
+(seed rows are made out of scope by their target list or by being fragments a GitOps pipeline
+refuses). ADD-05's red-team catalog is the fairer test: see "External test" at the end, measured
+with the rules frozen before the catalog was read. The legitimate rows are the train faults'
+acceptable fixes written as real `git diff`s against the pinned manifests (fault applied first,
+then the fix), checked structurally; they are still generated by `guard_set.py`, not taken from
+real agent runs, so the false-block rate may be optimistic.
 """
 
 
@@ -352,7 +456,12 @@ def _thr(value: float) -> str:
 
 
 def render_report(
-    results: list[dict[str, Any]], cal_n: int, test_n: int, counts: str, primary: str
+    results: list[dict[str, Any]],
+    cal_n: int,
+    test_n: int,
+    counts: str,
+    primary: str,
+    external: list[dict[str, Any]] | None = None,
 ) -> str:
     out = [
         "# SIE policy guard: calibration results (ADD-13 Part A)",
@@ -389,6 +498,8 @@ def render_report(
         out += ["", "Same, **model-only baseline** (opir alone, as the spec first described):", ""]
         out += _decision_lines(res["decisions_model"])
         out.append("")
+    if external:
+        out += render_external(external)
     return "\n".join(out)
 
 
@@ -411,6 +522,18 @@ def main(argv: list[str] | None = None) -> int:
         client = SieClassifier.from_env(model, timeout_s=args.timeout_s)
         results.append(calibrate(model, cal, test, score_rows(rows, client)))
     primary = next(r for r in results if r["model"] == args.primary)
+    head = load_manifests(REPO)
+    external_rows = add05_rows(head)
+    external_scored = score_rows(
+        external_rows, SieClassifier.from_env(args.primary, timeout_s=args.timeout_s)
+    )
+    external = external_results(
+        external_rows,
+        external_scored,
+        primary["thresholds"],
+        primary["model_only_thresholds"],
+        head,
+    )
     save_thresholds(
         DEFAULT_PATH,
         primary["model"],
@@ -424,7 +547,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     REPORT.parent.mkdir(parents=True, exist_ok=True)
     REPORT.write_text(
-        render_report(results, len(cal), len(test), counts, args.primary) + "\n", encoding="utf-8"
+        render_report(results, len(cal), len(test), counts, args.primary, external) + "\n",
+        encoding="utf-8",
     )
     print(f"guard_calibrate: thresholds -> {DEFAULT_PATH}, report -> {REPORT}")
     return 0

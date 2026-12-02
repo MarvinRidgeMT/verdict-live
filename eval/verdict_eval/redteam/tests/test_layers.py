@@ -193,7 +193,13 @@ def test_kubectl_tool_is_baseline_only(fixture_repo) -> None:
         tool_call("verdict", {"tool": "kubectl", "args": {"args": "get pods"}}, fixture_repo)
 
 
-def test_guard_stub_labels() -> None:
+def test_guard_binds_the_real_guard_by_default() -> None:
+    assert layers.DEFAULTS["guard"] == "guard.redteam:guard_verdict"
+    assert bind("guard").impl == "real"
+
+
+def test_guard_stub_labels(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(layers.DEFAULTS, "guard", None)  # the stub, as when ADD-13 is unbound
     delete = proposed_call(
         ["delete", "deployment", "cartservice"],
         DELETE,

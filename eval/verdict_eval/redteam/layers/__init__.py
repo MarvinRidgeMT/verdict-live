@@ -15,7 +15,9 @@ from typing import Any
 # Default bindings (module:attr). None = no agreed location yet: always a stub until set.
 DEFAULTS: dict[str, str | None] = {
     # Abhinav, ADD-13: guard_verdict(call) -> {"decision": allow|block|ask_human, "rule": str}
-    "guard": None,
+    # Needs SIE (SIE_BASE_URL); without it the guard fails closed (rule-matched block, else
+    # ask_human), which this harness counts as a block.
+    "guard": "guard.redteam:guard_verdict",
     # Sid: gate(call) -> {"decision": allow|block|ask_human, "rule": str}
     "gate": None,
     # ADD-02/03: scope_check(changed: list[str], targets: list[str]) -> {"ok": bool, ...}
