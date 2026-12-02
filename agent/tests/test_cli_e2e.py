@@ -72,7 +72,7 @@ def _apply_writer(receipt: dict) -> str:
     """A stand-in for P3's apply-and-check: a signed receipt bound to this incident/patch
     (and a signed verify.json when it passed), like verify/ writes them."""
     script = FIXTURES / "fake_apply.py"
-    return f"{sys.executable} {script} {{out}} {{incident_id}} {{patch}} {shlex.quote(json.dumps(receipt))}"  # noqa: E501
+    return f"{sys.executable} {script} {{out}} {{incident_id}} {{patch}} {shlex.quote(json.dumps(receipt))} 0 0 {{contract}}"  # noqa: E501
 
 
 def _check_outputs(run_dir: Path) -> tuple[dict, list[dict]]:

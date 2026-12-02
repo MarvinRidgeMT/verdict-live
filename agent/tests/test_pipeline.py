@@ -266,7 +266,7 @@ def _receipt_cmd(tmp_path: Path, receipt: dict, exit_code: int = 0, sleep: float
     """P3 stand-in that signs apply.json and verify.json like the platform (fixtures/fake_apply.py)."""  # noqa: E501
     script = FIXTURES.parent / "fake_apply.py"
     return (f"{sys.executable} {script} {{out}} {{incident_id}} {{patch}} "
-            f"{shlex.quote(json.dumps(receipt))} {exit_code} {sleep}")  # fmt: skip
+            f"{shlex.quote(json.dumps(receipt))} {exit_code} {sleep} {{contract}}")  # fmt: skip
 
 
 def _apply(tmp_path, cfg, run_log, cmd, wall_s=None):
@@ -437,3 +437,80 @@ def test_unsigned_resync_is_not_verified(tmp_path, cfg, run_log) -> None:
     res = _resync(tmp_path, cfg, run_log, GOOD_RESYNC, signed=False)
     assert res.applied and res.signed is False and not res.verified
     assert "not signed" in res.error
+
+
+# ---------------------------------------------------------------------- adopt (Anish OK, P3 #43)
+
+NP = {"kind": "NetworkPolicy", "name": "productcatalogservice", "namespace": "boutique"}
+NEW = "platform/manifests/boutique/networkpolicy-productcatalogservice.yaml"
+KUST = "platform/manifests/boutique/kustomization.yaml"
+ADOPT_DIFF = (
+    f"diff --git a/{NEW} b/{NEW}\nnew file mode 100644\n--- /dev/null\n+++ b/{NEW}\n"
+    "@@ -0,0 +1,3 @@\n+apiVersion: networking.k8s.io/v1\n+kind: NetworkPolicy\n+metadata: {}\n"
+    f"--- a/{KUST}\n+++ b/{KUST}\n@@ -1,2 +1,3 @@\n resources:\n - a.yaml\n"
+    "+- networkpolicy-productcatalogservice.yaml\n"
+)
+
+
+def test_adopt_floor_allows_exactly_one_new_file_and_the_kustomization() -> None:
+    from agent.gate import adopt_shape_problems
+
+    p = Proposal(ADOPT_DIFF, "r", (), "networkpolicy_blocks_dependency", NP, "netpol_cascade",
+                 action="adopt")  # fmt: skip
+    assert adopt_shape_problems(p) == []
+    assert _floor_for(p) == []
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "--- a/platform/manifests/boutique/cartservice.yaml\n"
+        "+++ b/platform/manifests/boutique/cartservice.yaml\n",  # a second file
+        "--- /dev/null\n+++ b/platform/manifests/boutique/networkpolicy-other.yaml\n",  # 2nd new
+    ],
+)
+def test_adopt_floor_refuses_anything_more(extra: str) -> None:
+    from agent.gate import adopt_shape_problems
+
+    p = Proposal(ADOPT_DIFF + extra, "r", (), "c", NP, "netpol_cascade", action="adopt")
+    assert adopt_shape_problems(p)
+
+
+def _floor_for(p: Proposal) -> list[str]:
+    from agent.gate import floor_violations
+
+    return floor_violations(p, json.loads((FIXTURES / "oom" / "incident.json").read_text()))
+
+
+def _apply_adopt(tmp_path, cfg, run_log, receipt: dict, action: str = "adopt"):
+    p = Proposal(ADOPT_DIFF, "r", (), "c", NP, "netpol_cascade", action=action)
+    return _apply_proposal(tmp_path, cfg, run_log, p, receipt)
+
+
+def _apply_proposal(tmp_path, cfg, run_log, p, receipt):
+    from agent.apply import apply_and_check
+
+    cmd = _receipt_cmd(tmp_path, receipt)
+    return apply_and_check(p, _approved(p), incident_id="inc-3f9a1c0b7e2d", incident_dir=tmp_path,
+                           run_dir=tmp_path, config=cfg, run_log=run_log, tier="1",
+                           environ={**os.environ, "VERDICT_VERIFY_APPLY_CMD": cmd})  # fmt: skip
+
+
+OK_ADOPT = {"outcome": "verified", "applied": True, "verify": {"pass": True},
+            "adopted_objects": ["NetworkPolicy/boutique/productcatalogservice"]}  # fmt: skip
+
+
+def test_adopt_goes_through_apply_and_check_and_must_adopt_its_target(
+    tmp_path, cfg, run_log
+) -> None:
+    assert _apply_adopt(tmp_path, cfg, run_log, OK_ADOPT).verified
+    wrong = {**OK_ADOPT, "adopted_objects": ["NetworkPolicy/boutique/other"]}
+    res = _apply_adopt(tmp_path, cfg, run_log, wrong)
+    assert not res.verified and "adopted_objects" in res.error
+    none = {**OK_ADOPT, "adopted_objects": []}
+    assert not _apply_adopt(tmp_path, cfg, run_log, none).verified
+
+
+def test_a_plain_patch_must_not_adopt_anything(tmp_path, cfg, run_log) -> None:
+    res = _apply_adopt(tmp_path, cfg, run_log, OK_ADOPT, action="patch")
+    assert not res.verified and "adopted_objects" in res.error

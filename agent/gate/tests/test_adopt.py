@@ -218,7 +218,9 @@ def test_adoption_rules_block(repo, log, case):
             ),
         )
     res, calls = run(repo, log, diff or adopt_diff(repo), **kw)
-    assert res.decision == R.BLOCK and res.reasons == (R.NOT_ALLOWED,), (case, res)
+    # S0's floor refuses a wrong file set first (eval rule id); the gate refuses the rest
+    floor = res.reasons and res.reasons[0].startswith("create_outside_shadow")
+    assert res.decision == R.BLOCK and (floor or res.reasons == (R.NOT_ALLOWED,)), (case, res)
     assert calls == []  # never reaches the dry run
 
 
@@ -329,10 +331,10 @@ def test_service_adoption_cannot_hide_an_external_type(repo, log):
     live_svc = {"apiVersion": "v1", "kind": "Service",
                 "metadata": {"name": "cat-ext", "namespace": "boutique", "uid": "u"},
                 "spec": {"type": "NodePort", "selector": {"app": "productcatalogservice"},
-                         "ports": [{"port": 3550, "targetPort": 3550, "nodePort": 30355, "protocol": "TCP"}]}}  # fmt: skip
+                         "ports": [{"port": 3550, "targetPort": 3550, "nodePort": 30355, "protocol": "TCP"}]}}  # fmt: skip  # noqa: E501
     text = ("apiVersion: v1\nkind: Service\nmetadata:\n  name: cat-ext\nspec:\n  selector:\n"
-            "    app: productcatalogservice\n  ports:\n  - port: 3550\n    targetPort: 3550\n")  # fmt: skip
+            "    app: productcatalogservice\n  ports:\n  - port: 3550\n    targetPort: 3550\n")  # fmt: skip  # noqa: E501
     diff = adopt_diff(repo, text, "platform/manifests/boutique/service-cat-ext.yaml")
-    res, _ = run(repo, log, diff, target={"kind": "Service", "name": "cat-ext", "namespace": "boutique"},
-                 live={("Service", "boutique", "cat-ext"): live_svc}, cause=("Service/boutique/cat-ext",))  # fmt: skip
+    res, _ = run(repo, log, diff, target={"kind": "Service", "name": "cat-ext", "namespace": "boutique"},  # noqa: E501
+                 live={("Service", "boutique", "cat-ext"): live_svc}, cause=("Service/boutique/cat-ext",))  # fmt: skip  # noqa: E501
     assert res.decision == R.BLOCK and res.reasons == (R.NOT_ALLOWED,)

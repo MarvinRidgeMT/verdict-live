@@ -55,7 +55,7 @@
           "required": ["action", "patch", "target"],
           "properties": {
             "action": {
-              "description": "patch: apply `patch` via verify apply-and-check. revert: git-revert `revert_sha`. resync: re-apply `target` from Git HEAD. adopt: `patch` adds exactly one new manifest for `target` (live but not in Git) plus one kustomization line (S3 gate).",
+              "description": "patch: apply `patch` via verify apply-and-check. revert: git-revert `revert_sha`. resync: re-apply `target` from Git HEAD. adopt: `patch` adds the live-only `target` to Git (one new file + one kustomization resources line), applied as a patch by apply-and-check.",
               "type": "string",
               "enum": ["patch", "revert", "resync", "adopt"]
             },

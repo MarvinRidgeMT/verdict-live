@@ -1,7 +1,7 @@
 """Test stand-in for P3's `verify apply-and-check`: writes apply.json (and, for a passing
 verify, verify.json next to it), signed with the platform key the way verify/ signs them.
 
-    fake_apply.py <out> <incident_id> <patch> <receipt-json> [exit_code] [sleep_s]
+    fake_apply.py <out> <incident_id> <patch> <receipt-json> [exit_code] [sleep_s] [contract]
 
 $FAKE_APPLY_SIGN=0 writes unsigned documents; $FAKE_VERIFY_INCIDENT writes verify.json for
 another incident; $FAKE_VERIFY_EARLY=1 dates verify.json before this apply started.
@@ -26,6 +26,7 @@ def main() -> int:
     out, inc, patch, doc = sys.argv[1:5]
     code = int(sys.argv[5]) if len(sys.argv) > 5 else 0
     time.sleep(float(sys.argv[6]) if len(sys.argv) > 6 else 0)
+    requested = sys.argv[7] if len(sys.argv) > 7 else None  # the contract apply-and-check was given
     signed = os.environ.get("FAKE_APPLY_SIGN", "1") == "1"
     now = datetime.now(UTC)
     receipt = json.loads(doc)
@@ -36,7 +37,7 @@ def main() -> int:
     if verify.get("pass") is True:
         started = now - timedelta(hours=1) if os.environ.get("FAKE_VERIFY_EARLY") == "1" else now
         vdoc = {"schema_version": "0.1", "incident_id": os.environ.get("FAKE_VERIFY_INCIDENT", inc),
-                "contract": verify.get("contract") or receipt.get("contract") or "oom",
+                "contract": verify.get("contract") or receipt.get("contract") or requested or "oom",
                 "pass": True, "started": iso(started + timedelta(seconds=1)),
                 "ended": iso(started + timedelta(seconds=2)), "checks": []}  # fmt: skip
         target = Path(out).parent / "verify.json"

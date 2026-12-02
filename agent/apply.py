@@ -61,7 +61,7 @@ def apply_and_check(
             proposal, incident_id=incident_id, incident_dir=incident_dir, config=config,
             run_log=run_log, tier=tier, environ=environ, wall_s=wall_s, started=started,
         )  # fmt: skip
-    if proposal.action != "patch":
+    if proposal.action not in ("patch", "adopt"):  # adopt = a patch apply-and-check adopts
         msg = f"{proposal.action} is not wired yet (P3 has no {proposal.action} entry point)"
         return _logged(run_log, tier, started, ApplyResult(ran=False, stub=True, error=msg))
     try:
@@ -106,7 +106,9 @@ def apply_and_check(
         else:
             res = ApplyResult(ran=True, error=f"apply-and-check exit {code}, no new apply.json")
         return _logged(run_log, tier, started, res)
-    problem = receipt_problem(receipt, incident_id, approval.patch_sha256, contract)
+    problem = receipt_problem(
+        receipt, incident_id, approval.patch_sha256, contract, _adopted_target(proposal)
+    )
     if problem:
         res = ApplyResult(ran=True, error=f"apply.json rejected: {problem}", path=str(out))
         return _logged(run_log, tier, started, res)
@@ -330,10 +332,26 @@ def _no_constants(name: str) -> Any:
     raise ValueError(f"non-finite number {name} in apply.json")
 
 
+def _adopted_target(proposal: Proposal) -> str | None:
+    """`Kind/namespace/name` an adopt must adopt (P3's adopted_objects format); None for patch."""
+    if proposal.action != "adopt":
+        return None
+    t = proposal.target or {}
+    return f"{t.get('kind')}/{t.get('namespace')}/{t.get('name')}"
+
+
 def receipt_problem(
-    receipt: Mapping[str, Any], incident_id: str, patch_sha: str | None, contract: str
+    receipt: Mapping[str, Any],
+    incident_id: str,
+    patch_sha: str | None,
+    contract: str,
+    adopt: str | None = None,
 ) -> str | None:
-    """Why this apply.json can't be the receipt for this incident's approved patch."""
+    """Why this apply.json can't be the receipt for this incident's approved patch. An adopt
+    must have adopted exactly its target; a plain patch must have adopted nothing."""
+    adopted = list(receipt.get("adopted_objects") or [])
+    if adopted != ([adopt] if adopt else []):
+        return f"adopted_objects {adopted} do not match the approved {adopt or 'patch'}"
     if receipt.get("incident_id") != incident_id:
         return f"incident_id {receipt.get('incident_id')!r} is not {incident_id}"
     if receipt.get("patch_sha256") != patch_sha:
