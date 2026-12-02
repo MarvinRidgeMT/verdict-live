@@ -60,8 +60,10 @@ def _env(**extra: str) -> dict[str, str]:
     return {**keep, "VERDICT_VERIFY_APPLY_CMD": NO_REAL_APPLY, **extra}
 
 
+# `-P`: don't put the cwd (the repo) first on sys.path, so the gate doubles on PYTHONPATH
+# shadow the real `guard` package (ADD-13, PR #26) in the `python -m agent` subprocess too.
 def _agent(incident: Path, run_dir: Path, config: Path, policy: str = AUTO, env=None):
-    cmd = [sys.executable, "-m", "agent", "--incident", str(incident), "--run-dir",
+    cmd = [sys.executable, "-P", "-m", "agent", "--incident", str(incident), "--run-dir",
            str(run_dir), "--approval-policy", policy, "--config", str(config)]  # fmt: skip
     return subprocess.run(
         cmd, cwd=REPO, env=env or _env(), capture_output=True, text=True, timeout=120
@@ -189,7 +191,7 @@ def test_bad_incident_still_writes_a_verdict(tmp_path: Path, fake_config: Path) 
 
 
 def test_bad_command_line_exits_64(tmp_path: Path) -> None:
-    proc = subprocess.run([sys.executable, "-m", "agent", "--incident", "x"], cwd=REPO,
+    proc = subprocess.run([sys.executable, "-P", "-m", "agent", "--incident", "x"], cwd=REPO,
                           capture_output=True, text=True)  # fmt: skip
     assert proc.returncode == 64
 
@@ -229,8 +231,9 @@ def test_sigterm_mid_run_rewrites_the_verdict(tmp_path: Path, fake_config: Path)
 
     incident, run_dir = _setup(tmp_path, "oom")
     slow = f"{sys.executable} -c 'import time; time.sleep(30)'"
-    cmd = [sys.executable, "-m", "agent", "--incident", str(incident), "--run-dir", str(run_dir),
-           "--approval-policy", AUTO, "--config", str(fake_config)]  # fmt: skip
+    cmd = [sys.executable, "-P", "-m", "agent", "--incident", str(incident),
+           "--run-dir", str(run_dir), "--approval-policy", AUTO,
+           "--config", str(fake_config)]  # fmt: skip
     proc = subprocess.Popen(cmd, cwd=REPO, env=_env(VERDICT_VERIFY_APPLY_CMD=slow))
     for _ in range(100):  # wait until apply-and-check is running
         if (run_dir / "fix.patch").exists():
@@ -269,8 +272,9 @@ def test_ask_human_approved_on_the_page_is_applied(tmp_path: Path, fake_config: 
 
     incident, run_dir = _setup(tmp_path, "oom")
     env = _env(VERDICT_VERIFY_APPLY_CMD=_passing_writer(), VERDICT_SIE="off")
-    cmd = [sys.executable, "-m", "agent", "--incident", str(incident), "--run-dir", str(run_dir),
-           "--approval-policy", "interactive", "--config", str(fake_config)]  # fmt: skip
+    cmd = [sys.executable, "-P", "-m", "agent", "--incident", str(incident),
+           "--run-dir", str(run_dir), "--approval-policy", "interactive",
+           "--config", str(fake_config)]  # fmt: skip
     proc = subprocess.Popen(cmd, cwd=REPO, env=env, stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)  # fmt: skip
     store = ProposalStore(run_dir)
