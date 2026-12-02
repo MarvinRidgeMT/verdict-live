@@ -40,6 +40,9 @@ class FakeKube:
     def __init__(self) -> None:
         self.objects: dict[str, dict[str, Any]] = {}
         self.calls: list[tuple[str, Any]] = []
+        # Objects whose fields another manager co-owns (kubectl replace does that to every
+        # field): server-side apply can then no longer remove anything from them.
+        self.co_owned: set[str] = set()
 
     def put(self, doc: dict[str, Any]) -> None:
         meta = doc["metadata"]
@@ -65,6 +68,20 @@ class FakeKube:
     def replace(self, doc: dict[str, Any]) -> None:
         self.calls.append(("replace", copy.deepcopy(doc)))
         self.put(doc)
+        meta = doc["metadata"]
+        self.co_owned.add(_ref(doc["kind"], meta.get("namespace", "boutique"), meta["name"]))
+
+    def list_objects(self, namespace: str) -> list[dict[str, Any]]:
+        kinds = ("Deployment", "Service", "ConfigMap", "NetworkPolicy")
+        return [
+            copy.deepcopy(o)
+            for ref, o in sorted(self.objects.items())
+            if ref.split("/")[0] in kinds and ref.split("/")[1] == namespace
+        ]
+
+    def drop_foreign_owners(self, target: Target) -> None:
+        self.calls.append(("drop_foreign_owners", target.ref))
+        self.co_owned.discard(target.ref)
 
     def delete(self, target: Target) -> None:
         self.calls.append(("delete", target.ref))
@@ -161,7 +178,8 @@ class FakePlatform:
                 doc["metadata"].setdefault("annotations", {})["verdict/commit"] = sha
                 ref = _ref(doc["kind"], doc["metadata"]["namespace"], doc["metadata"]["name"])
                 live = self.kube.objects.get(ref)
-                merged[ref] = ssa_merge(live, doc, self.applied.get(ref)) if live else doc
+                prev = None if ref in self.kube.co_owned else self.applied.get(ref)
+                merged[ref] = ssa_merge(live, doc, prev) if live else doc
                 if _env_clash(merged[ref]):
                     return False  # the API server rejects value + valueFrom on one env entry
         for ref, doc in merged.items():

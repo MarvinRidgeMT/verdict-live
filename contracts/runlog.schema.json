@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://verdict-live.local/contracts/runlog.schema.json",
-  "$comment": "DRAFT v0.1 — owner Anish; Sid finalizes with team",
+  "$comment": "v1.0 (2026-12-01), owner everyone; finalized by Anish for the team. Additive over 0.1.",
   "title": "Run-log line",
   "description": "One JSON object per line. Every tool or model call that matters for evaluation writes one (everyone -> eval harness).",
   "type": "object",
@@ -12,7 +12,10 @@
     "ok", "result_summary", "evidence_id"
   ],
   "properties": {
-    "schema_version": { "type": "string", "const": "0.1" },
+    "schema_version": {
+      "description": "1.0 since 2026-12-01. 0.1 is still accepted: v1.0 only added optional fields here, so 0.1 documents from branches that predate the bump stay valid (drop 0.1 after Dec 6).",
+      "type": "string", "enum": ["1.0", "0.1"]
+    },
     "ts": {
       "description": "UTC ISO-8601 with milliseconds.",
       "type": "string",
@@ -47,8 +50,18 @@
       "description": "Opaque; lets verdicts and reports cite this call.",
       "$ref": "#/$defs/evidence_id"
     },
+    "prev_hash": {
+      "description": "Optional (ADD-06): the previous line's `hash`, or GENESIS on a file's first line. Set by append_runlog.",
+      "type": "string",
+      "pattern": "^(GENESIS|[0-9a-f]{64})$"
+    },
+    "hash": {
+      "description": "Optional (ADD-06): sha256(prev_hash + canonical_json(line without hash)), hex. Set by append_runlog.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
     "extra": {
-      "description": "Free-form, component-specific fields. Never put ground truth here.",
+      "description": "Free-form, component-specific fields. Never put ground truth here. Frontier calls: cache_read_tokens, cache_write_tokens, route (claude_code|api), reconciliation (bool). Gate refusals: reason, rule. Guard: guard_verdict.",
       "type": "object"
     }
   },

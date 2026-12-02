@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>$title · Verdict Live</title>
+<style>
+/* The one place for this page's shared values (the repo has no theme yet). */
+:root {
+  --bg: #ffffff;
+  --fg: #111111;
+  --muted: #4a4a4a;
+  --line: #c8c8c8;
+  --panel: #f4f4f4;
+  --pass: #0b6b2f;
+  --block: #b3001b;
+  --ask: #8a4b00;
+  --skip: #4a4a4a;
+  --add-bg: #e3f7e8;
+  --del-bg: #fde8eb;
+  --focus: #0b57d0;
+  --space: 0.5rem;
+  --radius: 6px;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 18px/1.5 var(--font); }
+main { max-width: 72rem; margin: 0 auto; padding: calc(var(--space) * 4) calc(var(--space) * 3); }
+h1 { font-size: 2rem; margin: 0 0 var(--space); }
+h2 { font-size: 1.35rem; margin: calc(var(--space) * 5) 0 var(--space); padding-bottom: calc(var(--space) / 2); border-bottom: 2px solid var(--line); }
+p, ul { margin: var(--space) 0; }
+.meta { color: var(--muted); }
+.badge { display: inline-block; padding: 0.1rem 0.6rem; border-radius: var(--radius); font-weight: 700; color: #fff; }
+.badge.allow, .badge.pass { background: var(--pass); }
+.badge.block { background: var(--block); }
+.badge.ask_human { background: var(--ask); }
+.badge.skipped, .badge.deferred { background: var(--skip); }
+table { width: 100%; border-collapse: collapse; }
+caption { text-align: left; color: var(--muted); padding-bottom: var(--space); }
+th, td { text-align: left; padding: var(--space); border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 700; }
+code, pre { font-family: var(--mono); }
+pre.diff { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space); overflow-x: auto; font-size: 0.95rem; line-height: 1.4; }
+pre.diff span { display: block; white-space: pre; }
+pre.diff .add { background: var(--add-bg); }
+pre.diff .del { background: var(--del-bg); }
+pre.diff .hunk { color: var(--muted); }
+.note { border-left: 6px solid var(--ask); background: var(--panel); padding: var(--space) calc(var(--space) * 2); }
+.note.block { border-color: var(--block); }
+.note.done { border-color: var(--pass); }
+form { margin-top: calc(var(--space) * 2); }
+label { display: block; font-weight: 700; margin-bottom: calc(var(--space) / 2); }
+textarea { width: 100%; min-height: 5rem; font: inherit; padding: var(--space); border: 1px solid var(--muted); border-radius: var(--radius); }
+.actions { display: flex; gap: calc(var(--space) * 2); flex-wrap: wrap; margin-top: calc(var(--space) * 2); }
+button { font: inherit; font-weight: 700; padding: var(--space) calc(var(--space) * 3); border-radius: var(--radius); border: 2px solid var(--fg); background: var(--bg); color: var(--fg); cursor: pointer; }
+button.approve { background: var(--pass); border-color: var(--pass); color: #fff; }
+button.reject { border-color: var(--block); color: var(--block); }
+button:hover { filter: brightness(0.92); }
+a:focus-visible, button:focus-visible, textarea:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+a { color: var(--focus); }
+</style>
+</head>
+<body>
+<main>
+$body
+</main>
+</body>
+</html>

@@ -29,7 +29,7 @@ from verify.applier import Applier, KubectlApplier
 from verify.checks import metrics_config
 from verify.kube import KubeError, get_object
 from verify.locking import held_cluster_lock
-from verify.runner import ClusterEnv, iso_ms, utc_now, validate_against
+from verify.runner import ClusterEnv, iso_ms, utc_now, write_signed
 from verify.smp import restrict
 from verify.state import (
     already_at,
@@ -180,8 +180,8 @@ def undo(
     errors: list[str] = []
     applied: list[str] = []
     skipped: list[str] = []
-    forward = dict(object_deltas(repo, f"{sha}^", sha))
-    inverse = dict(object_deltas(repo, sha, f"{sha}^"))
+    forward = dict(object_deltas(repo, f"{sha}^", sha, adoption=True))
+    inverse = dict(object_deltas(repo, sha, f"{sha}^", adoption=True))
     prefix_objects = (prefix or {}).get("objects") or {}
     with held_cluster_lock(f"verify undo {incident_id}"):
         existing = gitops.find_revert(repo, sha, incident_id)
@@ -193,6 +193,9 @@ def undo(
             # Best effort per object: one failure (timeout, refused write) must not stop
             # the rest from being restored, and must end as an incomplete result.
             try:
+                if key not in inverse and prefix_objects.get(key_str(key)) is None:
+                    # adopted in this commit: only the pre-fix snapshot can restore it
+                    raise RuntimeError("adopted object has no pre-fix snapshot to restore")
                 patch, why = _undo_patch(
                     env,
                     key,
@@ -307,9 +310,7 @@ def _undo_patch(
 
 
 def _write(doc: dict[str, Any], path: Path, schema: Path) -> None:
-    validate_against(doc, schema)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+    write_signed(doc, path, schema)
 
 
 # --- resync ------------------------------------------------------------------------------

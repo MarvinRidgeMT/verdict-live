@@ -1,15 +1,23 @@
-# Merge captain handoff (2026-12-01, claude-code)
+# Merge captain (M0), 2026-12-01/02 (claude-code)
 
-Stopped early: usage limit. Worktree `.claude/worktrees/merge-captain-c4da46`; local branches `mc/<topic>` track the PR branches (push with `git push origin mc/<topic>:<branch>`).
+**Finished.** Every PR on the M0 list is merged into `main` (merge commits, history kept), each brought up to date with `main`, `make ci` green locally and `fast-ci` green on GitHub on the exact head that was merged.
 
-| PR | State | Notes |
+| PR | Result | Notes |
 |---|---|---|
-| #18 P2 faults | **merged** | Fixed red CI: test pinned `benign-ads-cpu-a` at 120m, spec recalibrated to 200m in 8435c9b. Committed `faults/heldout.sha256` (30 specs + GT, hashes only; `ALL 523d5ec8…`, `CODE 78951e90…`). Nonces added to the private files in the p2 worktree; fresh backup `~/verdict-private/heldout-20261201-195531-nonced.tar.gz`. Lock request was already fixed on the branch (`lock()` calls `cluster_lock()`); both requests marked done. |
-| #11 P3 verify | **merged** | platform.mk: main + verify's kubeconfigs recipe + `include platform/verify.mk`. ruff-formatted `docs/platform/verify.md`. |
-| #12 P4 incident | **merged** | Makefile includes both faults.mk and incident.mk. |
-| #6 P5 eval | **pushed, not merged** | Merged main (pyproject: main's `mcp>=1.20,<2` + matplotlib; `uv lock` regenerated). Fixed 2 failures from P2 landing: fixture incident ids/fingerprints → schema-valid; live-platform test hides `faults.catalog`. Pre-registration untouched. Last local `make ci` before the fix: only those 2 failed; the fix passes contracts + those tests. **Next: wait for fast-ci on 147ce4c, then merge.** |
-| #7, #3, #22, #25, #23, #29, #27, #24, #17, #19 | not started | Follow M0 order. #23 retarget to main (now possible: #11 merged). #24 retarget after #6. |
-| #16, #20, #28, #26 | left open per M0 | S0 says #20 (and #31) need a history scrub: gt-path guard hits in `postmortem/load.py`. |
+| #18 P2 faults | merged | Fixed red CI (test pinned `benign-ads-cpu-a` at 120m; spec recalibrated to 200m in 8435c9b). Committed `faults/heldout.sha256`, hashes only (30 specs + GT; `ALL 523d5ec8…`, `CODE 78951e90…`). Lock request was already fixed on the branch. |
+| #11 P3 verify | merged | platform.mk: main + verify's kubeconfigs recipe + verify.mk include; ruff-formatted a doc example. |
+| #12 P4 incident | merged | Makefile includes. |
+| #6 P5 eval | merged | pyproject: main's `mcp>=1.20,<2` + matplotlib; `uv lock`. Fixture incident ids made schema-valid; live-platform test hides `faults.catalog`. Pre-registration untouched. |
+| #7 P6 history | merged | Makefile/.gitignore. |
+| #3 P8 demo | merged | Makefile, pyproject packages/testpaths. |
+| #22 P11, #25 P7, #29 ADD-04, #17 ADD-12 | merged | Clean or doc/README-only conflicts. |
+| #23 ADD-06 | merged | Retargeted to main; ruff-formatted a doc example. |
+| #27 ADD-05 | merged | requests.md rows. |
+| #24 ADD-11 | merged | Retargeted to main; test compared task hashes rendered from two different roots (broke once metrics.md existed). |
+| #19 ADD-10 | merged | Merged from the paused session's local tip: 7 itbench fix commits that had never been pushed. |
+| #16, #20, #28 | left open | Per M0. #20 needs a gt-path history scrub (S0 note). |
+| #26 (Abhinav) | left open | Commented: conflicts in Makefile, pyproject.toml, requests.md. |
 
-Also still to do: `make integrate` / `make e2e`, note in `docs/integration/gates-state.yaml`, one line on each paused session's PR.
-Reusable: `resolve_rows.py` (in the session scratchpad) pairs requests.md table rows by their first four cells and keeps the closed status.
+Live e2e: see the 2026-12-02 note in `docs/integration/gates-state.yaml`.
+
+Held-out private files now carry nonces; matching backup: `~/verdict-private/heldout-20261201-195531-nonced.tar.gz`. The 2026-11-30 tarball no longer matches the committed hashes.

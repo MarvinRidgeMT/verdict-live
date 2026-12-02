@@ -22,22 +22,22 @@ def _line(evidence_id: str) -> dict:
 
 
 def test_cited_evidence_ids_all_found_passes() -> None:
-    ids = ["ev-51d0c7a9e3b2", "ev-0a7e4c19d58f", "ev-7c3b9e2d1f04"]
-    assert evidence_id_violations(VERDICT, [_line(i) for i in ids]) == []
+    assert evidence_id_violations(VERDICT, [_line(i) for i in VERDICT["evidence_ids"]]) == []
 
 
 def test_unknown_evidence_id_names_agent_eval_and_field() -> None:
-    lines = [_line("ev-51d0c7a9e3b2"), _line("ev-0a7e4c19d58f")]
-    [message] = evidence_id_violations(VERDICT, lines)
+    lines = [_line(i) for i in VERDICT["evidence_ids"] if i != "ev-7c3b9e2d1f04"]
+    message, top_level = evidence_id_violations(VERDICT, lines)
     assert message.startswith("agent (Sid) -> eval (Anish, P5)")
     assert "field 'claims[1].evidence_ids[0]'" in message
     assert "ev-7c3b9e2d1f04" in message
+    assert "field 'evidence_ids[2]'" in top_level
 
 
 def test_unknown_cause_label_names_taxonomy_and_field() -> None:
-    [message] = cause_violations(VERDICT, ["resource.memory_limit_too_low"])
-    assert "field 'cause_set[1].cause'" in message
-    assert "app.memory_leak" in message and "faults/causes.yaml" in message
+    [message] = cause_violations(VERDICT, ["memory_limit_too_low"])
+    assert "field 'cause_set[1].cause_label'" in message
+    assert "cpu_limit_too_low" in message and "faults/causes.yaml" in message
 
 
 def test_load_cause_labels_accepts_list_or_mapping_forms(tmp_path: Path) -> None:

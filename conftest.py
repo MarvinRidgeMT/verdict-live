@@ -22,8 +22,24 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         return
     skip_live = pytest.mark.skip(reason="needs the kind-verdict cluster; set RUN_LIVE=1")
     for item in items:
-        if "live" in item.keywords:
+        # Not `"live" in item.keywords`: keywords include path segments, so a checkout under a
+        # directory named `live` would silently skip every test.
+        if item.get_closest_marker("live") is not None:
             item.add_marker(skip_live)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _test_signing_key(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    """Every test signs with a throwaway key, never the real .secrets/verify.key."""
+    from verdict_common.signing import generate_key
+
+    previous = os.environ.get("VERDICT_VERIFY_KEY")
+    os.environ["VERDICT_VERIFY_KEY"] = str(generate_key(tmp_path_factory.mktemp("k") / "v.key"))
+    yield
+    if previous is None:
+        os.environ.pop("VERDICT_VERIFY_KEY", None)
+    else:
+        os.environ["VERDICT_VERIFY_KEY"] = previous
 
 
 @pytest.fixture

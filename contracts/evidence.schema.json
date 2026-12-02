@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://verdict-live.local/contracts/evidence.schema.json",
+  "$comment": "v1.0 (2026-12-01), producer Abhinav (SIE evidence), consumer agent/. Promoted from integration/schemas (P11 draft); fact kinds documented in contracts/README.md.",
+  "title": "Evidence",
+  "description": "Facts extracted from one incident by the evidence pipeline (Abhinav -> agent). Every fact has an evidence_id that matches the run-log line written when it was extracted, so verdicts can cite it. Must contain nothing that reveals ground truth.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "incident_id", "run_id", "producer", "created_at", "facts"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "incident_id": { "type": "string", "pattern": "^inc-[0-9a-f]{12}$" },
+    "run_id": { "type": "string", "pattern": "^run-[0-9a-f]{12}$" },
+    "producer": {
+      "description": "Run-log component that produced the facts, e.g. sie.extract or sie.mock.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)*$"
+    },
+    "created_at": { "type": "string", "format": "date-time" },
+    "sie": {
+      "description": "Optional: on = SIE models produced the facts; off = rules-only fallbacks (ablation).",
+      "type": "string",
+      "enum": ["on", "off"]
+    },
+    "facts": { "type": "array", "items": { "$ref": "#/$defs/fact" } },
+    "extra": { "description": "Free-form producer fields. Never ground truth.", "type": "object" }
+  },
+  "$defs": {
+    "fact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["evidence_id", "kind", "subject", "text", "value"],
+      "properties": {
+        "evidence_id": { "type": "string", "pattern": "^ev-[0-9a-f]{12}$" },
+        "kind": {
+          "description": "Dotted lowercase fact type, e.g. container.oom_killed, log.first_error_line, alert.firing. Classifier output uses class.fault_cause (value {label, scores}) and class.decide (value {label: act|escalate}); see contracts/README.md.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)*$"
+        },
+        "subject": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "name", "namespace"],
+          "properties": {
+            "kind": { "type": "string", "minLength": 1 },
+            "name": { "type": "string", "minLength": 1 },
+            "namespace": { "type": ["string", "null"] },
+            "container": { "type": "string" }
+          }
+        },
+        "text": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "value": { "description": "Structured value of the fact (number, string, object...)." },
+        "score": { "description": "Optional model confidence.", "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    }
+  }
+}

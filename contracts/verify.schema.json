@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://verdict-live.local/contracts/verify.schema.json",
-  "$comment": "DRAFT v0.1 — owner Anish; Sid finalizes with team",
+  "$comment": "v1.0 (2026-12-01), owner Anish (verify/); finalized by Anish for the team. Additive over 0.1.",
   "title": "Verify result",
   "description": "Outcome of independent health checks after a fix (verify/ -> gate, undo, eval). pass=false triggers automatic revert.",
   "type": "object",
@@ -16,9 +16,29 @@
     "checks"
   ],
   "properties": {
+    "durable": {
+      "description": "Optional (ADD-02): the pass held for the whole window (not a transient blip). Consumers treat pass=true with durable=false as not passed.",
+      "type": "boolean"
+    },
+    "scope_ok": { "description": "Optional (ADD-02): only the objects the fix targeted changed.", "type": "boolean" },
+    "doc_type": {
+      "description": "Optional (ADD-06): which kind of signed document this is, inside the signed body so one kind can't be passed off as another.",
+      "const": "verify"
+    },
+    "signature": {
+      "description": "Optional (ADD-06): HMAC-SHA256 by the platform over the canonical JSON of this document without `signature`. Consumers treat unsigned or bad documents as not verified (verdict_common.signing.verify_sig).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["alg", "key_id", "value"],
+      "properties": {
+        "alg": { "const": "HMAC-SHA256" },
+        "key_id": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+        "value": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
     "schema_version": {
-      "type": "string",
-      "const": "0.1"
+      "description": "1.0 since 2026-12-01. 0.1 is still accepted: v1.0 only added optional fields here, so 0.1 documents from branches that predate the bump stay valid (drop 0.1 after Dec 6).",
+      "type": "string", "enum": ["1.0", "0.1"]
     },
     "incident_id": {
       "$ref": "#/$defs/incident_id"

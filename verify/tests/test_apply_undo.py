@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from verdict_common.cluster import lock_path
+from verdict_common.signing import verify_sig
 from verify import apply as apply_mod
 from verify import gitops, runner
 from verify import rollback as undo_mod
@@ -288,7 +289,9 @@ def test_rejected_patch_writes_apply_json_and_commits_nothing(repo, tmp_path, mo
     result = go(repo, patch, live)
     assert result.outcome == "rejected" and not result.applied
     assert gitops.head(repo) == head and live.calls == []
-    validate_against(json.loads(Path(result.path).read_text()), apply_mod.APPLY_SCHEMA)
+    doc = json.loads(Path(result.path).read_text())
+    validate_against(doc, apply_mod.APPLY_SCHEMA)
+    assert verify_sig(doc) and doc["doc_type"] == "apply"  # ADD-06: signed, typed
 
 
 def test_refuses_to_commit_outside_a_run_branch(repo, tmp_path, monkeypatch):
@@ -323,6 +326,38 @@ def test_good_fix_is_committed_applied_as_patcher_and_verified(repo, tmp_path, m
     doc = json.loads(Path(result.path).read_text())
     validate_against(doc, apply_mod.APPLY_SCHEMA)
     assert doc["verified"] is True and doc["reverted"] is False
+
+
+def test_broken_runlog_does_not_stop_apply(repo, tmp_path, monkeypatch):
+    """ADD-06 review: a hand-written or torn line in the run log must not leave a committed
+    fix unapplied and unverified. append_runlog chains past it; audit flags the line."""
+    stub_verify(monkeypatch, True)
+    log = runner.runlog_path(INCIDENT)
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text('{"legacy": true}\n{"torn": ', encoding="utf-8")
+    result = go(repo, make_patch(repo, RAISE_MEMORY, tmp_path), synced_cluster(repo))
+    assert result.outcome == "verified" and result.applied
+    from verdict_common.audit import verify_chain
+
+    assert verify_chain(log).line == 1  # the damaged line is still reported
+
+
+def test_failure_logging_the_commit_still_rolls_back(repo, tmp_path, monkeypatch):
+    stub_verify(monkeypatch, True)
+    real = runner.write_runlog
+
+    def flaky(incident_id, tool, *a, **kw):
+        if tool == "verify.commit":
+            raise OSError("disk full")
+        return real(incident_id, tool, *a, **kw)
+
+    monkeypatch.setattr(runner, "write_runlog", flaky)
+    live = synced_cluster(repo)
+    head = gitops.head(repo)
+    result = go(repo, make_patch(repo, RAISE_MEMORY, tmp_path), live)
+    assert result.outcome != "verified" and result.reverted
+    assert any("disk full" in e for e in result.apply_errors) or result.refusals
+    assert gitops.head(repo) != head  # the commit is reverted by a revert commit, not lost
 
 
 def test_configmap_fix_restarts_readers_through_the_sync_config_hash(repo, tmp_path, monkeypatch):
@@ -442,7 +477,9 @@ def test_undo_twice_creates_one_revert(repo):
     assert log.count("Revert ") == 1
     assert limits(live)["cpu"] == "200m"
     assert first.back_to_prefix_state and second.back_to_prefix_state
-    validate_against(json.loads(Path(second.path).read_text()), undo_mod.UNDO_SCHEMA)
+    doc = json.loads(Path(second.path).read_text())
+    validate_against(doc, undo_mod.UNDO_SCHEMA)
+    assert verify_sig(doc) and doc["doc_type"] == "undo"  # ADD-06: signed, typed
 
 
 def test_undo_does_not_require_baseline_health(repo, monkeypatch):
@@ -478,7 +515,9 @@ def test_resync_reapplies_git_head_over_drift_as_the_patcher(repo):
     assert limits(live)["memory"] == "64Mi"
     assert {c[:3] for c in live.calls} == {("apply", "patcher", CART)}
     assert result.applied == ("Deployment/boutique/cartservice",)
-    validate_against(json.loads(Path(result.path).read_text()), undo_mod.RESYNC_SCHEMA)
+    doc = json.loads(Path(result.path).read_text())
+    validate_against(doc, undo_mod.RESYNC_SCHEMA)
+    assert verify_sig(doc) and doc["doc_type"] == "resync"  # ADD-06: signed, typed
 
 
 # --- regression tests from code review ---------------------------------------------------
@@ -1004,3 +1043,133 @@ def test_ctrl_c_after_the_commit_writes_apply_json_then_reraises(repo, tmp_path,
     doc = json.loads((Path(os.environ["VERDICT_RUNS_DIR"]) / INCIDENT / "apply.json").read_text())
     assert doc["reverted"] is True and doc["outcome"] == "apply_failed"
     assert limits(live)["memory"] == "64Mi"
+
+
+# --- adopting a live-only object (approved by Anish, Dec 2) -------------------------------
+# A drift fault can create an object that exists live but not in Git (the netpol cascade).
+# The only GitOps fix is to commit the corrected object, i.e. adopt it into Git. That is
+# allowed only narrowly: one object of an allowed kind in boutique, in one new file, plus
+# one kustomization resources line; it must already exist live; it passes the field
+# policy against the live object; and it is applied as a patch, never a create.
+
+NETPOL = ("NetworkPolicy", "boutique", "productcatalogservice")
+NP_FILE = "platform/manifests/boutique/productcatalogservice-netpol.yaml"
+KUST = "platform/manifests/boutique/kustomization.yaml"
+
+
+def _netpol(callers: list[str], port: int = 3550, **spec_extra) -> dict:
+    return {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "NetworkPolicy",
+        "metadata": {"name": "productcatalogservice", "namespace": "boutique"},
+        "spec": {
+            "podSelector": {"matchLabels": {"app": "productcatalogservice"}},
+            "policyTypes": ["Ingress"],
+            "ingress": [
+                {
+                    "from": [{"podSelector": {"matchLabels": {"app": c}}} for c in callers],
+                    "ports": [{"protocol": "TCP", "port": port}],
+                }
+            ],
+            **spec_extra,
+        },
+    }
+
+
+def _adoption_patch(repo, tmp_path, doc: dict, kust_line: str | None = None) -> Path:
+    import yaml as _yaml
+
+    line = kust_line if kust_line is not None else "  - productcatalogservice-netpol.yaml\n"
+    return make_patch(
+        repo,
+        {
+            NP_FILE: ("", _yaml.safe_dump(doc, sort_keys=False)),
+            KUST: ("  - secret.yaml\n", "  - secret.yaml\n" + line),
+        },
+        tmp_path,
+    )
+
+
+def _cluster_with_live_netpol(repo) -> LiveCluster:
+    live = synced_cluster(repo)
+    live.objects[NETPOL] = _netpol(["frontend"])  # the drift fault: checkout & recs left out
+    return live
+
+
+def test_adopting_a_live_only_netpol_patches_it_and_commits_it(repo, tmp_path, monkeypatch):
+    stub_verify(monkeypatch, True)
+    live = _cluster_with_live_netpol(repo)
+    fixed = _netpol(["frontend", "checkoutservice", "recommendationservice"])
+    result = go(repo, _adoption_patch(repo, tmp_path, fixed), live)
+    assert result.outcome == "verified", (result.refusals, result.apply_errors)
+    assert result.adopted_objects == ("NetworkPolicy/boutique/productcatalogservice",)
+    assert {(c[0], c[1], c[2]) for c in live.calls} == {("patch", "patcher", NETPOL)}
+    callers = [
+        p["podSelector"]["matchLabels"]["app"]
+        for p in live.objects[NETPOL]["spec"]["ingress"][0]["from"]
+    ]
+    assert callers == ["frontend", "checkoutservice", "recommendationservice"]
+    assert sorted(gitops.files_changed(repo, result.commit)) == sorted([KUST, NP_FILE])
+
+
+def test_adoption_is_refused_when_the_object_does_not_exist_live(repo, tmp_path, monkeypatch):
+    stub_verify(monkeypatch, True)
+    live = synced_cluster(repo)  # no live netpol: this would be a create
+    head = gitops.head(repo)
+    result = go(repo, _adoption_patch(repo, tmp_path, _netpol(["frontend"])), live)
+    assert result.outcome == "rejected"
+    assert any("would create" in r for r in result.refusals)
+    assert gitops.head(repo) == head and live.calls == []
+
+
+@pytest.mark.parametrize(
+    "doc_change",
+    [
+        {"podSelector": {"matchLabels": {"app": "frontend"}}},  # re-targets the policy
+        {"egress": [{}]},  # adds allow-all egress
+        {"ingress": [{}]},  # allow-all ingress
+    ],
+)
+def test_adoption_must_pass_the_field_policy_against_the_live_object(
+    repo, tmp_path, monkeypatch, doc_change
+):
+    stub_verify(monkeypatch, True)
+    live = _cluster_with_live_netpol(repo)
+    doc = _netpol(["frontend", "checkoutservice"])
+    doc["spec"] = {**doc["spec"], **doc_change}
+    result = go(repo, _adoption_patch(repo, tmp_path, doc), live)
+    assert result.outcome == "rejected" and live.calls == []
+
+
+def test_adoption_refuses_any_other_kustomization_change(repo, tmp_path):
+    patch = _adoption_patch(
+        repo,
+        tmp_path,
+        _netpol(["frontend"]),
+        kust_line="  - productcatalogservice-netpol.yaml\n  - extra.yaml\n",
+    )
+    plan = apply_mod.validate_patch(repo, patch)
+    assert plan.refusals
+
+
+def test_adoption_refuses_a_kind_outside_the_allowed_four(repo, tmp_path):
+    role = {
+        "apiVersion": "rbac.authorization.k8s.io/v1",
+        "kind": "Role",
+        "metadata": {"name": "productcatalogservice", "namespace": "boutique"},
+        "rules": [],
+    }
+    plan = apply_mod.validate_patch(repo, _adoption_patch(repo, tmp_path, role))
+    assert any("would create" in r for r in plan.refusals)
+
+
+def test_a_bad_adopted_fix_is_reverted_and_the_live_object_restored(repo, tmp_path, monkeypatch):
+    stub_verify(monkeypatch, False)
+    live = _cluster_with_live_netpol(repo)
+    before = copy.deepcopy(live.objects[NETPOL])
+    result = go(
+        repo, _adoption_patch(repo, tmp_path, _netpol(["frontend", "checkoutservice"])), live
+    )
+    assert result.outcome == "reverted" and result.back_to_prefix_state is True
+    assert normalized(live.objects[NETPOL]) == normalized(before)
+    assert not (repo / NP_FILE).exists()  # the revert took the file back out of Git

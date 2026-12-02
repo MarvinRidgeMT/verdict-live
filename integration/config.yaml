@@ -23,6 +23,9 @@ paths:
 e2e:
   default_fault: oom-cart-fast        # P2 train variant (faults/suite/train/oom-cart-fast.yaml)
   approval_policy: auto-approve-if-gate-passes
+  # P4's receiver API (anish/incident app.py GET /incidents): new incidents are found here
+  # first, wherever the receiver writes; runs/incidents.jsonl is the fallback. null = log only.
+  incidents_url: http://127.0.0.1:9095/incidents
   incident_grace_s: 120               # wait = variant time_to_alert_s + this
   default_time_to_alert_s: 180        # used when the variant spec has none (P5 config: oom 180)
   default_verify_contract: oom        # used when the variant spec has no family (P3 contracts are per family)
@@ -86,13 +89,16 @@ components:
     owner: Abhinav
     label: evidence
     override_env: VERDICT_EVIDENCE_CMD
-    # CONFIRM (Abhinav): writes {run_dir}/evidence.json and run-log lines to {run_dir}/runlog.jsonl
-    real: {module: sie, cmd: ["{python}", -m, sie.evidence, --incident, "{incident}", --run-dir, "{run_dir}"]}
+    # Abhinav (evidence/ package): writes {run_dir}/evidence.json and run-log lines to {run_dir}/runlog.jsonl
+    real: {module: evidence, cmd: ["{python}", -m, evidence, --incident, "{incident}", --run-dir, "{run_dir}"]}
     mock: {cmd: ["{python}", -m, integration.mocks.evidence, --incident, "{incident}", --run-dir, "{run_dir}"]}
   agent:
     owner: Sid
     label: agent
     override_env: VERDICT_AGENT_CMD
+    # S0 spec (anish/agent-core agent/pipeline.py): 0 handled, 2 asked a human, 3 infra
+    # error, 75 usage limit, 64 usage error. Exit 2 is a normal finish only with that decision.
+    exit_decisions: {2: ask_human}
     # P5's SUT command (anish/eval config.yaml systems.verdict.command). The agent's folder
     # {run_dir} is runs/<run_id>/; {incident} is runs/<incident_id>/incident.json. It writes
     # {run_dir}/verdict.json and, when it applies the fix through $VERDICT_VERIFY_APPLY_CMD,

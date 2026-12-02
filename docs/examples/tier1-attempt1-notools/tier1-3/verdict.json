@@ -1,0 +1,60 @@
+{
+  "schema_version": "1.0",
+  "incident_id": "inc-18c86a631f35",
+  "run_id": "run-b76526a65710",
+  "tier": "1",
+  "decision": "ask_human",
+  "cause_set": [
+    {
+      "cause_label": "unknown",
+      "target": null,
+      "score": 0.0,
+      "evidence_ids": [
+        "ev-1f85936b2bb6"
+      ]
+    }
+  ],
+  "coverage_level": 0.9,
+  "fix": null,
+  "gate": null,
+  "approval": null,
+  "verify": null,
+  "verify_evidence_id": null,
+  "claims": [
+    {
+      "text": "Alert HighErrorRate (critical) firing since 2026-12-02T06:09:08.462Z.",
+      "evidence_ids": [
+        "ev-72b9308bbdf4"
+      ]
+    }
+  ],
+  "frontier_tokens": 7172,
+  "cost_usd_list_equiv": 0.043518,
+  "time_to_healthy_s": null,
+  "evidence_ids": [
+    "ev-1f85936b2bb6",
+    "ev-72b9308bbdf4",
+    "ev-c0f9c63ad59b"
+  ],
+  "outcome": {
+    "applied": false,
+    "claimed_fixed": false,
+    "commit": null
+  },
+  "route": {
+    "tier": "1",
+    "rule": "stub_no_router",
+    "cause_label": null,
+    "sie_class": null,
+    "sie_score": null,
+    "threshold": 0.8,
+    "memory_hit": false,
+    "evidence_ids": [
+      "ev-c0f9c63ad59b"
+    ],
+    "reasons": [
+      "router stub (S0)"
+    ]
+  },
+  "error": "unknown: conformal set is empty"
+}

@@ -406,7 +406,11 @@ def _schema_version(res: CommandResult) -> str:
     except json.JSONDecodeError:
         return "?"
     prop = (doc.get("properties") or {}).get("schema_version") or {}
-    return str(prop.get("const", doc.get("schema_version", "?")))
+    if "const" in prop:
+        return str(prop["const"])
+    if prop.get("enum"):
+        return str(prop["enum"][0])  # newest first, e.g. ["1.0", "0.1"]
+    return str(doc.get("schema_version", "?"))
 
 
 def run_checks(runner: Runner, worktree: Path) -> CommandResult:
@@ -434,6 +438,11 @@ def run_e2e(runner: Runner, worktree: Path) -> tuple[dict | None, str, str | Non
     return record, report, None
 
 
+# Gitignored per-checkout folders the evening run needs: .tools/ holds P1's pinned kind and
+# helm (`make status` uses kind), .secrets/ P3's scoped kubeconfigs (verify, a real agent).
+SHARED_LOCAL_DIRS = (".tools", ".secrets")
+
+
 def _prepare_worktree(runner: Runner, root: Path, day: str) -> tuple[Path, str]:
     branch, worktree = f"integration/{day}", root / ".integration" / day
     runner(["git", "worktree", "remove", "--force", str(worktree)], cwd=root)
@@ -441,6 +450,9 @@ def _prepare_worktree(runner: Runner, root: Path, day: str) -> tuple[Path, str]:
     add = runner(["git", "worktree", "add", "-b", branch, str(worktree), "origin/main"], cwd=root)
     if not add.ok:
         raise RuntimeError(f"cannot create worktree {worktree}: {add.output}")
+    for shared in SHARED_LOCAL_DIRS:  # gitignored, per checkout: link this checkout's copy
+        if (root / shared).is_dir() and not (worktree / shared).exists():
+            (worktree / shared).symlink_to((root / shared).resolve(), target_is_directory=True)
     return worktree, branch
 
 

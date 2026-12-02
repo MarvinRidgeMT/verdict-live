@@ -42,7 +42,7 @@ skeptical judge:
 | `latency` | injected_latency, cpu_limit_too_low | productcatalogservice's built-in `EXTRA_LATENCY`, or a very low CPU limit (CFS throttling) |
 | `configmap_typo` | configmap_value_wrong | one value in a ConfigMap (Redis address etc.) plus the restart a real deploy does |
 | `wrong_selector` | service_selector_mismatch | the Service selects no pods, so it has zero endpoints while every pod is healthy |
-| `benign_noise` | benign_noise | a CPU cut makes adservice miss the frontend's 100 ms best-effort ad deadline; `DependencyErrorRate` fires, no page fails → `no_action` |
+| `benign_noise` | benign_noise | adservice switched off (scaled to 0). Ad calls fail instantly, so `ServiceNoEndpoints` and `DependencyErrorRate` fire while pages render without ads and nothing gets slower → `no_action` |
 | `two_faults` | two labels | two families on two services, injected within a minute |
 
 A rolling-update detail matters for every family. Each Deployment has 1 replica, maxSurge 1 and
@@ -172,6 +172,7 @@ faults.active_runs()
 | `python -m faults inject -` (id on stdin) or `FAULT_ID=<id> make faults-inject` | inject; prints **only** the run id. Avoid `inject <id>` on a shared host: other processes can read command lines (`ps`), and the agent must never see a variant id |
 | `python -m faults clear <run_id>` | back to baseline, waits for health |
 | `python -m faults status` | active injection, if any |
+| `python -m faults reset-baseline` | give Git sole field ownership again and re-sync (refuses during a run) |
 | `python -m faults heldout-hash` / `verify-heldout` | pre-registration (below) |
 
 `validate` checks:
@@ -254,9 +255,24 @@ for it. All contact goes through `faults/platform.py`:
   out-of-band patch added (an env var, a selector key, `spec.paused`), and it fails outright when
   a ConfigMap-backed env var was replaced by a plain value. Ground truth marks such drift
   variants `resync_incomplete: true` and doesn't list resync as a fix;
-  `validate --manifests platform/manifests` checks the flag against the real plan. `clear` doesn't
-  rely on sync: it restores snapshots and deletes created objects first, then resets the run
-  branch and syncs last, so every object ends at the base commit.
+  `validate --manifests platform/manifests` checks the flag against the real plan.
+- **Field ownership.** Server-side apply removes a field only if `verdict-sync` owns it alone,
+  and `kubectl replace`/`patch` make their manager a co-owner. So:
+  - `inject` snapshots every Deployment, Service, ConfigMap and NetworkPolicy in the fault's
+    namespace, not only its targets, because the agent may patch others.
+  - `clear` restores the objects that differ and deletes created objects. On every snapshot
+    object it drops all `managedFields` entries except `verdict-sync`'s Apply and status
+    owners, then resets the run branch and syncs last. Git ends as the sole owner of its
+    fields, and every object ends at the base commit.
+  - Resetting `managedFields` to `[{}]` does **not** work: the next apply hands every existing
+    field to a synthetic `before-first-apply` owner.
+  - Before a commit-method fault, `inject` drops foreign owners on its targets too, because
+    other sessions or an agent's fix may have patched them since the last clear.
+  - After a commit-method sync, `inject` checks that each removed field is really gone, and
+    fails loudly if not. Without that check a removal fault could silently never land (found
+    live by P3).
+  - `python -m faults reset-baseline` repairs ownership on a cluster that older clears left
+    shared. P5 can also call `faults.engine.reset_baseline()` in its reset step.
 - **What the system under test may see (D6, open with P4/P5):** the run branch is cut from the
   monorepo, so its tree also holds `faults/` (train ground truth, message pools), and
   `refs/verdict-runs/*` keep earlier runs. The agent and the baseline must see only
@@ -294,6 +310,6 @@ is still to do. Every round-trip cleared back to a green `make status`.
 | configmap_typo | cm-cart-port | 190 s | HighErrorRate, DependencyErrorRate | after the config-hash roll |
 | wrong_selector | sel-catalog-canary | 80 s | ServiceNoEndpoints | |
 | two_faults | two-cart-oom-catalog-delay | 80 s | ContainerOOMKilled | first of the two |
-| benign_noise | benign-ads-cpu-a | **none** at 200m | none | 200m: no alert in 600 s. 120m stalled the rollout in P3's runs. Calibrating between (D1) |
+| benign_noise | benign-ads-off-a / -off-b | 80 s / 90 s | ServiceNoEndpoints, DependencyErrorRate | adservice scaled to 0; no SLO or rollout alert. The CPU-cut mechanism was dropped: 0% ad errors at 170m and 200m, and 120m stalled the rollout |
 
 Every variant's `timeout_s` (480–900 s) leaves at least 2× headroom over these times.

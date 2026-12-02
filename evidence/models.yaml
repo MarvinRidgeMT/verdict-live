@@ -1,0 +1,54 @@
+# Job -> SIE model (owner: Abhinav). The only place model choices live; evidence/sie.py reads it.
+# Ids follow the SIE Serverless catalogue checked 2026-12-01 and sie-sdk 0.11.5's docstrings
+# (e.g. SIEClient.system_one's example uses "fastino/GLiNER2.5-Decide"). `verified: false` means
+# the exact id has not been confirmed with a live call yet: run `make sie-smoke` (needs SIE_API_KEY)
+# and set it to true. Docs: https://superlinked.com/docs/reference/sdk
+version: 1
+jobs:
+  embed:
+    model: BAAI/bge-m3
+    call: encode
+    output_types: [dense, sparse]
+    price: bge-m3
+    verified: false
+  sparse_alt:
+    model: Splade_PP_en_v2
+    call: encode
+    output_types: [sparse]
+    price: splade-pp
+    verified: false
+  rerank:
+    model: Qwen/Qwen3-Reranker-0.6B
+    call: score
+    price: qwen3-reranker-0.6b
+    verified: false
+  extract:
+    model: fastino/gliner2-large-v1
+    call: extract
+    price: gliner2-large
+    verified: false
+  relex:
+    model: knowledgator/gliner-relex-large-v1.0
+    call: extract
+    price: gliner-relex-large
+    verified: false
+  classify:
+    model: knowledgator/gliclass-instruct-large-v1.0
+    call: extract
+    price: gliclass-instruct-large
+    verified: false
+  decide:
+    model: fastino/GLiNER2.5-Decide
+    call: system_one
+    price: gliner2.5-decide
+    verified: false
+  guard:
+    model: fastino/gliguard-LLMGuardrails-300M
+    call: extract
+    price: gliguard-300m
+    verified: false
+  guard_second:
+    model: Qwen/Qwen3Guard-Gen-4B
+    call: generate
+    price: qwen3guard-4b
+    verified: false

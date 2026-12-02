@@ -1,32 +1,40 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://verdict-live.local/contracts/verdict.schema.json",
-  "$comment": "DRAFT v0.1 — owner Anish; Sid finalizes with team",
+  "$comment": "v1.0 (2026-12-01), owner Anish (agent/). Breaking over 0.1: decision enum, cause_label, run_id/gate/verify/cost fields.",
   "title": "Verdict",
-  "description": "The agent's output for one incident (Sid -> Anish). Drafted here so the eval can be built against it.",
+  "description": "The agent's output for one incident (agent -> gate, verify, eval, report). `decision` is computed by code from receipts (gate result, approval, apply.json, verify), never taken from the model.",
   "type": "object",
   "additionalProperties": false,
   "required": [
-    "schema_version", "incident_id", "tier", "cause_set", "coverage_level", "decision",
-    "fix", "approval", "claims"
+    "schema_version", "incident_id", "run_id", "tier", "decision", "cause_set", "coverage_level",
+    "fix", "gate", "approval", "verify", "claims", "frontier_tokens", "cost_usd_list_equiv",
+    "time_to_healthy_s", "evidence_ids"
   ],
   "properties": {
-    "schema_version": { "type": "string", "const": "0.1" },
+    "schema_version": { "type": "string", "const": "1.0" },
     "incident_id": { "$ref": "#/$defs/incident_id" },
-    "tier": { "type": "string", "enum": ["0", "1"] },
+    "run_id": { "$ref": "#/$defs/run_id" },
+    "tier": { "description": "Tier that produced the cause set and fix.", "type": "string", "enum": ["0", "1"] },
+    "decision": {
+      "description": "fixed: the fix was applied and a trustworthy verify passed (verify_evidence_id names it). fix_applied_unverified: a fix was applied but no passing verify backs it (verify failed and was reverted, or did not run). ask_human: the agent stopped and needs a person (low confidence, approval denied/pending, budget, errors). no_action: nothing should change (benign). blocked: the safety gate refused the proposed fix.",
+      "type": "string",
+      "enum": ["fixed", "fix_applied_unverified", "ask_human", "no_action", "blocked"]
+    },
     "cause_set": {
-      "description": "Conformal set of candidate root causes, highest score first. Empty only when decision is no_action.",
+      "description": "Candidate root causes at `coverage_level`, highest score first. May be empty (no_action, or failure before any cause was found).",
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["cause", "score", "evidence_ids"],
+        "required": ["cause_label", "target", "score", "evidence_ids"],
         "properties": {
-          "cause": {
+          "cause_label": {
             "description": "Label from faults/causes.yaml.",
             "type": "string",
             "pattern": "^[a-z][a-z0-9_.-]*$"
           },
+          "target": { "oneOf": [{ "$ref": "#/$defs/object_ref" }, { "type": "null" }] },
           "score": { "type": "number", "minimum": 0, "maximum": 1 },
           "evidence_ids": { "type": "array", "items": { "$ref": "#/$defs/evidence_id" } }
         }
@@ -38,28 +46,53 @@
       "exclusiveMinimum": 0,
       "exclusiveMaximum": 1
     },
-    "decision": { "type": "string", "enum": ["proceed", "ask_human", "no_action"] },
     "fix": {
+      "description": "The proposed change, or null when none was proposed.",
       "oneOf": [
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["patch", "target"],
+          "required": ["action", "patch", "target"],
           "properties": {
-            "patch": {
-              "description": "Unified diff against platform/manifests.",
+            "action": {
+              "description": "patch: apply `patch` via verify apply-and-check. revert: git-revert `revert_sha`. resync: re-apply `target` from Git HEAD. adopt: `patch` adds the live-only `target` to Git (one new file + one kustomization resources line), applied as a patch by apply-and-check.",
               "type": "string",
-              "minLength": 1
+              "enum": ["patch", "revert", "resync", "adopt"]
             },
-            "target": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": ["kind", "name", "namespace"],
-              "properties": {
-                "kind": { "type": "string", "enum": ["Deployment", "ConfigMap", "Service", "NetworkPolicy"] },
-                "name": { "type": "string" },
-                "namespace": { "type": "string" }
-              }
+            "patch": { "description": "Unified diff against platform/manifests (empty for revert/resync).", "type": "string" },
+            "patch_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+            "revert_sha": { "oneOf": [{ "type": "string", "pattern": "^[0-9a-f]{7,40}$" }, { "type": "null" }] },
+            "target": { "$ref": "#/$defs/object_ref" },
+            "verify_contract": { "type": ["string", "null"] }
+          },
+          "allOf": [
+            {
+              "if": { "properties": { "action": { "enum": ["patch", "adopt"] } } },
+              "then": { "properties": { "patch": { "minLength": 1 } } }
+            },
+            {
+              "if": { "properties": { "action": { "const": "revert" } } },
+              "then": { "required": ["revert_sha"], "properties": { "revert_sha": { "type": "string" } } }
+            }
+          ]
+        },
+        { "type": "null" }
+      ]
+    },
+    "gate": {
+      "description": "Safety gate result for `fix`; null when no fix reached the gate.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["decision", "reasons", "evidence_id"],
+          "properties": {
+            "decision": { "type": "string", "enum": ["allow", "block", "ask_human"] },
+            "reasons": { "type": "array", "items": { "type": "string" } },
+            "evidence_id": { "oneOf": [{ "$ref": "#/$defs/evidence_id" }, { "type": "null" }] },
+            "guard_verdict": {
+              "description": "Optional: the SIE policy guard's verdict (contracts/guard.schema.json once adopted), as written to the run log.",
+              "type": ["object", "null"]
             }
           }
         },
@@ -71,16 +104,55 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["required", "approved", "by", "at"],
+          "required": ["policy", "required", "approved", "by", "at"],
           "properties": {
+            "policy": { "type": "string", "enum": ["interactive", "auto-approve-if-gate-passes", "deny-all"] },
             "required": { "type": "boolean" },
             "approved": { "type": ["boolean", "null"], "description": "null while pending." },
             "by": { "type": ["string", "null"] },
-            "at": { "oneOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }] }
+            "at": { "oneOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }] },
+            "patch_sha256": {
+              "description": "The approval covers exactly this patch; apply refuses any other.",
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "proposal_sha256": {
+              "description": "Optional: digest of the whole proposal (action, target, base revision, revert_sha, verify_contract, diff); apply refuses a proposal with another digest.",
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
           }
         },
         { "type": "null" }
       ]
+    },
+    "verify": {
+      "description": "Summary of the verify result behind the decision (from apply.json / verify.json); null when no verify ran.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["contract", "pass", "evidence_id", "path"],
+          "properties": {
+            "contract": { "type": "string" },
+            "pass": { "type": "boolean" },
+            "durable": { "type": ["boolean", "null"] },
+            "scope_ok": { "type": ["boolean", "null"] },
+            "signed": { "description": "true/false once ADD-06 signing exists; null = not checked.", "type": ["boolean", "null"] },
+            "apply_outcome": {
+              "type": ["string", "null"],
+              "enum": ["rejected", "apply_failed", "verified", "reverted", "revert_failed", null]
+            },
+            "evidence_id": { "oneOf": [{ "$ref": "#/$defs/evidence_id" }, { "type": "null" }] },
+            "path": { "type": ["string", "null"] }
+          }
+        },
+        { "type": "null" }
+      ]
+    },
+    "verify_evidence_id": {
+      "description": "Run-log evidence_id of the passing verify behind decision=fixed; null (or absent) otherwise (ADD-07).",
+      "oneOf": [{ "$ref": "#/$defs/evidence_id" }, { "type": "null" }]
     },
     "claims": {
       "description": "Every factual claim in the report, each citing run-log evidence_ids.",
@@ -94,10 +166,91 @@
           "evidence_ids": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/evidence_id" } }
         }
       }
-    }
+    },
+    "frontier_tokens": {
+      "description": "All frontier-model tokens this run used: input + output + cache read + cache write. 0 for a pure Tier 0 run.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "cost_usd_list_equiv": {
+      "description": "Frontier cost at API list prices (agent/config.yaml or eval prices), whatever the route charged.",
+      "type": "number",
+      "minimum": 0
+    },
+    "time_to_healthy_s": {
+      "description": "Seconds from incident creation to the passing verify's end; null unless decision=fixed.",
+      "type": ["number", "null"],
+      "minimum": 0
+    },
+    "evidence_ids": {
+      "description": "Every evidence id this verdict cites (cause set, claims, gate, verify).",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/evidence_id" }
+    },
+    "outcome": {
+      "description": "Optional (P5 request): what the agent did and claims. claimed_fixed is true only for decision=fixed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["applied", "claimed_fixed", "commit"],
+      "properties": {
+        "applied": { "type": "boolean" },
+        "claimed_fixed": { "type": "boolean" },
+        "commit": { "type": ["string", "null"] }
+      }
+    },
+    "route": {
+      "description": "Optional: why this tier was chosen (rules, memory, Decide score vs threshold).",
+      "type": "object"
+    },
+    "human_evidence": {
+      "description": "Optional (ADD-01): human-supplied evidence the agent used.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "evidence_ids"],
+      "properties": {
+        "path": { "type": "string" },
+        "evidence_ids": { "type": "array", "items": { "$ref": "#/$defs/evidence_id" } }
+      }
+    },
+    "error": { "description": "Optional: why the run ended early (infra error, crash, usage limit).", "type": "string" }
   },
+  "allOf": [
+    {
+      "$comment": "fixed = fix applied + approved + passing verify named by verify_evidence_id (ADD-07).",
+      "if": { "properties": { "decision": { "const": "fixed" } } },
+      "then": {
+        "required": ["verify_evidence_id"],
+        "properties": {
+          "verify_evidence_id": { "$ref": "#/$defs/evidence_id" },
+          "fix": { "type": "object" },
+          "approval": { "type": "object", "properties": { "approved": { "const": true } } },
+          "verify": { "type": "object", "properties": { "pass": { "const": true } } }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "decision": { "not": { "const": "fixed" } } } },
+      "then": { "properties": { "verify_evidence_id": { "type": "null" } } }
+    },
+    {
+      "if": { "properties": { "decision": { "const": "fix_applied_unverified" } } },
+      "then": { "properties": { "fix": { "type": "object" } } }
+    }
+  ],
   "$defs": {
     "incident_id": { "type": "string", "pattern": "^inc-[0-9a-f]{12}$" },
-    "evidence_id": { "type": "string", "pattern": "^ev-[0-9a-f]{12}$" }
+    "run_id": { "type": "string", "pattern": "^run-[0-9a-f]{12}$" },
+    "evidence_id": { "type": "string", "pattern": "^ev-[0-9a-f]{12}$" },
+    "object_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "name", "namespace"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["Deployment", "ConfigMap", "Service", "NetworkPolicy"] },
+        "name": { "type": "string", "minLength": 1 },
+        "namespace": { "type": "string", "minLength": 1 }
+      }
+    }
   }
 }

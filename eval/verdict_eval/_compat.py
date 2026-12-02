@@ -22,6 +22,7 @@ __all__ = [
     "assert_kind_context",
     "cluster_lock",
     "contract_errors",
+    "schema_const_version",
     "epoch_from_iso",
     "is_valid_id",
     "iso_from_epoch",
@@ -47,6 +48,13 @@ def epoch_from_iso(value: str) -> float:
 def _validator(name: str) -> Draft202012Validator:
     schema = json.loads((CONTRACTS_DIR / name).read_text(encoding="utf-8"))
     return Draft202012Validator(schema)
+
+
+def schema_const_version(schema_name: str) -> str | None:
+    """The `schema_version` const of contracts/<schema_name>, if it pins one."""
+    schema = _validator(schema_name).schema
+    const = (schema.get("properties", {}).get("schema_version") or {}).get("const")
+    return None if const is None else str(const)
 
 
 def contract_errors(instance: Any, schema_name: str) -> list[str]:

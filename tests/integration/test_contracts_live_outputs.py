@@ -17,6 +17,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 from integration.config import load_config, render, repo_path, resolve_mode
 from integration.contracts import read_runlog, runlog_violations, violations
@@ -42,8 +43,27 @@ def _manifests_root() -> Path:
     return FIXTURE / "manifests"
 
 
+# The real agent calls Claude; fast CI must not. When the real agent runs here, it gets a
+# test config whose claude_bin is the fake binary from agent/tests/fixtures.
+FAKE_CLAUDE = REPO / "agent" / "tests" / "fixtures" / "fake_claude.py"
+OK_EXIT = {"evidence": {0}, "agent": {0, 2}}  # agent exit 2 = asked a human, a normal finish
+
+
+def _fake_agent_config(root: Path) -> Path:
+    cfg = yaml.safe_load((REPO / "agent" / "config.yaml").read_text())
+    cfg["model_route"]["claude_bin"] = str(FAKE_CLAUDE)
+    cfg["model_route"]["route"] = "plan"  # no API key in CI; the fake reports apiKeySource none
+    # Never let this offline check read the live cluster (Tier 1's telemetry and verdict-read).
+    cfg["paths"]["reader_kubeconfig"] = str(root / "no-reader.kubeconfig")
+    path = root / "agent-test-config.yaml"
+    path.write_text(yaml.safe_dump(cfg))
+    return path
+
+
 def _run(component: str, mode_env: str, out: Path, **values: str) -> str:
     mode, template = resolve_mode(CFG, component, os.environ.get(mode_env, "auto"))
+    if component == "agent" and mode == "real":
+        template = [*template, "--config", str(_fake_agent_config(out.parent.parent))]
     env = {**os.environ, "VERDICT_MANIFESTS_ROOT": str(_manifests_root())}
     # Offline apply: copy the recorded apply.json instead of touching a cluster.
     env["VERDICT_VERIFY_APPLY_CMD"] = (
@@ -53,7 +73,7 @@ def _run(component: str, mode_env: str, out: Path, **values: str) -> str:
     argv = render(template, approval_policy=CFG["e2e"]["approval_policy"], **values)
     proc = subprocess.run(argv, capture_output=True, text=True, timeout=300, cwd=REPO, env=env)
     owner = CFG["components"][component]["owner"]
-    assert proc.returncode == 0, (
+    assert proc.returncode in OK_EXIT[component], (
         f"{component} ({mode}, owner {owner}) exited {proc.returncode} on the recorded fixture\n"
         f"command: {' '.join(argv)}\nstderr:\n{proc.stderr[-2000:]}"
     )
@@ -153,8 +173,13 @@ def test_all_artifacts_agree_on_the_incident_id(outputs: dict) -> None:
 
 def test_oom_fixture_gets_a_tier0_fix(outputs: dict) -> None:
     verdict = outputs["docs"]["verdict"]
-    assert verdict["decision"] == "proceed", (
-        f"agent ({outputs['modes']['agent']}) -> gate: the recorded OOM incident should be a "
-        f"Tier 0 fix, got decision {verdict['decision']!r}"
+    # v1.0: the decision follows the receipts (fixed after a passing verify, else ask_human
+    # or fix_applied_unverified). Until S1's playbooks land, the real agent handles OOM in
+    # Tier 1 (stub router); the mock agent is Tier 0.
+    assert verdict["decision"] != "no_action", (
+        f"agent ({outputs['modes']['agent']}) -> gate: the recorded OOM incident should get a "
+        f"fix, got decision {verdict['decision']!r}"
     )
+    if outputs["modes"]["agent"] == "mock":
+        assert verdict["tier"] == "0"
     assert verdict["fix"] is not None

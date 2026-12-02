@@ -13,7 +13,7 @@ import sys
 import time
 import traceback
 from collections.abc import Callable
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -23,18 +23,38 @@ from verdict_eval.claude_route import selected_route
 from verdict_eval.config import ConfigError
 from verdict_eval.models import (
     EXCLUDED_STATUSES,
+    EXIT_INFRA,
     RERUNNABLE,
+    SUT_INFRA,
     USAGE_LIMIT,
     PlannedRun,
     SutResult,
+    SutSetupError,
     Variant,
     VerifyOutcome,
 )
 from verdict_eval.platform import Platform
-from verdict_eval.score import ScoreInput, normalize_answer, runlog_cost, score_run
+from verdict_eval.score import (
+    ScoreInput,
+    changed_resources,
+    normalize_answer,
+    runlog_cost,
+    score_run,
+)
 from verdict_eval.sut import Sut, SutContext, make_sut
 
-FRONTIER = {"verdict", "verdict_sie_off", "baseline"}
+FRONTIER = {"verdict", "verdict_sie_off", "baseline", "holmes"}
+
+
+@dataclass(frozen=True)
+class Shard:
+    """One machine's part of a shard plan (shards.py)."""
+
+    machine: str
+    variant_ids: frozenset[str]
+    sha256: str
+
+
 INCIDENT_SLACK_S = 60  # an incident must start after injection, give or take clock skew
 STUBS = {"stub_random", "stub_oracle"}
 
@@ -96,6 +116,8 @@ class Runner:
         self.wall_clock = wall_clock
         self.sleep = sleep
         self._limit_streak = 0
+        self.machine: str | None = None  # set by load_or_create_plan for a shard run
+        self.machine: str | None = None
 
     # ------------------------------------------------------------------ plan / resume
     @property
@@ -107,15 +129,25 @@ class Runner:
         return self.raw / "runs.jsonl"
 
     def load_or_create_plan(
-        self, variants: list[Variant], systems: list[str], n: int, seed: int, resume: bool
+        self,
+        variants: list[Variant],
+        systems: list[str],
+        n: int,
+        seed: int,
+        resume: bool,
+        shard: Shard | None = None,
     ) -> list[PlannedRun]:
+        """The seeded plan over all `variants`. With a shard, the same plan filtered to that
+        machine's variants: the pre-registered order, with each run's full-plan `order`."""
         self._variants = {v.id: v for v in variants}
+        self.machine = shard.machine if shard else None
         params = {
             "model_route": selected_route(self.cfg),
             "systems": sorted(systems),
             "n": n,
             "seed": seed,
             "variants": sorted(v.id for v in variants),
+            "shard": None if shard is None else {"machine": shard.machine, "sha256": shard.sha256},
         }
         plan_file = self.raw / "plan.json"
         if resume and self.manifest_path.exists():
@@ -138,6 +170,8 @@ class Runner:
                 f"{self.manifest_path} exists; pass --resume or a new results dir"
             )
         plan = plan_runs(variants, systems, n, seed)
+        if shard is not None:
+            plan = [pr for pr in plan if pr.variant_id in shard.variant_ids]
         self.raw.mkdir(parents=True, exist_ok=True)
         plan_file.write_text(json.dumps(params, indent=2))
         for pr in plan:
@@ -241,6 +275,10 @@ class Runner:
         if self.check_prices and any(pr.system in FRONTIER for pr in plan):
             for s in {pr.system for pr in plan} & FRONTIER:
                 run_cost_usd(self.cfg, s)  # fail loudly now if a price is missing
+        if self.sut_factory is make_sut and any(pr.system == "holmes" for pr in plan):
+            from verdict_eval.baselines.holmes.adapter import preflight
+
+            preflight(self.cfg)  # Docker, image, key, kind network: before any run, not mid-eval
         done: list[dict[str, Any]] = []
         max_passes = 1 + int(self.cfg["eval"]["infra_error_reruns"])
         max_passes += int(self._limits()["max_reruns"])
@@ -296,6 +334,7 @@ class Runner:
             **asdict(pr),
             "approval_policy": ev["approval_policy"],
             "model_route": selected_route(self.cfg),
+            "machine": self.machine,
             "sie": pr.system != "verdict_sie_off",
             "platform": p.name,
         }
@@ -311,7 +350,9 @@ class Runner:
             except Exception as exc:
                 # Before the system ran: a platform failure (excluded, re-run once).
                 # After it ran: a harness bug (excluded, reported, not re-run).
-                row["status"] = "harness_error" if row.get("sut_started") else "infra_error"
+                # A system that never got to work (SutSetupError) is an infra error too.
+                started = row.get("sut_started") and not isinstance(exc, SutSetupError)
+                row["status"] = "harness_error" if started else "infra_error"
                 row["error"] = f"{type(exc).__name__}: {exc}"
                 (run_dir / "error.txt").write_text(traceback.format_exc())
             finally:
@@ -409,6 +450,19 @@ class Runner:
         warnings: list[str] = []
         post = self._guard("capture after run", lambda: p.capture(targets), {}, warnings)
         post_all = self._guard("namespace capture after run", p.capture_namespace, None, warnings)
+        if result.exit_code == EXIT_INFRA:
+            if _untouched(ctx.runlog_path, pre_all, post_all):
+                row.update(
+                    status="infra_error",
+                    infra_reason=SUT_INFRA,
+                    error=result.error or f"exit code {EXIT_INFRA} (agent infra error)",
+                    wall_time_s=t_sut1 - t_sut0,
+                )
+                return {}
+            warnings.append(
+                f"exit code {EXIT_INFRA} (agent infra error) after a model call or a change: "
+                "scored as sut_crash"
+            )
         verify = self._guard(
             "verify",
             lambda: self._verify_all(gt, incident_id, targets),
@@ -489,8 +543,10 @@ class Runner:
         t0 = self.platform.now()
         try:
             return sut.run(ctx)
-        except (PermissionError, ConfigError):
-            raise  # test-only stub misuse, or a route/auth/price problem: stop the eval
+        except (PermissionError, ConfigError, SutSetupError):
+            # Stub misuse or a route/auth/price problem stops the eval;
+            # SutSetupError becomes infra_error in run_one.
+            raise
         except Exception as exc:  # a crashing system is scored as sut_crash, not infra_error
             (run_dir / "sut_error.txt").write_text(traceback.format_exc())
             return SutResult(
@@ -555,6 +611,16 @@ class Runner:
             return float(v.spec["time_to_alert_s"])
         t = self.cfg["timing"]["time_to_alert_s"]
         return float(t.get(pr.family, t["default"]))
+
+
+def _untouched(runlog_path: Path, pre_all: Any, post_all: Any) -> bool:
+    """True if the run made no frontier model call and changed nothing in the namespace, so
+    an agent-reported infra error (exit 3) can be excluded without letting it dodge a run."""
+    if post_all is None:
+        return False  # couldn't check: don't trust the self-report
+    lines, _ = _compat.read_jsonl_tolerant(runlog_path)
+    called = any(x.get("model") and str(x.get("component")) == "tier1" for x in lines)
+    return not called and not changed_resources(pre_all, post_all)
 
 
 def route_warnings(runlog: list[dict[str, Any]], route: str) -> list[str]:

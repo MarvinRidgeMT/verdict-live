@@ -1,0 +1,50 @@
+{
+ "alerting": [
+  "checkoutservice"
+ ],
+ "n_evidence": 10,
+ "candidates": [
+  {
+   "cause_label": "missing_env_var",
+   "target": "Deployment/boutique/checkoutservice",
+   "service": "checkoutservice",
+   "supporting": [
+    "ev-25412a1e843f",
+    "ev-2cbc3298dd3b",
+    "ev-41f2c4a271c7",
+    "ev-5bb8f4a9397e",
+    "ev-ee992b7b653f",
+    "ev-f9e6ecd0a2db",
+    "ev-feabd779e78c"
+   ],
+   "contradicting": [],
+   "checks": [
+    "true",
+    "false",
+    "false",
+    "false"
+   ],
+   "decide_score": null,
+   "source": "hypothesis"
+  },
+  {
+   "cause_label": "networkpolicy_blocks_dependency",
+   "target": "NetworkPolicy/boutique/currencyservice",
+   "service": "currencyservice",
+   "supporting": [
+    "ev-7a9612ccf15a",
+    "ev-80c2d1c874a1",
+    "ev-ea92ade0e63a"
+   ],
+   "contradicting": [
+    "ev-ee992b7b653f"
+   ],
+   "checks": [
+    "false",
+    "true"
+   ],
+   "decide_score": null,
+   "source": "hypothesis"
+  }
+ ]
+}

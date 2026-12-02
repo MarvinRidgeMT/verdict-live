@@ -13,6 +13,22 @@ EXCLUDED_STATUSES = ("infra_error", "no_incident", "harness_error")
 # usage/rate limits hit while it ran (their own cap: model_route.usage_limit.max_reruns).
 RERUNNABLE = ("infra_error",)
 USAGE_LIMIT = "usage_limit"  # infra_reason of a run stopped by a plan usage or rate limit
+SUT_INFRA = "sut_infra"  # infra_reason: Verdict exited 3 before any model call or change
+NETWORK = "network"  # infra_reason: the baseline couldn't reach the API before any model call
+
+# Verdict's exit codes (docs/eval/sut-contract.md §1). 0 and 2 are normal finishes; 75 is a
+# usage limit (infra_error, re-run); 3 is the agent's own "infra error", trusted only when it
+# made no frontier call and changed nothing; anything else (64 = usage error) is a crash.
+EXIT_OK = 0
+EXIT_ASK_HUMAN = 2
+EXIT_INFRA = 3
+NORMAL_EXITS = (EXIT_OK, EXIT_ASK_HUMAN)
+
+
+class SutSetupError(RuntimeError):
+    """Raised by a system adapter when the system never got to work (e.g. its container failed
+    to start before any model call). The run is excluded as infra_error and re-run once, like a
+    platform failure before the system started: nothing was attempted, so nothing is scored."""
 
 
 @dataclass(frozen=True)
@@ -158,7 +174,9 @@ class SutResult:
 
     @property
     def crashed(self) -> bool:
-        return not self.timed_out and (self.exit_code not in (0, None) or self.error is not None)
+        return not self.timed_out and (
+            self.exit_code not in (*NORMAL_EXITS, None) or self.error is not None
+        )
 
 
 @dataclass(frozen=True)

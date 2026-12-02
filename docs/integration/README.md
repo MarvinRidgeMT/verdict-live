@@ -5,7 +5,7 @@ The harness that tells us each evening what is connected and what isn't.
 | Command | What it does | Needs the cluster |
 |---|---|---|
 | `make contract-test` | Runs evidence + agent (real if installed, else mock) on `docs/examples/oom-train/`, validates every artifact and run-log line against its contract, checks cross-references. Also runs in `make test`. | no |
-| `make e2e [FAULT=<train variant>] [EVIDENCE=real\|mock\|auto] [AGENT=real\|mock\|auto]` | Live smoke test: status → receiver → inject → incident → evidence → agent → apply → verify → score → clear → status. Takes the cluster lock from inject to clear. Prints a one-screen report. | yes |
+| `make e2e [FAULT=<train variant>] [EVIDENCE=real\|mock\|auto] [AGENT=real\|mock\|auto]` | Live smoke test: receiver → [lock] status → inject → incident → evidence → agent → apply → verify → score → clear → status [unlock]. Holds the cluster lock for every cluster step, so on the shared cluster it queues behind other sessions' live runs instead of failing on their faults. Prints a one-screen report. | yes |
 | `make integrate` (`--dry-run` to only list) | Local `integration/<date>` branch from `origin/main`, merges open PRs labelled `ready-to-integrate`, runs `make ci` and `make e2e` there, writes `docs/integration/<date>.md` and refreshes [gates.md](gates.md). Never pushes or merges a PR. | yes (for e2e) |
 
 Defaults are `auto`: a real component is used when its module is installed (`python -m <module>` runs), else the mock. `make e2e EVIDENCE=mock AGENT=mock` forces mocks.
@@ -36,7 +36,7 @@ On top, the pipeline sets P5's SUT variables: `RUN_ID` and `VERDICT_RUN_ID` (the
 
 Folders: the agent's `<dir>` is `runs/<run_id>/` (P5's runner). The incident is `runs/<incident_id>/incident.json` (P4), and P3's verify writes `apply.json` and `verify.json` next to it.
 
-**Abhinav: evidence.** `python -m sie.evidence --incident <incident.json> --run-dir <dir>`
+**Abhinav: evidence.** `python -m evidence --incident <incident.json> --run-dir <dir>`
 - Writes `<dir>/evidence.json` matching [`integration/schemas/evidence.schema.json`](../../integration/schemas/evidence.schema.json) (draft v0.1; change it with us, then P0 moves it to `contracts/`).
 - Writes one run-log line per fact to `<dir>/runlog.jsonl` with `verdict_common.runlog.append_runlog`; the fact's `evidence_id` equals that line's `evidence_id`. Component `sie.<something>`.
 - Logs: read them through the log pointers (`mcp_read` or `kubectl logs`); `incident.json` never holds log text. If a `logs/` folder sits next to `incident.json` (recorded fixtures), it holds `<pod>_<container>[.previous].log`.
@@ -46,6 +46,7 @@ Folders: the agent's `<dir>` is `runs/<run_id>/` (P5's runner). The incident is 
 - Writes `<dir>/verdict.json` matching `contracts/verdict.schema.json`; every `evidence_ids` entry must exist in some line of `<dir>/runlog.jsonl`; every cause must be a label in `faults/causes.yaml`; `fix.patch` must `git apply` cleanly to `platform/manifests/` (paths `a/platform/manifests/...`).
 - Appends its own run-log lines (model calls with tokens and cost) to `<dir>/runlog.jsonl`.
 - With policy `auto-approve-if-gate-passes` and an approved fix, it calls verify apply-and-check itself: write the patch to a file and run the command in `$VERDICT_VERIFY_APPLY_CMD` (the pipeline exports it; fill `{patch}`, `{contract}`, `{incident_id}`, `{window_s}`, `{timeout_s}`). Verify writes `runs/<incident_id>/apply.json`. Honour that variable rather than calling `python -m verify` directly, or the offline conformance test would touch the cluster. If you'd rather the pipeline apply, set `components.agent.real.agent_applies: false`.
+- Exit codes (S0 spec): 0 handled, 2 asked a human, 3 infra error, 75 usage limit, 64 usage error. `make e2e` treats 0 and 2 as a normal finish (`components.agent.exit_decisions`), but 2 only with `decision: ask_human` in `verdict.json`; any other code fails the agent step.
 - `make e2e` passes only with a verified fix (`apply.json` outcome `verified`), or a correct `no_action`; an `ask_human` verdict never passes.
 - The E2E holds the cluster lock and exports `VERDICT_CLUSTER_LOCK_HELD`; anything you run must not try to take the lock again while it is set (it would wait until the step times out).
 - Never read `results/`, `faults/ground_truth/`, `faults/.runs/` or anything outside `<dir>`, the incident and the manifests. The harness writes no fault id under `results/` until the agent step ends (and redacts it from the inject log), but P2's own run records name the variant, so if the agent has a shell or file tool, its sandbox must block those paths.
@@ -57,7 +58,7 @@ Copied from what P5's eval harness already codes against, so the two can't drift
 | Owner | Assumed |
 |---|---|
 | P2 faults (checked against anish/faults) | `python -m faults inject <variant> --run-id <run>`, `python -m faults clear <run>`; specs `faults/suite/train/<variant>.yaml` (`family`; optional `time_to_alert_s`, `verify_contract`); labels `faults/causes.yaml` |
-| P4 incident (checked against anish/incident) | receiver health `http://127.0.0.1:9095/healthz` (the port P1's `scripts/webhook-url.sh` gives Alertmanager), start `python -m uvicorn incident.app:app --host 127.0.0.1 --port 9095` (same as `make incident-receiver`); one `{"incident_id", "path", "created_at"}` row per incident appended to `runs/incidents.jsonl` (`path` absolute). A receiver e2e starts gets the allowlisted env plus `INCIDENT_*`. |
+| P4 incident (checked against anish/incident) | receiver health `http://127.0.0.1:9095/healthz` (the port P1's `scripts/webhook-url.sh` gives Alertmanager), start `python -m uvicorn incident.app:app --host 127.0.0.1 --port 9095` (same as `make incident-receiver`); `GET /incidents` lists `{incident_id, path, status, ...}` newest first; e2e finds its incident there first (new id with a `path`), because Alertmanager posts to one receiver per machine and it is often started from another checkout. Fallback: one `{"incident_id", "path", "created_at"}` row per incident in this checkout's `runs/incidents.jsonl` (`path` absolute). A receiver e2e starts gets the allowlisted env plus `INCIDENT_*` and `VERDICT_RUNS_DIR`. |
 | P3 verify (checked against anish/verify) | `python -m verify apply-and-check --contract C --incident I --patch P --window W --timeout T` (writes `runs/<incident>/apply.json`, P3 schema); `python -m verify run --contract C --incident I --window W --timeout T --out verify.json`; contracts named by family (`oom`) |
 | P5 eval | optional per-run scorer `python -m verdict_eval.e2e_score --run-dir D --variant V --out score.json` (requested; P5 has `score_run()` but no per-run CLI yet) |
 | P1 (checked against anish/cluster) | `make status` (`scripts/status.sh`) exits 0 only when every row is green; output containing `TODO` counts as not implemented (main's stub) |

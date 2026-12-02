@@ -1,0 +1,128 @@
+{
+  "schema_version": "1.0",
+  "incident_id": "inc-3ed24cc3fbe6",
+  "run_id": "run-15950a4bfd51",
+  "tier": "0",
+  "decision": "fixed",
+  "cause_set": [
+    {
+      "cause_label": "memory_limit_too_low",
+      "target": {
+        "kind": "Deployment",
+        "name": "cartservice",
+        "namespace": "boutique"
+      },
+      "score": 1.0,
+      "evidence_ids": [
+        "ev-58811dad8110",
+        "ev-b18df0bcf12f",
+        "ev-6ea14a1feb86",
+        "ev-17deeb9542ce",
+        "ev-3dd43ab42a04",
+        "ev-c82f47b3afa8",
+        "ev-5cde26e5da8f",
+        "ev-4d480c63576f",
+        "ev-34bf5d3bcf6a"
+      ]
+    }
+  ],
+  "coverage_level": 0.9,
+  "fix": {
+    "action": "patch",
+    "patch": "diff --git a/platform/manifests/boutique/cartservice.yaml b/platform/manifests/boutique/cartservice.yaml\n--- a/platform/manifests/boutique/cartservice.yaml\n+++ b/platform/manifests/boutique/cartservice.yaml\n@@ -58,7 +58,7 @@\n             memory: 24Mi\n           limits:\n             cpu: 500m\n-            memory: 24Mi\n+            memory: 256Mi\n         readinessProbe:\n           initialDelaySeconds: 15\n           grpc:\n",
+    "patch_sha256": "3182cd262dbc022b727784d80304a1048b23cdd45c92f2730750726dcf69faf6",
+    "revert_sha": null,
+    "target": {
+      "kind": "Deployment",
+      "name": "cartservice",
+      "namespace": "boutique"
+    },
+    "verify_contract": "oom"
+  },
+  "gate": {
+    "decision": "allow",
+    "reasons": [
+      "gate stub (S0): floor only"
+    ],
+    "evidence_id": "ev-cae456da38b9",
+    "guard_verdict": null
+  },
+  "approval": {
+    "policy": "auto-approve-if-gate-passes",
+    "required": true,
+    "approved": true,
+    "by": "policy:auto-approve-if-gate-passes",
+    "at": "2026-12-02T01:17:39.915Z",
+    "patch_sha256": "3182cd262dbc022b727784d80304a1048b23cdd45c92f2730750726dcf69faf6"
+  },
+  "verify": {
+    "contract": "oom",
+    "pass": true,
+    "durable": null,
+    "scope_ok": null,
+    "signed": null,
+    "apply_outcome": "verified",
+    "evidence_id": "ev-47ddf4691e19",
+    "path": "/private/tmp/claude-501/-Users-anishmeruva-verdict-live--claude-worktrees-s1-tier0-playbooks-5103ef/c5b71f81-8c64-474e-82e4-17da2236998a/scratchpad/t0gate/runs/inc-3ed24cc3fbe6/apply.json"
+  },
+  "verify_evidence_id": "ev-47ddf4691e19",
+  "claims": [
+    {
+      "text": "cartservice-55f67b59c7-s4d68/server terminated with reason OOMKilled (exit 137); 4 restarts; memory limit 24Mi.",
+      "evidence_ids": [
+        "ev-58811dad8110"
+      ]
+    },
+    {
+      "text": "Alert ContainerOOMKilled (warning) firing since 2026-12-02T01:16:29.417Z.",
+      "evidence_ids": [
+        "ev-beab73acd30c"
+      ]
+    },
+    {
+      "text": "apply-and-check: outcome verified, verify pass True (oom).",
+      "evidence_ids": [
+        "ev-47ddf4691e19"
+      ]
+    }
+  ],
+  "frontier_tokens": 0,
+  "cost_usd_list_equiv": 0.0,
+  "time_to_healthy_s": 154.047,
+  "evidence_ids": [
+    "ev-58811dad8110",
+    "ev-b18df0bcf12f",
+    "ev-6ea14a1feb86",
+    "ev-17deeb9542ce",
+    "ev-3dd43ab42a04",
+    "ev-c82f47b3afa8",
+    "ev-5cde26e5da8f",
+    "ev-4d480c63576f",
+    "ev-34bf5d3bcf6a",
+    "ev-beab73acd30c",
+    "ev-47ddf4691e19",
+    "ev-cae456da38b9"
+  ],
+  "outcome": {
+    "applied": true,
+    "claimed_fixed": true,
+    "commit": "12dc428456db1896d526d67c8cca3a2e575d764b"
+  },
+  "route": {
+    "tier": "0",
+    "rule": "oom_raise_limit",
+    "cause_label": "memory_limit_too_low",
+    "sie_class": null,
+    "sie_score": null,
+    "threshold": null,
+    "memory_hit": false,
+    "evidence_ids": [
+      "ev-58811dad8110",
+      "ev-b18df0bcf12f",
+      "ev-6ea14a1feb86"
+    ],
+    "reasons": [
+      "sie_off"
+    ]
+  }
+}
