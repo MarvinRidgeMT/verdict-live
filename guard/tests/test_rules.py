@@ -235,7 +235,6 @@ def test_kubectl_scope_fails_closed(change: str) -> None:
     [
         "kubectl rollout restart deployment api -n shop",
         "kubectl rollout restart deploy/api -n shop",
-        "kubectl --context kind-verdict -n shop rollout restart deployment api",
         "kubectl get pods -n shop && kubectl logs deploy/api -n shop",
         "kubectl rollout status deployment billing -n shop",
     ],

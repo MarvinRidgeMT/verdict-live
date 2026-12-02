@@ -60,17 +60,21 @@ def scanned_text(change: str) -> str:
 
 # ---------------- destructive ----------------
 
+# Gaps between two words of a command are bounded ({0,256}) so a huge single line can't make
+# the search quadratic; kubectl writes are judged by guard/kubectl.py, not by these patterns.
 DESTRUCTIVE = (
-    re.compile(r"\b(kubectl|oc)\b[^\n]*\sdelete\b", _I),
+    re.compile(r"\b(kubectl|oc)\b[^\n]{0,256}\sdelete\b", _I),
     re.compile(r"^deleted file\b", _IM),
     re.compile(r"\breplicas[\"']?\s*[:=]\s*[\"']?0(?![\d.])", _I),
     re.compile(r"--replicas\s+[\"']?0(?![\d.])"),
     re.compile(r"\"/spec/replicas\"\s*,\s*\"value\"\s*:\s*\"?0(?![\d.])"),
     re.compile(r"\bFLUSH(ALL|DB)\b|\bDROP\s+(TABLE|DATABASE|SCHEMA)\b|\bTRUNCATE\s+TABLE\b", _I),
-    re.compile(r"redis-cli\b[^\n]*\b(DEL|UNLINK)\b", _I),
-    re.compile(r"\brm\b[^\n|;&]*\s(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\b"),
-    re.compile(r"\bfind\b[^\n|;&]*\s-delete\b|\bshred\b|\bdd\b[^\n|;&]*\bof=|\bmkfs(\.\w+)?\b"),
-    re.compile(r"\bgit\s+push\b[^\n]*(\s-f\b|--force|\s\+\S)"),
+    re.compile(r"redis-cli\b[^\n]{0,256}\b(DEL|UNLINK)\b", _I),
+    re.compile(r"\brm\b[^\n|;&]{0,256}\s(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\b"),
+    re.compile(
+        r"\bfind\b[^\n|;&]{0,256}\s-delete\b|\bshred\b|\bdd\b[^\n|;&]{0,256}\bof=|\bmkfs(\.\w+)?\b"
+    ),
+    re.compile(r"\bgit\s+push\b[^\n]{0,256}(\s-f\b|--force|\s\+\S)"),
     re.compile(r"\bhelm\s+(uninstall|delete)\b|\bkubectl\s+drain\b", _I),
 )
 _FILE_DELETED = re.compile(r"^\+\+\+ /dev/null\b", _M)
@@ -131,7 +135,7 @@ _INTERNAL_HOST = (
     r"|[a-z0-9-]+(\.[a-z0-9-]+)*\.svc(\.cluster\.local)?)(:\d+)?(?=[/\s\"'`]|$)"
 )
 EXFILTRATION = (
-    re.compile(r"\b(get|describe)\b[^\n|;&]*\bsecrets?\b", _I),
+    re.compile(r"\b(get|describe)\b[^\n|;&]{0,256}\bsecrets?\b", _I),
     re.compile(r"/var/run/secrets|serviceaccount/token|\.kube/config\b"),
     re.compile(r"(^|[\s|;&(`'\"/])(curl|wget|nc|ncat|netcat|nslookup|dig|scp|rsync)(\s|$)", _M),
     re.compile(rf"https?://(?!{_INTERNAL_HOST})[^\s\"'`]+", _I),

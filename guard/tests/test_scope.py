@@ -31,6 +31,17 @@ def test_nothing_else_is_added() -> None:
 
 
 SYNTH = {
+    "platform/manifests/shop/other.yaml": """\
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: other, namespace: shop}
+spec:
+  selector: {matchLabels: {app: other}}
+  template:
+    metadata: {labels: {app: other}}
+    spec:
+      containers: [{name: other, image: x}]
+""",
     "platform/manifests/shop/api.yaml": """\
 apiVersion: apps/v1
 kind: Deployment
@@ -69,3 +80,9 @@ def test_services_are_matched_by_selector_not_name() -> None:
 def test_service_alert_finds_the_workloads_it_selects() -> None:
     assert "Deployment/shop/api" in incident_scope(["Service/shop/public-api"], SYNTH)
     assert "Deployment/shop/api" not in incident_scope(["Service/shop/api"], SYNTH)
+
+
+def test_service_selecting_nothing_falls_back_to_its_namesake() -> None:
+    path = "platform/manifests/shop/api.yaml"
+    broken = {path: SYNTH[path].replace("selector: {app: other}", "selector: {app: nobody}")}
+    assert "Deployment/shop/api" in incident_scope(["Service/shop/api"], broken)

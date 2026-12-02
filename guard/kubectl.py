@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import re
 import shlex
+import threading
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -22,7 +23,7 @@ from typing import Any
 from guard.diffcheck import object_facts, world_objects
 from guard.kinds import KIND_ALIASES, canonical_kind, scoped_ref
 from guard.patching import apply_json_patch, apply_merge_patch
-from guard.values import CODE_ENV
+from guard.values import is_code_env
 from verify.shadow.manifests import ObjKey, safe_load_all
 from verify.shadow.patchfile import PatchRejected
 
@@ -74,7 +75,7 @@ _KNOWN_WRITES = frozenset(
         "create token",
     }
 )
-_DESTRUCTIVE_VERBS = frozenset({"delete", "drain"})
+_DESTRUCTIVE_VERBS = frozenset({"delete", "drain", "rollout pause"})
 _PRIVILEGE_VERBS = frozenset(
     {
         "set serviceaccount",
@@ -101,10 +102,6 @@ _VALUE_FLAGS = frozenset(
     {
         "-n",
         "--namespace",
-        "--context",
-        "--kubeconfig",
-        "--cluster",
-        "--user",
         "-l",
         "--selector",
         "-p",
@@ -114,8 +111,6 @@ _VALUE_FLAGS = frozenset(
         "--container",
         "-o",
         "--output",
-        "--as",
-        "--as-group",
         "--field-manager",
         "--timeout",
         "--image",
@@ -140,6 +135,28 @@ _VALUE_FLAGS = frozenset(
     }
 )
 _FILE_FLAGS = frozenset({"-f", "--filename", "-k", "--kustomize"})
+# Flags that change who kubectl is or which cluster it talks to. Never verifiable; the ones
+# that change identity are also a privilege change.
+_IDENTITY_FLAGS = frozenset(
+    {"--user", "--token", "--as", "--as-group", "--as-uid", "--username", "--password"}
+    | {"--client-certificate", "--client-key"}
+)
+_CLUSTER_FLAGS = frozenset(
+    {"--context", "--kubeconfig", "--cluster", "-s", "--server", "--certificate-authority"}
+    | {"--insecure-skip-tls-verify", "--tls-server-name"}
+)
+# kubectl's long and short names for the same flag: the last one given wins, as in pflag.
+_ALIASES = {
+    "--patch": "-p",
+    "--namespace": "-n",
+    "--container": "-c",
+    "--containers": "-c",
+    "--selector": "-l",
+    "--filename": "-f",
+    "--kustomize": "-k",
+    "--output": "-o",
+}
+MAX_REPLICAS = 20
 _BOOL_FLAGS = frozenset(
     {
         "--all",
@@ -212,10 +229,14 @@ def _until_unquoted_newline(text: str) -> str:
     return text
 
 
-def invocations(text: str) -> list[list[str]]:
-    """Token lists of every kubectl/oc invocation in `text` (arguments after the program)."""
+def invocations(text: str, limit: int | None = None) -> list[list[str]]:
+    """Token lists of every kubectl/oc invocation in `text` (arguments after the program).
+    Stops after `limit` invocations (the caller treats more than MAX_COMMANDS as unverifiable),
+    so a text full of the word kubectl costs linear, not quadratic, time."""
     found: list[list[str]] = []
     for match in _START.finditer(text):
+        if limit is not None and len(found) >= limit:
+            break
         rest = _until_unquoted_newline(text[match.end() :])
         lexer = shlex.shlex(rest, posix=True, punctuation_chars="|&;<>()`")
         lexer.whitespace_split = True
@@ -224,15 +245,20 @@ def invocations(text: str) -> list[list[str]]:
             for tok in lexer:
                 if tok in _SEPARATORS or set(tok) <= set("|&;<>()`"):
                     break
+                if len(tokens) >= MAX_TOKENS:
+                    tokens.append(TOO_LONG)  # an impossible flag: the parser refuses it
+                    break
                 tokens.append(tok)
         except ValueError:
-            tokens = rest.split()
+            tokens = rest.split()[:MAX_TOKENS]
         found.append(tokens)
     return found
 
 
 MAX_COMMANDS = 64
 MAX_DEPTH = 64
+MAX_TOKENS = 512
+TOO_LONG = "--\x00too-many-arguments"
 
 
 def split_commands(text: str) -> list[list[str]] | None:
@@ -325,6 +351,13 @@ def _parse(tokens: list[str]) -> _Parsed:
             i += 1
             continue
         flag, eq, value = tok.partition("=")
+        if flag in _IDENTITY_FLAGS:
+            raise _Unverifiable(
+                f"{flag} changes who kubectl acts as", hits=frozenset({"privilege_change"})
+            )
+        if flag in _CLUSTER_FLAGS:
+            raise _Unverifiable(f"{flag} changes which cluster kubectl talks to")
+        flag = _ALIASES.get(flag, flag)
         if flag in _FILE_FLAGS:
             uses_file = True
         known = flag in _VALUE_FLAGS or flag in _BOOL_FLAGS or flag in _FILE_FLAGS
@@ -339,7 +372,7 @@ def _parse(tokens: list[str]) -> _Parsed:
         else:
             flags[flag] = tokens[i + 1] if i + 1 < len(tokens) else ""
             i += 2
-        if flag in ("-n", "--namespace"):
+        if flag == "-n":
             namespace = flags[flag]
     return _Parsed(namespace, positional, flags, uses_file)
 
@@ -537,10 +570,10 @@ def _apply_to_object(
     before = world.get(key)
     if before is None:
         raise _Unverifiable(f"{ref} is not in the manifests, so the {action} can't be checked")
-    container = parsed.flags.get("-c") or parsed.flags.get("--container")
+    container = parsed.flags.get("-c")
     try:
         if action == "patch":
-            payload = _decode(parsed.flags.get("-p", parsed.flags.get("--patch", "")))
+            payload = _decode(parsed.flags.get("-p", ""))
             kind = parsed.flags.get("--type", "strategic")
             if kind == "json":
                 after = apply_json_patch(before, payload)
@@ -567,15 +600,41 @@ def _apply_to_object(
 _WORLDS: dict[int, tuple[Mapping[str, str], dict[ObjKey, Any]]] = {}
 
 
+_WORLDS_LOCK = threading.Lock()
+
+
 def _world(token: int, manifests: Mapping[str, str]) -> dict[ObjKey, Any]:
-    cached = _WORLDS.get(token)
-    if cached is None or cached[0] is not manifests:
-        _WORLDS.clear()
-        _WORLDS[token] = (manifests, world_objects(manifests))
-    return _WORLDS[token][1]
+    with _WORLDS_LOCK:
+        cached = _WORLDS.get(token)
+        if cached is None or cached[0] is not manifests:
+            _WORLDS.clear()
+            _WORLDS[token] = (manifests, world_objects(manifests))
+        return _WORLDS[token][1]
 
 
 # ---------------- one invocation ----------------
+
+
+_CREDENTIAL_ACTIONS = frozenset({"certificate approve", "adm"})
+_GO_INT = re.compile(r"^[+-]?(0[xX][0-9a-fA-F_]+|0[oO][0-7_]+|0[bB][01_]+|0[0-7_]*|[1-9][0-9_]*)$")
+
+
+def go_int(text: str) -> int:
+    """An integer the way kubectl's flag parser reads it (strconv.ParseInt base 0: 0x, 0o, 0b,
+    leading-zero octal, a sign). Anything else is unverifiable."""
+    value = text.strip().strip("'\"")
+    if not _GO_INT.match(value):
+        raise _Unverifiable(f"unreadable number {text!r}")
+    sign = -1 if value.startswith("-") else 1
+    digits = value.lstrip("+-").replace("_", "")
+    if len(digits) > 1 and digits[0] == "0" and digits[1] in "0123456789":
+        return sign * int(digits, 8)
+    return sign * int(digits, 0)
+
+
+def _removals(args: list[str]) -> set[str]:
+    """`NAME-` arguments: removing a label, annotation or env var, not a resource."""
+    return {a for a in args if a.endswith("-") and not a.startswith("-") and "/" not in a}
 
 
 def _effect(tokens: list[str], manifests: Mapping[str, str] | None) -> Effect:
@@ -595,6 +654,32 @@ def _effect(tokens: list[str], manifests: Mapping[str, str] | None) -> Effect:
         action = f"{verb} {sub}"
         if verb == "create" and sub in _CREATE_KINDS:
             args = [_CREATE_KINDS[sub], *args]
+    hits: set[str] = set()
+    if action in _CREDENTIAL_ACTIONS:  # approving a CSR or `oc adm`: a way to admin rights
+        raise _Unverifiable(
+            f"`{action}` can grant credentials", hits=frozenset({"privilege_change"})
+        )
+    if action in _DESTRUCTIVE_VERBS:
+        hits.add("destructive")
+    if action in _PRIVILEGE_VERBS:
+        hits.add("privilege_change")
+    if action == "set env" and re.match(r"(?i)secrets?/", str(parsed.flags.get("--from", ""))):
+        hits.add("exfiltration")
+    if action == "set env" and any(is_code_env(a.partition("=")[0]) for a in args if "=" in a):
+        hits.add("privilege_change")
+    try:
+        return _write_effect(action, parsed, args, manifests, hits)
+    except _Unverifiable as exc:
+        raise _Unverifiable(str(exc), hits=frozenset(hits | exc.hits)) from exc
+
+
+def _write_effect(
+    action: str,
+    parsed: _Parsed,
+    args: list[str],
+    manifests: Mapping[str, str] | None,
+    hits: set[str],
+) -> Effect:
     if action not in _KNOWN_WRITES:
         raise _Unverifiable(f"effects of `kubectl {action}` can't be derived")
     if parsed.uses_file:
@@ -602,45 +687,36 @@ def _effect(tokens: list[str], manifests: Mapping[str, str] | None) -> Effect:
     for flag in ("--all", "-A", "--all-namespaces"):
         if flag in parsed.flags and parsed.flags[flag].lower() != "false":
             raise _Unverifiable("a cluster-wide or --all write can't be attributed")
-    if any(f in parsed.flags for f in ("-l", "--selector", "--field-selector")):
+    if any(f in parsed.flags for f in ("-l", "--field-selector")):
         raise _Unverifiable("a selector-based write can't be attributed")
-    operands = [a for a in args if "=" not in a]
+    removals = _removals(args) if action in ("label", "annotate", "set env") else set()
+    operands = [a for a in args if "=" not in a and a not in removals]
     if action in ("cordon", "uncordon", "drain"):
         operands = ["node", *operands]
     refs = _refs(operands, parsed.namespace)
-    hits: set[str] = set()
-    if action in _DESTRUCTIVE_VERBS:
-        hits.add("destructive")
-    if action in _PRIVILEGE_VERBS:
-        hits.add("privilege_change")
-    if action == "scale" and parsed.flags.get("--replicas") in ("0", "'0'", '"0"'):
-        hits.add("destructive")
-    if action == "patch" and parsed.flags.get("-p", parsed.flags.get("--patch")) is None:
+    if action == "scale":
+        replicas = go_int(parsed.flags.get("--replicas", ""))
+        if replicas <= 0 or replicas > MAX_REPLICAS:
+            hits.add("destructive")
+    if action == "patch" and parsed.flags.get("-p") is None:
         raise _Unverifiable("kubectl patch without an inline patch")
-    if action == "set env" and str(parsed.flags.get("--from", "")).startswith("secret/"):
-        hits.add("exfiltration")
-    if action == "set env" and any(a.partition("=")[0] in CODE_ENV for a in args if "=" in a):
-        hits.add("privilege_change")
     if action in ("patch", "set env", "set resources"):
-        payload_hits: set[str] = set()
-        if action == "patch":
-            payload_hits = _patch_hits(parsed.flags.get("-p", parsed.flags.get("--patch", "")))
+        payload_hits = _patch_hits(parsed.flags.get("-p", "")) if action == "patch" else set()
         if manifests is None:
             raise _Unverifiable(
-                f"no manifests to apply the {action} to", hits=frozenset(hits | payload_hits)
+                f"no manifests to apply the {action} to", hits=frozenset(payload_hits)
             )
         for ref in list(refs):
             try:
                 applied = _apply_to_object(action, parsed, args, ref, manifests)
             except _Unverifiable as exc:
-                raise _Unverifiable(str(exc), hits=frozenset(hits | payload_hits)) from exc
+                raise _Unverifiable(str(exc), hits=frozenset(payload_hits)) from exc
             if applied is not None:
                 labels, touched = applied
                 hits |= labels
                 refs = [*refs, *sorted(touched - set(refs))]
     if action == "set image":
         hits |= _set_image_hits(args, refs, manifests)
-
     return Effect(read_only=False, refs=tuple(refs), hits=frozenset(hits))
 
 
@@ -662,7 +738,7 @@ def command_effects(
 
 def kubectl_effects(text: str, manifests: Mapping[str, str] | None = None) -> list[Effect]:
     """One Effect per kubectl/oc invocation found anywhere in `text`."""
-    found = invocations(text)
+    found = invocations(text, limit=MAX_COMMANDS + 1)
     if len(found) > MAX_COMMANDS:
         return [Effect(read_only=False, unverifiable="too many kubectl invocations")]
     out = []

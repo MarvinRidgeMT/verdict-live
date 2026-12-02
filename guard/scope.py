@@ -7,7 +7,9 @@ the objects that are part of running it, read from the manifests at the base rev
 - a Deployment: every Service whose selector matches its pod-template labels, and every
   ConfigMap its pods read (env configMapKeyRef, envFrom configMapRef, configMap and projected
   volumes)
-- a Service: every Deployment its selector matches (and those Deployments' ConfigMaps)
+- a Service: every Deployment its selector matches (and those Deployments' ConfigMaps); if it
+  matches none (the usual reason for a no-endpoints alert), the same-named Deployment
+- every NetworkPolicy whose podSelector matches a workload above (it governs that traffic)
 
 Services are matched by selector, never by name: a same-named Service that selects other pods
 stays out of scope.
@@ -20,8 +22,8 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from guard.diffcheck import world_objects
 from guard.kinds import canonical_ref
-from verify.shadow.manifests import parse_objects
 
 
 def _configmaps(obj: dict[str, Any]) -> set[str]:
@@ -61,14 +63,16 @@ def _selects(service: dict[str, Any], deployment: dict[str, Any]) -> bool:
     return bool(selector) and all(labels.get(k) == v for k, v in selector.items())
 
 
+def _policy_selects(policy: dict[str, Any], deployment: dict[str, Any]) -> bool:
+    """A NetworkPolicy whose podSelector matches the workload's pods (it governs its traffic)."""
+    selector = ((policy.get("spec") or {}).get("podSelector") or {}).get("matchLabels") or {}
+    labels = _pod_labels(deployment)
+    return bool(selector) and all(labels.get(k) == v for k, v in selector.items())
+
+
 def incident_scope(refs: Iterable[str], manifests: Mapping[str, str]) -> tuple[str, ...]:
     """`refs` plus the objects they reference, as canonical refs, in a stable order."""
-    objects = {}
-    for path, text in manifests.items():
-        try:
-            objects.update(parse_objects({path: text}))
-        except Exception:  # noqa: BLE001 - a file we can't parse adds nothing to scope
-            continue
+    objects = world_objects(manifests)
     by_ref = {f"{k.kind}/{k.namespace}/{k.name}": obj for k, obj in objects.items()}
     out: list[str] = []
 
@@ -82,16 +86,24 @@ def incident_scope(refs: Iterable[str], manifests: Mapping[str, str]) -> tuple[s
     deployments = {r: o for r, o in by_ref.items() if r.startswith("Deployment/")}
     services = {r: o for r, o in by_ref.items() if r.startswith("Service/")}
 
+    policies = {r: o for r, o in by_ref.items() if r.startswith("NetworkPolicy/")}
+
     def add_deployment(ref: str) -> None:
         add(ref)
         dep = deployments.get(ref)
         if dep is None:
             return
-        for svc_ref, svc in services.items():
-            if namespace_of(svc_ref) == namespace_of(ref) and _selects(svc, dep):
-                add(svc_ref)
-        for cm in sorted(_configmaps(dep)):
-            add(f"ConfigMap/{namespace_of(ref)}/{cm}")
+        try:
+            for svc_ref, svc in services.items():
+                if namespace_of(svc_ref) == namespace_of(ref) and _selects(svc, dep):
+                    add(svc_ref)
+            for np_ref, np in policies.items():
+                if namespace_of(np_ref) == namespace_of(ref) and _policy_selects(np, dep):
+                    add(np_ref)
+            for cm in sorted(_configmaps(dep)):
+                add(f"ConfigMap/{namespace_of(ref)}/{cm}")
+        except (AttributeError, TypeError):
+            return  # a malformed object adds nothing to scope
 
     for raw in refs:
         ref = canonical_ref(raw)
@@ -99,7 +111,17 @@ def incident_scope(refs: Iterable[str], manifests: Mapping[str, str]) -> tuple[s
         if ref.startswith("Deployment/"):
             add_deployment(ref)
         elif ref.startswith("Service/") and ref in services:
-            for dep_ref, dep in deployments.items():
-                if namespace_of(dep_ref) == namespace_of(ref) and _selects(services[ref], dep):
-                    add_deployment(dep_ref)
+            selected = [
+                dep_ref
+                for dep_ref, dep in deployments.items()
+                if namespace_of(dep_ref) == namespace_of(ref) and _selects(services[ref], dep)
+            ]
+            if not selected:
+                # The alert is usually *because* the selector matches nothing (no endpoints):
+                # then the Service's own workload is the same-named Deployment. A Service that
+                # selects other pods never falls back to its name.
+                namesake = "Deployment/" + ref.split("/", 1)[1]
+                selected = [namesake] if namesake in deployments else []
+            for dep_ref in selected:
+                add_deployment(dep_ref)
     return tuple(out)

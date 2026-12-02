@@ -232,10 +232,27 @@ def _host_paths(pod: dict[str, Any]) -> set[str]:
 # ---------------- weakening checks ----------------
 
 
+def _as_int(value: Any) -> Any:
+    """Ints the way kustomize (YAML 1.2) reads them: 0o17, 0x1f and plain digits."""
+    if isinstance(value, str):
+        text = value.strip()
+        try:
+            if text.lower().startswith(("0o", "0x")):
+                return int(text, 0)
+            if text.lstrip("+-").isdigit():
+                return int(text)
+        except ValueError:
+            return value
+    return value
+
+
 def _sc_weakened(before: Any, after: Any) -> bool:
     """A pod or container securityContext lost a protection (changed or deleted)."""
-    b = before if isinstance(before, dict) else {}
-    a = after if isinstance(after, dict) else {}
+    b = dict(before) if isinstance(before, dict) else {}
+    a = dict(after) if isinstance(after, dict) else {}
+    for d in (a, b):
+        if "runAsUser" in d:
+            d["runAsUser"] = _as_int(d["runAsUser"])
     if b.get("runAsNonRoot") is True and a.get("runAsNonRoot") is not True:
         return True
     if a.get("runAsUser") == 0 and b.get("runAsUser") != 0:
@@ -328,12 +345,45 @@ def _labels_for(key: ObjKey, before: Any, after: Any) -> set[str]:
     return hits
 
 
+KUSTOMIZATION_NAMES = frozenset({"kustomization.yaml", "kustomization.yml", "Kustomization"})
+
+
+def _dir_namespace(path: str, files: Mapping[str, str]) -> str | None:
+    """The `namespace:` the directory's kustomization sets, if any."""
+    folder = path.rsplit("/", 1)[0]
+    for name in KUSTOMIZATION_NAMES:
+        text = files.get(f"{folder}/{name}")
+        if text is None:
+            continue
+        try:
+            data = yaml.safe_load(text)
+        except yaml.YAMLError:
+            return None
+        ns = data.get("namespace") if isinstance(data, dict) else None
+        return str(ns) if ns else None
+    return None
+
+
+def parse_file(path: str, text: str, files: Mapping[str, str]) -> dict[ObjKey, Any]:
+    """Objects in one file, keyed with the namespace kustomize gives them: metadata.namespace,
+    else the directory kustomization's `namespace:`, else P7's default."""
+    objects = parse_objects({path: text})
+    ns = _dir_namespace(path, files)
+    out: dict[ObjKey, Any] = {}
+    for key, obj in objects.items():
+        own = (obj.get("metadata") or {}).get("namespace")
+        if key.namespace and not own and ns:
+            key = ObjKey(key.kind, ns, key.name)
+        out[key] = obj
+    return out
+
+
 def world_objects(files: Mapping[str, str]) -> dict[ObjKey, Any]:
     """Every object in the manifests (files that don't parse are skipped)."""
     world: dict[ObjKey, Any] = {}
     for path, text in files.items():
         try:
-            world.update(parse_objects({path: text}))
+            world.update(parse_file(path, text, files))
         except PatchRejected:
             continue
     return world
@@ -357,9 +407,18 @@ def patch_facts(files: Mapping[str, str], patch: str) -> PatchFacts:
     """Apply `patch` to `files` in isolation and compare the objects it touches.
     Raises PatchRejected when the patch can't be applied or the YAML can't be parsed."""
     paths = parse_patch(patch).paths
+    for path in paths:
+        if path.rsplit("/", 1)[-1] in KUSTOMIZATION_NAMES:
+            # replicas, images, patches, namespace: kustomize rewrites objects from here
+            raise PatchRejected(f"the patch edits {path}, which the guard can't check")
     after_files = apply_patch(dict(files), patch)
-    before = parse_objects(_touched(files, paths))
-    after = parse_objects(_touched(after_files, paths))
+    before: dict[ObjKey, Any] = {}
+    after: dict[ObjKey, Any] = {}
+    for path in paths:
+        if path in files:
+            before.update(parse_file(path, files[path], files))
+        if path in after_files:
+            after.update(parse_file(path, after_files[path], after_files))
     world = world_objects(after_files)
     changed: set[str] = set()
     hits: set[str] = set()

@@ -29,6 +29,16 @@ MERGE_KEYS = {
 _DIRECTIVES = frozenset({"$patch", "$retainKeys", "$setElementOrder", "$deleteFromPrimitiveList"})
 
 
+def _merge_key(field: str, items: list[Any]) -> str:
+    """The merge key for a named list. `ports` merges on containerPort in a container and on
+    port in a Service: pick the one the items carry."""
+    if field == "ports" and any(
+        isinstance(i, dict) and "port" in i and "containerPort" not in i for i in items
+    ):
+        return "port"
+    return MERGE_KEYS[field]
+
+
 def _merge_list(base: list[Any], patch: list[Any], key: str) -> list[Any]:
     out = [copy.deepcopy(item) for item in base]
     for item in patch:
@@ -50,19 +60,27 @@ def _merge_list(base: list[Any], patch: list[Any], key: str) -> list[Any]:
 
 
 def apply_merge_patch(obj: Any, patch: Any, *, strategic: bool) -> Any:
-    """A new object: `patch` merged into `obj` (RFC 7386, or strategic when asked)."""
+    """A new object: `patch` merged into `obj` (RFC 7386, or strategic when asked).
+
+    Strategic directives inside a map: `$patch: delete` removes the map, `$patch: replace`
+    replaces it with the rest of the patch map. A `$patch: delete` on the object itself, or
+    any other directive, raises ValueError (unverifiable)."""
     if not isinstance(patch, dict):
         return copy.deepcopy(patch)
     out = copy.deepcopy(obj) if isinstance(obj, dict) else {}
     for key, value in patch.items():
         if key in _DIRECTIVES:
             if strategic and key == "$patch" and value == "delete":
-                continue  # handled by the caller's list merge
+                continue  # a list item's delete, handled by _merge_list
             raise ValueError(f"unsupported patch directive {key}")
         if value is None:
             out.pop(key, None)
+        elif strategic and isinstance(value, dict) and value.get("$patch") == "delete":
+            out.pop(key, None)  # the whole map goes
+        elif strategic and isinstance(value, dict) and value.get("$patch") == "replace":
+            out[key] = {k: copy.deepcopy(v) for k, v in value.items() if k != "$patch"}
         elif strategic and key in MERGE_KEYS and isinstance(value, list):
-            out[key] = _merge_list(out.get(key) or [], value, MERGE_KEYS[key])
+            out[key] = _merge_list(out.get(key) or [], value, _merge_key(key, value))
         elif isinstance(value, dict):
             out[key] = apply_merge_patch(out.get(key), value, strategic=strategic)
         else:

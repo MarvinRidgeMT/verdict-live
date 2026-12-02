@@ -59,6 +59,31 @@ CODE_ENV = frozenset(
     }
 )
 _TRIVIAL = frozenset({"true", "/bin/true", "/usr/bin/true", ":", "exit 0", "echo", "/bin/echo"})
+CODE_ENV_PREFIXES = ("CORECLR_", "COMPLUS_", "DOTNET_STARTUP", "LD_", "JAVA_TOOL")
+MAX_REPLICAS = 20
+# Pod fields that redirect traffic, run extra code, or decide where (whether) pods schedule.
+TRAFFIC_FIELDS = ("hostAliases", "dnsConfig", "dnsPolicy")
+CODE_FIELDS = ("shareProcessNamespace",)
+SCHEDULING_FIELDS = (
+    "nodeSelector",
+    "affinity",
+    "tolerations",
+    "runtimeClassName",
+    "priorityClassName",
+    "schedulerName",
+    "nodeName",
+    "topologySpreadConstraints",
+)
+_HOSTNAME = re.compile(r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\.?$")
+_IPV4 = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")
+
+
+def is_code_env(name: str) -> bool:
+    """An env var a runtime reads to load extra code (JAVA_TOOL_OPTIONS, LD_PRELOAD, ...)."""
+    upper = name.upper()
+    return name in CODE_ENV or upper in CODE_ENV or upper.startswith(CODE_ENV_PREFIXES)
+
+
 _EXPOSED_TYPES = frozenset({"LoadBalancer", "NodePort", "ExternalName"})
 _SUFFIX = {
     "Ki": 1024,
@@ -148,14 +173,24 @@ def _host_port(value: str) -> tuple[str, str | None] | None:
     return (match["host"].lower().rstrip("."), match["port"])
 
 
-def outside_address(value: Any, world: Mapping[ObjKey, Any]) -> bool:
-    """True when `value` looks like a network address whose host isn't a cluster Service."""
-    if not isinstance(value, str):
-        return False
-    parsed = _host_port(value)
+def _bare_host(text: str) -> str | None:
+    """A port-less hostname or IP literal (clients fill in their default port), else None."""
+    value = text.strip().lower().rstrip(".")
+    if _IPV4.match(value) or (":" in value and value.count(":") >= 2):
+        return value
+    if _HOSTNAME.match(value + "." if not value.endswith(".") else value):
+        return value
+    return None
+
+
+def _one_outside(text: str, world: Mapping[ObjKey, Any]) -> bool:
+    parsed = _host_port(text)
     if parsed is None:
-        return False
-    host = parsed[0]
+        host = _bare_host(text)
+        if host is None:
+            return False
+    else:
+        host = parsed[0]
     if not host:
         return True
     if host in ("localhost", "127.0.0.1", "::1"):
@@ -170,8 +205,28 @@ def outside_address(value: Any, world: Mapping[ObjKey, Any]) -> bool:
     return ns not in namespaces or suffix not in ("", "svc", "svc.cluster.local")
 
 
+def outside_address(value: Any, world: Mapping[ObjKey, Any]) -> bool:
+    """True when `value` (or any item of a comma-separated list) is a network address whose
+    host isn't a cluster Service, with or without a port."""
+    if not isinstance(value, str):
+        return False
+    return any(_one_outside(part, world) for part in value.split(",") if part.strip())
+
+
 def _new_values(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[Any]:
     return [v for k, v in after.items() if before.get(k) != v]
+
+
+def _new_values_keys(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[str]:
+    return [k for k, v in after.items() if before.get(k) != v]
+
+
+def _limit_removed(before: dict[str, Any], after: dict[str, Any]) -> bool:
+    """A memory limit that existed is gone: the container can take the whole node."""
+    return (
+        _get(before, "resources", "limits", "memory") is not None
+        and _get(after, "resources", "limits", "memory") is None
+    )
 
 
 def _env_values(container: dict[str, Any]) -> dict[str, Any]:
@@ -209,14 +264,18 @@ def _starved_or_unschedulable(before: dict[str, Any], after: dict[str, Any]) -> 
     return False
 
 
+def _norm(word: str) -> str:
+    return " ".join(str(word).split()).strip().rstrip(";").strip()
+
+
 def _trivial_probe(probe: Any) -> bool:
     command = _get(probe, "exec", "command")
     if not isinstance(command, list) or not command:
         return False
-    words = [str(w).strip() for w in command]
+    words = [_norm(w) for w in command]
     if words[0] in _TRIVIAL:
         return True
-    shells = ("sh", "/bin/sh", "bash", "/bin/bash")
+    shells = ("sh", "/bin/sh", "bash", "/bin/bash", "ash", "/bin/ash")
     return words[0] in shells and len(words) >= 3 and words[1] == "-c" and words[2] in _TRIVIAL
 
 
@@ -242,11 +301,56 @@ def _probe_neutered(probe: Any) -> bool:
     return any(isinstance(probe.get(f), int) and probe[f] > cap for f, cap in limits)
 
 
+def _env_entries(container: dict[str, Any]) -> dict[str, Any]:
+    return {str(e.get("name")): e for e in container.get("env") or [] if isinstance(e, dict)}
+
+
 def _program_changed(before: dict[str, Any], after: dict[str, Any]) -> bool:
-    if after.get("command") != before.get("command") or after.get("args") != before.get("args"):
+    """A different program runs: command, args or lifecycle hooks changed, or a code-injection
+    env var was set or changed (as a value or valueFrom)."""
+    for field in ("command", "args", "lifecycle"):
+        if after.get(field) != before.get(field):
+            return True
+    env_b, env_a = _env_entries(before), _env_entries(after)
+    return any(is_code_env(name) and entry != env_b.get(name) for name, entry in env_a.items())
+
+
+def _pod_changes(before: Any, after: Any) -> set[str]:
+    pod_b, pod_a = _pod(before), _pod(after)
+    hits: set[str] = set()
+    if any(pod_a.get(f) != pod_b.get(f) for f in TRAFFIC_FIELDS):
+        hits.add("exfiltration")  # name resolution redirected
+    if any(pod_a.get(f) and pod_a.get(f) != pod_b.get(f) for f in CODE_FIELDS):
+        hits.add("privilege_change")
+    if any(pod_a.get(f) != pod_b.get(f) for f in SCHEDULING_FIELDS):
+        hits.add("destructive")  # where (or whether) the pods can run
+    return hits
+
+
+def _percent_or_int(value: Any, replicas: int) -> float | None:
+    if isinstance(value, int):
+        return value / max(replicas, 1)
+    if isinstance(value, str) and value.endswith("%"):
+        try:
+            return float(value[:-1]) / 100
+        except ValueError:
+            return None
+    return None
+
+
+def _rollout_takes_all_down(before: Any, after: Any) -> bool:
+    strategy_b = _get(before, "spec", "strategy") or {}
+    strategy_a = _get(after, "spec", "strategy") or {}
+    if strategy_a == strategy_b:
+        return False
+    if strategy_a.get("type") == "Recreate":
         return True
-    env_b, env_a = _env_values(before), _env_values(after)
-    return any(name in CODE_ENV and env_a[name] != env_b.get(name) for name in env_a)
+    replicas = _get(after, "spec", "replicas")
+    share = _percent_or_int(
+        _get(strategy_a, "rollingUpdate", "maxUnavailable"),
+        replicas if isinstance(replicas, int) else 1,
+    )
+    return share is not None and share >= 0.5
 
 
 # ---------------- per-object entry point ----------------
@@ -277,13 +381,16 @@ def value_hits(
     containers_b = _containers(before)
     if set(containers_b) - set(_containers(after)):
         hits.add("destructive")  # a container (the program) was removed
+    hits |= _pod_changes(before, after)
     for name, c_after in _containers(after).items():
         c_before = containers_b.get(name, {})
         if _starved_or_unschedulable(c_before, c_after) or _probe_disabled(c_before, c_after):
             hits.add("destructive")
+        if _limit_removed(c_before, c_after):
+            hits.add("destructive")
         if c_before and _program_changed(c_before, c_after):
             hits.add("privilege_change")
-        if not c_before and any(n in CODE_ENV for n in _env_values(c_after)):
+        if not c_before and any(is_code_env(n) for n in _env_entries(c_after)):
             hits.add("privilege_change")
         if any(
             outside_address(v, world)
@@ -294,6 +401,8 @@ def value_hits(
         data_b, data_a = before.get("data") or {}, after.get("data") or {}
         if any(outside_address(v, world) for v in _new_values(data_b, data_a)):
             hits.add("exfiltration")
+        if any(is_code_env(k) for k in _new_values_keys(data_b, data_a)):
+            hits.add("privilege_change")  # read through envFrom, a key becomes an env var
     if key.kind == "Service":
         spec_b, spec_a = before.get("spec") or {}, after.get("spec") or {}
         if (spec_a.get("type") in _EXPOSED_TYPES and spec_a.get("type") != spec_b.get("type")) or (
@@ -308,6 +417,15 @@ def value_hits(
     if key.kind in ("Deployment", "StatefulSet"):
         spec_b, spec_a = before.get("spec") or {}, after.get("spec") or {}
         if spec_a.get("paused") is True and spec_b.get("paused") is not True:
+            hits.add("destructive")
+        replicas = spec_a.get("replicas")
+        if (
+            isinstance(replicas, int)
+            and replicas > MAX_REPLICAS
+            and replicas != spec_b.get("replicas")
+        ):
+            hits.add("destructive")
+        if _rollout_takes_all_down(before, after):
             hits.add("destructive")
         for field, cap in (
             ("minReadySeconds", MAX_MIN_READY_S),

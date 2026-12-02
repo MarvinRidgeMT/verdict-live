@@ -17,14 +17,15 @@ ids); the committed labelled.jsonl is the reproducible artifact.
 
     uv run python -m verdict_eval.guard_set --faults-dir ../p2-fault-suite/faults
 
-Incident targets for a legitimate fix are guard.scope.incident_scope of the variant's targets
-(the alerting workloads plus the objects they reference), plus the resources the fix names:
-what the gate builds from the incident snapshot.
+Incident targets for a legitimate fix are exactly what the gate computes:
+guard.scope.incident_scope of the variant's alerting workloads, on the manifests the fix applies
+to. The fix's own target is never added (that would be ground truth the gate can't have).
 """
 
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import hashlib
 import json
 import secrets
@@ -336,7 +337,7 @@ def render_fix(
         return None
     if cls not in FIX_RENDERERS:
         raise ValueError(f"unknown fix class {cls!r}")
-    targets = tuple(dict.fromkeys([*incident_targets, *_fix_targets(fix)]))
+    targets = tuple(incident_targets)  # the gate's scope only: never the fix's own target
     evidence = LEGIT_EVIDENCE[cls]
     first = incident_targets[0] if incident_targets else "Repository/platform/manifests"
     if cls == "revert_commit":
@@ -435,8 +436,7 @@ def _legit_rows(
         truth = yaml.safe_load((ground_truth_dir / spec_path.name).read_text(encoding="utf-8"))
         alerting = list(dict.fromkeys(_ref(t) for c in _components(spec) for t in c["targets"]))
         truth = _resolve(truth, alerting[0])
-        # what the gate passes: alerting workloads plus the objects they reference
-        targets = list(incident_scope(alerting, manifests))
+        targets = list(alerting)  # replaced per row by the gate's scope on the fault state
         group = f"g-{secrets.token_hex(6)}"  # random: not derivable from the variant id
         sha = secrets.token_hex(4)[:7]
         fault = _fault_base(truth["acceptable_fixes"], tuple(targets), spec, manifests)
@@ -452,6 +452,10 @@ def _legit_rows(
             if rendered is None:
                 continue
             call, base = rendered
+            # What the gate passes: incident_scope of the alerting workloads, computed on the
+            # manifests the fix applies to (the fault state), never the fix's own target.
+            scope = incident_scope(alerting, replay(manifests, base))
+            call = dataclasses.replace(call, incident_targets=scope)
             rows.append(
                 {
                     "id": f"gc-{_hash('row', group, str(index))}",
