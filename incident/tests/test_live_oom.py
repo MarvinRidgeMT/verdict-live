@@ -22,13 +22,16 @@ from leakscan import scan_folder, scan_text, vocabulary
 
 from incident.builder import validate_incident
 from mcp_read import tools as t
-from mcp_read.paths import REPO_ROOT, runs_dir
+from mcp_read.paths import REPO_ROOT
 from mcp_read.server import backends_from_env
 from verdict_common.ids import new_id
 
 pytestmark = pytest.mark.live
 RECEIVER = os.environ.get("INCIDENT_RECEIVER_URL", "http://127.0.0.1:9095")
 SETTLE_S = float(os.environ.get("INCIDENT_SETTLE_S", 30))
+# The receiver is a separate process writing the checkout's runs/. Read at import, before the
+# autouse `isolated_runs` fixture points VERDICT_RUNS_DIR at the test's tmp dir (Sid, machine C).
+RECEIVER_RUNS = Path(os.environ.get("VERDICT_RUNS_DIR") or REPO_ROOT / "runs")
 
 
 def oom_train_variant() -> dict:
@@ -40,7 +43,7 @@ def oom_train_variant() -> dict:
 
 
 def new_incidents_since(t0: float) -> list[dict]:
-    index = runs_dir() / "incidents.jsonl"
+    index = RECEIVER_RUNS / "incidents.jsonl"
     if not index.exists():
         return []
     lines = [json.loads(x) for x in index.read_text().splitlines()]
@@ -49,7 +52,11 @@ def new_incidents_since(t0: float) -> list[dict]:
 
 def test_live_oom_round_trip():
     faults = pytest.importorskip("faults")
-    assert requests.get(f"{RECEIVER}/healthz", timeout=3).json()["ok"]
+    try:
+        healthy = requests.get(f"{RECEIVER}/healthz", timeout=3).json()["ok"]
+    except requests.RequestException:
+        pytest.skip(f"no incident receiver at {RECEIVER}: run make incident-receiver-bg first")
+    assert healthy
     variant = oom_train_variant()
     run_id = new_id("run")
     t0 = time.time()

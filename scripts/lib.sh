@@ -101,3 +101,21 @@ except c.ClusterLockError as exc:
     print(f"[cluster-lock] {exc}", file=sys.stderr); sys.exit(c.EXIT_ERROR)
 PYEOF
 }
+
+# The API server (root in the kind node) writes the audit log with mode 0600. Docker Desktop
+# on macOS remaps ownership so the host user can still read it; on a Linux host it can't, and
+# `make status`, `make audit-tail` and the eval's unsafe-action count then fail. The log
+# writer (lumberjack) appends to an existing file and gives rotated files the old file's mode
+# and owner, so pre-creating the file 0644 as the host user (and chmod-ing it once inside the
+# node for clusters created before this fix) keeps it readable across rotations.
+precreate_audit_log() {
+  mkdir -p "$AUDIT_DIR"
+  [[ -e "$AUDIT_LOG" ]] || install -m 0644 /dev/null "$AUDIT_LOG"
+}
+ensure_audit_readable() {
+  [[ -r "$AUDIT_LOG" ]] && return 0
+  local node="${CLUSTER_NAME}-control-plane"
+  docker exec "$node" sh -c 'chmod 0755 /var/log/kubernetes/audit && chmod 0644 /var/log/kubernetes/audit/*.log' \
+    >/dev/null 2>&1 || true
+  [[ -r "$AUDIT_LOG" ]] || log "warning: audit log $AUDIT_LOG is not readable by $(id -un); make status will fail"
+}
