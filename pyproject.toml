@@ -21,6 +21,7 @@ dependencies = [
     "ruamel-yaml>=0.19.1",
     "rfc3339-validator",  # makes jsonschema's FormatChecker enforce "format": "date-time"
     "uvicorn",
+    "sie-sdk>=0.11,<0.12 ; python_full_version >= '3.12'",
 ]
 
 [dependency-groups]
@@ -47,6 +48,7 @@ packages = [
     "eval/verdict_eval",
     "integration",
     "verdict_demo",
+    "evidence",
 ]
 # Tests and fault answers never ship in the package the agent could import.
 exclude = ["**/tests", "faults/ground_truth", "faults/heldout", "faults/.runs"]
@@ -61,7 +63,7 @@ select = ["E", "F", "W", "I", "B", "UP"]
 [tool.pytest.ini_options]
 testpaths = [
     "tests", "audit", "verdict_common", "faults", "verify", "incident", "mcp_read", "eval",
-    "integration", "verdict_demo",
+    "integration", "verdict_demo", "evidence",
 ]
 addopts = "-ra --strict-markers --import-mode=importlib"
 markers = [

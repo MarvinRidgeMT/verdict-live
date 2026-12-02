@@ -1,0 +1,31 @@
+# Typed questions for GLiNER2.5-Decide (SIEClient.system_one). Each `noul` answer is P(yes).
+# The state is the incident summary built by evidence.decide.state_text (rule facts, top log
+# templates, firing alerts). Questions never mention fault names or variants.
+# `act_if` says which answer pushes toward Tier 0 (act); the rule in evidence.decide combines
+# them with the cause-score margin. Tune wording with `make evidence-decide-test`.
+questions:
+  q_single_known:
+    type: noul
+    instructions: >-
+      Does the evidence show one clear, well-known Kubernetes failure on a single workload, such
+      as a container killed for running out of memory, a missing environment variable, an image
+      that cannot be pulled, or pods that cannot be scheduled?
+    act_if: "yes"
+  q_multiple:
+    type: noul
+    instructions: >-
+      Do the alerts and errors point at problems in more than one unrelated service at the same
+      time?
+    act_if: "no"
+  q_noise:
+    type: noul
+    instructions: >-
+      Is this most likely harmless noise, with error-looking lines or a short alert but no
+      failing pods, restarts or user-facing errors?
+    act_if: "no"
+  q_dependency:
+    type: noul
+    instructions: >-
+      Are services failing because a service they call is unreachable or slow, rather than
+      because of their own configuration?
+    act_if: "no"
