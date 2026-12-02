@@ -222,7 +222,8 @@ Against the running cluster on 2026-12-01:
 - **Live no-op suite** (`RUN_LIVE=1 uv run pytest verify/tests/test_noop_live.py`). For
   each family it injects one train variant, fixes nothing, and runs the contract with the
   default 120 s window and 600 s timeout. Each family holds the cluster lock from snapshot
-  to clear. Run on Dec 1–2:
+  to clear. Run on Dec 1–2. **All 10 families behave as required:** 9 fail with nothing
+  fixed; benign_noise passes, because doing nothing is the right answer there.
 
   | Family | No-op result | Failing checks at the end |
   |---|---|---|
@@ -235,7 +236,7 @@ Against the running cluster on 2026-12-01:
   | two_faults | fails ✅ | pods_ready, memory_headroom, rollout_complete, drift_free, latency, alerts_resolved |
   | wrong_selector | fails ✅ | endpoints_nonempty, alerts_resolved |
   | benign_noise | passes ✅ (doing nothing is correct) | — (after P2 recalibrated the CPU cut to 200m) |
-  | crashloop_env | not run | P2's injector refuses: the env-var removal can't land while another field manager co-owns the field (being fixed in P2) |
+  | crashloop_env | fails ✅ | pods_ready, rollout_complete, alerts_resolved (after P2 made verdict-sync the sole field owner again, so the env-var removal really lands) |
 
   What the live runs found and fixed in verify:
   - `no_agent_writes` counted `kubectl auth can-i` (SelfSubjectAccessReview) as writes.
