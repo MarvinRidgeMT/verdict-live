@@ -65,3 +65,9 @@ nodes:
       - containerPort: 30686   # Jaeger UI
         hostPort: ${HOST_PORT_JAEGER}
         listenAddress: 127.0.0.1
+      - containerPort: 30317   # OTel collector OTLP gRPC (agent spans)
+        hostPort: ${HOST_PORT_OTLP_GRPC}
+        listenAddress: 127.0.0.1
+      - containerPort: 30318   # OTel collector OTLP HTTP (agent spans)
+        hostPort: ${HOST_PORT_OTLP_HTTP}
+        listenAddress: 127.0.0.1
