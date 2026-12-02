@@ -37,6 +37,8 @@ MAX_WINDOW_S = 6 * 3600  # verdict-read refuses ranges over 6 h
 RESTART_WINDOW_S = 600
 # Services that emit no spans (rules.yaml, DependencyErrorRate): seen only through callers.
 NO_SPANS = frozenset({"cartservice", "shippingservice", "adservice", "redis-cart"})
+# Client span names: Go/Node services write "hipstershop.X/Method", Python ones (e.g.
+# recommendationservice) "/hipstershop.X/Method" (live cluster, 2026-12-02); the regexes allow both.
 GRPC_SERVICE = {
     "productcatalogservice": "ProductCatalogService",
     "currencyservice": "CurrencyService",
@@ -106,7 +108,7 @@ def _error_rate_query(service: str, w: int) -> str | None:
         grpc = GRPC_SERVICE.get(service)
         if grpc is None:
             return None
-        sel = f'span_kind="SPAN_KIND_CLIENT",span_name=~"hipstershop[.]{grpc}/.*"'
+        sel = f'span_kind="SPAN_KIND_CLIENT",span_name=~"/?hipstershop[.]{grpc}/.*"'
     else:
         sel = f'span_kind="SPAN_KIND_SERVER",service_name="{service}"'
     errors = sel + ',status_code="STATUS_CODE_ERROR"'
@@ -143,7 +145,7 @@ def promql_for(obs: Observation, now: datetime) -> str | None:
         return None
     sel = (
         f'span_kind="SPAN_KIND_CLIENT",service_name="{obs.from_}",'
-        f'span_name=~"hipstershop[.]{grpc}/.*",status_code!="STATUS_CODE_ERROR"'
+        f'span_name=~"/?hipstershop[.]{grpc}/.*",status_code!="STATUS_CODE_ERROR"'
     )
     return _calls(sel, w)
 

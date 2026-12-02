@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -249,3 +250,39 @@ def test_window_is_clamped():
         NOW,
     )
     assert "[21600s]" in early and "[60s]" in late
+
+
+def test_span_names_match_with_and_without_a_leading_slash():
+    """Python services (recommendationservice) name client spans "/hipstershop.X/Method";
+    Go and Node ones don't (seen on the live cluster, 2026-12-02)."""
+    q = promql_for(
+        obs(
+            kind="no_traffic",
+            **{"from": "recommendationservice"},
+            to="productcatalogservice",
+            after=AFTER,
+        ),
+        NOW,
+    )
+    assert 'span_name=~"/?hipstershop[.]ProductCatalogService/.*"' in q
+    q = promql_for(
+        obs(kind="error_rate_above", service="cartservice", value=0.05, after=AFTER), NOW
+    )
+    assert 'span_name=~"/?hipstershop[.]CartService/.*"' in q
+
+
+LIVE_HEALTHY = json.loads((FIXTURES / "t1-live-healthy.json").read_text())
+
+
+def _case_id(case: dict) -> str:
+    o = case["observation"]
+    return f"{o['kind']}-{o.get('service') or o.get('deployment') or o.get('from')}"
+
+
+@pytest.mark.parametrize("case", LIVE_HEALTHY["expected"], ids=_case_id)
+def test_recorded_live_healthy_cluster(case):
+    """Answers recorded from the live cluster (no fault): every check is decided, none unknown."""
+    result = check(
+        parse_observation(case["observation"]), RecordedTelemetry(FIXTURES / "t1-live-healthy.json")
+    )
+    assert result.verdict == case["verdict"] != "unknown"
