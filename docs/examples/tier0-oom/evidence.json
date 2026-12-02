@@ -1,0 +1,39 @@
+{
+  "schema_version": "1.0",
+  "incident_id": "inc-3ed24cc3fbe6",
+  "run_id": "run-15950a4bfd51",
+  "producer": "sie.mock",
+  "created_at": "2026-12-02T01:17:38.925Z",
+  "facts": [
+    {
+      "evidence_id": "ev-58811dad8110",
+      "kind": "container.oom_killed",
+      "subject": {
+        "kind": "Pod",
+        "name": "cartservice-55f67b59c7-s4d68",
+        "namespace": "boutique",
+        "container": "server"
+      },
+      "text": "cartservice-55f67b59c7-s4d68/server terminated with reason OOMKilled (exit 137); 4 restarts; memory limit 24Mi.",
+      "value": {
+        "exit_code": 137,
+        "restart_count": 4,
+        "memory_limit": "24Mi"
+      }
+    },
+    {
+      "evidence_id": "ev-beab73acd30c",
+      "kind": "alert.firing",
+      "subject": {
+        "kind": "Alert",
+        "name": "ContainerOOMKilled",
+        "namespace": "boutique"
+      },
+      "text": "Alert ContainerOOMKilled (warning) firing since 2026-12-02T01:16:29.417Z.",
+      "value": {
+        "severity": "warning",
+        "starts_at": "2026-12-02T01:16:29.417Z"
+      }
+    }
+  ]
+}

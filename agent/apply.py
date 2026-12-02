@@ -113,6 +113,8 @@ def apply_and_check(
         res = ApplyResult(ran=True, error=f"apply.json rejected: {problem}", path=str(out))
         return _logged(run_log, tier, started, res)
     verify = receipt.get("verify") or {}
+    signed, sig_problem = signed_verify(receipt, incident_dir, incident_id, contract)
+    errors = [e for e in (None if code == 0 else f"apply-and-check exit {code}", sig_problem) if e]
     res = ApplyResult(
         ran=True,
         applied=receipt["applied"] is True,
@@ -121,13 +123,47 @@ def apply_and_check(
         verify_contract=verify.get("contract") or receipt.get("contract") or contract,
         durable=verify.get("durable") if isinstance(verify.get("durable"), bool) else None,
         scope_ok=verify.get("scope_ok") if isinstance(verify.get("scope_ok"), bool) else None,
+        signed=signed,
         commit=receipt.get("commit"),
         ended=receipt.get("ended"),
         path=str(out),
         exit_code=code,
-        error=None if code == 0 else f"apply-and-check exit {code}",
+        error="; ".join(errors) or None,
     )
     return _logged(run_log, tier, started, res)
+
+
+def signed_verify(
+    receipt: Mapping[str, Any], incident_dir: Path, incident_id: str, contract: str
+) -> tuple[bool | None, str | None]:
+    """ADD-06: is the result behind this receipt platform-signed and about this apply?
+
+    True only if apply.json carries the platform's signature (doc_type "apply") and, when it
+    reports a verified outcome, `<incident_dir>/verify.json` is a signed pass for this
+    incident and contract that started no earlier than this apply. False for anything
+    unsigned, forged, for another incident or contract, or older than the apply. None (with
+    the reason) when the platform key can't be loaded: a broken setup is reported, never
+    read as verified (docs/platform/audit-chain.md).
+    """
+    from verdict_common.signing import SigningKeyError, load_key, verified_pass, verify_sig
+
+    try:
+        key = load_key()
+    except SigningKeyError as exc:
+        return None, f"signing key unavailable, result not checked ({str(exc)[:120]})"
+    if receipt.get("doc_type") != "apply" or not verify_sig(dict(receipt), key=key):
+        return False, "apply.json is not signed by the platform"
+    if receipt.get("outcome") != "verified":
+        return True, None  # a genuine receipt that claims no pass
+    doc = _read_receipt(Path(incident_dir) / "verify.json")
+    if not verified_pass(doc, incident_id=incident_id, key=key):
+        return False, "verify.json is not a platform-signed pass for this incident"
+    assert doc is not None
+    if doc.get("contract") != contract:
+        return False, f"verify.json is for contract {doc.get('contract')!r}, not {contract!r}"
+    if str(doc.get("started", "")) < str(receipt.get("started", "")):
+        return False, "verify.json predates this apply"
+    return True, None
 
 
 RESYNC_CMD_ENV = "VERDICT_VERIFY_RESYNC_CMD"  # override (tests, e2e); same placeholders
@@ -195,6 +231,7 @@ def _resync(
         res = ApplyResult(ran=True, error=f"resync.json rejected: {problem}", path=str(out))
         return _logged(run_log, tier, started, res)
     passed = doc["passed"] is True
+    signed, sig_problem = signed_resync(doc)
     verify = doc.get("verify") or {}
     res = ApplyResult(
         ran=True,
@@ -202,14 +239,39 @@ def _resync(
         outcome="verified" if passed else None,
         verify_pass=passed,
         verify_contract=verify.get("contract") or contract or "drift_free",
+        signed=signed,
         commit=None,
         ended=doc.get("ended"),
         path=str(out),
         exit_code=code,
-        error=None if code == 0 else f"verify resync exit {code}; {'; '.join(doc['errors'])[:200]}",
+        error="; ".join(
+            e
+            for e in (
+                None
+                if code == 0
+                else f"verify resync exit {code}; {'; '.join(doc['errors'])[:200]}",
+                sig_problem,
+            )
+            if e
+        )
+        or None,
         extra={"action": "resync", "head": doc.get("head")},
     )
     return _logged(run_log, tier, started, res)
+
+
+def signed_resync(doc: Mapping[str, Any]) -> tuple[bool | None, str | None]:
+    """ADD-06 for resync: resync.json must carry the platform signature (doc_type "resync");
+    it embeds its own verify result, so the one signature covers the pass."""
+    from verdict_common.signing import SigningKeyError, load_key, verify_sig
+
+    try:
+        key = load_key()
+    except SigningKeyError as exc:
+        return None, f"signing key unavailable, result not checked ({str(exc)[:120]})"
+    if doc.get("doc_type") != "resync" or not verify_sig(dict(doc), key=key):
+        return False, "resync.json is not signed by the platform"
+    return True, None
 
 
 def resync_problem(

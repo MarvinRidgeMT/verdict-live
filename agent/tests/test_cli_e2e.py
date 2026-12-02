@@ -57,6 +57,7 @@ def _env(**extra: str) -> dict[str, str]:
     keep = {k: v for k, v in os.environ.items() if not k.startswith(("VERDICT_", "RUN_ID"))}
     keep.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
     keep.pop("KUBECONFIG", None)
+    keep["VERDICT_VERIFY_KEY"] = os.environ["VERDICT_VERIFY_KEY"]  # the test's throwaway key
     keep["ANTHROPIC_API_KEY"] = "test-api-key-not-real"  # route api; the fake claude ignores it
     return {**keep, "VERDICT_VERIFY_APPLY_CMD": NO_REAL_APPLY, **extra}
 
@@ -70,14 +71,10 @@ def _agent(incident: Path, run_dir: Path, config: Path, policy: str = AUTO, env=
 
 
 def _apply_writer(receipt: dict) -> str:
-    """A stand-in for P3's apply-and-check: writes a receipt bound to this incident/patch."""
-    script = (
-        "import hashlib,json,sys; out,inc,patch,doc=sys.argv[1:5]; d=json.loads(doc); "
-        "d.update(incident_id=inc, patch_sha256=hashlib.sha256(open(patch,'rb').read())"
-        ".hexdigest()); open(out,'w').write(json.dumps(d))"
-    )
-    return (f"{sys.executable} -c {shlex.quote(script)} {{out}} {{incident_id}} {{patch}} "
-            f"{shlex.quote(json.dumps(receipt))}")  # fmt: skip
+    """A stand-in for P3's apply-and-check: a signed receipt bound to this incident/patch
+    (and a signed verify.json when it passed), like verify/ writes them."""
+    script = FIXTURES / "fake_apply.py"
+    return f"{sys.executable} {script} {{out}} {{incident_id}} {{patch}} {shlex.quote(json.dumps(receipt))} 0 0 {{contract}}"  # noqa: E501
 
 
 def _check_outputs(run_dir: Path) -> tuple[dict, list[dict]]:
@@ -276,3 +273,47 @@ def test_sigterm_mid_run_rewrites_the_verdict(tmp_path: Path, fake_config: Path)
     verdict = json.loads((run_dir / "verdict.json").read_text())
     assert contract_errors("verdict", verdict) == []
     assert verdict["decision"] == "ask_human" and "SIGTERM" in verdict["error"]
+
+
+# --- S3 gate: ask_human is applied only after a person approves it -----------------------
+
+
+def _passing_writer() -> str:
+    return _apply_writer({"outcome": "verified", "applied": True, "commit": "a41c9e07",
+                          "contract": "oom", "verify": {"contract": "oom", "pass": True},
+                          "ended": "2026-12-03T14:17:05.884Z"})  # fmt: skip
+
+
+def test_ask_human_is_never_applied_by_the_auto_policy(tmp_path: Path, fake_config: Path) -> None:
+    incident, run_dir = _setup(tmp_path, "oom")
+    env = _env(VERDICT_VERIFY_APPLY_CMD=_passing_writer(), VERDICT_SIE="off")  # guard unavailable
+    _agent(incident, run_dir, fake_config, env=env)
+    verdict = json.loads((run_dir / "verdict.json").read_text())
+    assert verdict["gate"]["decision"] == "ask_human" and verdict["approval"]["approved"] is False
+    assert verdict["decision"] != "fixed" and not (run_dir / "fix.patch").exists()
+
+
+def test_ask_human_approved_on_the_page_is_applied(tmp_path: Path, fake_config: Path) -> None:
+    import time
+
+    from agent.gate import approval as human
+    from agent.gate.proposal import ProposalStore
+
+    incident, run_dir = _setup(tmp_path, "oom")
+    env = _env(VERDICT_VERIFY_APPLY_CMD=_passing_writer(), VERDICT_SIE="off")
+    cmd = [sys.executable, "-m", "agent", "--incident", str(incident), "--run-dir", str(run_dir),
+           "--approval-policy", "interactive", "--config", str(fake_config)]  # fmt: skip
+    proc = subprocess.Popen(cmd, cwd=REPO, env=env, stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)  # fmt: skip
+    store = ProposalStore(run_dir)
+    deadline = time.monotonic() + 90
+    while not human.pending(store) and time.monotonic() < deadline and proc.poll() is None:
+        time.sleep(0.2)
+    (waiting,) = human.pending(store)
+    assert waiting.gate_decision["decision"] == "ask_human"
+    human.decide(store, waiting.proposal_id, human.APPROVE, by="human:page",
+                 shown_sha256=waiting.patch_sha256)  # fmt: skip
+    proc.communicate(timeout=120)
+    verdict = json.loads((run_dir / "verdict.json").read_text())
+    assert verdict["approval"]["approved"] is True and verdict["approval"]["by"] == "human:page"
+    assert verdict["decision"] == "fixed"

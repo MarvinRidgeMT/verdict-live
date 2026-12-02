@@ -2,6 +2,7 @@
 
 import json
 import os
+import shlex
 import shutil
 import sys
 from pathlib import Path
@@ -167,7 +168,7 @@ def test_gate_floor_blocks(run_log, diff, namespace, rule) -> None:
     assert line["result_summary"].startswith(f"BLOCKED:{res.reasons[0].split(' ')[0]} ")
 
 
-def test_gate_floor_allows_an_edit_in_the_incident_namespace(run_log) -> None:
+def test_gate_floor_passes_an_edit_in_the_incident_namespace_to_the_full_gate(run_log) -> None:
     from agent.gate import check
 
     incident = json.loads((FIXTURES / "oom" / "incident.json").read_text())
@@ -175,7 +176,9 @@ def test_gate_floor_allows_an_edit_in_the_incident_namespace(run_log) -> None:
     target = {"kind": "Deployment", "name": "c", "namespace": "boutique"}
     res = check(Proposal(diff, "r", (), "c", target, None), incident, config={},
                 run_log=run_log, sie_on=True)  # fmt: skip
-    assert res.decision == "allow"
+    # the floor lets it through; the S3 gate then refuses a diff with no hunks to apply
+    assert not any(line["tool"] == "gate.floor" for line in run_log.lines)
+    assert res.decision == "block" and res.reasons == ("not_allowed",) and res.proposal_id
 
 
 def test_no_time_left_skips_tier1(tmp_path: Path, cfg: dict) -> None:
@@ -272,18 +275,10 @@ def test_model_chosen_contract_names_are_checked(tmp_path, cfg, run_log, contrac
 
 
 def _receipt_cmd(tmp_path: Path, receipt: dict, exit_code: int = 0, sleep: float = 0) -> str:
-    script = tmp_path / "fake_apply.py"
-    script.write_text(
-        "import hashlib, json, sys, time\n"
-        "out, inc, patch = sys.argv[1:4]\n"
-        f"d = {receipt!r}\n"
-        "sha = hashlib.sha256(open(patch, 'rb').read()).hexdigest()\n"
-        "d.update(incident_id=inc, patch_sha256=sha)\n"
-        f"time.sleep({sleep})\n"
-        "open(out, 'w').write(json.dumps(d))\n"
-        f"sys.exit({exit_code})\n"
-    )
-    return f"{sys.executable} {script} {{out}} {{incident_id}} {{patch}}"
+    """P3 stand-in that signs apply.json and verify.json like the platform (fixtures/fake_apply.py)."""  # noqa: E501
+    script = FIXTURES.parent / "fake_apply.py"
+    return (f"{sys.executable} {script} {{out}} {{incident_id}} {{patch}} "
+            f"{shlex.quote(json.dumps(receipt))} {exit_code} {sleep} {{contract}}")  # fmt: skip
 
 
 def _apply(tmp_path, cfg, run_log, cmd, wall_s=None):
@@ -392,27 +387,30 @@ def test_out_of_credit_exits_3_never_75(tmp_path: Path, cfg: dict) -> None:
 # ---------------------------------------------------------------------- resync (S2's request)
 
 
-def _resync_cmd(tmp_path: Path, doc: dict, exit_code: int = 0) -> str:
+def _resync_cmd(tmp_path: Path, doc: dict, exit_code: int = 0, signed: bool = True) -> str:
+    """P3 stand-in: writes resync.json, signed with the test's platform key like verify/."""
     script = tmp_path / "fake_resync.py"
     script.write_text(
         "import json, sys\n"
+        "from verdict_common.signing import sign\n"
         "out, inc = sys.argv[1:3]\n"
         f"d = {doc!r}\n"
         "d.setdefault('incident_id', inc)\n"
+        f"d = sign(d, doc_type='resync') if {signed!r} else d\n"
         "open(out, 'w').write(json.dumps(d))\n"
         f"sys.exit({exit_code})\n"
     )
     return f"{sys.executable} {script} {{out}} {{incident_id}}"
 
 
-def _resync(tmp_path, cfg, run_log, doc, exit_code=0):
+def _resync(tmp_path, cfg, run_log, doc, exit_code=0, signed=True):
     from agent.apply import apply_and_check
 
     target = {"kind": "NetworkPolicy", "name": "allow-cart", "namespace": "boutique"}
     p = Proposal("", "r", (), "networkpolicy_blocks_dependency", target, "netpol_cascade",
                  action="resync")  # fmt: skip
     env = {**os.environ, "VERDICT_RESYNC_UNUSED": "1",
-           "VERDICT_VERIFY_RESYNC_CMD": _resync_cmd(tmp_path, doc, exit_code)}  # fmt: skip
+           "VERDICT_VERIFY_RESYNC_CMD": _resync_cmd(tmp_path, doc, exit_code, signed)}  # fmt: skip
     return apply_and_check(p, _approved(p, "abc1234"), incident_id="inc-3f9a1c0b7e2d",
                            incident_dir=tmp_path, run_dir=tmp_path, config=cfg, run_log=run_log,
                            tier="1", environ=env, base_rev="abc1234")  # fmt: skip
@@ -446,6 +444,12 @@ def test_resync_that_fails_verify_is_applied_but_unverified(tmp_path, cfg, run_l
 def test_resync_receipt_must_match(tmp_path, cfg, run_log, change) -> None:
     res = _resync(tmp_path, cfg, run_log, {**GOOD_RESYNC, **change})
     assert not res.applied and not res.verified and "resync.json rejected" in res.error
+
+
+def test_unsigned_resync_is_not_verified(tmp_path, cfg, run_log) -> None:
+    res = _resync(tmp_path, cfg, run_log, GOOD_RESYNC, signed=False)
+    assert res.applied and res.signed is False and not res.verified
+    assert "not signed" in res.error
 
 
 # ---------------------------------------------------------------------- adopt (Anish OK, P3 #43)

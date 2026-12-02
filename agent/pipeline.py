@@ -260,12 +260,20 @@ def _act(
     deadline: float,
 ) -> None:
     assert st.proposal is not None
-    st.gate = gate_mod.check(st.proposal, incident, config=cfg, run_log=log, sie_on=sie_on)
+    st.gate = gate_mod.check(
+        st.proposal, incident, config=cfg, run_log=log, sie_on=sie_on, tier=st.tier,
+        cause_targets=tuple(gate_mod.target_label(c.target) for c in st.causes if c.target),
+        run_dir=args.run_dir,
+    )  # fmt: skip
+    gate_mod.write_approval_context(args.run_dir, args.incident, st.tier, st.causes, st.coverage)
     st.approval = gate_mod.approve(
         st.proposal, st.gate, policy=args.approval_policy, run_log=log, tier=st.tier, ask=ask,
-        interactive=interactive, base_rev=_base_rev(incident),
+        interactive=interactive, run_dir=args.run_dir, base_rev=_base_rev(incident),
+        wait_s=max(0.0, min(float((cfg.get("gate") or {}).get("approval_wait_s", 0)),
+                            deadline - time.monotonic() - MIN_APPLY_S)),
     )  # fmt: skip
-    if st.gate.decision != "allow" or st.approval.approved is not True:
+    # A block is never applied; ask_human only once a person approved it (gate.approve).
+    if st.gate.decision == "block" or st.approval.approved is not True:
         return
     remaining = deadline - time.monotonic()
     if remaining < MIN_APPLY_S:
@@ -344,7 +352,13 @@ def _decide(st: _State) -> str:
 
 
 def _not_applied_reason(st: _State) -> str:
-    if st.gate is not None and st.gate.decision != "allow":
+    if st.gate is not None and st.gate.decision == "block":
+        return "gate: block"
+    if (
+        st.gate is not None
+        and st.gate.decision != "allow"
+        and (st.approval is None or st.approval.approved is not True)
+    ):
         return f"gate: {st.gate.decision}"
     if st.approval is not None and st.approval.approved is not True:
         return "approval " + ("pending" if st.approval.approved is None else "denied")
@@ -408,7 +422,7 @@ def _verify(a: ApplyResult | None) -> dict[str, Any] | None:
         "pass": a.verify_pass is True,
         "durable": a.durable,
         "scope_ok": a.scope_ok,
-        "signed": None,
+        "signed": a.signed,
         "apply_outcome": a.outcome,
         "evidence_id": a.evidence_id,
         "path": a.path,

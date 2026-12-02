@@ -91,6 +91,7 @@ class GateResult:
     reasons: tuple[str, ...] = ()
     evidence_id: str | None = None
     guard_verdict: dict[str, Any] | None = None
+    proposal_id: str | None = None  # S3: the gated record, <run_dir>/proposals/<id>.json
 
 
 @dataclass(frozen=True)
@@ -116,6 +117,9 @@ class ApplyResult:
     verify_contract: str | None = None
     durable: bool | None = None
     scope_ok: bool | None = None
+    signed: bool | None = (
+        None  # ADD-06: platform-signed apply.json + verify.json; None = not checked
+    )
     commit: str | None = None
     ended: str | None = None
     path: str | None = None
@@ -133,5 +137,6 @@ class ApplyResult:
             and self.verify_pass is True
             and self.durable is not False  # ADD-02: a pass that didn't hold
             and self.scope_ok is not False  # ADD-02: more than the target changed
+            and self.signed is True  # ADD-06: unsigned or forged results are not verified
             and self.exit_code == 0  # a receipt that contradicts the exit code isn't trusted
         )

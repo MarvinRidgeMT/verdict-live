@@ -1,0 +1,20 @@
+# Probes keep failing on an otherwise healthy container: restore the last known-good probe.
+id: probe_restore
+cause: probe_misconfigured
+target_kind: Deployment
+match:
+  all:
+    - events.probe_failed >= 3
+    - probe.explains_state == true   # a crash loop counts only if liveness kills it
+    - container.lastState.terminated.reason != "OOMKilled"
+    - evidence.oom_killed == false
+    - log.missing_env_var == ""
+    - container.state.waiting.reason not_in ["ImagePullBackOff", "ErrImagePull", "CreateContainerConfigError"]
+watch: [probes]
+diagnose: []
+fix_template:
+  kind: restore_field_from_commit
+  field: probes
+limits: {max_patches: 1}
+verify_contract: {name: bad_probe, ready_replicas: ">= desired", no_restarts_for: 120s}
+runbook_ref: runbooks/probe.md
