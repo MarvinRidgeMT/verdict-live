@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from agent.gate import approve, patch_sha256
+from agent.gate import approve, patch_sha256, proposal_sha256
 from agent.llm import USAGE_LIMIT_MARK, FakeLlm
 from agent.pipeline import EXIT_ASK_HUMAN, EXIT_USAGE_LIMIT, RunArgs, contract_errors, run
 from agent.types import Approval, GateResult, Proposal
@@ -47,6 +47,7 @@ def test_usage_limit_exits_75_with_one_usage_limit_line(tmp_path: Path, cfg: dic
     assert out.verdict["decision"] == "ask_human" and out.verdict["error"].startswith("USAGE_LIMIT")
     marked = [ln for ln in _lines(run_dir) if ln["result_summary"].startswith(USAGE_LIMIT_MARK)]
     assert len(marked) == 1 and marked[0]["ok"] is False
+    assert marked[0]["extra"]["route"] == "api"
     assert contract_errors("verdict", out.verdict) == []
 
 
@@ -77,6 +78,10 @@ def test_evidence_for_another_incident_is_refused(tmp_path: Path, cfg: dict) -> 
     (run_dir / "evidence.json").write_text(json.dumps(ev))
     out = run(RunArgs(incident, run_dir, "deny-all"), cfg=cfg, llm=FakeLlm(cfg, []), environ=ENV)
     assert out.exit_code == EXIT_ASK_HUMAN and "not inc-" in out.verdict["error"]
+
+
+def _approved(p: Proposal, base_rev: str | None = None) -> Approval:
+    return Approval("auto", True, True, "x", None, patch_sha256(p), proposal_sha256(p, base_rev))
 
 
 def _proposal() -> Proposal:
@@ -119,7 +124,7 @@ def test_apply_ignores_a_stale_receipt(tmp_path, cfg, run_log) -> None:
     (tmp_path / "apply.json").write_text(json.dumps({"outcome": "verified", "applied": True,
                                                     "verify": {"pass": True}}))  # fmt: skip
     p = _proposal()
-    approval = Approval("auto", True, True, "x", None, patch_sha256(p))
+    approval = _approved(p)
     env = {"PATH": "/usr/bin:/bin", "VERDICT_VERIFY_APPLY_CMD": "true"}
     res = apply_and_check(p, approval, incident_id="inc-3f9a1c0b7e2d", incident_dir=tmp_path,
                           run_dir=tmp_path, config=cfg, run_log=run_log, tier="1",
@@ -196,7 +201,7 @@ def test_tier1_scores_are_finite_probabilities(tmp_path: Path, cfg: dict) -> Non
         ]
     }
     events = [
-        {"type": "system", "subtype": "init", "apiKeySource": "none"},
+        {"type": "system", "subtype": "init", "apiKeySource": "ANTHROPIC_API_KEY"},
         {"type": "result", "subtype": "success", "is_error": False, "structured_output": answer,
          "num_turns": 1, "modelUsage": {}},
     ]  # fmt: skip
@@ -259,7 +264,7 @@ def test_model_chosen_contract_names_are_checked(tmp_path, cfg, run_log, contrac
 
     target = {"kind": "Deployment", "name": "c", "namespace": "boutique"}
     p = Proposal("--- a\n+++ b\n", "r", (), "c", target, contract or "-")
-    approval = Approval("auto", True, True, "x", None, patch_sha256(p))
+    approval = _approved(p)
     res = apply_and_check(p, approval, incident_id="inc-3f9a1c0b7e2d", incident_dir=tmp_path,
                           run_dir=tmp_path, config=cfg, run_log=run_log, tier="1",
                           environ={"VERDICT_VERIFY_APPLY_CMD": "true"})  # fmt: skip
@@ -286,7 +291,7 @@ def _apply(tmp_path, cfg, run_log, cmd, wall_s=None):
 
     target = {"kind": "Deployment", "name": "c", "namespace": "boutique"}
     p = Proposal("--- a\n+++ b\n", "r", (), "c", target, "oom")
-    approval = Approval("auto", True, True, "x", None, patch_sha256(p))
+    approval = _approved(p)
     return apply_and_check(p, approval, incident_id="inc-3f9a1c0b7e2d", incident_dir=tmp_path,
                            run_dir=tmp_path, config=cfg, run_log=run_log, tier="1",
                            environ={**os.environ, "VERDICT_VERIFY_APPLY_CMD": cmd},
@@ -346,3 +351,39 @@ def test_cause_labels_outside_the_taxonomy_are_dropped_and_logged(
     assert [c["cause_label"] for c in out.verdict["cause_set"]] == ["b"]
     line = next(ln for ln in _lines(run_dir) if ln["component"] == "labels")
     assert line["extra"]["unknown_labels"] == ["invented.label"] and line["ok"] is False
+
+
+def test_approval_binds_the_whole_proposal_not_just_the_diff(tmp_path, cfg, run_log) -> None:
+    from agent.apply import apply_and_check
+
+    t1 = {"kind": "Deployment", "name": "a", "namespace": "boutique"}
+    t2 = {"kind": "Deployment", "name": "b", "namespace": "boutique"}
+    resync_a = Proposal("", "r", (), "c", t1, "oom", action="resync")
+    resync_b = Proposal("", "r", (), "c", t2, "oom", action="resync")
+    revert_1 = Proposal("", "r", (), "c", t1, "oom", revert_sha="aaaaaaa", action="revert")
+    revert_2 = Proposal("", "r", (), "c", t1, "oom", revert_sha="bbbbbbb", action="revert")
+    assert patch_sha256(resync_a) == patch_sha256(resync_b)  # empty diffs: same diff hash
+    assert proposal_sha256(resync_a, "abc1234") != proposal_sha256(resync_b, "abc1234")
+    assert proposal_sha256(revert_1, "abc1234") != proposal_sha256(revert_2, "abc1234")
+    assert proposal_sha256(resync_a, "abc1234") != proposal_sha256(resync_a, "def5678")
+    res = apply_and_check(revert_2, _approved(revert_1, "abc1234"), incident_id="inc-3f9a1c0b7e2d",
+                          incident_dir=tmp_path, run_dir=tmp_path, config=cfg, run_log=run_log,
+                          tier="0", environ={"VERDICT_VERIFY_APPLY_CMD": "false"},
+                          base_rev="abc1234")  # fmt: skip
+    assert not res.ran and res.error == "not approved"
+
+
+def test_out_of_credit_exits_3_never_75(tmp_path: Path, cfg: dict) -> None:
+    from agent.pipeline import EXIT_INFRA
+
+    incident, run_dir = _incident(tmp_path)
+    stream = [
+        json.dumps({"type": "system", "subtype": "init", "apiKeySource": "ANTHROPIC_API_KEY"}),
+        json.dumps({"type": "result", "subtype": "success", "is_error": True,
+                    "result": "Your credit balance is too low", "api_error_status": 400}),
+    ]  # fmt: skip
+    out = run(RunArgs(incident, run_dir, "deny-all"), cfg=cfg, llm=FakeLlm(cfg, [stream]),
+              environ=ENV)  # fmt: skip
+    assert out.exit_code == EXIT_INFRA
+    assert out.verdict["decision"] == "ask_human" and out.verdict["error"].startswith("infra:")
+    assert not any(ln["result_summary"].startswith("USAGE_LIMIT") for ln in _lines(run_dir))

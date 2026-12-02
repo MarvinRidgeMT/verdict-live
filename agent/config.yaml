@@ -9,8 +9,10 @@
 # `claude -p` flags (--model, --effort, --max-turns, --json-schema, --tools, --restricted,
 # --strict-mcp-config) checked with `claude --help` on Claude Code 2.1.331 and
 # https://code.claude.com/docs/en/headless (2026-12-01).
-model: claude-opus-5-5
-effort: high               # Opus 5.5 defaults to medium when omitted, so set it explicitly
+# Anish, 2026-12-01 (pre-registered in the eval's PREREGISTRATION.md): both systems run
+# claude-sonnet-5-5 on the `api` route. Replaces the S0 spec's Opus 5.5 on the Max plan.
+model: claude-sonnet-5-5
+effort: high               # Sonnet 5.5's default too; set explicitly so the baseline mirrors it
 max_output_tokens: 16000   # CLAUDE_CODE_MAX_OUTPUT_TOKENS for claude -p
 
 max_turns: {tier1_investigate: 12, skeptic: 4, fix: 6}
@@ -21,9 +23,15 @@ sie: on
 approval_policy_default: interactive
 retry: {max_attempts: 4, backoff_s: [5, 20, 60]}
 
-# How Claude is called. Decided Dec 1: Max plan through `claude -p`, never an API key.
+# How Claude is called: always Claude Code headless (`claude -p`); the route decides which
+# credential pays (docs/eval/sut-contract.md §2). $VERDICT_MODEL_ROUTE (set by the eval) wins.
+#   api  (pre-registered): ANTHROPIC_API_KEY from the harness; init apiKeySource must be
+#        "ANTHROPIC_API_KEY". Out of credit is an infra stop (exit 3), never a usage limit.
+#   plan (fallback): the Max plan (CLAUDE_CODE_OAUTH_TOKEN or the keychain login);
+#        apiKeySource must be "none". `claude_code` is accepted as another name for it.
 model_route:
-  route: claude_code
+  route: api
+  api_key_env: ANTHROPIC_API_KEY
   claude_bin: claude
   # When this env var holds a `claude setup-token` OAuth token (eval runs), each call gets a
   # fresh empty CLAUDE_CONFIG_DIR (no user CLAUDE.md, hooks, plugins, memory). Without it,
@@ -32,10 +40,12 @@ model_route:
   oauth_token_env: CLAUDE_CODE_OAUTH_TOKEN
 
 # USD per million tokens at API list price, used for cost_usd_list_equiv whatever the
-# route charged. Source: https://platform.claude.com/docs/en/about-claude/pricing
-# (checked 2026-12-01; Opus 5.5 row: input $4, output $20, 5m cache write $5,
-# 1h cache write $8, cache hit $0.20). cache_write uses the 5-minute rate (Claude Code's).
+# route charged. Source: https://platform.claude.com/docs/en/about-claude/pricing (checked
+# 2026-12-02; Sonnet 5.5 row: input $2, output $10, 5m cache write $2.50, 1h write $4,
+# cache hit $0.10; Opus 5.5: $4 / $20 / $5 / $8 / $0.20). cache_write = the 5-minute rate.
+# The eval's `prices` must equal this block (parity test).
 prices:
+  claude-sonnet-5-5: {input: 2.0, output: 10.0, cache_write: 2.50, cache_read: 0.10}
   claude-opus-5-5: {input: 4.0, output: 20.0, cache_write: 5.0, cache_read: 0.20}
 
 paths:

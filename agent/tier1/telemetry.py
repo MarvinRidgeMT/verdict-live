@@ -105,3 +105,15 @@ def selector_lookup(t: Telemetry):
         return str(app) if app else None
 
     return lookup
+
+
+def reader_kubeconfig(config: Mapping[str, Any], repo_root: Path) -> Path:
+    """An absolute `paths.reader_kubeconfig` in the agent config wins (tests pin a missing one);
+    else $VERDICT_READER_KUBECONFIG; else the repo-relative default."""
+    configured = Path(
+        (config.get("paths") or {}).get("reader_kubeconfig", ".secrets/reader.kubeconfig")
+    )
+    if configured.is_absolute():
+        return configured
+    env = os.environ.get("VERDICT_READER_KUBECONFIG")
+    return Path(env) if env else repo_root / configured

@@ -52,7 +52,10 @@ ENV_ALLOW = (
 ENV_ALLOW_PREFIXES = ("LC_", "XDG_")
 USAGE_LIMIT_MARK = "USAGE_LIMIT:"  # eval key (sut-contract §1.4); written by the caller only
 RETRY_MARK = "RETRY usage_limit"
-ROUTE = "claude_code"
+ROUTES = ("api", "plan")  # docs/eval/sut-contract.md §2; both run `claude -p`
+ROUTE_ALIASES = {"claude_code": "plan"}
+API_KEY_SOURCE = {"api": "ANTHROPIC_API_KEY", "plan": "none"}  # what init must report
+_BILLING_RE = re.compile(r"credit balance|insufficient credit|billing", re.IGNORECASE)
 
 _LIMIT_RE = re.compile(
     r"hit your (?:session|weekly|opus|sonnet|fable|usage) limit|usage limit|rate[ _-]?limit",
@@ -63,6 +66,20 @@ _AUTH_RE = re.compile(
     re.IGNORECASE,
 )
 _EPOCH_RE = re.compile(r"\|(\d{10})\b")
+
+
+class LlmInfraError(RuntimeError):
+    """The call can't be paid for or set up (out of API credit, missing credential). Not a
+    usage limit: the agent stops with exit 3, never 75 (docs/eval/sut-contract.md §2)."""
+
+
+def route_name(cfg: Mapping[str, Any], environ: Mapping[str, str]) -> str:
+    """$VERDICT_MODEL_ROUTE (the eval's) wins over config; `claude_code` means `plan`."""
+    raw = environ.get("VERDICT_MODEL_ROUTE") or cfg["model_route"].get("route") or "api"
+    route = ROUTE_ALIASES.get(str(raw), str(raw))
+    if route not in ROUTES:
+        raise LlmInfraError(f"model route {raw!r} is not one of {ROUTES}")
+    return route
 
 
 class UsageLimitError(RuntimeError):
@@ -199,11 +216,15 @@ class Failure:
     retry_at: float | None = None
 
 
-def classify(state: StreamState, stderr: str = "") -> Failure | None:
-    """Why a run failed, or None if it succeeded."""
+def classify(state: StreamState, stderr: str = "", route: str = "plan") -> Failure | None:
+    """Why a run failed, or None if it succeeded. A call paid the wrong way never passes."""
     init = state.init or {}
-    if init and init.get("apiKeySource") not in (None, "none"):
-        return Failure("api_key", f"apiKeySource={init.get('apiKeySource')}: not the Max plan")
+    expected = API_KEY_SOURCE[route]
+    if init and init.get("apiKeySource", expected) != expected:
+        return Failure(
+            "api_key",
+            f"apiKeySource={init.get('apiKeySource')}, route {route} needs {expected}",
+        )
     r = state.result
     if r is not None and not r.get("is_error"):
         return None
@@ -211,6 +232,8 @@ def classify(state: StreamState, stderr: str = "") -> Failure | None:
     text = " ".join(
         str(x) for x in (r.get("result"), " ".join(map(str, r.get("errors") or [])), stderr) if x
     ).strip()
+    if _BILLING_RE.search(text):  # before the limit check: out of credit is not a usage limit
+        return Failure("billing", text[:300])
     if r.get("api_error_status") == 429 or _LIMIT_RE.search(text):
         m = _EPOCH_RE.search(text)
         return Failure("usage_limit", text[:300], float(m.group(1)) if m else None)
@@ -330,21 +353,100 @@ def resolve_mcp_config(mcp_config: str | Path | None) -> Path | None:
     return path
 
 
+# Settings the verdict-read server reads (mcp_read/server.py, calllog.py), passed through
+# from the agent's own environment when set. Not the model: the MCP server is our code.
+MCP_ENV_PASSTHROUGH = (
+    "VERDICT_PROM_URL", "VERDICT_JAEGER_URL", "VERDICT_NAMESPACE", "VERDICT_RUNS_DIR",
+    "VERDICT_MANIFESTS_REF", "VERDICT_READ_MAX_CHARS", "VERDICT_READ_MAX_RESPONSE_BYTES",
+)  # fmt: skip
+MCP_DOWN_STATUSES = ("failed", "needs-auth", "disabled")
+
+
+def prepare_mcp_config(
+    source: Path,
+    dest_dir: Path,
+    *,
+    cfg: Mapping[str, Any],
+    run_log: RunLogger,
+    tier: str,
+    environ: Mapping[str, str],
+) -> tuple[Path, tuple[str, ...]]:
+    """A per-call copy of .mcp.json that works from claude's empty working dir.
+
+    `uv run` servers get `--directory <repo>` (from an empty dir uv can't find the project:
+    "No module named mcp_read"). Each server gets an explicit env: this run's log, run and
+    incident ids and tier (so its calls land in our run log with citable evidence ids), the
+    reader kubeconfig, and the mcp_read settings above. Returns (path, server names)."""
+    data = json.loads(source.read_text(encoding="utf-8"))
+    servers: dict[str, Any] = {}
+    reader = repo_path((cfg.get("paths") or {}).get("reader_kubeconfig") or "")
+    if not reader.is_file():  # verdict-read refuses to start without it: fail before paying
+        raise LlmInfraError(
+            f"reader kubeconfig {reader} is missing; run `make kubeconfigs` (MCP tools need it)"
+        )
+    for name, raw in (data.get("mcpServers") or {}).items():
+        spec = dict(raw)
+        args = [str(a) for a in spec.get("args") or []]
+        if Path(str(spec.get("command", ""))).name == "uv" and args[:1] == ["run"]:
+            if "--directory" not in args:
+                args = ["run", "--directory", str(REPO_ROOT), *args[1:]]
+        spec["args"] = args
+        env = {str(k): str(v) for k, v in (spec.get("env") or {}).items()}
+        env.update({k: environ[k] for k in MCP_ENV_PASSTHROUGH if environ.get(k)})
+        env.update(
+            VERDICT_REPO_ROOT=str(REPO_ROOT),
+            VERDICT_RUNLOG=str(Path(run_log.path).resolve()),
+            RUN_ID=run_log.run_id,
+            VERDICT_TIER=tier,
+        )
+        if run_log.incident_id:
+            env["INCIDENT_ID"] = run_log.incident_id
+        env["VERDICT_READER_KUBECONFIG"] = str(reader.resolve())
+        spec["env"] = env
+        servers[name] = spec
+    out = dest_dir / "mcp.json"
+    out.write_text(json.dumps({"mcpServers": servers}, indent=2), encoding="utf-8")
+    return out, tuple(servers)
+
+
+def unavailable_servers(init: Mapping[str, Any], expected: Sequence[str]) -> list[str]:
+    """Configured MCP servers the init event reports missing or down."""
+    if not expected:
+        return []
+    status = {
+        str(s.get("name")): str(s.get("status"))
+        for s in init.get("mcp_servers") or []
+        if isinstance(s, dict)
+    }
+    return sorted(n for n in expected if n not in status or status[n] in MCP_DOWN_STATUSES)
+
+
 def child_env(
-    base: Mapping[str, str], cfg: Mapping[str, Any], config_dir: Path | None
+    base: Mapping[str, str],
+    cfg: Mapping[str, Any],
+    config_dir: Path | None,
+    route: str = "plan",
 ) -> dict[str, str]:
-    """Environment for `claude -p`: an allowlist (ENV_ALLOW), OAuth only, reader kubeconfig."""
+    """Environment for `claude -p`: an allowlist (ENV_ALLOW), the route's one credential,
+    reader kubeconfig. `api`: ANTHROPIC_API_KEY only; `plan`: the OAuth token (or keychain)."""
     env = {k: v for k, v in base.items() if k in ENV_ALLOW or k.startswith(ENV_ALLOW_PREFIXES)}
+    if route == "api":
+        env.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
+        key_env = str(cfg["model_route"].get("api_key_env") or "ANTHROPIC_API_KEY")
+        if not base.get(key_env):
+            raise LlmInfraError(f"route api needs {key_env} in the environment (the eval key)")
+        env["ANTHROPIC_API_KEY"] = base[key_env]
     reader = repo_path((cfg.get("paths") or {}).get("reader_kubeconfig") or "")
     if reader.is_file():
         env["KUBECONFIG"] = str(reader)
     env["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] = str(int(cfg.get("max_output_tokens") or 16000))
     env["DISABLE_AUTOUPDATER"] = "1"
-    env["VERDICT_MODEL_ROUTE"] = ROUTE
+    env["VERDICT_MODEL_ROUTE"] = route
     if config_dir is not None:
         env["CLAUDE_CONFIG_DIR"] = str(config_dir)
         token_env = str(cfg["model_route"].get("oauth_token_env") or "CLAUDE_CODE_OAUTH_TOKEN")
-        env["CLAUDE_CODE_OAUTH_TOKEN"] = base[token_env]
+        if route == "plan" and base.get(token_env):
+            env["CLAUDE_CODE_OAUTH_TOKEN"] = base[token_env]
     return env
 
 
@@ -443,31 +545,56 @@ class LlmClient:
         budget_usd: float | None = None,
     ) -> LlmResult:
         """One headless Claude Code run, retried on usage limits. See module docstring."""
+        timeout = float(timeout_s or self.cfg["budget"]["tier1_seconds"])
+        deadline = time.monotonic() + timeout
+        source = resolve_mcp_config(mcp_config)
+        with tempfile.TemporaryDirectory(prefix="verdict-mcp-") as mcp_tmp:
+            mcp_path, servers = (None, ())
+            if source is not None:
+                mcp_path, servers = prepare_mcp_config(
+                    source, Path(mcp_tmp), cfg=self.cfg, run_log=run_log, tier=tier,
+                    environ=self.environ,
+                )  # fmt: skip
+            route = {**self.cfg["model_route"], "claude_bin": _claude_bin(self.cfg)}
+            cmd = build_command(
+                {**self.cfg, "model_route": route},
+                system=system,
+                allowed_tools=allowed_tools,
+                mcp_config=mcp_path,
+                max_turns=max_turns,
+                json_schema=json_schema,
+                max_budget_usd=budget_usd,
+            )
+            return self._run_attempts(
+                cmd, prompt, component, tier, run_log, deadline, budget_usd, servers
+            )
+
+    def _run_attempts(
+        self,
+        cmd: list[str],
+        prompt: str,
+        component: str,
+        tier: str,
+        run_log: RunLogger,
+        deadline: float,
+        budget_usd: float | None,
+        servers: tuple[str, ...],
+    ) -> LlmResult:
         retry = self.cfg.get("retry") or {}
         attempts = max(1, int(retry.get("max_attempts", 1)))
         backoff = list(retry.get("backoff_s") or [0])
-        timeout = float(timeout_s or self.cfg["budget"]["tier1_seconds"])
-        deadline = time.monotonic() + timeout
-        mcp_path = resolve_mcp_config(mcp_config)
-        route = {**self.cfg["model_route"], "claude_bin": _claude_bin(self.cfg)}
-        cmd = build_command(
-            {**self.cfg, "model_route": route},
-            system=system,
-            allowed_tools=allowed_tools,
-            mcp_config=mcp_path,
-            max_turns=max_turns,
-            json_schema=json_schema,
-            max_budget_usd=budget_usd,
-        )
+        route = route_name(self.cfg, self.environ)
         spent = 0.0
         ids: list[str] = []
         last: Failure | None = None
         for attempt in range(attempts):
             res, failure, cost = self._attempt(
-                cmd, prompt, component, tier, run_log, deadline, budget_usd, spent
+                cmd, prompt, component, tier, run_log, deadline, budget_usd, spent, servers
             )
             spent += cost
             ids += list(res.evidence_ids)
+            if failure is not None and failure.kind == "billing":
+                raise LlmInfraError(f"out of API credit on route {route}: {failure.message}")
             if failure is None or failure.kind != "usage_limit":
                 return _with(res, evidence_ids=tuple(ids), cost_usd_list_equiv=spent)
             last = failure
@@ -483,7 +610,7 @@ class LlmClient:
                     tool="claude.retry",
                     result_summary=f"{RETRY_MARK} attempt {attempt + 1}/{attempts}, "
                     f"waiting {wait:.0f}s: {failure.message}",
-                    extra={"route": ROUTE, "backoff_s": wait},
+                    extra={"route": route, "backoff_s": wait},
                 )
             )
             self.sleep(wait)
@@ -502,19 +629,24 @@ class LlmClient:
         deadline: float,
         budget_usd: float | None,
         spent_before: float,
+        servers: tuple[str, ...] = (),
     ) -> tuple[LlmResult, Failure | None, float]:
+        route = route_name(self.cfg, self.environ)
         token_env = str(self.cfg["model_route"].get("oauth_token_env") or "")
-        isolated = bool(token_env and self.environ.get(token_env))
+        # api: always a fresh config dir; plan: only with a token (the keychain login needs
+        # the default config dir)
+        isolated = route == "api" or bool(token_env and self.environ.get(token_env))
         state = StreamState()
         started = time.monotonic()
         over_budget = False
+        mcp_down: list[str] | None = None
         with tempfile.TemporaryDirectory(prefix="verdict-claude-") as tmp:
             work = Path(tmp) / "work"
             work.mkdir()
             config_dir = Path(tmp) / "config" if isolated else None
             if config_dir is not None:
                 config_dir.mkdir()
-            env = child_env(self.environ, self.cfg, config_dir)
+            env = child_env(self.environ, self.cfg, config_dir, route)
             proc = self.transport(cmd, env, work, prompt)
             for line in proc.lines(deadline):
                 state.feed(line)
@@ -522,17 +654,30 @@ class LlmClient:
                     over_budget = True
                     proc.kill()
                     break
-                if state.init and state.init.get("apiKeySource") not in (None, "none"):
+                if (
+                    state.init
+                    and state.init.get("apiKeySource", API_KEY_SOURCE[route])
+                    != (API_KEY_SOURCE[route])
+                ):
                     proc.kill()
                     break
+                if state.init and mcp_down is None:
+                    mcp_down = unavailable_servers(state.init, servers)
+                    if mcp_down:
+                        proc.kill()
+                        break
             stderr, timed_out = proc.stderr, proc.timed_out
         latency_ms = (time.monotonic() - started) * 1000
-        failure = classify(state, stderr)
-        if over_budget:
+        failure = classify(state, stderr, route)
+        if mcp_down:  # the model would investigate blind: stop, don't let it guess
+            failure = Failure("mcp_unavailable", f"MCP server(s) not connected: {mcp_down}")
+        elif over_budget:
             failure = Failure("budget", f"list-price cost passed the cap ${budget_usd:.2f}")
         elif timed_out:
             failure = Failure("timeout", "wall-clock budget reached; claude -p was stopped")
-        ids, total, cost = self._log_calls(state, component, tier, run_log, isolated, latency_ms)
+        ids, total, cost = self._log_calls(
+            state, component, tier, run_log, isolated, latency_ms, route
+        )
         if failure is not None and failure.kind != "usage_limit":
             ids.append(
                 run_log.log(
@@ -542,7 +687,7 @@ class LlmClient:
                     tool="claude.error",
                     latency_ms=latency_ms,
                     result_summary=f"{failure.kind}: {failure.message}",
-                    extra={"route": ROUTE, "failure": failure.kind, "isolated": isolated},
+                    extra={"route": route, "failure": failure.kind, "isolated": isolated},
                 )
             )
         result = state.result or {}
@@ -577,6 +722,7 @@ class LlmClient:
         run_log: RunLogger,
         isolated: bool,
         latency_ms: float,
+        route: str,
     ) -> tuple[list[str], TokenUsage, float]:
         """One line per API response, then one reconciliation line per model."""
         ids: list[str] = []
@@ -589,7 +735,7 @@ class LlmClient:
             extra = {
                 "cache_read_tokens": usage.cache_read,
                 "cache_write_tokens": usage.cache_write,
-                "route": ROUTE,
+                "route": route,
                 "isolated": isolated,
             }
             if reconciliation:
@@ -660,12 +806,20 @@ class FakeLlm(LlmClient):
 
     FIXTURES = REPO_ROOT / "agent" / "tests" / "fixtures" / "llm"
 
-    def __init__(self, cfg: Mapping[str, Any], transcripts: Sequence[str | Path | list[str]]):
+    TEST_API_KEY = "test-api-key-not-real"  # never sent anywhere: the transport is a replay
+
+    def __init__(
+        self,
+        cfg: Mapping[str, Any],
+        transcripts: Sequence[str | Path | list[str]],
+        environ: Mapping[str, str] | None = None,
+    ):
         self._transcripts = list(transcripts)
         self.calls: list[dict[str, Any]] = []
         self.sleeps: list[float] = []
+        env = {"PATH": "/usr/bin", "ANTHROPIC_API_KEY": self.TEST_API_KEY}
         super().__init__(
-            cfg, transport=self._replay, sleep=self.sleeps.append, environ={"PATH": "/usr/bin"}
+            cfg, transport=self._replay, sleep=self.sleeps.append, environ=environ or env
         )
 
     def _replay(self, cmd: list[str], env: dict[str, str], cwd: Path, stdin: str) -> Proc:

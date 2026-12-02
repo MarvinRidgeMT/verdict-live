@@ -50,19 +50,19 @@
       "description": "Opaque; lets verdicts and reports cite this call.",
       "$ref": "#/$defs/evidence_id"
     },
+    "prev_hash": {
+      "description": "Optional (ADD-06): the previous line's `hash`, or GENESIS on a file's first line. Set by append_runlog.",
+      "type": "string",
+      "pattern": "^(GENESIS|[0-9a-f]{64})$"
+    },
+    "hash": {
+      "description": "Optional (ADD-06): sha256(prev_hash + canonical_json(line without hash)), hex. Set by append_runlog.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
     "extra": {
       "description": "Free-form, component-specific fields. Never put ground truth here. Frontier calls: cache_read_tokens, cache_write_tokens, route (claude_code|api), reconciliation (bool). Gate refusals: reason, rule. Guard: guard_verdict.",
       "type": "object"
-    },
-    "prev_hash": {
-      "description": "Optional (ADD-06): sha256 hex of the previous line in this file, set only by verdict_common.runlog.append_runlog when chaining is on.",
-      "type": "string",
-      "pattern": "^[0-9a-f]{64}$"
-    },
-    "hash": {
-      "description": "Optional (ADD-06): sha256 hex of this line (canonical JSON without `hash`), chained through prev_hash.",
-      "type": "string",
-      "pattern": "^[0-9a-f]{64}$"
     }
   },
   "$defs": {

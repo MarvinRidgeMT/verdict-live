@@ -1,0 +1,4 @@
+# Synthetic: a set-mode selector fault, whose relabel fix the API itself must reject.
+id: synthetic-set-mode
+acceptable_fixes:
+- {class: relabel_pods, target: Deployment/boutique/paymentservice}

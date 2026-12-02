@@ -19,7 +19,8 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-from agent.llm import UsageLimitError
+from agent.config import repo_path
+from agent.llm import LlmInfraError, UsageLimitError
 from agent.runlog import RunLogger
 from agent.stop_rules.gate import StopRuleGate
 from agent.stop_rules.gatelog import GateLog
@@ -40,13 +41,12 @@ from agent.tier1.conformal import conformal_set
 from agent.tier1.depgraph import DepGraph
 from agent.tier1.investigate import READ_TOOLS, AskHuman, Tier1Context, investigate
 from agent.tier1.llm_port import LlmClient
-from agent.tier1.mcp_config import reader_kubeconfig, write_run_mcp_config
 from agent.tier1.model import Hypothesis
 from agent.tier1.observe import CheckResult, Telemetry, check
 from agent.tier1.settings import settings_from_config
 from agent.tier1.taxonomy import labels as taxonomy_labels
 from agent.tier1.taxonomy import load_taxonomy
-from agent.tier1.telemetry import make_telemetry, selector_lookup
+from agent.tier1.telemetry import make_telemetry, reader_kubeconfig, selector_lookup
 from agent.types import Cause, Proposal, RouteDecision, Tier1Result
 
 APPLY_FIX = "apply_fix"
@@ -328,12 +328,18 @@ def _context(incident, evidence, config, run_log, repo_root, timeout_s, budget_u
             summary="no verdict-read MCP config: investigating from evidence only, without tools",
         )
         mcp_path = None
-    if mcp_path is not None:
-        mcp_path = write_run_mcp_config(
-            mcp_path, repo_root, run_log.path.parent, runlog=run_log.path,
-            run_id=run_log.run_id, incident_id=incident_id,
-            reader_kubeconfig=reader_kubeconfig(config, repo_root),
-        )  # fmt: skip
+    reader = repo_path(paths.get("reader_kubeconfig") or "")  # the same rule as agent.llm
+    if mcp_path is not None and not reader.is_file():
+        gatelog.event(
+            "tier1.investigate",
+            tool="reader_kubeconfig",
+            args={"path": str(reader)},
+            ok=False,
+            summary="no reader kubeconfig (make kubeconfigs): investigating without tools",
+        )
+        mcp_path = None
+    # agent.llm.run_claude rewrites the config per call (uv --directory, the run's log, the
+    # reader kubeconfig) so verdict-read starts from claude -p's empty working dir (S0).
     ctx = Tier1Context(
         incident_id=incident_id,
         run_id=run_log.run_id,
@@ -385,13 +391,13 @@ def run(
             if telemetry is not None
             else make_telemetry(repo_root, kubeconfig=reader_kubeconfig(config, repo_root))
         )
-    except UsageLimitError:
+    except (UsageLimitError, LlmInfraError):
         raise
     except Exception as exc:  # bad config/incident/taxonomy/budgets: still a decision (rule 6)
         return _setup_failure(config, run_log, exc)
     try:
         return _run(st, llm, t, repo_root, decide_scores, tuple(runbook_hits))
-    except UsageLimitError:
+    except (UsageLimitError, LlmInfraError):
         raise  # the pipeline records the run as an infrastructure error
     except Exception as exc:  # never end without a decision (ADD-07 rule 6)
         return _escalate(st, Reason.LOOP_ERROR_NO_DECISION, f"{type(exc).__name__}: {exc}"[:200])

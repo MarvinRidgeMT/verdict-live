@@ -2,10 +2,12 @@
 
     make e2e [FAULT=<train variant id>] [EVIDENCE=real|mock|auto] [AGENT=real|mock|auto]
 
-Steps: status, receiver, [cluster lock] inject, incident, evidence, agent, apply, verify,
-score, clear [unlock], status_after. Each has a timeout; a failure skips what depends on
-it, and clear always runs once something was injected. Every artifact is checked against
-its contract as soon as it is produced, so a failure names the component and the field.
+Steps: receiver, [cluster lock] status, inject, incident, evidence, agent, apply, verify,
+score, clear, status_after [unlock]. Status runs under the lock: on the shared cluster
+another session's fault may be live until it releases the lock. Each step has a timeout; a
+failure skips what depends on it, and clear always runs once something was injected. Every
+artifact is checked against its contract as soon as it is produced, so a failure names the
+component and the field.
 
 The agent's folder runs/<run_id>/ never sees the fault id; the operator record
 (fault id, step logs, score, report) goes to results/e2e/<run_id>/.
@@ -22,6 +24,7 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.request
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -61,6 +64,7 @@ from verdict_common.ids import is_valid_id, new_id
 from verdict_common.runlog import utc_now_iso
 
 HELD_ENV = "VERDICT_CLUSTER_LOCK_HELD"
+RECEIVER_API_TIMEOUT_S = 3
 APPLY_ENV = "VERDICT_VERIFY_APPLY_CMD"
 # What evidence, the agent and the receiver may see of the harness's environment, by exact
 # name. Everything else (notably FAULT and MAKEFLAGS, which `make e2e FAULT=...` exports, and
@@ -202,6 +206,7 @@ class _Pipeline:
         self.injected = False
         self.withhold_fault = True
         self.notes: dict[str, str] = {}
+        self.seen_ids: set[str] = set()
         self.spec = self._variant_spec()
 
     # ---------------------------------------------------------------- bookkeeping
@@ -265,6 +270,11 @@ class _Pipeline:
             )
         }
 
+    def exit_decisions(self, comp: str) -> dict[int, str]:
+        """Non-zero exit codes that are a normal finish, each with the decision it implies."""
+        table = self.cfg["components"][comp].get("exit_decisions") or {}
+        return {int(code): decision for code, decision in table.items()}
+
     def sut_env(self, comp: str) -> tuple[dict[str, str], str | None]:
         """Env for evidence or the agent, as P5's eval sets it (eval/verdict_eval/sut.py), so
         the agent sees one interface here and in the eval. Returns (env, error)."""
@@ -323,7 +333,11 @@ class _Pipeline:
 
     def status(self, name: str) -> StepResult:
         step = self.run_comp(name, "status", "status")
-        if step.status == OK and "TODO" in self.log(name).read_text(errors="replace"):
+        text = self.log(name).read_text(errors="replace") if self.log(name).exists() else ""
+        red = [" ".join(ln.split()[1:]) for ln in text.splitlines() if ln.split()[:1] == ["FAIL"]]
+        if step.status != OK and red:  # P1's table: name the red rows, not make's last line
+            return _failed(step, f"{step.component}: red: {'; '.join(red)}")
+        if step.status == OK and "TODO" in text:
             return StepResult(
                 name,
                 step.component,
@@ -398,6 +412,7 @@ class _Pipeline:
     def inject(self) -> StepResult:
         log = repo_path(self.cfg, "incidents_log", self.root)
         self.cursor = log.stat().st_size if log.exists() else 0
+        self.seen_ids = set(self._receiver_incidents() or {})
         try:
             resolve_mode(self.cfg, "inject", "real")
             self.injected = True  # the command is about to run: clear must run too
@@ -407,7 +422,28 @@ class _Pipeline:
         _redact(self.log("inject"), self.result.fault)  # argv and P2's output name the variant
         return step
 
+    def _receiver_incidents(self) -> dict[str, str | None] | None:
+        """{incident_id: path} from P4's GET /incidents, oldest first; None if unreachable.
+        Alertmanager posts to one receiver per machine, often started from another checkout,
+        so its runs/incidents.jsonl may not be ours; its API is."""
+        url = self.e2e.get("incidents_url")
+        if not url:
+            return None
+        try:
+            with urllib.request.urlopen(url, timeout=RECEIVER_API_TIMEOUT_S) as resp:
+                views = json.loads(resp.read())
+            return {
+                v["incident_id"]: v.get("path")
+                for v in reversed(views)  # the receiver lists the newest first
+                if isinstance(v, dict) and is_valid_id(v.get("incident_id", ""))
+            }
+        except (OSError, ValueError, TypeError, AttributeError):
+            return None
+
     def _next_incident(self, log: Path) -> tuple[str, Path] | None:
+        for incident_id, path in (self._receiver_incidents() or {}).items():
+            if incident_id not in self.seen_ids and path:  # path is set once it is written
+                return incident_id, Path(path)
         if not log.exists() or log.stat().st_size <= self.cursor:
             return None
         with log.open(encoding="utf-8") as fh:
@@ -491,6 +527,7 @@ class _Pipeline:
             self.log(comp),
             env=env,
             cwd=self.root,
+            ok_codes=frozenset({0, *self.exit_decisions(comp)}),
         )
         if step.status != OK:
             return step
@@ -538,6 +575,13 @@ class _Pipeline:
             return step
         verdict = json.loads((rd / "verdict.json").read_text())  # parsed and validated above
         self.result.decision = verdict["decision"]
+        expected = self.exit_decisions("agent").get(step.code)
+        if expected and verdict["decision"] != expected:
+            return _failed(
+                step,
+                f"{step.component}: exit {step.code} means {expected}, but verdict.json field "
+                f"'decision' is {verdict['decision']!r}",
+            )
         problems = evidence_id_violations(verdict, read_runlog(rd / "runlog.jsonl"))
         labels = load_cause_labels(repo_path(self.cfg, "causes", self.root))
         problems += cause_violations(verdict, labels) if labels is not None else []
@@ -649,7 +693,8 @@ class _Pipeline:
             timeout_s=self.e2e["verify_timeout_s"],
             out=out,
         )
-        if step.status != OK:
+        # P3's verify exits non-zero when the contract fails; verify.json says which checks.
+        if step.status != OK and not out.exists():
             return step
         if not out.exists():
             return _failed(step, f"{step.component} wrote no {out}")
@@ -662,6 +707,8 @@ class _Pipeline:
         failed = [c["name"] for c in doc["checks"] if not c["pass"]]
         if not doc["pass"]:
             return _failed(step, f"{contract} failed: {', '.join(failed) or 'pass=false'}")
+        if step.status != OK:  # verify.json says pass, but the process failed: not trusted
+            return _failed(step, f"{step.detail} (verify.json says pass; not trusted)")
         return StepResult(
             "verify",
             step.component,
@@ -726,6 +773,7 @@ class _Pipeline:
             "verify": "verify_run",
             "score": "score",
             "clear": "clear",
+            "status": "status",
             "status_after": "status",
             "receiver": "receiver_check",
         }
@@ -776,23 +824,30 @@ class _Pipeline:
         self.write()
         if not self.preflight():
             return self.finish()
-        if self.add(self.status("status")).status != OK:
+        if self.add(self.receiver()).status != OK:
             self.skip_from(
-                ("receiver", *CORE, *AFTER_AGENT, "clear", "status_after"), "cluster not green"
+                ("status", *CORE, *AFTER_AGENT, "clear", "status_after"), "no incident receiver"
             )
             return self.finish()
-        if self.add(self.receiver()).status != OK:
-            self.skip_from((*CORE, *AFTER_AGENT, "clear", "status_after"), "no incident receiver")
-            return self.finish()
+        # Both status checks run under the cluster lock: on a shared cluster another session's
+        # fault may be live until it releases the lock, so a check outside it proves nothing.
         try:
             with self.lock():
+                if self.add(self.status("status")).status != OK:
+                    self.skip_from(
+                        (*CORE, *AFTER_AGENT, "clear", "status_after"), "cluster not green"
+                    )
+                    return self.finish()
                 try:
                     self.core_and_after()
                 finally:
                     self.add(self.guarded("clear", self.clear))
+                self.add(self.status("status_after"))
         except (ClusterLockTimeout, ClusterContextError) as exc:
             self.add(StepResult("lock", "cluster lock (Anish, P0)", FAIL, 0.0, str(exc)))
-        self.add(self.status("status_after"))
+            ran = {step.name for step in self.result.steps}
+            pending = ("status", *CORE, *AFTER_AGENT, "clear", "status_after")
+            self.skip_from(tuple(n for n in pending if n not in ran), "no cluster lock")
         return self.finish()
 
     def finish(self) -> E2EResult:

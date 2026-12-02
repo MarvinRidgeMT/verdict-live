@@ -420,25 +420,12 @@ def test_bad_turn_limits_still_ask_human(repo, run_log):
     assert out.proposal is None and "loop_error_no_decision" in out.ask_human_reason
 
 
-def test_mcp_config_is_rewritten_to_start_from_the_repo(repo, run_log):
-    """Live gate, 2026-12-02: claude -p runs in an empty temp dir, so `uv run python -m
-    mcp_read` found no project and the model had no tools. Tier 1 writes a per-run config."""
-    import json as _json
-
-    (repo / ".mcp.json").write_text(
-        _json.dumps(
-            {
-                "mcpServers": {
-                    "verdict-read": {
-                        "type": "stdio",
-                        "command": "uv",
-                        "args": ["run", "--quiet", "python", "-m", "mcp_read"],
-                        "env": {},
-                    }
-                }
-            }
-        )
-    )
+def test_the_repos_mcp_config_goes_to_run_claude(repo, run_log):
+    """run_claude (S0) rewrites it per call so verdict-read starts from claude -p's empty dir;
+    Tier 1 hands it the configured .mcp.json and the explicit read tools."""
+    (repo / ".mcp.json").write_text('{"mcpServers": {}}')
+    reader = repo / "reader.kubeconfig"
+    reader.write_text("apiVersion: v1\n")
     llm = ScriptedLlm(
         [
             llm_result({"hypotheses": [UPSTREAM_H]}),
@@ -446,22 +433,19 @@ def test_mcp_config_is_rewritten_to_start_from_the_repo(repo, run_log):
             llm_result(fix_answer(repo)),
         ]
     )
-    run(
-        repo,
-        run_log,
-        llm,
-        RuleTelemetry([FRONT_TO_CATALOG]),
+    cfg = {**load_config(), "paths": {**load_config()["paths"], "reader_kubeconfig": str(reader)}}
+    tier1.run(
         incident("frontend", "recommendationservice"),
         evidence("frontend", "recommendationservice"),
+        ROUTE,
+        config=cfg,
+        run_log=run_log,
+        llm=llm,
+        repo_root=repo,
+        telemetry=RuleTelemetry([FRONT_TO_CATALOG]),
     )
-    path = llm.calls[0]["mcp_config"]
-    assert path is not None and Path(path).parent == run_log.path.parent
-    server = _json.loads(Path(path).read_text())["mcpServers"]["verdict-read"]
-    assert server["args"][:3] == ["run", "--directory", str(repo)]
-    env = server["env"]
-    assert env["VERDICT_RUNLOG"] == str(run_log.path) and env["RUN_ID"] == RUN_ID
-    assert env["INCIDENT_ID"] == INCIDENT_ID and env["VERDICT_TIER"] == "1"
-    assert Path(env["VERDICT_READER_KUBECONFIG"]).is_absolute()
+    assert llm.calls[0]["mcp_config"] == repo / ".mcp.json"
+    assert all(t.startswith("mcp__verdict-read__") for t in llm.calls[0]["allowed_tools"])
 
 
 def test_incident_facts_are_added_to_thin_evidence(repo, run_log):
@@ -478,3 +462,39 @@ def test_incident_facts_are_added_to_thin_evidence(repo, run_log):
     run(repo, run_log, llm, RuleTelemetry(), inc, evidence("frontend"))
     prompt = llm.calls[0]["prompt"]
     assert "frontend error rate high" in prompt and "lock down catalog" in prompt
+
+
+def test_no_reader_kubeconfig_means_no_tools_and_a_logged_reason(repo, run_log):
+    """agent.llm refuses MCP tools without the reader kubeconfig; Tier 1 goes tool-less first."""
+    (repo / ".mcp.json").write_text('{"mcpServers": {}}')
+    cfg = {
+        **load_config(),
+        "paths": {**load_config()["paths"], "reader_kubeconfig": str(repo / "missing.kubeconfig")},
+    }
+    llm = ScriptedLlm([llm_result(None, text="x"), llm_result(None, text="x")])
+    tier1.run(
+        incident("frontend"),
+        evidence("frontend"),
+        ROUTE,
+        config=cfg,
+        run_log=run_log,
+        llm=llm,
+        repo_root=repo,
+        telemetry=RuleTelemetry(),
+    )
+    assert llm.calls[0]["mcp_config"] is None and llm.calls[0]["allowed_tools"] == ()
+    assert any(
+        ln["tool"] == "reader_kubeconfig" and not ln["ok"] for ln in runlog_lines(run_log.path)
+    )
+
+
+def test_infra_errors_propagate_for_the_pipeline(repo, run_log):
+    """Out of credit / a missing route key is an infrastructure error (exit 3), not a decision."""
+    from agent.llm import LlmInfraError
+
+    class NoCredit:
+        def run_claude(self, *a, **k):
+            raise LlmInfraError("out of API credit")
+
+    with pytest.raises(LlmInfraError):
+        run(repo, run_log, NoCredit(), RuleTelemetry(), incident("frontend"), evidence("frontend"))
