@@ -47,6 +47,7 @@
     "commit": { "type": ["string", "null"] },
     "revert_commit": { "type": ["string", "null"] },
     "changed_objects": { "type": "array", "items": { "type": "string" } },
+    "adopted_objects": { "description": "Optional (P3): a live-only object adopted into Git by this fix (Kind/namespace/name); allowed only narrowly, see docs/platform/verify.md.", "type": "array", "items": { "type": "string" } },
     "restart_bumped": { "type": "array", "items": { "type": "string" } },
     "refusals": { "type": "array", "items": { "type": "string" } },
     "apply_errors": { "type": "array", "items": { "type": "string" } },

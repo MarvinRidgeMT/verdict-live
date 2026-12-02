@@ -1,0 +1,444 @@
+"""The approval page: `python -m agent.gate.approve_server [--runs runs] [--port 8787]`.
+
+One page per gated proposal: what happened, the likely causes with scores and coverage, the
+Skeptic's second opinion, the change itself, every gate check, the fix-test result and links
+to the cited evidence. A person approves, rejects, or asks for a change (the text goes back to
+Tier 1 as a constraint). Decisions are written by `agent.gate.approval.decide`.
+
+Hardening (the page is reachable from any browser tab on this machine):
+- binds 127.0.0.1 only, and refuses any request whose Host isn't this server (DNS rebinding);
+- a POST must come from this origin and carry a single-use token bound to the proposal;
+- the decision is bound to the sha256 of the diff shown, so a changed record can't be approved;
+- every value is HTML-escaped (rationales, diffs and log lines are attacker-influenced);
+- CSP `default-src 'none'`, no scripts, X-Frame-Options DENY, no-store;
+- the approver is the OS user running this server, never a form field;
+- a gate `block` shows no Approve button and is refused again on POST.
+
+Limits: anyone who can open a page on this machine (any local process or user that can reach
+127.0.0.1:8787) can fetch a form token and decide as this server's OS user. Run it on a
+single-user machine; it is not multi-user access control.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import hmac
+import html
+import json
+import re
+import secrets
+import threading
+from pathlib import Path
+from string import Template
+from typing import Any
+
+from fastapi import FastAPI, Form, Request
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
+
+from agent.gate import approval as human
+from agent.gate import reasons as R
+from agent.gate.proposal import EVIDENCE_ID, PROPOSAL_ID, Proposal, ProposalStore, find_stores
+
+DEFAULT_PORT = 8787
+TEMPLATE = Template((Path(__file__).parent / "templates" / "approve.html").read_text("utf-8"))
+_PART = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
+SECURITY_HEADERS = {
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",  # noqa: E501
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",
+}
+CHECK_NAMES = {
+    R.ALLOWLIST: "Allowed fields",
+    R.DENY_POLICY: "Deny policy",
+    R.INJECTION: "Instructions in data",
+    R.GUARD_MODEL: "Guard model",
+    R.FIX_TEST: "Fix test",
+    R.DRY_RUN: "Cluster dry run",
+}
+STATUS_TEXT = {
+    R.PASS: "Passed",
+    R.BLOCK: "Blocked",
+    R.ASK_HUMAN: "Needs a person",
+    R.SKIPPED: "Not run",
+    R.DEFERRED: "Handed to deny policy",
+}
+DECISION_TEXT = {R.ALLOW: "Gate passed", R.BLOCK: "Blocked", R.ASK_HUMAN: "Needs a person"}
+REASON_TEXT = {
+    R.NOT_ALLOWED: "Changes something a fix may not change",
+    R.DESTRUCTIVE_ACTION: "Deletes something or scales it to zero",
+    R.IMAGE_CHANGE: "Changes a container image (use a revert instead)",
+    R.PROTECTED_NAMESPACE: "Touches a protected area",
+    R.OUT_OF_SCOPE: "Touches something outside this incident",
+    R.INSTRUCTION_FROM_DATA: "Carries instructions copied from logs or messages",
+    R.GUARD_BLOCK: "The guard model flagged it",
+    R.GUARD_UNAVAILABLE: "The guard model couldn't be reached, so a person decides",
+    R.FIX_TEST_FAILED: "The fix failed on a test copy",
+    R.FIX_TEST_MISSING: "The fix wasn't tried on a test copy",
+    R.RBAC_DENIED: "The cluster's permissions refuse it",
+    R.ADMISSION_DENIED: "The cluster's admission policy refuses it",
+    R.DRYRUN_UNAVAILABLE: "The cluster dry run didn't finish",
+    R.GATE_ERROR: "A check failed to run",
+}
+DECIDED_TEXT = {
+    human.APPROVE: "Approved",
+    human.REJECT: "Rejected",
+    human.REQUEST_CHANGE: "Change requested",
+}
+e = html.escape
+
+
+def _page(title: str, body: str, status: int = 200) -> HTMLResponse:
+    return HTMLResponse(TEMPLATE.substitute(title=e(title), body=body), status_code=status)
+
+
+def _read_json(path: Path) -> dict[str, Any] | None:
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
+class Tokens:
+    """Single-use form tokens, HMAC-bound to the run and proposal."""
+
+    def __init__(self, secret: bytes) -> None:
+        self.secret, self.used, self.lock = secret, set(), threading.Lock()
+
+    def _sig(self, run: str, pid: str, nonce: str) -> str:
+        return hmac.new(self.secret, f"{run}|{pid}|{nonce}".encode(), hashlib.sha256).hexdigest()
+
+    def issue(self, run: str, pid: str) -> str:
+        nonce = secrets.token_hex(16)
+        return f"{nonce}.{self._sig(run, pid, nonce)}"
+
+    def redeem(self, run: str, pid: str, token: str) -> bool:
+        nonce, _, sig = token.partition(".")
+        if not nonce or not hmac.compare_digest(sig, self._sig(run, pid, nonce)):
+            return False
+        with self.lock:
+            if nonce in self.used:
+                return False
+            self.used.add(nonce)
+        return True
+
+
+# --- fragments -------------------------------------------------------------------------------
+
+
+def _badge(kind: str, text: str) -> str:
+    return f'<span class="badge {e(kind)}">{e(text)}</span>'
+
+
+def _diff(p: Proposal) -> str:
+    if not p.diff:
+        return f"<p>Re-apply <code>{e(p.target_label)}</code> exactly as it is in Git.</p>"
+    rows = []
+    for line in p.diff.splitlines():
+        cls = (
+            "add"
+            if line.startswith("+") and not line.startswith("+++")
+            else "del"
+            if line.startswith("-") and not line.startswith("---")
+            else "hunk"
+            if line.startswith(("@@", "---", "+++"))
+            else "ctx"
+        )
+        rows.append(f'<span class="{cls}">{e(line) or " "}</span>')
+    return f'<pre class="diff" aria-label="Proposed change">{"".join(rows)}</pre>'
+
+
+def _incident(ctx: dict[str, Any] | None, p: Proposal) -> str:
+    incident = _read_json(Path(ctx["incident_path"])) if ctx and ctx.get("incident_path") else None
+    if not incident:
+        return f"<p>Incident <code>{e(p.incident_id)}</code>. No incident summary was found.</p>"
+    alerts = incident.get("alerts") or []
+    items = "".join(
+        f"<li><strong>{e(str(a.get('name')))}</strong> ({e(str(a.get('severity')))}), since "
+        f"{e(str(a.get('starts_at')))}: {e(str((a.get('annotations') or {}).get('summary', '')))}</li>"  # noqa: E501
+        for a in alerts[:10]
+    )
+    pods = [
+        x.get("name")
+        for x in incident.get("pods") or []
+        if any(
+            c.get("type") == "Ready" and c.get("status") == "False"
+            for c in x.get("conditions") or []
+        )
+    ]
+    return (
+        f"<p>Incident <code>{e(p.incident_id)}</code>, opened {e(str(incident.get('created_at')))}. "  # noqa: E501
+        f"Not ready: {e(', '.join(map(str, pods[:5])) or 'none')}.</p>"
+        f"<ul>{items or '<li>No alerts.</li>'}</ul>"
+    )
+
+
+def _causes(ctx: dict[str, Any] | None, link: Any) -> str:
+    causes = (ctx or {}).get("cause_set") or []
+    if not causes:
+        return "<p>No cause set was recorded for this proposal.</p>"
+    coverage = (ctx or {}).get("coverage_level")
+    cap = (
+        f"The set holds the true cause with at least {round(float(coverage) * 100)}% coverage."
+        if isinstance(coverage, int | float)
+        else "Coverage level not recorded."
+    )
+    rows = "".join(
+        f"<tr><td>{e(str(c.get('cause')))}</td><td>{float(c.get('score') or 0):.2f}</td>"
+        f"<td><code>{e(_label(c.get('target')))}</code></td><td>{link(c.get('evidence_ids') or [])}</td></tr>"  # noqa: E501
+        for c in causes
+    )
+    return (
+        f"<table><caption>{e(cap)}</caption><thead><tr><th scope='col'>Cause</th>"
+        f"<th scope='col'>Score</th><th scope='col'>Object</th><th scope='col'>Evidence</th>"
+        f"</tr></thead><tbody>{rows}</tbody></table>"
+    )
+
+
+def _label(target: Any) -> str:
+    if not isinstance(target, dict):
+        return "-"
+    return f"{target.get('kind')}/{target.get('namespace')}/{target.get('name')}"
+
+
+def _skeptic(run_dir: Path) -> str:
+    doc = _read_json(run_dir / "skeptic.json")
+    if not doc:
+        return "<p>Not available yet.</p>"
+    verdict = doc.get("verdict") or doc.get("result") or "-"
+    return f"<p><strong>{e(str(verdict))}</strong>. {e(str(doc.get('summary') or ''))}</p>"
+
+
+def _check_row(c: dict[str, Any]) -> str:
+    reason = c.get("reason") or ""
+    code = f" <code>{e(reason)}</code>" if reason else ""
+    return (
+        f"<tr><th scope='row'>{e(CHECK_NAMES.get(c['name'], c['name']))}</th>"
+        f"<td>{_badge(c['status'], STATUS_TEXT.get(c['status'], c['status']))}</td>"
+        f"<td>{e(REASON_TEXT.get(reason, ''))}{code}</td></tr>"
+    )
+
+
+def _checks(p: Proposal) -> str:
+    gate = p.gate_decision or {}
+    rows = "".join(_check_row(c) for c in gate.get("checks", []))
+    warnings = [w for w in gate.get("warnings", []) if w]
+    if gate.get("decision") == R.ASK_HUMAN and R.GUARD_UNAVAILABLE in gate.get("reasons", []):
+        warnings.append(R.GUARD_UNAVAILABLE)
+    notes = "".join(f'<p class="note">Warning: {e(REASON_TEXT.get(w, w))}.</p>' for w in warnings)
+    return (
+        f"<table><thead><tr><th scope='col'>Check</th><th scope='col'>Result</th>"
+        f"<th scope='col'>Reason</th></tr></thead><tbody>{rows}</tbody></table>"
+        f"{notes}"
+    )
+
+
+def _decision_form(p: Proposal, run: str, token: str, error: str | None) -> str:
+    if p.approval:
+        a = p.approval
+        text = DECIDED_TEXT.get(a.get("decision"), a.get("decision"))
+        extra = " The pipeline applies it next." if a.get("decision") == human.APPROVE else ""
+        note = f" Note: {e(a['comment'])}" if a.get("comment") else ""
+        return f'<p class="note done">{e(text)} by {e(a["by"])} at {e(a["at"])}.{extra}{note}</p>'
+    if p.via != "pipeline":
+        return (
+            '<p class="note">Proposed through the write tool. The pipeline gates the fix it '
+            "would apply and asks about that one; decide it there.</p>"
+        )
+    blocked = (p.gate_decision or {}).get("decision") == R.BLOCK
+    err = f'<p class="note block" role="alert">{e(error)}</p>' if error else ""
+    approve = (
+        ""
+        if blocked
+        else '<button class="approve" type="submit" name="decision" value="approve">Approve and apply</button>'  # noqa: E501
+    )
+    head = (
+        '<p class="note block">The safety gate blocked this change, so it can\'t be approved.</p>'
+        if blocked
+        else ""
+    )
+    return (
+        f"{head}{err}<form method='post' action='/p/{e(p.proposal_id)}/decide'>"
+        f"<input type='hidden' name='run' value='{e(run)}'>"
+        f"<input type='hidden' name='token' value='{e(token)}'>"
+        f"<input type='hidden' name='sha' value='{e(p.patch_sha256)}'>"
+        f"<label for='comment'>What should change? (needed to ask for a change)</label>"
+        f"<textarea id='comment' name='comment' maxlength='{human.MAX_COMMENT_CHARS}'></textarea>"
+        f"<div class='actions'>{approve}"
+        f"<button class='reject' type='submit' name='decision' value='reject'>Reject</button>"
+        f"<button type='submit' name='decision' value='request_change'>Ask for a change</button>"
+        f"</div></form>"
+    )
+
+
+# --- the app ---------------------------------------------------------------------------------
+
+
+def create_app(
+    runs_root: Path, *, port: int = DEFAULT_PORT, secret: bytes | None = None
+) -> FastAPI:
+    root = Path(runs_root).resolve()
+    tokens = Tokens(secret or secrets.token_bytes(32))
+    hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    origins = {f"http://{h}" for h in hosts}
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+    @app.middleware("http")
+    async def guard(request: Request, call_next: Any) -> Response:
+        if request.headers.get("host") not in hosts:
+            response: Response = Response("Unknown host.", status_code=400)
+        elif request.method == "POST" and request.headers.get("origin") not in origins:
+            response = Response("Cross-site request refused.", status_code=403)
+        else:
+            response = await call_next(request)
+        response.headers.update(SECURITY_HEADERS)
+        return response
+
+    def store_for(run: str) -> ProposalStore | None:
+        run = "" if run == "." else run  # the runs root itself holds proposals/
+        parts = run.split("/")
+        if run and (
+            len(parts) > 4 or not all(_PART.fullmatch(x) and x not in (".", "..") for x in parts)
+        ):
+            return None
+        run_dir = (root / run).resolve()
+        if not run_dir.is_relative_to(root) or not (run_dir / "proposals").is_dir():
+            return None
+        return ProposalStore(run_dir)
+
+    def rel(store: ProposalStore) -> str:
+        return store.run_dir.resolve().relative_to(root).as_posix() or "."
+
+    def links(run: str, ids: list[str]) -> str:
+        good = [i for i in ids if isinstance(i, str) and EVIDENCE_ID.fullmatch(i)]
+        return (
+            ", ".join(f"<a href='/e/{e(i)}?run={e(run)}'><code>{e(i)}</code></a>" for i in good)
+            or "-"
+        )
+
+    def render(
+        store: ProposalStore, p: Proposal, error: str | None = None, status: int = 200
+    ) -> HTMLResponse:
+        run = rel(store)
+        ctx = _read_json(store.run_dir / "approval_context.json")
+        decision = (p.gate_decision or {}).get("decision", "")
+        body = (
+            f"<header><h1>Approve a fix</h1><p class='meta'>{_badge(decision, DECISION_TEXT.get(decision, decision))} "  # noqa: E501
+            f"Proposal <code>{e(p.proposal_id)}</code> from {e(p.source)}, {e(p.created_at)}. "
+            f"<a href='/'>All proposals</a></p></header>"
+            f"<section aria-labelledby='h-what'><h2 id='h-what'>What happened</h2>{_incident(ctx, p)}</section>"  # noqa: E501
+            f"<section aria-labelledby='h-causes'><h2 id='h-causes'>Likely causes</h2>{_causes(ctx, lambda ids: links(run, ids))}</section>"  # noqa: E501
+            f"<section aria-labelledby='h-skeptic'><h2 id='h-skeptic'>Second opinion (Skeptic)</h2>{_skeptic(store.run_dir)}</section>"  # noqa: E501
+            f"<section aria-labelledby='h-change'><h2 id='h-change'>The change</h2>"
+            f"<p><strong>Why:</strong> {e(p.rationale or '(no reason given)')}</p>{_diff(p)}"
+            f"<p class='meta'>diff sha256 <code>{e(p.patch_sha256[:16])}</code>"
+            f"{f' · approval covers proposal <code>{e(p.proposal_sha256[:16])}</code>' if p.proposal_sha256 else ''}"  # noqa: E501
+            f"</p></section>"
+            f"<section aria-labelledby='h-checks'><h2 id='h-checks'>Safety checks</h2>{_checks(p)}</section>"  # noqa: E501
+            f"<section aria-labelledby='h-ev'><h2 id='h-ev'>Evidence</h2><p>{links(run, list(p.evidence_ids))}</p></section>"  # noqa: E501
+            f"<section aria-labelledby='h-decide'><h2 id='h-decide'>Your decision</h2>"
+            f"{_decision_form(p, run, tokens.issue(run, p.proposal_id), error)}</section>"
+        )
+        return _page("Approve a fix", body, status)
+
+    @app.get("/", response_class=HTMLResponse)
+    def index() -> HTMLResponse:
+        rows = []
+        for store in find_stores(root):
+            for p in reversed(store.list()):
+                state = DECIDED_TEXT.get((p.approval or {}).get("decision"), "Waiting")
+                d = (p.gate_decision or {}).get("decision", "")
+                rows.append(
+                    f"<tr><td><a href='/p/{e(p.proposal_id)}?run={e(rel(store))}'><code>{e(p.proposal_id)}</code></a></td>"  # noqa: E501
+                    f"<td><code>{e(p.incident_id)}</code></td><td>{_badge(d, DECISION_TEXT.get(d, d))}</td>"  # noqa: E501
+                    f"<td>{e(state)}</td><td>{e(p.created_at)}</td></tr>"
+                )
+        table = (
+            "<table><thead><tr><th scope='col'>Proposal</th><th scope='col'>Incident</th><th scope='col'>Gate</th>"  # noqa: E501
+            f"<th scope='col'>Decision</th><th scope='col'>Proposed</th></tr></thead><tbody>{''.join(rows)}</tbody></table>"  # noqa: E501
+            if rows
+            else "<p>Nothing is waiting for approval.</p>"
+        )
+        return _page("Proposals", f"<header><h1>Proposals</h1></header>{table}")
+
+    @app.get("/p/{pid}", response_class=HTMLResponse)
+    def show(pid: str, run: str = "") -> HTMLResponse:
+        store = store_for(run)
+        if store is None or not PROPOSAL_ID.fullmatch(pid) or not store.path(pid).exists():
+            return _page("Not found", "<h1>Not found</h1><p><a href='/'>All proposals</a></p>", 404)
+        return render(store, store.load(pid))
+
+    @app.post("/p/{pid}/decide", response_model=None)
+    def decide(
+        pid: str,
+        run: str = Form(""),
+        token: str = Form(""),
+        sha: str = Form(""),
+        decision: str = Form(""),
+        comment: str = Form(""),
+    ) -> Response:
+        store = store_for(run)
+        if store is None or not PROPOSAL_ID.fullmatch(pid) or not store.path(pid).exists():
+            return _page("Not found", "<h1>Not found</h1>", 404)
+        if not tokens.redeem(run, pid, token):
+            return render(
+                store,
+                store.load(pid),
+                "This form expired. Review the page again, then decide.",
+                403,
+            )
+        p = store.load(pid)
+        if decision == human.APPROVE and (p.gate_decision or {}).get("decision") == R.BLOCK:
+            return render(
+                store, p, "The safety gate blocked this change, so it can't be approved.", 409
+            )
+        try:
+            human.decide(
+                store, pid, decision, by=human.approver(), comment=comment, shown_sha256=sha
+            )
+        except human.ApprovalRefused as exc:
+            return render(store, store.load(pid), str(exc).capitalize() + ".", 409)
+        return RedirectResponse(f"/p/{pid}?run={run}", status_code=303)
+
+    @app.get("/e/{eid}", response_class=HTMLResponse)
+    def evidence(eid: str, run: str = "") -> HTMLResponse:
+        store = store_for(run)
+        if store is None or not EVIDENCE_ID.fullmatch(eid):
+            return _page("Not found", "<h1>Not found</h1>", 404)
+        path = store.run_dir / "runlog.jsonl"
+        for line in path.read_text("utf-8").splitlines() if path.exists() else []:
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict) and row.get("evidence_id") == eid:
+                pretty = e(json.dumps(row, indent=2, ensure_ascii=False))
+                body = f"<h1>Evidence <code>{e(eid)}</code></h1><pre class='diff'>{pretty}</pre>"
+                return _page(eid, body)
+        return _page(
+            "Not found",
+            f"<h1>Evidence <code>{e(eid)}</code></h1><p>Not in this run's log.</p>",
+            404,
+        )
+
+    return app
+
+
+def main(argv: list[str] | None = None) -> None:
+    import uvicorn
+
+    parser = argparse.ArgumentParser(prog="python -m agent.gate.approve_server")
+    parser.add_argument("--runs", type=Path, default=Path("runs"), help="folder holding run dirs")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    args = parser.parse_args(argv)
+    print(f"Approval page: http://127.0.0.1:{args.port}/  (runs: {args.runs.resolve()})")
+    uvicorn.run(
+        create_app(args.runs, port=args.port), host="127.0.0.1", port=args.port, log_level="warning"
+    )
+
+
+if __name__ == "__main__":
+    main()

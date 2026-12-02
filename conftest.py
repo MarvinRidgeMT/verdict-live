@@ -22,7 +22,9 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         return
     skip_live = pytest.mark.skip(reason="needs the kind-verdict cluster; set RUN_LIVE=1")
     for item in items:
-        if "live" in item.keywords:
+        # Not `"live" in item.keywords`: keywords include path segments, so a checkout under a
+        # directory named `live` would silently skip every test.
+        if item.get_closest_marker("live") is not None:
             item.add_marker(skip_live)
 
 

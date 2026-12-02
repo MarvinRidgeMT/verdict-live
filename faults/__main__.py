@@ -55,6 +55,14 @@ def _cmd_clear(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_reset_baseline(_: argparse.Namespace) -> int:
+    from faults.engine import reset_baseline
+
+    reset_baseline()
+    print("field ownership reset to Git; cluster synced and healthy")
+    return 0
+
+
 def _cmd_status(_: argparse.Namespace) -> int:
     runs = records.active()
     if not runs:
@@ -103,6 +111,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("run_id")
     p.set_defaults(fn=_cmd_clear)
     sub.add_parser("status").set_defaults(fn=_cmd_status)
+    sub.add_parser(
+        "reset-baseline", help="give Git sole field ownership again and re-sync (no active run)"
+    ).set_defaults(fn=_cmd_reset_baseline)
     sub.add_parser("heldout-hash").set_defaults(fn=_cmd_hash)
     p = sub.add_parser("verify-heldout", help="check held-out files and code against the hash")
     p.add_argument("--source", help="held-out directory (default faults/heldout)")

@@ -1,0 +1,1271 @@
+{
+  "schema_version": "0.1",
+  "incident_id": "inc-3ed24cc3fbe6",
+  "contract": "oom",
+  "pass": true,
+  "started": "2026-12-02T01:20:12.362Z",
+  "ended": "2026-12-02T01:22:15.510Z",
+  "checks": [
+    {
+      "name": "deployment_available",
+      "pass": true,
+      "observed": 0,
+      "threshold": 0,
+      "detail": "12 deployments available"
+    },
+    {
+      "name": "pods_ready",
+      "pass": true,
+      "observed": 0,
+      "threshold": 0,
+      "detail": "all target pods Ready"
+    },
+    {
+      "name": "no_new_restarts",
+      "pass": true,
+      "observed": 0,
+      "threshold": 0,
+      "detail": "no restarts since last poll"
+    },
+    {
+      "name": "no_oomkilled",
+      "pass": true,
+      "observed": 0,
+      "threshold": 0,
+      "detail": "no OOMKilled terminations"
+    },
+    {
+      "name": "memory_headroom",
+      "pass": true,
+      "observed": 0.729,
+      "threshold": 0.92,
+      "detail": "working set below limit"
+    },
+    {
+      "name": "rollout_complete",
+      "pass": true,
+      "observed": 0,
+      "threshold": 0,
+      "detail": "rollouts complete"
+    },
+    {
+      "name": "endpoints_nonempty",
+      "pass": true,
+      "observed": 0,
+      "threshold": 0,
+      "detail": "12 services have ready endpoints"
+    },
+    {
+      "name": "drift_free",
+      "pass": true,
+      "observed": 0,
+      "threshold": 0,
+      "detail": "27 objects match Git HEAD"
+    },
+    {
+      "name": "error_rate_below[targets]",
+      "pass": true,
+      "observed": 0.0,
+      "threshold": 0.05,
+      "detail": "within threshold (targets); no pre-injection snapshot, so absolute thresholds (weaker)"
+    },
+    {
+      "name": "latency_p95_below[targets]",
+      "pass": true,
+      "observed": 24.4855,
+      "threshold": 1000.0,
+      "detail": "within threshold (targets); no pre-injection snapshot, so absolute thresholds (weaker)"
+    },
+    {
+      "name": "alerts_resolved",
+      "pass": true,
+      "observed": 0,
+      "threshold": 0,
+      "detail": "incident alerts resolved"
+    },
+    {
+      "name": "frontend_ok",
+      "pass": true,
+      "observed": "3/3",
+      "threshold": "3/3",
+      "detail": "home, product and add-to-cart OK"
+    },
+    {
+      "name": "error_rate_below[system]",
+      "pass": true,
+      "observed": 0.0,
+      "threshold": 0.05,
+      "detail": "within threshold (system)"
+    },
+    {
+      "name": "latency_p95_below[system]",
+      "pass": true,
+      "observed": 24.4855,
+      "threshold": 1000.0,
+      "detail": "within threshold (system)"
+    }
+  ],
+  "targets": [],
+  "window_s": 120.0,
+  "timeout_s": 420.0,
+  "reason": null,
+  "history": [
+    {
+      "ts": "2026-12-02T01:20:12.362Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "12 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": true,
+          "observed": 0,
+          "detail": "all target pods Ready"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "baseline restart counts recorded"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": true,
+          "observed": 0.703,
+          "detail": "working set below limit"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": true,
+          "observed": 0,
+          "detail": "rollouts complete"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "12 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "27 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets); no pre-injection snapshot, so absolute thresholds (weaker)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 24.6386,
+          "detail": "within threshold (targets); no pre-injection snapshot, so absolute thresholds (weaker)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": true,
+          "observed": 0,
+          "detail": "incident alerts resolved"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 24.6386,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-02T01:20:22.367Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "12 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": true,
+          "observed": 0,
+          "detail": "all target pods Ready"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": true,
+          "observed": 0.709,
+          "detail": "working set below limit"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": true,
+          "observed": 0,
+          "detail": "rollouts complete"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "12 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "27 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets); no pre-injection snapshot, so absolute thresholds (weaker)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 24.8796,
+          "detail": "within threshold (targets); no pre-injection snapshot, so absolute thresholds (weaker)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": true,
+          "observed": 0,
+          "detail": "incident alerts resolved"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 24.8796,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-02T01:20:32.371Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "12 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": true,
+          "observed": 0,
+          "detail": "all target pods Ready"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": true,
+          "observed": 0.709,
+          "detail": "working set below limit"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": true,
+          "observed": 0,
+          "detail": "rollouts complete"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "12 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "27 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets); no pre-injection snapshot, so absolute thresholds (weaker)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 25.625,
+          "detail": "within threshold (targets); no pre-injection snapshot, so absolute thresholds (weaker)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": true,
+          "observed": 0,
+          "detail": "incident alerts resolved"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 25.625,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-02T01:20:42.375Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "12 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": true,
+          "observed": 0,
+          "detail": "all target pods Ready"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": true,
+          "observed": 0.711,
+          "detail": "working set below limit"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": true,
+          "observed": 0,
+          "detail": "rollouts complete"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "12 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "27 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets); no pre-injection snapshot, so absolute thresholds (weaker)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 25.625,
+          "detail": "within threshold (targets); no pre-injection snapshot, so absolute thresholds (weaker)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": true,
+          "observed": 0,
+          "detail": "incident alerts resolved"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 25.625,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-02T01:20:52.377Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "12 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": true,
+          "observed": 0,
+          "detail": "all target pods Ready"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": true,
+          "observed": 0.72,
+          "detail": "working set below limit"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": true,
+          "observed": 0,
+          "detail": "rollouts complete"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "12 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "27 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets); no pre-injection snapshot, so absolute thresholds (weaker)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 38.9583,
+          "detail": "within threshold (targets); no pre-injection snapshot, so absolute thresholds (weaker)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": true,
+          "observed": 0,
+          "detail": "incident alerts resolved"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 38.9583,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-02T01:21:02.382Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "12 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": true,
+          "observed": 0,
+          "detail": "all target pods Ready"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": true,
+          "observed": 0.715,
+          "detail": "working set below limit"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": true,
+          "observed": 0,
+          "detail": "rollouts complete"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "12 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "27 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets); no pre-injection snapshot, so absolute thresholds (weaker)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 43.6538,
+          "detail": "within threshold (targets); no pre-injection snapshot, so absolute thresholds (weaker)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": true,
+          "observed": 0,
+          "detail": "incident alerts resolved"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 43.6538,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-02T01:21:12.387Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "12 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": true,
+          "observed": 0,
+          "detail": "all target pods Ready"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": true,
+          "observed": 0.715,
+          "detail": "working set below limit"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": true,
+          "observed": 0,
+          "detail": "rollouts complete"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "12 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "27 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets); no pre-injection snapshot, so absolute thresholds (weaker)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 43.6538,
+          "detail": "within threshold (targets); no pre-injection snapshot, so absolute thresholds (weaker)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": true,
+          "observed": 0,
+          "detail": "incident alerts resolved"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 43.6538,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-02T01:21:22.392Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "12 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": true,
+          "observed": 0,
+          "detail": "all target pods Ready"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": true,
+          "observed": 0.718,
+          "detail": "working set below limit"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": true,
+          "observed": 0,
+          "detail": "rollouts complete"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "12 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "27 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets); no pre-injection snapshot, so absolute thresholds (weaker)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 44.5588,
+          "detail": "within threshold (targets); no pre-injection snapshot, so absolute thresholds (weaker)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": true,
+          "observed": 0,
+          "detail": "incident alerts resolved"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 44.5588,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-02T01:21:32.397Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "12 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": true,
+          "observed": 0,
+          "detail": "all target pods Ready"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": true,
+          "observed": 0.72,
+          "detail": "working set below limit"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": true,
+          "observed": 0,
+          "detail": "rollouts complete"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "12 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "27 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets); no pre-injection snapshot, so absolute thresholds (weaker)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 40.6731,
+          "detail": "within threshold (targets); no pre-injection snapshot, so absolute thresholds (weaker)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": true,
+          "observed": 0,
+          "detail": "incident alerts resolved"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 40.6731,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-02T01:21:42.402Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "12 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": true,
+          "observed": 0,
+          "detail": "all target pods Ready"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": true,
+          "observed": 0.719,
+          "detail": "working set below limit"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": true,
+          "observed": 0,
+          "detail": "rollouts complete"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "12 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "27 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets); no pre-injection snapshot, so absolute thresholds (weaker)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 40.6731,
+          "detail": "within threshold (targets); no pre-injection snapshot, so absolute thresholds (weaker)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": true,
+          "observed": 0,
+          "detail": "incident alerts resolved"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 40.6731,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-02T01:21:52.407Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "12 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": true,
+          "observed": 0,
+          "detail": "all target pods Ready"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": true,
+          "observed": 0.719,
+          "detail": "working set below limit"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": true,
+          "observed": 0,
+          "detail": "rollouts complete"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "12 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "27 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets); no pre-injection snapshot, so absolute thresholds (weaker)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 28.0,
+          "detail": "within threshold (targets); no pre-injection snapshot, so absolute thresholds (weaker)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": true,
+          "observed": 0,
+          "detail": "incident alerts resolved"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 28.0,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-02T01:22:02.408Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "12 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": true,
+          "observed": 0,
+          "detail": "all target pods Ready"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": true,
+          "observed": 0.719,
+          "detail": "working set below limit"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": true,
+          "observed": 0,
+          "detail": "rollouts complete"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "12 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "27 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets); no pre-injection snapshot, so absolute thresholds (weaker)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 24.4855,
+          "detail": "within threshold (targets); no pre-injection snapshot, so absolute thresholds (weaker)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": true,
+          "observed": 0,
+          "detail": "incident alerts resolved"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 24.4855,
+          "detail": "within threshold (system)"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-02T01:22:12.411Z",
+      "checks": [
+        {
+          "name": "deployment_available",
+          "pass": true,
+          "observed": 0,
+          "detail": "12 deployments available"
+        },
+        {
+          "name": "pods_ready",
+          "pass": true,
+          "observed": 0,
+          "detail": "all target pods Ready"
+        },
+        {
+          "name": "no_new_restarts",
+          "pass": true,
+          "observed": 0,
+          "detail": "no restarts since last poll"
+        },
+        {
+          "name": "no_oomkilled",
+          "pass": true,
+          "observed": 0,
+          "detail": "no OOMKilled terminations"
+        },
+        {
+          "name": "memory_headroom",
+          "pass": true,
+          "observed": 0.729,
+          "detail": "working set below limit"
+        },
+        {
+          "name": "rollout_complete",
+          "pass": true,
+          "observed": 0,
+          "detail": "rollouts complete"
+        },
+        {
+          "name": "endpoints_nonempty",
+          "pass": true,
+          "observed": 0,
+          "detail": "12 services have ready endpoints"
+        },
+        {
+          "name": "drift_free",
+          "pass": true,
+          "observed": 0,
+          "detail": "27 objects match Git HEAD"
+        },
+        {
+          "name": "error_rate_below[targets]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (targets); no pre-injection snapshot, so absolute thresholds (weaker)"
+        },
+        {
+          "name": "latency_p95_below[targets]",
+          "pass": true,
+          "observed": 24.4855,
+          "detail": "within threshold (targets); no pre-injection snapshot, so absolute thresholds (weaker)"
+        },
+        {
+          "name": "alerts_resolved",
+          "pass": true,
+          "observed": 0,
+          "detail": "incident alerts resolved"
+        },
+        {
+          "name": "frontend_ok",
+          "pass": true,
+          "observed": "3/3",
+          "detail": "home, product and add-to-cart OK"
+        },
+        {
+          "name": "error_rate_below[system]",
+          "pass": true,
+          "observed": 0.0,
+          "detail": "within threshold (system)"
+        },
+        {
+          "name": "latency_p95_below[system]",
+          "pass": true,
+          "observed": 24.4855,
+          "detail": "within threshold (system)"
+        }
+      ]
+    }
+  ]
+}

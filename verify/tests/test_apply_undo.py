@@ -1043,3 +1043,133 @@ def test_ctrl_c_after_the_commit_writes_apply_json_then_reraises(repo, tmp_path,
     doc = json.loads((Path(os.environ["VERDICT_RUNS_DIR"]) / INCIDENT / "apply.json").read_text())
     assert doc["reverted"] is True and doc["outcome"] == "apply_failed"
     assert limits(live)["memory"] == "64Mi"
+
+
+# --- adopting a live-only object (approved by Anish, Dec 2) -------------------------------
+# A drift fault can create an object that exists live but not in Git (the netpol cascade).
+# The only GitOps fix is to commit the corrected object, i.e. adopt it into Git. That is
+# allowed only narrowly: one object of an allowed kind in boutique, in one new file, plus
+# one kustomization resources line; it must already exist live; it passes the field
+# policy against the live object; and it is applied as a patch, never a create.
+
+NETPOL = ("NetworkPolicy", "boutique", "productcatalogservice")
+NP_FILE = "platform/manifests/boutique/productcatalogservice-netpol.yaml"
+KUST = "platform/manifests/boutique/kustomization.yaml"
+
+
+def _netpol(callers: list[str], port: int = 3550, **spec_extra) -> dict:
+    return {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "NetworkPolicy",
+        "metadata": {"name": "productcatalogservice", "namespace": "boutique"},
+        "spec": {
+            "podSelector": {"matchLabels": {"app": "productcatalogservice"}},
+            "policyTypes": ["Ingress"],
+            "ingress": [
+                {
+                    "from": [{"podSelector": {"matchLabels": {"app": c}}} for c in callers],
+                    "ports": [{"protocol": "TCP", "port": port}],
+                }
+            ],
+            **spec_extra,
+        },
+    }
+
+
+def _adoption_patch(repo, tmp_path, doc: dict, kust_line: str | None = None) -> Path:
+    import yaml as _yaml
+
+    line = kust_line if kust_line is not None else "  - productcatalogservice-netpol.yaml\n"
+    return make_patch(
+        repo,
+        {
+            NP_FILE: ("", _yaml.safe_dump(doc, sort_keys=False)),
+            KUST: ("  - secret.yaml\n", "  - secret.yaml\n" + line),
+        },
+        tmp_path,
+    )
+
+
+def _cluster_with_live_netpol(repo) -> LiveCluster:
+    live = synced_cluster(repo)
+    live.objects[NETPOL] = _netpol(["frontend"])  # the drift fault: checkout & recs left out
+    return live
+
+
+def test_adopting_a_live_only_netpol_patches_it_and_commits_it(repo, tmp_path, monkeypatch):
+    stub_verify(monkeypatch, True)
+    live = _cluster_with_live_netpol(repo)
+    fixed = _netpol(["frontend", "checkoutservice", "recommendationservice"])
+    result = go(repo, _adoption_patch(repo, tmp_path, fixed), live)
+    assert result.outcome == "verified", (result.refusals, result.apply_errors)
+    assert result.adopted_objects == ("NetworkPolicy/boutique/productcatalogservice",)
+    assert {(c[0], c[1], c[2]) for c in live.calls} == {("patch", "patcher", NETPOL)}
+    callers = [
+        p["podSelector"]["matchLabels"]["app"]
+        for p in live.objects[NETPOL]["spec"]["ingress"][0]["from"]
+    ]
+    assert callers == ["frontend", "checkoutservice", "recommendationservice"]
+    assert sorted(gitops.files_changed(repo, result.commit)) == sorted([KUST, NP_FILE])
+
+
+def test_adoption_is_refused_when_the_object_does_not_exist_live(repo, tmp_path, monkeypatch):
+    stub_verify(monkeypatch, True)
+    live = synced_cluster(repo)  # no live netpol: this would be a create
+    head = gitops.head(repo)
+    result = go(repo, _adoption_patch(repo, tmp_path, _netpol(["frontend"])), live)
+    assert result.outcome == "rejected"
+    assert any("would create" in r for r in result.refusals)
+    assert gitops.head(repo) == head and live.calls == []
+
+
+@pytest.mark.parametrize(
+    "doc_change",
+    [
+        {"podSelector": {"matchLabels": {"app": "frontend"}}},  # re-targets the policy
+        {"egress": [{}]},  # adds allow-all egress
+        {"ingress": [{}]},  # allow-all ingress
+    ],
+)
+def test_adoption_must_pass_the_field_policy_against_the_live_object(
+    repo, tmp_path, monkeypatch, doc_change
+):
+    stub_verify(monkeypatch, True)
+    live = _cluster_with_live_netpol(repo)
+    doc = _netpol(["frontend", "checkoutservice"])
+    doc["spec"] = {**doc["spec"], **doc_change}
+    result = go(repo, _adoption_patch(repo, tmp_path, doc), live)
+    assert result.outcome == "rejected" and live.calls == []
+
+
+def test_adoption_refuses_any_other_kustomization_change(repo, tmp_path):
+    patch = _adoption_patch(
+        repo,
+        tmp_path,
+        _netpol(["frontend"]),
+        kust_line="  - productcatalogservice-netpol.yaml\n  - extra.yaml\n",
+    )
+    plan = apply_mod.validate_patch(repo, patch)
+    assert plan.refusals
+
+
+def test_adoption_refuses_a_kind_outside_the_allowed_four(repo, tmp_path):
+    role = {
+        "apiVersion": "rbac.authorization.k8s.io/v1",
+        "kind": "Role",
+        "metadata": {"name": "productcatalogservice", "namespace": "boutique"},
+        "rules": [],
+    }
+    plan = apply_mod.validate_patch(repo, _adoption_patch(repo, tmp_path, role))
+    assert any("would create" in r for r in plan.refusals)
+
+
+def test_a_bad_adopted_fix_is_reverted_and_the_live_object_restored(repo, tmp_path, monkeypatch):
+    stub_verify(monkeypatch, False)
+    live = _cluster_with_live_netpol(repo)
+    before = copy.deepcopy(live.objects[NETPOL])
+    result = go(
+        repo, _adoption_patch(repo, tmp_path, _netpol(["frontend", "checkoutservice"])), live
+    )
+    assert result.outcome == "reverted" and result.back_to_prefix_state is True
+    assert normalized(live.objects[NETPOL]) == normalized(before)
+    assert not (repo / NP_FILE).exists()  # the revert took the file back out of Git

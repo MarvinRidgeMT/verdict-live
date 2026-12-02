@@ -1,10 +1,15 @@
 """How frontier-model calls are made, for Verdict's Tier 1 and the baseline alike.
 
-Two routes, chosen once in `config.yaml` (`model_route.route`) and pre-registered:
+Routes, chosen once in `config.yaml` (`model_route.route`) and pre-registered. The route
+decides how calls are paid for; `api` and `plan` run the same harness, Claude Code headless
+(`claude -p --output-format stream-json`), so both systems call the model the same way:
 
-- `claude_code`: Claude Code headless (`claude -p --output-format stream-json`), signed in to
-  the Max plan with a `claude setup-token` OAuth token. No API key reaches the process.
-- `api`: the Anthropic API with `ANTHROPIC_API_KEY` (the fallback, `--model-route api`).
+- `api` (default): billed to an Anthropic API key read only from `.secrets/anthropic-eval.key`
+  (`paths.api_key_file`), never from the environment.
+- `plan`: the Max plan, signed in with a `claude setup-token` OAuth token; no API key reaches
+  the process. `claude_code` is accepted as another name for it.
+- `sdk`: the baseline's older Anthropic SDK tool loop with the same key file. Not
+  pre-registered; kept for debugging.
 
 Costs are always reported as the **API list-price equivalent**: tokens priced with
 `config.yaml` prices, whatever the route actually charged (a subscription charges nothing
@@ -28,7 +33,9 @@ from typing import Any
 
 from verdict_eval.config import ConfigError, TokenUsage, tier1_settings
 
-ROUTES = ("claude_code", "api")
+ROUTES = ("api", "plan", "sdk")
+CLAUDE_P_ROUTES = ("api", "plan")  # routes that run `claude -p`
+ROUTE_ALIASES = {"claude_code": "plan"}
 ROUTE_ENV = "VERDICT_MODEL_ROUTE"  # passed to Verdict so Tier 1 uses the same route
 USAGE_LIMIT_EXIT = 75  # EX_TEMPFAIL: a system that stopped on a usage limit exits with this
 USAGE_LIMIT_MARK = "USAGE_LIMIT:"  # run-log result_summary prefix for the same event
@@ -37,11 +44,30 @@ MCP_SERVER = "verdict-read"
 # Never forwarded on the claude_code route: either one would silently switch billing to the
 # API (the docs give both precedence over CLAUDE_CODE_OAUTH_TOKEN).
 API_CREDENTIAL_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+# Never forwarded either: they send calls (and their billing) somewhere else while
+# apiKeySource still looks right.
+REROUTE_ENV = (
+    "ANTHROPIC_BASE_URL",
+    "ANTHROPIC_BEDROCK_BASE_URL",
+    "ANTHROPIC_VERTEX_BASE_URL",
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+    "CLAUDE_CODE_USE_FOUNDRY",
+    "ANTHROPIC_MODEL",
+    "ANTHROPIC_SMALL_FAST_MODEL",
+)
 
 _LIMIT_RE = re.compile(
     r"hit your (?:session|weekly|opus|sonnet|fable|usage) limit|usage limit|rate[ _-]?limit",
     re.IGNORECASE,
 )
+# Same pattern as the agent's (agent/llm.py _NETWORK_RE): the API can't be reached at all.
+_NETWORK_RE = re.compile(
+    r"ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|can.t reach the api server"
+    r"|connection error|network error|socket hang up",
+    re.IGNORECASE,
+)
+_BILLING_RE = re.compile(r"credit balance|insufficient credit|billing", re.IGNORECASE)
 _AUTH_RE = re.compile(
     r"not logged in|please run /login|invalid api key|oauth token|authentication[ _]error",
     re.IGNORECASE,
@@ -55,11 +81,12 @@ _EPOCH_RE = re.compile(r"\|(\d{10})\b")  # older CLIs: "Claude AI usage limit re
 def route_settings(cfg: dict[str, Any]) -> dict[str, Any]:
     """The `model_route` block, validated. Fails loudly on a setting the route can't honour."""
     block = dict(cfg.get("model_route") or {})
-    route = block.get("route")
+    route = ROUTE_ALIASES.get(block.get("route"), block.get("route"))
     if route not in ROUTES:
         raise ConfigError(f"model_route.route must be one of {ROUTES}, not {route!r}")
+    block["route"] = route
     t1 = tier1_settings(cfg)
-    if route == "claude_code" and t1.get("temperature") is not None:
+    if route in CLAUDE_P_ROUTES and t1.get("temperature") is not None:
         raise ConfigError(
             "models.tier1.temperature is set, but `claude -p` cannot send sampling "
             "parameters; set it to null or use the api route for both systems"
@@ -122,41 +149,125 @@ def build_command(
     return cmd
 
 
-def child_env(base: Mapping[str, str], cfg: dict[str, Any], *, config_dir: Path) -> dict[str, str]:
-    """Environment for `claude -p`: subscription auth only, an empty private config dir (no
-    user CLAUDE.md, hooks, plugins, skills or memory), and Tier 1's max_tokens."""
-    block = route_settings(cfg)
-    token_env = str(block.get("oauth_token_env") or "CLAUDE_CODE_OAUTH_TOKEN")
-    if not base.get(token_env):
+def read_api_key(cfg: dict[str, Any], root: Path) -> str:
+    """The eval's API key, from `paths.api_key_file` only (never the environment, so a key
+    exported in a shell can't silently pay for a run). Never logged."""
+    rel = (cfg.get("paths") or {}).get("api_key_file") or ".secrets/anthropic-eval.key"
+    path = Path(rel) if Path(rel).is_absolute() else Path(root) / rel
+    try:
+        key = path.read_text().strip()
+    except OSError as exc:
         raise ConfigError(
-            f"{token_env} is not set. Run `claude setup-token` once while signed in to the Max "
-            f"plan and export the token as {token_env} (keep it in 1Password, never in a file "
-            "in the repo); or use `--model-route api`."
-        )
-    env = {k: v for k, v in base.items() if k not in API_CREDENTIAL_ENV}
+            f"API key file {rel} is missing; put this machine's eval key there "
+            "(docs/eval/two-machines.md), or use `--model-route plan`"
+        ) from exc
+    if not key:
+        raise ConfigError(f"API key file {rel} is empty")
+    return key
+
+
+def auth_env(base: Mapping[str, str], cfg: dict[str, Any], root: Path) -> dict[str, str]:
+    """`base` with exactly the credential the route pays with, for either system:
+    api/sdk -> ANTHROPIC_API_KEY from the key file and no OAuth token; plan -> the OAuth token
+    and no API credential."""
+    route = selected_route(cfg)
+    oauth = str(route_settings(cfg).get("oauth_token_env") or "CLAUDE_CODE_OAUTH_TOKEN")
+    drop = (*API_CREDENTIAL_ENV, *REROUTE_ENV, "CLAUDE_CODE_OAUTH_TOKEN", oauth)
+    env = {k: v for k, v in base.items() if k not in drop}
+    if route == "plan":
+        if not base.get(oauth):
+            raise ConfigError(
+                f"{oauth} is not set. Run `claude setup-token` once while signed in to the Max "
+                f"plan and export the token as {oauth} (keep it in 1Password, never in a file "
+                "in the repo); or use `--model-route api`."
+            )
+        env["CLAUDE_CODE_OAUTH_TOKEN"] = base[oauth]
+    else:
+        env["ANTHROPIC_API_KEY"] = read_api_key(cfg, root)
+    env[ROUTE_ENV] = route
+    return env
+
+
+def expected_key_source(route: str) -> str:
+    """What Claude Code's init event must report as `apiKeySource` on each route."""
+    return "none" if route == "plan" else "ANTHROPIC_API_KEY"
+
+
+def child_env(
+    base: Mapping[str, str], cfg: dict[str, Any], *, config_dir: Path, root: Path
+) -> dict[str, str]:
+    """Environment for `claude -p`: the route's credential only, an empty private config dir
+    (no user CLAUDE.md, hooks, plugins, skills or memory), and Tier 1's max_tokens."""
+    env = auth_env(base, cfg, root)
     env.update(
         {
             "CLAUDE_CONFIG_DIR": str(config_dir),
             "CLAUDE_CODE_MAX_OUTPUT_TOKENS": str(int(tier1_settings(cfg)["max_tokens"])),
             "DISABLE_AUTOUPDATER": "1",
-            ROUTE_ENV: "claude_code",
         }
     )
-    if token_env != "CLAUDE_CODE_OAUTH_TOKEN":
-        env["CLAUDE_CODE_OAUTH_TOKEN"] = base[token_env]
     return env
 
 
-def mcp_config_for(mcp_json: Path) -> dict[str, Any]:
-    """Only the verdict-read server from the repo's .mcp.json (same server Verdict uses)."""
+# Settings the verdict-read server reads (mcp_read/server.py, calllog.py), passed through from
+# the harness's environment when set. Same list as the agent's (agent/llm.py).
+MCP_ENV_PASSTHROUGH = (
+    "VERDICT_PROM_URL",
+    "VERDICT_JAEGER_URL",
+    "VERDICT_NAMESPACE",
+    "VERDICT_RUNS_DIR",
+    "VERDICT_MANIFESTS_REF",
+    "VERDICT_READ_MAX_CHARS",
+    "VERDICT_READ_MAX_RESPONSE_BYTES",
+)
+
+
+def mcp_config_for(
+    mcp_json: Path,
+    *,
+    root: Path,
+    runlog: Path,
+    run_id: str,
+    incident_id: str | None,
+    tier: str,
+    environ: Mapping[str, str],
+    reader_kubeconfig: str = ".secrets/reader.kubeconfig",
+) -> dict[str, Any]:
+    """Only the verdict-read server from the repo's .mcp.json (the server Verdict uses),
+    rewritten to work from `claude -p`'s empty working dir. Mirrors the agent's
+    prepare_mcp_config (agent/llm.py) so both systems launch it the same way:
+    - a `uv run` server gets `--directory <repo>`; from an empty dir uv can't find the project
+      ("No module named mcp_read") and the model would investigate with no read tools;
+    - an explicit env: this run's log, run and incident ids and tier (so its calls land in the
+      run's log with citable evidence ids), the repo root, the reader kubeconfig, and the
+      mcp_read settings in MCP_ENV_PASSTHROUGH."""
     try:
-        servers = json.loads(Path(mcp_json).read_text())["mcpServers"]
-        return {"mcpServers": {MCP_SERVER: servers[MCP_SERVER]}}
+        spec = dict(json.loads(Path(mcp_json).read_text())["mcpServers"][MCP_SERVER])
     except (OSError, KeyError, json.JSONDecodeError) as exc:
         raise ConfigError(
             f"{mcp_json} has no `mcpServers.{MCP_SERVER}` entry; the baseline needs the same "
             "verdict-read server as Verdict"
         ) from exc
+    args = [str(a) for a in spec.get("args") or []]
+    if Path(str(spec.get("command", ""))).name == "uv" and args[:1] == ["run"]:
+        if "--directory" not in args:
+            args = ["run", "--directory", str(Path(root).resolve()), *args[1:]]
+    spec["args"] = args
+    env = {str(k): str(v) for k, v in (spec.get("env") or {}).items()}
+    env.update({k: environ[k] for k in MCP_ENV_PASSTHROUGH if environ.get(k)})
+    env.update(
+        VERDICT_REPO_ROOT=str(Path(root).resolve()),
+        VERDICT_RUNLOG=str(Path(runlog).resolve()),
+        RUN_ID=run_id,
+        VERDICT_TIER=tier,
+    )
+    if incident_id:
+        env["INCIDENT_ID"] = incident_id
+    reader = Path(root) / reader_kubeconfig
+    if reader.is_file():
+        env["VERDICT_READER_KUBECONFIG"] = str(reader.resolve())
+    spec["env"] = env
+    return {"mcpServers": {MCP_SERVER: spec}}
 
 
 def hook_settings(allow: list[str], hook_module: str) -> dict[str, Any]:
@@ -339,7 +450,7 @@ def unlogged_usage(state: StreamState) -> dict[str, TokenUsage]:
 
 @dataclass(frozen=True)
 class RouteFailure:
-    kind: str  # "usage_limit" | "auth"
+    kind: str  # "network" | "billing" | "usage_limit" | "auth"
     message: str
     retry_at: float | None = None  # epoch seconds, when the CLI said so
 
@@ -356,6 +467,12 @@ def classify_failure(result: Mapping[str, Any] | None, stderr: str = "") -> Rout
     if not failed:
         return None
     status = r.get("api_error_status")
+    # Same order as the agent: unreachable, then out of credit (never a usage limit), then
+    # usage/rate limits, then auth.
+    if _NETWORK_RE.search(text):
+        return RouteFailure("network", text.strip()[:300])
+    if _BILLING_RE.search(text):
+        return RouteFailure("billing", text.strip()[:300])  # API credits ran out: stop
     if status == 429 or _LIMIT_RE.search(text):
         m = _EPOCH_RE.search(text)
         return RouteFailure("usage_limit", text.strip()[:300], float(m.group(1)) if m else None)
@@ -382,6 +499,7 @@ def reset_epoch_from(text: str) -> float | None:
 
 
 __all__ = [
+    "CLAUDE_P_ROUTES",
     "ROUTES",
     "ROUTE_ENV",
     "USAGE_LIMIT_EXIT",
@@ -392,7 +510,10 @@ __all__ = [
     "ToolEvent",
     "build_command",
     "child_env",
+    "auth_env",
     "classify_failure",
+    "expected_key_source",
+    "read_api_key",
     "hook_settings",
     "mcp_config_for",
     "model_usage_totals",

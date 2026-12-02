@@ -17,10 +17,19 @@ max_output_tokens: 16000   # CLAUDE_CODE_MAX_OUTPUT_TOKENS for claude -p
 
 max_turns: {tier1_investigate: 12, skeptic: 4, fix: 6}
 budget: {tier1_seconds: 420, tier1_list_usd: 1.50}
-routing: {tier0_min_class_score: 0.80}   # placeholder; S1 calibrates it on train
+routing: {tier0_min_class_score: 0.80, tier0_threshold_calibrated: false}   # placeholder; S1 calibrates it on train
+# Tier 0 (S1). memory_bonus: added to the SIE class score on a verified incident-memory hit.
+# prom_url: $VERDICT_PROM_URL wins (host port from scripts/lib.sh HOST_PORT_PROMETHEUS).
+# drift_slack_s: drift older than window.start - this is ignored (not attributed to the incident).
+# tier0_threshold_calibrated: false until verdict_eval.tier0_threshold shows >= 95% precision on
+# train (docs/agent/tier0-threshold.md); while false, SIE-on routing never picks Tier 0.
+tier0: {memory_bonus: 0.05, prom_url: "http://127.0.0.1:9090", drift_slack_s: 1800, memory_path: null}
 coverage_level: 0.9                      # conformal target (Abhinav confirms)
 sie: on
 approval_policy_default: interactive
+# S3 gate. Interactive runs without a terminal wait this long for the approval page
+# (python -m agent.gate.approve_server), then leave the fix pending.
+gate: {approval_wait_s: 600}
 retry: {max_attempts: 4, backoff_s: [5, 20, 60]}
 
 # How Claude is called: always Claude Code headless (`claude -p`); the route decides which
