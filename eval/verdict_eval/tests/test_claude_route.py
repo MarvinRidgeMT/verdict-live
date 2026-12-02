@@ -17,13 +17,16 @@ from verdict_eval.claude_route import (
     route_settings,
     unlogged_usage,
 )
+from verdict_eval.claude_route import read_api_key as REAL_READ_API_KEY  # before the conftest patch
 from verdict_eval.config import ConfigError, TokenUsage, load_config, with_overrides
 from verdict_eval.fixture_platform import FIXTURES_DIR, FixturePlatform
 from verdict_eval.models import USAGE_LIMIT, SutResult
 from verdict_eval.runner import Runner, route_warnings
 from verdict_eval.sut import StubRandom
 
-CFG = load_config()
+TEST_KEY = "test-eval-key"  # what tests/conftest.py's fake key file returns
+CFG = with_overrides(load_config(), {"model_route.route": "plan"})  # Max-plan route tests
+API = load_config()  # the default route, api
 PRICED = with_overrides(
     CFG,
     {
@@ -161,6 +164,19 @@ def test_usage_and_rate_limits_are_infra_failures(result):
     assert f is not None and f.kind == "usage_limit"
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "API Error: Connection error.",
+        "getaddrinfo ENOTFOUND api.anthropic.com",
+        "Unable to connect: can't reach the API server",
+        "socket hang up",
+    ],
+)
+def test_unreachable_api_is_a_network_failure(text):
+    assert classify_failure({"is_error": True, "result": text}).kind == "network"
+
+
 def test_reset_epoch_is_read_when_given():
     f = classify_failure({"is_error": True, "result": "Claude AI usage limit reached|1764600000"})
     assert f.retry_at == 1764600000.0
@@ -210,12 +226,42 @@ def test_command_pins_model_settings_and_isolation(tmp_path):
 
 def test_child_env_uses_the_subscription_never_an_api_key(tmp_path):
     base = {"ANTHROPIC_API_KEY": "k", "ANTHROPIC_AUTH_TOKEN": "t", "CLAUDE_CODE_OAUTH_TOKEN": "o"}
-    env = child_env(base, CFG, config_dir=tmp_path)
+    env = child_env(base, CFG, config_dir=tmp_path, root=tmp_path)
     assert "ANTHROPIC_API_KEY" not in env and "ANTHROPIC_AUTH_TOKEN" not in env
+    assert env["CLAUDE_CODE_OAUTH_TOKEN"] == "o" and env["VERDICT_MODEL_ROUTE"] == "plan"
     assert env["CLAUDE_CONFIG_DIR"] == str(tmp_path)
     assert env["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] == str(CFG["models"]["tier1"]["max_tokens"])
     with pytest.raises(ConfigError, match="setup-token"):
-        child_env({"ANTHROPIC_API_KEY": "k"}, CFG, config_dir=tmp_path)
+        child_env({"ANTHROPIC_API_KEY": "k"}, CFG, config_dir=tmp_path, root=tmp_path)
+
+
+def test_api_route_reads_key_file_only(tmp_path):
+    (tmp_path / ".secrets").mkdir()
+    (tmp_path / ".secrets" / "anthropic-eval.key").write_text("sk-file\n")
+    assert REAL_READ_API_KEY(API, tmp_path) == "sk-file"
+    with pytest.raises(ConfigError, match="missing"):
+        REAL_READ_API_KEY(API, tmp_path / "nowhere")
+    base = {"ANTHROPIC_API_KEY": "sk-env", "CLAUDE_CODE_OAUTH_TOKEN": "o"}
+    env = child_env(base, API, config_dir=tmp_path, root=tmp_path)
+    assert env["ANTHROPIC_API_KEY"] == TEST_KEY  # from the (faked) file, not the env
+    assert "CLAUDE_CODE_OAUTH_TOKEN" not in env and env["VERDICT_MODEL_ROUTE"] == "api"
+
+
+def test_billing_reroutes_never_reach_the_system(tmp_path):
+    base = {"ANTHROPIC_BASE_URL": "https://proxy", "CLAUDE_CODE_USE_BEDROCK": "1", "PATH": "/bin"}
+    env = child_env(base, API, config_dir=tmp_path, root=tmp_path)
+    assert "ANTHROPIC_BASE_URL" not in env and "CLAUDE_CODE_USE_BEDROCK" not in env
+    assert env["PATH"] == "/bin"
+
+
+def test_claude_code_is_another_name_for_plan():
+    cfg = with_overrides(API, {"model_route.route": "claude_code"})
+    assert route_settings(cfg)["route"] == "plan"
+
+
+def test_billing_failure_stops_like_auth():
+    f = classify_failure({"is_error": True, "result": "Your credit balance is too low"})
+    assert f.kind == "billing"
 
 
 def test_route_rejects_settings_claude_code_cannot_send():
@@ -227,8 +273,9 @@ def test_route_rejects_settings_claude_code_cannot_send():
 
 def test_prompt_differs_only_in_the_tool_section():
     cfg = with_overrides(CFG, {"paths.causes": str(FIXTURES_DIR / "causes.yaml")})
-    cc, sha_cc = render_prompt(cfg, route="claude_code")
-    api, sha_api = render_prompt(cfg, route="api")
+    cc, sha_cc = render_prompt(cfg, route="plan")
+    assert render_prompt(cfg, route="api") == (cc, sha_cc)  # api and plan: same harness
+    api, sha_api = render_prompt(cfg, route="sdk")
     assert sha_cc != sha_api and "{{" not in cc and "{{" not in api
     assert "verdict-read" in cc and "final_answer(" in api
     tail = cc[cc.index("## What you may change") :]
@@ -303,7 +350,19 @@ class FakeProc:
 def make_ctx(tmp_path, monkeypatch):
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "test-token")
     (tmp_path / ".mcp.json").write_text(
-        json.dumps({"mcpServers": {"verdict-read": {"command": "uv"}, "other": {}}})
+        json.dumps(
+            {
+                "mcpServers": {
+                    "verdict-read": {
+                        "type": "stdio",
+                        "command": "uv",
+                        "args": ["run", "--quiet", "python", "-m", "mcp_read"],
+                        "env": {},
+                    },
+                    "other": {},
+                }
+            }
+        )
     )
     inc = tmp_path / "incident.json"
     inc.write_text(json.dumps({"alerts": []}))
@@ -322,7 +381,13 @@ def test_baseline_run_logs_every_call_and_adds_up_to_the_result(tmp_path, monkey
 
     out = cc_agent.run_claude_code(ctx, "SYS", "abc", ["memory_limit_too_low"], popen=popen)
     assert out["stop"] == "eof" and out["failure"] is None
-    assert seen["mcp"] == {"mcpServers": {"verdict-read": {"command": "uv"}}}
+    servers = seen["mcp"]["mcpServers"]
+    assert list(servers) == ["verdict-read"]  # only verdict-read
+    spec = servers["verdict-read"]
+    assert spec["args"][:3] == ["run", "--directory", str(tmp_path.resolve())]
+    assert spec["env"]["VERDICT_TIER"] == "baseline" and spec["env"]["RUN_ID"] == ctx.run_id
+    assert spec["env"]["VERDICT_RUNLOG"] == str(ctx.runlog_path.resolve())
+    assert spec["env"]["INCIDENT_ID"] == ctx.incident_id
     assert not str(seen["cwd"]).startswith(str(tmp_path))  # outside the repo and run folder
     lines = _compat.read_jsonl(ctx.runlog_path)
     calls = [x for x in lines if x["model"] and not x["extra"].get("reconciliation")]
@@ -330,7 +395,7 @@ def test_baseline_run_logs_every_call_and_adds_up_to_the_result(tmp_path, monkey
     tools = [x for x in lines if x["tool"]]
     assert len(calls) == 2 and len(tools) == 1 and tools[0]["tool"] == "kubectl"
     assert {x["model"] for x in recon} == {"claude-opus-5-5", "claude-haiku-5-5"}
-    assert all(x["extra"]["route"] == "claude_code" for x in lines)
+    assert all(x["extra"]["route"] == "plan" for x in lines)
     opus_out = sum(x["tokens_out"] for x in lines if x["model"] == "claude-opus-5-5")
     assert opus_out == 900
     assert all(not _compat.contract_errors(x, "runlog.schema.json") for x in lines)
@@ -353,6 +418,59 @@ def test_mcp_down_at_start_stops_before_any_model_call(tmp_path, monkeypatch):
     lines = [down, assistant("m1", [], USAGE1)]
     out = cc_agent.run_claude_code(ctx, "S", "a", ["x"], popen=lambda c, **k: FakeProc(lines))
     assert out["stop"] == "mcp_unavailable" and out["state"].calls == {}
+
+
+def test_mcp_config_runs_from_an_empty_dir_and_logs_to_this_run(tmp_path):
+    from verdict_eval.claude_route import mcp_config_for
+
+    src = tmp_path / ".mcp.json"
+    src.write_text(
+        json.dumps(
+            {
+                "mcpServers": {
+                    "verdict-read": {
+                        "command": "/opt/bin/uv",
+                        "args": ["run", "--quiet", "python", "-m", "mcp_read"],
+                        "env": {"KEEP": "1"},
+                    }
+                }
+            }
+        )
+    )
+    (tmp_path / ".secrets").mkdir()
+    (tmp_path / ".secrets" / "reader.kubeconfig").write_text("x")
+    cfg = mcp_config_for(
+        src,
+        root=tmp_path,
+        runlog=tmp_path / "runs/r/runlog.jsonl",
+        run_id="run-0123456789ab",
+        incident_id=None,
+        tier="baseline",
+        environ={"VERDICT_PROM_URL": "http://prom:9090", "ANTHROPIC_API_KEY": "sk-no"},
+    )
+    spec = cfg["mcpServers"]["verdict-read"]
+    assert spec["args"] == [
+        "run",
+        "--directory",
+        str(tmp_path.resolve()),
+        "--quiet",
+        "python",
+        "-m",
+        "mcp_read",
+    ]
+    env = spec["env"]
+    assert env["KEEP"] == "1" and env["VERDICT_PROM_URL"] == "http://prom:9090"
+    assert "ANTHROPIC_API_KEY" not in env and "INCIDENT_ID" not in env
+    assert env["VERDICT_READER_KUBECONFIG"].endswith(".secrets/reader.kubeconfig")
+
+
+def test_mcp_up_without_tools_counts_as_unavailable():
+    st = StreamState()
+    st.feed(INIT.replace(', "mcp__verdict-read__pods"', ""), 0)
+    assert cc_agent.mcp_unavailable(st)
+    ok = StreamState()
+    ok.feed(INIT, 0)
+    assert not cc_agent.mcp_unavailable(ok)
 
 
 def test_route_mismatch_is_flagged():
@@ -403,7 +521,7 @@ def test_usage_limited_run_is_excluded_backed_off_and_rerun(tmp_path):
     first = limited[0]
     rerun = [x for x in rows if x["variant_id"] == first["variant_id"] and x is not first]
     assert len(rerun) == 1 and rerun[0]["scored"] and rerun[0]["attempt"] == 2
-    assert all(x["model_route"] == "claude_code" for x in rows)
+    assert all(x["model_route"] == "plan" for x in rows)
 
 
 def test_usage_limit_reruns_have_their_own_cap(tmp_path):
@@ -439,7 +557,10 @@ def _plan(cfg, **kw):
 
 
 def test_plan_fit_statuses():
-    assert plan_fit(with_overrides(CFG, {"model_route.route": "api"}), 50, 10).status == "n/a"
+    credit = with_overrides(API, {"model_route.api_credit_usd": 100})
+    assert plan_fit(credit, 50, 10).status == "fits"  # $50 of $80 usable
+    assert plan_fit(credit, 70, 10).status == "tight"
+    assert plan_fit(credit, 90, 10).status == "exceeds"
     assert plan_fit(CFG, 50, 10).status == "unknown"  # capacity not calibrated
     assert plan_fit(CFG, None, 10).status == "unknown"  # prices null
     roomy = _plan(CFG, window_capacity_usd=100, weekly_capacity_usd=1000, reserve_share=0)
@@ -457,11 +578,14 @@ class _Plat:
         return 0.0
 
 
-def _wrapper(tmp_path, monkeypatch, init, result):
+def _wrapper(tmp_path, monkeypatch, init, result, route="plan"):
     from verdict_eval.baseline import agent
 
     ctx = make_ctx(tmp_path, monkeypatch)
-    ctx.cfg = with_overrides(PRICED, {"paths.causes": str(FIXTURES_DIR / "causes.yaml")})
+    ctx.cfg = with_overrides(
+        PRICED,
+        {"paths.causes": str(FIXTURES_DIR / "causes.yaml"), "model_route.route": route},
+    )
     ctx.platform = _Plat()
     st = StreamState()
     st.feed(init, 0)
@@ -474,8 +598,22 @@ def _wrapper(tmp_path, monkeypatch, init, result):
 
 def test_wrapper_refuses_a_run_billed_to_an_api_key(tmp_path, monkeypatch):
     init = INIT.replace('"apiKeySource": "none"', '"apiKeySource": "ANTHROPIC_API_KEY"')
-    with pytest.raises(ConfigError, match="not the Max plan"):
+    with pytest.raises(ConfigError, match="not 'none' as the plan route"):
         _wrapper(tmp_path, monkeypatch, init, {"is_error": False})
+
+
+def test_wrapper_checks_key_source_per_route(tmp_path, monkeypatch):
+    api_init = INIT.replace('"apiKeySource": "none"', '"apiKeySource": "ANTHROPIC_API_KEY"')
+    ok = _wrapper(
+        tmp_path,
+        monkeypatch,
+        api_init,
+        {"is_error": False, "structured_output": ANSWER},
+        route="api",
+    )
+    assert ok.verdict is not None
+    with pytest.raises(ConfigError, match="not 'ANTHROPIC_API_KEY' as the api route"):
+        _wrapper(tmp_path, monkeypatch, INIT, {"is_error": False}, route="api")
 
 
 def test_wrapper_returns_the_validated_answer(tmp_path, monkeypatch):
@@ -492,3 +630,27 @@ def test_wrapper_marks_usage_limits_for_rerun(tmp_path, monkeypatch):
         tmp_path, monkeypatch, INIT, {"is_error": True, "result": "You've hit your weekly limit"}
     )
     assert res.infra_reason == USAGE_LIMIT and res.verdict is None
+
+
+def test_wrapper_network_failure_is_infra_only_before_a_model_call(tmp_path, monkeypatch):
+    from verdict_eval.baseline import agent
+
+    ctx = make_ctx(tmp_path, monkeypatch)
+    ctx.cfg = with_overrides(PRICED, {"paths.causes": str(FIXTURES_DIR / "causes.yaml")})
+    ctx.platform = _Plat()
+
+    def fake(with_call):
+        st = StreamState()
+        st.feed(INIT, 0)
+        if with_call:
+            st.feed(assistant("m1", [{"type": "text", "text": "hi"}], USAGE1), 0)
+        st.feed(ev("result", is_error=True, result="API Error: Connection error."), 0)
+        out = {"stop": "eof", "state": st, "returncode": 0, "stderr": ""}
+        out["failure"] = classify_failure(st.result)
+        return out
+
+    monkeypatch.setattr(cc_agent, "run_claude_code", lambda *a, **k: fake(False))
+    assert agent._run_claude_code_sut(ctx).infra_reason == "network"
+    monkeypatch.setattr(cc_agent, "run_claude_code", lambda *a, **k: fake(True))
+    after = agent._run_claude_code_sut(ctx)
+    assert after.infra_reason is None and after.crashed  # scored, like Verdict's exit 3
