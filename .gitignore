@@ -6,6 +6,8 @@ __pycache__/
 runs/
 results/raw/
 data/history/
+data/history-sim/
+history-*.tar.zst
 faults/heldout/
 faults/.runs/
 platform/audit/*.log
