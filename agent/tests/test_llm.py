@@ -346,18 +346,14 @@ def _network_stream() -> list[str]:
     ]  # fmt: skip
 
 
-def test_network_outage_is_retried_then_infra(cfg, run_log) -> None:
+def test_network_outage_is_infra_with_no_extra_retries(cfg, run_log) -> None:
     from agent.llm import LlmInfraError
 
-    llm = FakeLlm(cfg, [_network_stream()] * 4)
+    llm = FakeLlm(cfg, [_network_stream()])
     with pytest.raises(LlmInfraError, match="unreachable"):
         _call(llm, run_log)
-    assert llm.sleeps == [5, 20, 60]
-    summaries = [ln["result_summary"] for ln in _lines(run_log)]
-    assert sum(s.startswith("RETRY network") for s in summaries) == 3
-    assert not any(s.startswith(USAGE_LIMIT_MARK) for s in summaries)
-
-
-def test_network_blip_then_success_is_fine(cfg, run_log) -> None:
-    res = _call(FakeLlm(cfg, [_network_stream(), "ok_structured.jsonl"]), run_log)
-    assert res.ok
+    assert llm.sleeps == [] and len(llm.calls) == 1  # parity with the baseline: no retries
+    lines = _lines(run_log)
+    assert not any(ln["result_summary"].startswith(("RETRY", USAGE_LIMIT_MARK)) for ln in lines)
+    assert [ln["model"] for ln in lines] == [None]  # one error line, not a model call
+    assert lines[0]["result_summary"].startswith("network:")

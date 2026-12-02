@@ -62,7 +62,7 @@ _NETWORK_RE = re.compile(
     r"|connection error|network error|socket hang up",
     re.IGNORECASE,
 )
-RETRYABLE = ("usage_limit", "network")
+RETRYABLE = ("usage_limit",)  # network: no extra retries (parity: the baseline has none)
 
 _LIMIT_RE = re.compile(
     r"hit your (?:session|weekly|opus|sonnet|fable|usage) limit|usage limit|rate[ _-]?limit",
@@ -604,6 +604,10 @@ class LlmClient:
             ids += list(res.evidence_ids)
             if failure is not None and failure.kind == "billing":
                 raise LlmInfraError(f"out of API credit on route {route}: {failure.message}")
+            if failure is not None and failure.kind == "network":
+                # Claude Code already retried inside the call; the baseline adds no retries
+                # of its own, so neither do we (P5 parity). Infra: exit 3, never 2 or 75.
+                raise LlmInfraError(f"API unreachable on route {route}: {failure.message}")
             if failure is None or failure.kind not in RETRYABLE:
                 return _with(res, evidence_ids=tuple(ids), cost_usd_list_equiv=spent)
             last = failure
@@ -624,8 +628,6 @@ class LlmClient:
             )
             self.sleep(wait)
         assert last is not None
-        if last.kind == "network":  # unreachable API after every retry: exit 3, not 2 or 75
-            raise LlmInfraError(f"API unreachable on route {route}: {last.message}")
         raise UsageLimitError(last.message, last.retry_at)
 
     # -------------------------------------------------------------- one attempt
@@ -689,7 +691,7 @@ class LlmClient:
         ids, total, cost = self._log_calls(
             state, component, tier, run_log, isolated, latency_ms, route
         )
-        if failure is not None and failure.kind not in RETRYABLE:
+        if failure is not None and failure.kind not in RETRYABLE:  # network gets a line too
             ids.append(
                 run_log.log(
                     component=component,
