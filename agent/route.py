@@ -174,6 +174,11 @@ def route(
     )
     common = {"rule": book.id, "cause": book.cause, "target": target}
 
+    workload_alerting, _ = F.alerting_services(incident)
+    if target["name"] not in workload_alerting:
+        # Trace symptoms alone never pick a target: the fix must land where an alert points.
+        return _tier1(run_log, ["target_not_alerting"], ids, **common)
+
     others = _unexplained_services(incident, target["name"])
     if others:
         ids.append(

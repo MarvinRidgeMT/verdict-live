@@ -86,6 +86,14 @@ def find_doc(repo: str | Path, kind: str, name: str, rev: str = "HEAD") -> Manif
     return found
 
 
+def commit_files(repo: str | Path, sha: str) -> list[str]:
+    """Files a commit changed, from Git itself (never trust a caller's list)."""
+    if not _REV.match(sha):
+        raise ManifestError(f"refusing revision {sha!r}")
+    out = _git(Path(repo), "show", "--name-only", "--format=", "--no-renames", sha)
+    return [line for line in out.splitlines() if line.strip()]
+
+
 def replace_doc(doc: ManifestDoc, new_doc_lines: list[str]) -> str:
     """The whole file text with `doc`'s lines replaced."""
     lines = doc.file_text.splitlines(keepends=True)

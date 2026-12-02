@@ -17,7 +17,14 @@ from pathlib import Path
 from typing import Any
 
 from agent.tier0.fixes import FixError
-from agent.tier0.manifests import ManifestDoc, ManifestError, documents, find_doc, read_file
+from agent.tier0.manifests import (
+    ManifestDoc,
+    ManifestError,
+    commit_files,
+    documents,
+    find_doc,
+    read_file,
+)
 
 PROBES = ("livenessProbe", "readinessProbe", "startupProbe")
 
@@ -65,12 +72,14 @@ def find_breaking_commit(
     field: str,
     container: str | None,
 ) -> Found:
+    """The single window commit that changed `field` of this object. More than one -> refuse:
+    the parent of the newest may still be broken, and of the oldest may undo a later fix."""
     kind, name = head.obj["kind"], head.obj["metadata"]["name"]
-    touching = sorted(
-        (c for c in commits if head.path in c.get("files", [])), key=lambda c: c["ts"], reverse=True
-    )
-    for c in touching:
+    changers = []
+    for c in commits:
         try:
+            if head.path not in commit_files(repo, c["sha"]):  # Git, not the incident's list
+                continue
             bad = find_doc(repo, kind, name, rev=c["sha"])
             good = find_doc(repo, kind, name, rev=f"{c['sha']}^")
         except ManifestError:
@@ -78,10 +87,15 @@ def find_breaking_commit(
         if bad is None or good is None or bad.path != head.path or good.path != head.path:
             continue
         if field_value(bad.obj, field, container) != field_value(good.obj, field, container):
-            if field_value(head.obj, field, container) != field_value(bad.obj, field, container):
-                raise FixError("the field changed again after the breaking commit")
-            return Found(sha=c["sha"], good=good, bad=bad)
-    raise FixError(f"no window commit changed {field}")
+            changers.append(Found(sha=c["sha"], good=good, bad=bad))
+    if not changers:
+        raise FixError(f"no window commit changed {field}")
+    if len(changers) > 1:
+        raise FixError(f"multiple_field_changes: {len(changers)} window commits changed {field}")
+    found = changers[0]
+    if field_value(head.obj, field, container) != field_value(found.bad.obj, field, container):
+        raise FixError("the field changed again after the breaking commit")
+    return found
 
 
 def restore_lines(head: ManifestDoc, found: Found, field: str, container: str | None) -> list[str]:
@@ -94,7 +108,7 @@ def restore_lines(head: ManifestDoc, found: Found, field: str, container: str | 
 def check_revert_confined(
     repo: Path, commit: Mapping[str, Any], found: Found, field: str, container: str | None
 ) -> None:
-    if list(commit.get("files", [])) != [found.bad.path]:
+    if commit_files(repo, found.sha) != [found.bad.path]:
         raise FixError("revert_not_confined: the commit touched other files")
     if without_field(found.good.obj, field, container) != without_field(
         found.bad.obj, field, container

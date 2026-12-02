@@ -264,7 +264,10 @@ def drifted(repo, when):
 
 def test_drift_before_the_alert_is_a_resync(setup):
     repo = setup[0]
-    res, _ = go(setup, live_obj=drifted(repo, "2026-12-02T10:02:00Z"))
+    obj = drifted(repo, "2026-12-02T10:02:00Z")
+    # Out-of-band patch cut the live limit below Git's: re-sync restores it.
+    obj["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"]["memory"] = "16Mi"
+    res, _ = go(setup, live_obj=obj)
     assert res.status == "proposal" and res.proposal.action == "resync"
     assert res.proposal.diff == "" and res.proposal.verify_contract == "oom"
 
@@ -331,3 +334,19 @@ def test_non_dict_prometheus_body_steps_down(setup):
         live=LiveReader(log, runner=live_runner(head_obj(repo))),
     )
     assert res.step_down_reason == "diagnose_failed:prom_unreachable"
+
+
+def test_B_drift_that_raised_the_limit_is_not_resynced_down(setup):
+    obj = drifted(setup[0], "2026-12-02T10:03:00Z")
+    obj["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"]["memory"] = "512Mi"
+    res, _ = go(setup, live_obj=obj)
+    assert res.status == "step_down" and "drift_not_the_cause" in res.step_down_reason
+
+
+def test_B_cpu_only_drift_is_not_an_oom_fix(setup):
+    obj = drifted(setup[0], "2026-12-02T10:03:00Z")
+    c = obj["spec"]["template"]["spec"]["containers"][0]
+    c["resources"]["limits"]["memory"] = "24Mi"  # same as HEAD
+    c["resources"]["limits"]["cpu"] = "100m"
+    res, _ = go(setup, live_obj=obj)
+    assert res.status == "step_down" and "drift_not_the_cause" in res.step_down_reason

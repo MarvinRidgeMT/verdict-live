@@ -7,6 +7,8 @@ target_kind: Deployment
 match:
   all:
     - container.state.waiting.reason in ["ImagePullBackOff", "ErrImagePull"]
+    # The registry says the tag doesn't exist; a timeout or 5xx is an outage, not a bad tag.
+    - events.image_not_found >= 1
 watch: [image]
 diagnose: []
 fix_template:

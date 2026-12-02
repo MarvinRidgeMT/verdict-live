@@ -99,6 +99,28 @@ def _container(obj: Mapping[str, Any], name: str) -> dict[str, Any]:
 # --- drift overlay -------------------------------------------------------------------------
 
 
+def _mem_limit(part: Mapping[str, Any]) -> int | None:
+    try:
+        return to_bytes(str(((part.get("resources") or {}).get("limits") or {})["memory"]))
+    except (KeyError, TypeError, QuantityError):
+        return None
+
+
+def _require_resync_helps(ctx: _Ctx, drift: Any) -> None:
+    """Re-syncing must move the drifted field toward fixing *this* cause, not just anywhere."""
+    cause = ctx.book.cause
+    if cause == "memory_limit_too_low":
+        live, head = _mem_limit(drift.live), _mem_limit(drift.head)
+        if live is None or head is None or head <= live:
+            raise StepDown("drift_not_the_cause: HEAD's memory limit is not higher than live")
+    elif cause == "missing_env_var":
+        var = ctx.facts.get("log.missing_env_var", "")
+        live_names = {e.get("name") for e in drift.live.get("env") or []}
+        head_names = {e.get("name") for e in drift.head.get("env") or []}
+        if not var or var in live_names or var not in head_names:
+            raise StepDown("drift_not_the_cause: HEAD doesn't restore the missing variable")
+
+
 def _drift_overlay(ctx: _Ctx, head: ManifestDoc) -> Proposal | None:
     t = ctx.target
     try:
@@ -122,13 +144,16 @@ def _drift_overlay(ctx: _Ctx, head: ManifestDoc) -> Proposal | None:
         when = _ts(drift.time)
     except ValueError as exc:
         raise StepDown("drift_time_unknown") from exc
-    if first is not None and when > first:
+    if first is None:
+        raise StepDown("no_alert_start")  # can't tell drift-before from drift-during
+    if when > first:
         raise StepDown("drift_during_incident")
     if when < window_start - slack:
         ctx.note("drift is older than the incident window; not attributed", time=drift.time)
         return None
     if drift.field == "image":
         raise StepDown("image_drift_needs_admin")  # admission R2: agents can't edit images
+    _require_resync_helps(ctx, drift)
     return Proposal(
         diff="",
         action="resync",

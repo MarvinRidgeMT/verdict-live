@@ -312,6 +312,13 @@ def test_env_image_probe_rules_route_tier0(log):
             incident(
                 pods=[pod("paymentservice", container(ready=False, waiting="ImagePullBackOff"))],
                 alerts=[alert("ImagePullFailing", "paymentservice")],
+                events=[
+                    event(
+                        "Failed",
+                        "paymentservice-6b7d9c8f5-x2k4q",
+                        message="Failed to pull image: manifest unknown",
+                    )
+                ],
             ),
             evidence(class_fact("paymentservice", "bad_image_tag", 0.9)),
             "image_revert",

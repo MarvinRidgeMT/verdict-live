@@ -259,6 +259,10 @@ def test_selector_that_matches_the_pods_live_steps_down(manifest_repo, tmp_path)
 # --- bad image tag -------------------------------------------------------------------------
 
 CART_IMG = "cartservice:v0.10.7"
+NOT_FOUND = (
+    'Failed to pull image "x:v0.10.77": rpc error: code = NotFound desc = failed to '
+    "resolve reference: not found"
+)
 
 
 def image_case(manifest_repo, edit):
@@ -267,6 +271,7 @@ def image_case(manifest_repo, edit):
     inc = incident(
         pods=[pod("cartservice", container(ready=False, waiting="ImagePullBackOff"))],
         alerts=[alert("ImagePullFailing", "cartservice")],
+        events=[event("Failed", "cartservice-6b7d9c8f5-x2k4q", message=NOT_FOUND)],
         commits=[commit(sha, [CART])],
     )
     return repo, inc, evidence(class_fact("cartservice", "bad_image_tag", 0.9)), sha
@@ -351,6 +356,7 @@ def test_two_fault_commit_changing_cart_image_and_catalog_env_goes_to_tier1(
             alert("ImagePullFailing", "cartservice"),
             alert("PodCrashLooping", "productcatalogservice"),
         ],
+        events=[event("Failed", "cartservice-6b7d9c8f5-x2k4q", message=NOT_FOUND)],
     )
     d, res = go(
         repo,
@@ -380,6 +386,164 @@ def test_unexpected_error_steps_down_instead_of_crashing(manifest_repo, tmp_path
     repo, mk = manifest_repo
     sha = mk("chore: tidy env", {"checkoutservice.yaml": lambda t: t.replace(ENV_BLOCK, "", 1)})
     inc, ev = env_incident(sha)
-    del inc["recent_commits"][0]["ts"]  # malformed incident: a commit without a timestamp
+    del inc["recent_commits"][0]["sha"]  # malformed incident: a commit without a sha
     _, res = go(repo, inc, ev, tmp_path)
     assert res.status == "step_down" and res.step_down_reason.startswith("internal_error:")
+
+
+# --- regression tests from the adversarial review (Dec 1) ----------------------------------
+
+
+def test_A_trace_symptom_alone_never_picks_a_target(manifest_repo, tmp_path):
+    repo, mk = manifest_repo
+    sha = mk(
+        "chore: probe period",
+        {
+            "checkoutservice.yaml": lambda t: t.replace(
+                "        readinessProbe:\n          grpc:",
+                "        readinessProbe:\n          periodSeconds: 5\n          grpc:",
+                1,
+            )
+        },
+    )
+    p = pod("checkoutservice", container())
+    inc = incident(
+        pods=[p],
+        alerts=[alert("HighErrorRate", "frontend")],
+        events=[event("Unhealthy", p["name"], count=3)],
+        commits=[commit(sha, [CHK])],
+    )
+    for sie_on in (True, False):
+        d, res = go(
+            repo,
+            inc,
+            evidence(class_fact("checkoutservice", "probe_misconfigured", 0.9)),
+            tmp_path,
+            sie_on=sie_on,
+        )
+        assert d.tier == "1" and res is None
+
+
+def test_A2_plain_crash_loop_with_readiness_failures_is_not_a_probe_fault(manifest_repo, tmp_path):
+    repo, inc, ev = probe_case(
+        manifest_repo,
+        lambda t: t.replace(
+            "        livenessProbe:", "        livenessProbe:\n          periodSeconds: 20", 1
+        ),
+    )
+    crash = pod(
+        "checkoutservice",
+        container(
+            restarts=4, ready=False, waiting="CrashLoopBackOff", last_reason="Error", exit_code=1
+        ),
+    )
+    inc = {
+        **inc,
+        "pods": [crash],
+        "alerts": [alert("PodCrashLooping", "checkoutservice")],
+        "events": [
+            event(
+                "Unhealthy",
+                crash["name"],
+                count=4,
+                message="Readiness probe failed: connection refused",
+            )
+        ],
+    }
+    d, _ = go(repo, inc, ev, tmp_path, sie_on=False)
+    assert d.tier == "1" and d.rule != "probe_restore"
+
+
+def test_A2_liveness_kills_in_a_crash_loop_are_a_probe_fault(manifest_repo, tmp_path):
+    repo, inc, ev = probe_case(
+        manifest_repo,
+        lambda t: t.replace(
+            "        livenessProbe:", "        livenessProbe:\n          timeoutSeconds: 1", 1
+        ),
+    )
+    crash = pod(
+        "checkoutservice",
+        container(
+            restarts=4, ready=False, waiting="CrashLoopBackOff", last_reason="Error", exit_code=137
+        ),
+    )
+    inc = {
+        **inc,
+        "pods": [crash],
+        "alerts": [alert("PodCrashLooping", "checkoutservice")],
+        "events": [
+            event("Unhealthy", crash["name"], count=6, message="Liveness probe failed: timeout")
+        ],
+    }
+    d, res = go(repo, inc, ev, tmp_path, sie_on=False)
+    assert d.rule == "probe_restore" and res.status == "proposal"
+
+
+def test_C_two_commits_changing_the_probe_step_down(manifest_repo, tmp_path):
+    repo, mk = manifest_repo
+    first = mk(
+        "p1",
+        {
+            "checkoutservice.yaml": lambda t: t.replace(
+                "        readinessProbe:\n          grpc:\n            port: 5050",
+                "        readinessProbe:\n          grpc:\n            port: 5051",
+                1,
+            )
+        },
+    )
+    second = mk(
+        "p2",
+        {
+            "checkoutservice.yaml": lambda t: t.replace(
+                "        livenessProbe:", "        livenessProbe:\n          periodSeconds: 20", 1
+            )
+        },
+    )
+    _, inc, ev = probe_case(manifest_repo, lambda t: t + "\n")
+    inc = {
+        **inc,
+        "recent_commits": [commit(first, [CHK]), commit(second, [CHK], ts="2026-12-02T10:04:00Z")],
+    }
+    _, res = go(repo, inc, ev, tmp_path)
+    assert res.status == "step_down" and "multiple_field_changes" in res.step_down_reason
+
+
+def test_D_registry_outage_is_not_a_bad_tag(manifest_repo, tmp_path):
+    repo, inc, ev, _ = image_case(
+        manifest_repo, lambda t: t.replace(CART_IMG, "cartservice:v0.10.8", 1)
+    )
+    inc["events"] = [
+        event(
+            "Failed",
+            inc["pods"][0]["name"],
+            message="Failed to pull image: dial tcp 1.2.3.4:443: i/o timeout",
+        )
+    ]
+    d, res = go(repo, inc, ev, tmp_path)
+    assert d.tier == "1" and res is None
+
+
+def test_E_revert_checks_the_commit_files_in_git_not_the_incident(manifest_repo, tmp_path):
+    repo, mk = manifest_repo
+
+    def both(text):
+        return text
+
+    target = repo / "platform" / "manifests" / "boutique"
+    (target / "cartservice.yaml").write_text(
+        (target / "cartservice.yaml").read_text().replace(CART_IMG, "cartservice:v0.10.77", 1)
+    )
+    (target / "checkoutservice.yaml").write_text(
+        (target / "checkoutservice.yaml").read_text().replace("cpu: 200m", "cpu: 300m", 1)
+    )
+    git(repo, "commit", "-qam", "two files")
+    sha = git(repo, "rev-parse", "HEAD")
+    p = pod("cartservice", container(ready=False, waiting="ImagePullBackOff"))
+    inc = incident(
+        pods=[p],
+        alerts=[alert("ImagePullFailing", "cartservice")],
+        events=[event("Failed", p["name"], message=NOT_FOUND)],
+        commits=[commit(sha, [CART])],
+    )  # the incident lies about the files
+    _, res = go(repo, inc, evidence(class_fact("cartservice", "bad_image_tag", 0.9)), tmp_path)
+    assert res.status == "step_down" and "revert_not_confined" in res.step_down_reason

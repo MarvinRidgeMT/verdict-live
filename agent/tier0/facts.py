@@ -171,6 +171,25 @@ def _pod_facts_by_name(evidence: dict[str, Any]) -> dict[str, list[dict[str, Any
     return out
 
 
+# kubelet pull-failure text for a tag/digest that doesn't exist, as opposed to a registry
+# outage (timeout, 5xx, 429, DNS), which must never trigger an image revert.
+_IMAGE_MISSING = re.compile(r"not found|manifest unknown", re.IGNORECASE)
+_LIVENESS = re.compile(r"^Liveness probe failed")
+
+
+def _events_matching(
+    incident: dict[str, Any], pod_names: set[str], reason: str, pattern: re.Pattern[str]
+) -> int:
+    return sum(
+        e.get("count", 1)
+        for e in incident.get("events", [])
+        if e.get("type") == "Warning"
+        and e.get("reason") == reason
+        and (e.get("object") or {}).get("name") in pod_names
+        and pattern.search(e.get("message") or "")
+    )
+
+
 def _probe_failures(incident: dict[str, Any], pod_names: set[str]) -> int:
     return sum(
         e.get("count", 1)
@@ -209,6 +228,8 @@ def _workload_containers(incident: dict[str, Any], evidence: dict[str, Any]) -> 
             "workload.pods_seen": len(pods),
             "workload.pods_not_ready": sum(not _ready(p) for p in pods),
             "events.probe_failed": _probe_failures(incident, names),
+            "events.liveness_failed": _events_matching(incident, names, "Unhealthy", _LIVENESS),
+            "events.image_not_found": _events_matching(incident, names, "Failed", _IMAGE_MISSING),
         }
         container_names = sorted({c["name"] for p in pods for c in p.get("containers", [])})
         for cname in container_names:
@@ -230,9 +251,13 @@ def _workload_containers(incident: dict[str, Any], evidence: dict[str, Any]) -> 
                         env_var = missing_env_var(f.get("text", ""))
                         if env_var:
                             refs.append(f["evidence_id"])
+            # A crash loop is only a probe's doing if the liveness probe is what kills it.
+            waiting = ((worst.get("state") or {}).get("waiting") or {}).get("reason")
+            explains = waiting != "CrashLoopBackOff" or shared["events.liveness_failed"] >= 1
             facts = {
                 **_container_facts(worst),
                 **shared,
+                "probe.explains_state": explains,
                 "evidence.oom_killed": oom,
                 "log.missing_env_var": env_var,
             }
@@ -300,6 +325,9 @@ FACT_NAMES: dict[str, frozenset[str]] = {
             "workload.pods_seen",
             "workload.pods_not_ready",
             "events.probe_failed",
+            "events.liveness_failed",
+            "events.image_not_found",
+            "probe.explains_state",
             "evidence.oom_killed",
             "log.missing_env_var",
         }

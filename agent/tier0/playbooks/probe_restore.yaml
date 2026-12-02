@@ -5,6 +5,7 @@ target_kind: Deployment
 match:
   all:
     - events.probe_failed >= 3
+    - probe.explains_state == true   # a crash loop counts only if liveness kills it
     - container.lastState.terminated.reason != "OOMKilled"
     - evidence.oom_killed == false
     - log.missing_env_var == ""
