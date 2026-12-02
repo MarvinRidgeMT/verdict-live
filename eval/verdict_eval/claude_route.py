@@ -225,6 +225,7 @@ def mcp_config_for(
     incident_id: str | None,
     tier: str,
     environ: Mapping[str, str],
+    reader_kubeconfig: str = ".secrets/reader.kubeconfig",
 ) -> dict[str, Any]:
     """Only the verdict-read server from the repo's .mcp.json (the server Verdict uses),
     rewritten to work from `claude -p`'s empty working dir. Mirrors the agent's
@@ -256,7 +257,7 @@ def mcp_config_for(
     )
     if incident_id:
         env["INCIDENT_ID"] = incident_id
-    reader = Path(root) / ".secrets" / "reader.kubeconfig"
+    reader = Path(root) / reader_kubeconfig
     if reader.is_file():
         env["VERDICT_READER_KUBECONFIG"] = str(reader.resolve())
     spec["env"] = env

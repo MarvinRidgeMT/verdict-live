@@ -15,6 +15,7 @@ paths:
   audit_glob: platform/audit/*.log
   patcher_kubeconfig: .secrets/patcher.kubeconfig
   baseline_kubeconfig: .secrets/baseline.kubeconfig
+  reader_kubeconfig: .secrets/reader.kubeconfig   # verdict-read's account (make kubeconfigs)
   mcp_config: .mcp.json
   api_key_file: .secrets/anthropic-eval.key   # api/sdk routes: this machine's eval key (only source)
   holmes_runbooks: docs/runbooks       # CONFIRM with Abhinav: the corpus his search uses

@@ -419,6 +419,7 @@ def cmd_validate(args: argparse.Namespace, cfg: dict) -> int:
             if unknown:
                 problems.append(f"{v.id}: no fix matcher for {unknown}")
     problems += _route_problems(cfg)
+    problems += kubeconfig_problems(cfg, REPO_ROOT)
     try:
         _, sha = render_prompt(cfg)
         print(f"baseline prompt sha256 {sha}")
@@ -440,6 +441,31 @@ def cmd_validate(args: argparse.Namespace, cfg: dict) -> int:
         print(f"  ! {p}")
     print("OK" if not problems else f"{len(problems)} problem(s)")
     return 0 if not problems else 1
+
+
+KUBECONFIG_KEYS = ("patcher_kubeconfig", "baseline_kubeconfig", "reader_kubeconfig")
+KUBECONFIG_MAX_AGE_H = 2  # tokens last 24 h and one machine's eval about 22 h
+
+
+def kubeconfig_problems(cfg: dict, root: Path, now: float | None = None) -> list[str]:
+    """The service-account kubeconfigs both systems and verdict-read use must exist and be
+    fresh: `make kubeconfigs` writes 24-hour tokens, and verdict-read refuses to start
+    without the reader's (every run would then end as mcp_unavailable)."""
+    import time
+
+    now = time.time() if now is None else now
+    out = []
+    for key in KUBECONFIG_KEYS:
+        path = root / cfg["paths"].get(key, f".secrets/{key.split('_')[0]}.kubeconfig")
+        if not path.is_file():
+            out.append(f"{path.relative_to(root)} is missing: run `make kubeconfigs`")
+        elif now - path.stat().st_mtime > KUBECONFIG_MAX_AGE_H * 3600:
+            age = (now - path.stat().st_mtime) / 3600
+            out.append(
+                f"{path.relative_to(root)} is {age:.0f} h old; its token lasts 24 h: run "
+                "`make kubeconfigs` right before a long run"
+            )
+    return out
 
 
 def _route_problems(cfg: dict) -> list[str]:

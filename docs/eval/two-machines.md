@@ -17,7 +17,7 @@ Every command runs from the repo root of a clean checkout of the **pre-registrat
    ```
 
    `git status` must be clean. A dirty tree fails `check-machines`.
-2. **Cluster.** Bring it up with `make cluster-up` (pinned images, `platform/VERSIONS.md`), then check `make status` is green.
+2. **Cluster.** Bring it up with `make cluster-up` (pinned images, `platform/VERSIONS.md`), then check `make status` is green. Then run `make kubeconfigs`. It writes `.secrets/{reader,patcher,baseline}.kubeconfig`, and verdict-read refuses to start without the reader's file, so every run would stop as `mcp_unavailable`. Their tokens last **24 h**, so run it again right before each run in step 4 (below).
 3. **API key.** In the Anthropic Console (same org for both keys), create a key for this machine and save it as `.secrets/anthropic-eval.key`, mode 600. The eval reads the key from this file only; an exported `ANTHROPIC_API_KEY` is ignored. `.secrets/` is git-ignored and blocked by the guards. Never paste the key into chat or a file anywhere else.
 4. **Check the setup.**
 
@@ -87,6 +87,12 @@ The diff must be empty. Fix any difference (images, tool versions, commit) befor
 
 Keep the laptop awake and plugged in. The runs are long, so start them in a terminal that survives (tmux, or the Terminal app kept open), wrapped in `caffeinate -i`.
 
+Refresh the 24-hour kubeconfig tokens **right before each of the two runs** (`validate` fails if they're more than 2 h old):
+
+```bash
+make kubeconfigs && uv run python -m verdict_eval validate
+```
+
 **Machine A**, headline then ablation:
 
 ```bash
@@ -99,7 +105,7 @@ caffeinate -i uv run python -m verdict_eval run --split heldout --systems verdic
 
 **Machine B**: the same two commands with `:B` in place of `:A`.
 
-If a run stops (Ctrl-C, crash or reboot), repeat the same command with `--resume` added; finished runs are kept, and the resume records its own manifest (`machine/resume-<time>.json`) next to the first start. A run stopped by an API rate limit is retried later on its own and is not scored.
+If a run stops (Ctrl-C, crash or reboot), run `make kubeconfigs` again, then repeat the same command with `--resume` added; finished runs are kept, and the resume records its own manifest (`machine/resume-<time>.json`) next to the first start. A run stopped by an API rate limit is retried later on its own and is not scored.
 
 A held-out run refuses to start when:
 - `config.yaml`, `agent/config.yaml`, `PREREGISTRATION.md`, the shard plan, the baseline prompt or `faults/heldout.sha256` differ from `eval/verdict_eval/prereg.lock.json`;

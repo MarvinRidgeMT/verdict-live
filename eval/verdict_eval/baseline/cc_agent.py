@@ -165,6 +165,7 @@ def _prepare_dirs(ctx: Any, prompt: str, labels: list[str]) -> tuple[Path, Path,
         incident_id=ctx.incident_id,
         tier="baseline",
         environ=os.environ,
+        reader_kubeconfig=ctx.cfg["paths"].get("reader_kubeconfig", ".secrets/reader.kubeconfig"),
     )
     mcp.write_text(json.dumps(mcp_cfg))
     settings = conf / "eval-settings.json"
