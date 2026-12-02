@@ -47,6 +47,7 @@ packages = [
     "postmortem",  # S4 incident report (extends ADD-08)
     # Anish (S0): the on-call agent.
     "agent",
+    "verdict_demo",
 ]
 # Tests and fault answers never ship in the package the agent could import.
 exclude = ["**/tests", "faults/ground_truth", "faults/heldout", "faults/.runs"]
@@ -61,7 +62,7 @@ select = ["E", "F", "W", "I", "B", "UP"]
 [tool.pytest.ini_options]
 testpaths = [
     "tests", "audit", "verdict_common", "faults", "verify", "incident", "mcp_read", "eval",
-    "integration", "postmortem", "agent",
+    "integration", "postmortem", "agent", "verdict_demo",
 ]
 addopts = "-ra --strict-markers --import-mode=importlib"
 markers = [
