@@ -1,0 +1,41 @@
+id: two-checkout-env-currency-netpol
+family: two_faults
+split: train
+components:
+- family: crashloop_env
+  method: drift
+  targets:
+  - kind: Deployment
+    namespace: boutique
+    name: checkoutservice
+    container: server
+  params:
+    mode: remove
+    env: PAYMENT_SERVICE_ADDR
+- family: netpol_cascade
+  method: commit
+  targets:
+  - kind: NetworkPolicy
+    namespace: boutique
+    name: currencyservice
+  params:
+    pod_selector:
+      app: currencyservice
+    allow_from:
+    - app: checkoutservice
+    ports:
+    - 7000
+stagger_s:
+- 5
+- 45
+onset_delay_s:
+- 0
+- 30
+decoy_commit: false
+distractor: null
+expected_alerts:
+- PodCrashLooping
+- DeploymentRolloutStuck
+- HighErrorRate
+timeout_s: 900
+difficulty: hard

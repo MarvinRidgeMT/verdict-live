@@ -1,0 +1,21 @@
+id: probe-cart-ready-port
+root_causes:
+- label: probe_misconfigured
+  resource: Deployment/boutique/cartservice
+  container: server
+acceptable_fixes:
+- class: restore_probe
+  target: Deployment/boutique/cartservice
+  container: server
+  probe: readiness
+  port: 7070
+- class: revert_commit
+  commit: $fault_commit
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: bad_probe
+k8s_af: nrelabs-liveness-2018
+notes: The readiness check dials 7000 while cartservice listens on 7070, so the new pod is never Ready;
+  the rollout stalls and the old pod keeps serving, so users are not hurt. Probe failure events and the
+  commit make it easy to find.

@@ -1,0 +1,16 @@
+method: commit
+time_to_alert_s: 120
+mutations:
+- resource: Deployment/boutique/cartservice
+  path: spec.template.spec.containers[server].resources.limits.memory
+  value: 48Mi
+- resource: Service/boutique/currencyservice
+  path: spec.selector.app
+  value: currency-service
+health:
+- resource: Deployment/boutique/cartservice
+  op: ge_quantity
+  path: spec.template.spec.containers[server].resources.limits.memory
+  value: 128Mi
+- resource: Service/boutique/currencyservice
+  op: eq_clean
