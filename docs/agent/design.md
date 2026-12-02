@@ -74,11 +74,28 @@ Superlinked's rule: use the agent only for what varies. Every row that can be de
 7. **Model:** `claude-opus-5-5` at effort `high`. The model id is from the Models overview; `--model`, `--effort` and `--max-turns` were checked with `claude --help` on CLI 2.1.331.
 8. **Apply command:** `agent/apply.py` reuses `integration/config.yaml`'s `verify_apply` template and `integration.config.render`, so `make e2e`, the mock agent and the real agent run the identical P3 command. When `verify` isn't installed (P3 unmerged), apply returns a stub result marked `stub: true`, and the decision becomes `fix_applied_unverified` only if a real apply ran. Otherwise it is `ask_human`.
 9. **`--sie off`** sets `VERDICT_SIE=off`. Evidence then comes from the rules-only fallback (component `fallback.*`), and the router ignores Decide scores.
-10. **Credentials and isolation for `claude -p`:** OAuth only (`ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN` stripped). `KUBECONFIG` is replaced with the reader kubeconfig (`paths.reader_kubeconfig`) or removed, so Claude and the MCP server never hold patcher rights. The MCP config path is made absolute, the child runs from an empty temp dir with a fresh `CLAUDE_CONFIG_DIR`, and `apiKeySource` must be `"none"`.
+10. **Credentials and isolation for `claude -p`:**
+    - The child env is an allowlist: PATH, HOME, locale, TLS/proxy settings, and `CLAUDE_CODE_OAUTH_TOKEN`. So no API keys, no `FAULT` / `EVAL_*` / `VERDICT_*` values, no stray tokens, and none of a parent Claude Code session's internals: `CLAUDE_CODE_SIMPLE=1` would force bare mode, which refuses OAuth.
+    - `KUBECONFIG` is set to the reader kubeconfig (`paths.reader_kubeconfig`) or left out, so Claude and its MCP server never hold patcher rights.
+    - `--tools ""` (no Read/Bash), `--restricted`, `--setting-sources ""` and `--strict-mcp-config`.
+    - It runs from an empty temp dir, gets a fresh `CLAUDE_CONFIG_DIR` when an OAuth token is set, and `apiKeySource` must be `"none"`.
+    - Isolation is always on. `--bare` is not used because it refuses OAuth.
 11. **Tests replace the model with a fake `claude` binary**, not a hook in production code. `python -m agent --config <file>` (default `agent/config.yaml`; the eval never passes it) can point `model_route.claude_bin` at `agent/tests/fixtures/fake_claude.py`, which replays a recorded stream-json transcript. This also exercises the real stream parser. In-process unit tests inject `FakeLlm`.
 12. **Labels:** Tier 1 ranks labels from `faults/causes.yaml`, the only file under `faults/` the agent may read: it is the public label list, not ground truth. A request asks P5 to allow it in the SUT contract. A static test asserts `agent/` never mentions `faults/ground_truth`, `faults/heldout` or `faults/.runs`.
 13. **Argparse errors exit 64** (EX_USAGE), not 2, so a bad command line can't look like `ask_human`.
 14. **Tier 1 spend cap** = `min(budget.tier1_list_usd, $VERDICT_BUDGET_USD)`. `frontier_tokens` counts input + output + cache read + cache write, the same as the eval's `token_cap`.
+
+15. **The gate stub still allows (spec), but it has a deterministic floor.** A patch may only edit existing files under `platform/manifests/<incident namespace>/`. Protected namespaces, new or deleted files and other paths are `BLOCKED:<rule>`. This keeps a model-written patch from becoming an arbitrary write before S3 lands. P3's apply-and-check adds RBAC and its own scope refusal.
+16. **Receipts are bound.** `apply.json` counts only if it names this incident and the approved patch's sha256, uses real booleans and the requested contract. An earlier attempt's file is moved aside first. `scope_ok: false` or `durable: false` is never `fixed`. Signatures (ADD-06) are checked once they merge (`verify.signed`).
+17. **A verdict always exists.** A provisional `ask_human` verdict is written as soon as the incident is read. Every later write is atomic (`os.replace`) and strict JSON (no NaN). Tier 1 and apply are capped to the run's remaining wall clock.
+
+## Live check (`claude -p` on the Max plan)
+
+`RUN_LIVE=1 uv run pytest agent/tests/test_llm_live.py -s` makes two tiny calls at low effort:
+1. Auth, structured JSON, and token and cost logging.
+2. A sentinel file in the repo that the model must not be able to read.
+
+Claude Code must be signed in on the machine (`claude` then `/login` with the Max account, or `claude setup-token` and export `CLAUDE_CODE_OAUTH_TOKEN`). `claude auth status` must say `loggedIn: true`. A session launched from inside the Claude desktop app is not logged in for `claude -p` on its own.
 
 ## Test layout
 
