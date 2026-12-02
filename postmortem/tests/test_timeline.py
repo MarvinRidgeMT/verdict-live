@@ -64,3 +64,19 @@ def test_human_rows_merge_in_time_order_with_check_results(human_run_dir):
 def test_human_timeline_alert_rows_are_not_duplicated(human_run_dir):
     alerts = [r for r in _rows(human_run_dir) if r.source == "alert"]
     assert len(alerts) == 2
+
+
+def test_platform_lines_are_labelled_platform_not_agent(run_dir):
+    import json
+
+    line = json.loads((run_dir / "runlog.jsonl").read_text().splitlines()[0])
+    line.update(
+        component="platform",
+        tool="incident_build",
+        evidence_id="ev-aaaaaaaaaaa2",
+        result_summary="built alerts=2",
+    )
+    with (run_dir / "runlog.jsonl").open("a") as fh:
+        fh.write(json.dumps(line) + "\n")
+    row = next(r for r in _rows(run_dir) if r.evidence_id == "ev-aaaaaaaaaaa2")
+    assert row.source == "platform"

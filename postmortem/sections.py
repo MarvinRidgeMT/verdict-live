@@ -163,11 +163,11 @@ def _apply_facts(ctx: Ctx) -> list[Fact]:
     if failed:
         facts.append(Fact(f"Failed checks: {', '.join(failed)}.", (ev,)))
     if apply.get("reverted"):
-        back = apply.get("back_to_prefix_state")
+        back = {None: "unknown", True: "yes", False: "no"}[apply.get("back_to_prefix_state")]
         facts.append(
             Fact(
                 f"The fix was reverted in commit {(apply.get('revert_commit') or 'none')[:10]}; "
-                f"back to the pre-fix state: {'unknown' if back is None else back}.",
+                f"back to the pre-fix state: {back}.",
                 (ev,),
             )
         )

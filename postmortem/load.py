@@ -34,10 +34,13 @@ FILES = {
     "approval": "approval.json",
 }
 REQUIRED = ("incident", "verdict")
-VALIDATED = {"incident": "incident", "verdict": "verdict", "verify": "verify"}  # contracts on main
+VALIDATED = {"incident": "incident", "verdict": "verdict"}  # full contracts on main
+# verify.json: P3's real output carries fields contracts/verify.schema.json forbids
+# (history, reason, targets, ...), so only the fields read here are checked.
 # Documents without a contract on main yet: the keys this package reads, with their types.
 REQUIRED_KEYS: dict[str, dict[str, type | tuple[type, ...]]] = {
     "apply": {"outcome": str, "contract": str, "ended": str},
+    "verify": {"pass": bool, "contract": str, "started": str, "ended": str, "checks": list},
     "approval": {"approved": bool, "by": str, "at": str},
     "evidence": {"facts": list},
     "human": {"timeline": list, "claims": list},

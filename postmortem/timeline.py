@@ -16,7 +16,15 @@ from postmortem.context import alert_end
 from postmortem.load import RunBundle, parse_utc
 
 # Rows at the same instant are listed in this order (cause before effect).
-SOURCE_ORDER = {"alert": 0, "human": 1, "agent": 2, "gate": 3, "approval": 4, "verify": 5}
+SOURCE_ORDER = {
+    "alert": 0,
+    "human": 1,
+    "platform": 2,
+    "agent": 3,
+    "gate": 4,
+    "approval": 5,
+    "verify": 6,
+}
 # Run-log components that are not incident events: evidence extraction and our own reads.
 SKIP_COMPONENTS = ("postmortem", "sie")
 
@@ -24,7 +32,9 @@ SKIP_COMPONENTS = ("postmortem", "sie")
 @dataclass(frozen=True)
 class TimelineRow:
     ts: datetime
-    source: str  # alert | human (chat|voice|screenshot) | agent | gate | approval | verify
+    source: (
+        str  # alert | human (chat|voice|screenshot) | platform | agent | gate | approval | verify
+    )
     text: str
     evidence_id: str
     check: str | None = None  # human claims: confirmed | contradicted | unverifiable
@@ -92,6 +102,8 @@ def _runlog_row(line: dict[str, Any]) -> TimelineRow | None:
     if component.startswith("gate"):
         verb = "Allowed" if line["ok"] else "Refused"
         return TimelineRow(ts, "gate", f"{verb} ({line['tool']}): {summary}", ev)
+    if component.split(".")[0] == "platform":  # incident builder etc., not the agent
+        return TimelineRow(ts, "platform", f"{line['tool'] or component}: {summary}", ev)
     if component.startswith("approval"):
         return TimelineRow(ts, "approval", summary, ev)
     action = line["tool"] or line["model"] or "call"

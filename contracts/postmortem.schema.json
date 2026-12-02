@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://verdict-live.local/contracts/postmortem.schema.json",
-  "$comment": "DRAFT v0.1 \u2014 owner Sid (ADD-08); consumers: incident memory (Abhinav), approval page",
+  "$comment": "DRAFT v0.1 — owner Sid (ADD-08); consumers: incident memory (Abhinav), approval page",
   "title": "Postmortem",
   "description": "postmortem.json: the same data as postmortem.md. Every fact cites run-log evidence_ids; facts with an empty evidence_ids list say 'unknown'.",
   "type": "object",
@@ -65,7 +65,7 @@
           },
           "source": {
             "type": "string",
-            "pattern": "^(alert|agent|gate|approval|verify|human( \\([a-z]+\\))?)$"
+            "pattern": "^(alert|platform|agent|gate|approval|verify|human( \\([a-z]+\\))?)$"
           },
           "text": {
             "type": "string",

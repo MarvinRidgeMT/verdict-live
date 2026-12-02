@@ -279,3 +279,17 @@ def test_service_names_come_from_pod_owner_not_name_splitting(run_dir):
     doc["alerts"][0]["labels"]["pod"] = "rabbit-mq-0"
     (run_dir / "incident.json").write_text(json.dumps(doc))
     assert "rabbit-mq-0" in _fact(_pm(run_dir).impact, "Affected services").text
+
+
+def test_back_to_prefix_state_reads_as_words(run_dir):
+    _edit(
+        run_dir,
+        "apply.json",
+        outcome="reverted",
+        verified=False,
+        reverted=True,
+        back_to_prefix_state=True,
+        revert_commit="abc1234",
+    )
+    text = _texts(_pm(run_dir).resolution)
+    assert "back to the pre-fix state: yes" in text and "True" not in text

@@ -125,3 +125,19 @@ def test_ground_truth_paths_are_refused(forbidden):
 
     with pytest.raises(RunInputError, match="refusing"):
         load_run(REPO_ROOT / forbidden / "inc-3f9a1c0b7e2d")
+
+
+def test_verify_json_with_extra_producer_fields_is_accepted(run_dir):
+    # P3's verify writes history/reason/targets/... that contracts/verify.schema.json forbids.
+    doc = json.loads((run_dir / "verify.json").read_text())
+    doc.update(history=[], reason=None, targets=["Deployment/boutique/cartservice"])
+    (run_dir / "verify.json").write_text(json.dumps(doc))
+    assert load_run(run_dir).verify["pass"] is True
+
+
+def test_verify_json_missing_pass_is_an_input_error(run_dir):
+    doc = json.loads((run_dir / "verify.json").read_text())
+    del doc["pass"]
+    (run_dir / "verify.json").write_text(json.dumps(doc))
+    with pytest.raises(RunInputError, match="verify.json.*pass"):
+        load_run(run_dir)
