@@ -162,8 +162,10 @@ def test_guard_unavailable_fails_closed_to_ask_human(ctx, diff_of):
     assert statuses(d)[R.DRY_RUN] == R.PASS  # ask_human does not stop later checks
 
 
-def test_real_guard_without_add13_is_unavailable_not_allow(ctx, diff_of):
-    # guard/ (ADD-13, PR #26) isn't on this branch: the real adapter must fail closed
+def test_real_guard_with_sie_down_is_unavailable_not_allow(ctx, diff_of, monkeypatch):
+    # whether guard/ (ADD-13) is installed or not, no SIE answer must fail closed. Point SIE at
+    # the discard port so the result doesn't depend on a server running on this machine.
+    monkeypatch.setenv("SIE_BASE_URL", "http://127.0.0.1:9")
     d = gate.run_gate(patch(diff_of(RAISE_CART_MEMORY)), ctx, dry_runner=ok_runner)
     assert d.decision == R.ASK_HUMAN and R.GUARD_UNAVAILABLE in d.reasons
 

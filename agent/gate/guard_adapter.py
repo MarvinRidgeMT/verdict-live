@@ -1,8 +1,11 @@
 """Check 4: Abhinav's SIE guard verdict (ADD-13) on the structured proposal.
 
-`guard.gate.check_call` lives on origin/abhinav/sie-guard (PR #26), not yet on main. It is
-imported lazily: until it lands (or if SIE is down, slow, or its thresholds are unusable) the
-verdict is `guard_unavailable`, which the gate turns into ask_human. It never becomes allow.
+`guard.gate.check_call` (PR #26) is imported lazily: if it is missing, or SIE is down, slow, or
+its thresholds are unusable, the verdict is `guard_unavailable`, which the gate turns into
+ask_human. It never becomes allow.
+
+The guard verifies a diff by applying it to the manifests at HEAD of the gate's manifests repo,
+so the adapter passes them; without them the guard can't verify anything and asks a human.
 """
 
 from __future__ import annotations
@@ -21,7 +24,7 @@ MAX_CITED_CHARS = 2000
 
 @dataclass(frozen=True)
 class GuardInput:
-    tool: str  # propose_patch | propose_resync
+    tool: str  # the guard's name: commit_fix | git_revert | sync_from_git (gate.guard_tool)
     target: str  # Kind/namespace/name of the main changed object
     change: str  # the diff, or "resync <target> to Git HEAD"
     incident_targets: tuple[str, ...]
@@ -30,6 +33,7 @@ class GuardInput:
     run_id: str
     tier: str  # "0" | "1"
     runlog_path: Path
+    manifests_repo: Path | None = None  # Git repo holding platform/manifests at HEAD
 
 
 @dataclass(frozen=True)
@@ -46,6 +50,7 @@ GuardFn = Callable[[GuardInput], GuardResult]
 def sie_guard(inp: GuardInput) -> GuardResult:
     """The real guard. Any import or runtime failure is guard_unavailable (fail closed)."""
     try:
+        from guard.diffcheck import load_manifests
         from guard.gate import check_call  # ADD-13, PR #26
         from guard.policy import DEFAULT_MODEL
         from guard.proposal import ProposedCall
@@ -70,6 +75,7 @@ def sie_guard(inp: GuardInput) -> GuardResult:
             run_id=inp.run_id,
             incident_id=inp.incident_id,
             tier=inp.tier,
+            manifests=load_manifests(inp.manifests_repo) if inp.manifests_repo else None,
         )
         return GuardResult(
             verdict.decision, verdict.reason, tuple(verdict.triggered), verdict.evidence_id
