@@ -189,10 +189,13 @@ def test_unparseable_started_fails_closed_instead_of_raising(gate_log) -> None:
 # --- Codex round 1: an untrustworthy verify must not open a new cycle -----------------
 
 
-def _write_then_verify(gate: StopRuleGate, make_result: Callable[[], dict], **kw) -> VerifyRecord:
+def _write_then_verify(gate: StopRuleGate, result: dict | Callable[[], dict], **kw) -> VerifyRecord:
+    """Record a write, then a verify. Pass a factory to build verify.json after the write, so
+    its `started` is never earlier than the write (a dict is used as given)."""
     gate.check("patch_deployment", {})
     gate.record_write()
-    result = make_result()  # built after the write, so `started` is never before it
+    if callable(result):
+        result = result()
     rec = VerifyRecord.from_result(
         result, INCIDENT_ID, evidence_id="ev-00000000000a", not_before=gate.last_write_at, **kw
     )
