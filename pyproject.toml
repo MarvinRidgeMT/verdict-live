@@ -10,17 +10,20 @@ dependencies = [
     "fastapi",
     "jsonschema",  # runtime: verdict_common.runlog validates every line
     "kubernetes",
-    "mcp",
+    "matplotlib>=3.11.2",
+    "mcp>=1.20,<2",  # verdict-read uses mcp.server.fastmcp.FastMCP, removed in mcp 2.x
     "numpy",
     "pydantic>=2",
     "pyyaml",      # runtime: faults/causes.yaml and manifests
     "requests",
+    "ruamel-yaml>=0.19.1",
     "rfc3339-validator",  # makes jsonschema's FormatChecker enforce "format": "date-time"
     "uvicorn",
 ]
 
 [dependency-groups]
 dev = [
+    "httpx",       # FastAPI TestClient (incident receiver tests)
     "jsonschema",
     "pytest",
     "pyyaml",

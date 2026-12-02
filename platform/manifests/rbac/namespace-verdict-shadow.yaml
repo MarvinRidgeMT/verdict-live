@@ -1,0 +1,13 @@
+# Namespace for fix-test copies (P7). The shadow account can act only in here.
+# Pod Security `baseline` blocks privileged pods, hostPath, host namespaces and host
+# ports, so the account's create rights can't become node access. (`restricted` would
+# also reject the Online Boutique copies: they set no seccompProfile.)
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: verdict-shadow
+  labels:
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/warn-version: latest

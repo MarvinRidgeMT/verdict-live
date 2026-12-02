@@ -1,0 +1,43 @@
+{
+  "schema_version": "0.1",
+  "incident_id": "inc-99076142da7d",
+  "contract": "oom",
+  "identity": "patcher",
+  "outcome": "reverted",
+  "applied": true,
+  "verified": false,
+  "reverted": true,
+  "back_to_prefix_state": true,
+  "commit": "e3b4a6ddef277a36449a6a941a0826a2f9b43079",
+  "revert_commit": "7bff736f9349de8480b69ace75fb2eb660028383",
+  "changed_objects": [
+    "Deployment/boutique/cartservice"
+  ],
+  "restart_bumped": [],
+  "refusals": [],
+  "apply_errors": [],
+  "verify": {
+    "contract": "oom",
+    "pass": false,
+    "failed_checks": [
+      "pods_ready",
+      "memory_headroom",
+      "rollout_complete",
+      "alerts_resolved"
+    ],
+    "reason": "timeout after 600s; failing at the end: pods_ready, memory_headroom, rollout_complete, alerts_resolved",
+    "path": "runs/inc-99076142da7d/verify.json"
+  },
+  "undo": {
+    "revert_commit": "7bff736f9349de8480b69ace75fb2eb660028383",
+    "complete": true,
+    "back_to_prefix_state": true,
+    "state_diffs": [],
+    "metrics_no_worse": true,
+    "metrics_detail": "no service worse than before the fix",
+    "path": "runs/inc-99076142da7d/undo.json"
+  },
+  "patch_sha256": "84920fdcc47a1d83ffce433716168046e03e99012ba75a67c72c3b1779fb2a6f",
+  "started": "2026-12-01T12:38:51.854Z",
+  "ended": "2026-12-01T12:50:26.279Z"
+}

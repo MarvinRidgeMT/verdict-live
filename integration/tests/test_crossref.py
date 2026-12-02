@@ -35,9 +35,9 @@ def test_unknown_evidence_id_names_agent_eval_and_field() -> None:
 
 
 def test_unknown_cause_label_names_taxonomy_and_field() -> None:
-    [message] = cause_violations(VERDICT, ["resource.memory_limit_too_low"])
+    [message] = cause_violations(VERDICT, ["memory_limit_too_low"])
     assert "field 'cause_set[1].cause_label'" in message
-    assert "app.memory_leak" in message and "faults/causes.yaml" in message
+    assert "cpu_limit_too_low" in message and "faults/causes.yaml" in message
 
 
 def test_load_cause_labels_accepts_list_or_mapping_forms(tmp_path: Path) -> None:

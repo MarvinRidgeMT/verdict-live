@@ -1,0 +1,62 @@
+{
+ "schema_version": "0.1",
+ "incident_id": "inc-000000000000",
+ "created_at": "2026-11-24T10:05:00.000Z",
+ "window": {
+  "start": "2026-11-24T09:58:00.000Z",
+  "end": "2026-11-24T10:05:00.000Z"
+ },
+ "alerts": [
+  {
+   "name": "HighErrorRate",
+   "severity": "critical",
+   "status": "firing",
+   "starts_at": "2026-11-24T10:03:00.000Z",
+   "ends_at": null,
+   "labels": {
+    "alertname": "HighErrorRate",
+    "namespace": "boutique",
+    "service": "frontend"
+   },
+   "annotations": {
+    "summary": "HighErrorRate on frontend"
+   },
+   "fingerprint": "0000000000000000"
+  },
+  {
+   "name": "HighLatencyP95",
+   "severity": "warning",
+   "status": "firing",
+   "starts_at": "2026-11-24T10:03:00.000Z",
+   "ends_at": null,
+   "labels": {
+    "alertname": "HighLatencyP95",
+    "namespace": "boutique",
+    "service": "checkoutservice"
+   },
+   "annotations": {
+    "summary": "HighLatencyP95 on checkoutservice"
+   },
+   "fingerprint": "0000000000000001"
+  }
+ ],
+ "pods": [],
+ "events": [],
+ "log_pointers": [],
+ "trace_pointers": [],
+ "recent_commits": [
+  {
+   "sha": "4f1c2a9",
+   "ts": "2026-11-24T09:40:00Z",
+   "author": "Priya N.",
+   "message": "bump frontend replicas for weekend traffic",
+   "files": [
+    "platform/manifests/boutique/frontend.yaml"
+   ]
+  }
+ ],
+ "cluster": {
+  "context": "kind-verdict",
+  "manifests_head": "4f1c2a9"
+ }
+}

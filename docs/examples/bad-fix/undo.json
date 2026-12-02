@@ -1,0 +1,21 @@
+{
+  "schema_version": "0.1",
+  "incident_id": "inc-99076142da7d",
+  "commit": "e3b4a6ddef277a36449a6a941a0826a2f9b43079",
+  "revert_commit": "7bff736f9349de8480b69ace75fb2eb660028383",
+  "already_reverted": false,
+  "reverted": true,
+  "complete": true,
+  "inverse_applied": [
+    "Deployment/boutique/cartservice"
+  ],
+  "skipped": [],
+  "apply_errors": [],
+  "back_to_prefix_state": true,
+  "prefix_source": "pre-fix snapshot",
+  "state_diffs": [],
+  "metrics_no_worse": true,
+  "metrics_detail": "no service worse than before the fix",
+  "started": "2026-12-01T12:48:53.322Z",
+  "ended": "2026-12-01T12:50:26.274Z"
+}
