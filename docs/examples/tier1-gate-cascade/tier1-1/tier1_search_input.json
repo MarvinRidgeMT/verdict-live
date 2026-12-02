@@ -1,0 +1,51 @@
+{
+ "alerting": [
+  "checkoutservice",
+  "frontend"
+ ],
+ "n_evidence": 14,
+ "candidates": [
+  {
+   "cause_label": "networkpolicy_blocks_dependency",
+   "target": "NetworkPolicy/boutique/productcatalogservice",
+   "service": "productcatalogservice",
+   "supporting": [
+    "ev-22099893adf9",
+    "ev-5d8be4788941",
+    "ev-5f258344046e",
+    "ev-71d6fbc33f07",
+    "ev-900c56195020",
+    "ev-beef8ed4bc98",
+    "ev-c5e637af3c41"
+   ],
+   "contradicting": [],
+   "checks": [
+    "true",
+    "false",
+    "false",
+    "true"
+   ],
+   "decide_score": null,
+   "source": "hypothesis"
+  },
+  {
+   "cause_label": "probe_misconfigured",
+   "target": "Deployment/boutique/adservice",
+   "service": "adservice",
+   "supporting": [
+    "ev-05d21cbbd5c4",
+    "ev-2e95d5d4d559"
+   ],
+   "contradicting": [
+    "ev-0b0a3d08b204",
+    "ev-a87bdc5b86c2"
+   ],
+   "checks": [
+    "false",
+    "false"
+   ],
+   "decide_score": null,
+   "source": "hypothesis"
+  }
+ ]
+}

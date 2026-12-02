@@ -1,0 +1,53 @@
+{
+ "alerting": [
+  "frontend"
+ ],
+ "n_evidence": 18,
+ "candidates": [
+  {
+   "cause_label": "networkpolicy_blocks_dependency",
+   "target": "NetworkPolicy/boutique/productcatalogservice",
+   "service": "productcatalogservice",
+   "supporting": [
+    "ev-41d856319c95",
+    "ev-6dbefee50132",
+    "ev-93fdfea2e5ec",
+    "ev-9bdaf075c001",
+    "ev-a43ff9f251a3",
+    "ev-aa7320c09199",
+    "ev-acd30c5b42b1",
+    "ev-ad0f35ce8532"
+   ],
+   "contradicting": [],
+   "checks": [
+    "false",
+    "false",
+    "true",
+    "true"
+   ],
+   "decide_score": null,
+   "source": "hypothesis"
+  },
+  {
+   "cause_label": "probe_misconfigured",
+   "target": "Deployment/boutique/adservice",
+   "service": "adservice",
+   "supporting": [
+    "ev-04b965b08bd4",
+    "ev-3c5bde64385a",
+    "ev-7c090de4ebea",
+    "ev-a2c78bb66913"
+   ],
+   "contradicting": [
+    "ev-a426a61ee6bc",
+    "ev-fcdb8ed4658e"
+   ],
+   "checks": [
+    "false",
+    "false"
+   ],
+   "decide_score": null,
+   "source": "hypothesis"
+  }
+ ]
+}
