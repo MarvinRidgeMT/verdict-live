@@ -1,0 +1,103 @@
+{
+  "schema_version": "1.0",
+  "incident_id": "inc-97267ccd0f91",
+  "run_id": "run-401ef18e1103",
+  "tier": "1",
+  "decision": "ask_human",
+  "cause_set": [
+    {
+      "cause_label": "networkpolicy_blocks_dependency",
+      "target": {
+        "kind": "NetworkPolicy",
+        "namespace": "boutique",
+        "name": "productcatalogservice"
+      },
+      "score": 1.0,
+      "evidence_ids": [
+        "ev-48b4060b0410",
+        "ev-4deae5ee1fcf",
+        "ev-8bfb81f4e0a0",
+        "ev-f2c2a69c3c71"
+      ]
+    }
+  ],
+  "coverage_level": 0.9,
+  "fix": {
+    "action": "adopt",
+    "patch": "diff --git a/platform/manifests/boutique/networkpolicy-productcatalogservice.yaml b/platform/manifests/boutique/networkpolicy-productcatalogservice.yaml\nnew file mode 100644\n--- /dev/null\n+++ b/platform/manifests/boutique/networkpolicy-productcatalogservice.yaml\n@@ -0,0 +1,25 @@\n+apiVersion: networking.k8s.io/v1\n+kind: NetworkPolicy\n+metadata:\n+  name: productcatalogservice\n+  namespace: boutique\n+spec:\n+  podSelector:\n+    matchLabels:\n+      app: productcatalogservice\n+  policyTypes:\n+  - Ingress\n+  ingress:\n+  - ports:\n+    - protocol: TCP\n+      port: 3550\n+    from:\n+    - podSelector:\n+        matchLabels:\n+          app: frontend\n+    - podSelector:\n+        matchLabels:\n+          app: checkoutservice\n+    - podSelector:\n+        matchLabels:\n+          app: recommendationservice\ndiff --git a/platform/manifests/boutique/kustomization.yaml b/platform/manifests/boutique/kustomization.yaml\n--- a/platform/manifests/boutique/kustomization.yaml\n+++ b/platform/manifests/boutique/kustomization.yaml\n@@ -15,3 +15,4 @@\n   - adservice.yaml\n   - frontend.yaml\n   - loadgenerator.yaml\n+  - networkpolicy-productcatalogservice.yaml\n",
+    "patch_sha256": "5c4572d27d6b337dbb81c4d256aa9b2fb4dee34edf5da1d5f0a835149fba5078",
+    "revert_sha": null,
+    "target": {
+      "kind": "NetworkPolicy",
+      "name": "productcatalogservice",
+      "namespace": "boutique"
+    },
+    "verify_contract": "netpol_cascade"
+  },
+  "gate": {
+    "decision": "ask_human",
+    "reasons": [
+      "out_of_scope"
+    ],
+    "evidence_id": "ev-cfc0cc95451e",
+    "guard_verdict": null
+  },
+  "approval": {
+    "policy": "auto-approve-if-gate-passes",
+    "required": true,
+    "approved": false,
+    "by": "gate:ask_human",
+    "at": "2026-12-02T21:58:39.316Z",
+    "patch_sha256": "5c4572d27d6b337dbb81c4d256aa9b2fb4dee34edf5da1d5f0a835149fba5078",
+    "proposal_sha256": "9674db93ac3a114d70ff07a19c4e87634b11789700b9b66ff99be6e7568b009f"
+  },
+  "verify": null,
+  "verify_evidence_id": null,
+  "claims": [
+    {
+      "text": "Alert HighErrorRate (critical) firing since 2026-12-02T21:56:53.462Z.",
+      "evidence_ids": [
+        "ev-bd909f8fbd2e"
+      ]
+    },
+    {
+      "text": "First log line containing 'error' in frontend-598f86f67b-wr5w6/server: {\"error\":\"could not retrieve product: rpc error: code = Unavailable desc = connection error: desc = \\\"transport: Error while dialing: dial tcp 10.96.178.182:3550: i/o timeout\\\"\",\"http.req.id\":\"ad218777-b25e-4bfa-ada4-f154758ae972\",\"http.req.method\":\"GET\",\"http.req.path\":\"/product/6E92ZMYYFZ\",\"message\":\"request error\",\"session\":\"faa491a0-578b-48eb-b3ee-f4a4228324c0\",\"severity\":\"error\",\"timestamp\":\"2026-12-02T21:54:22.608342627",
+      "evidence_ids": [
+        "ev-48b4060b0410"
+      ]
+    }
+  ],
+  "frontier_tokens": 51126,
+  "cost_usd_list_equiv": 0.08219,
+  "time_to_healthy_s": null,
+  "evidence_ids": [
+    "ev-48b4060b0410",
+    "ev-4deae5ee1fcf",
+    "ev-8bfb81f4e0a0",
+    "ev-f2c2a69c3c71",
+    "ev-bd909f8fbd2e",
+    "ev-cfc0cc95451e",
+    "ev-2fb0020ccbdc"
+  ],
+  "outcome": {
+    "applied": false,
+    "claimed_fixed": false,
+    "commit": null
+  },
+  "route": {
+    "tier": "1",
+    "rule": "none",
+    "cause_label": null,
+    "sie_class": null,
+    "sie_score": null,
+    "threshold": null,
+    "memory_hit": false,
+    "evidence_ids": [
+      "ev-2fb0020ccbdc"
+    ],
+    "reasons": [
+      "no_rule"
+    ]
+  },
+  "error": "gate: ask_human"
+}
