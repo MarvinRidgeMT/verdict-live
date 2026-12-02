@@ -1,0 +1,30 @@
+{
+ "variant": "netpol-catalog-port",
+ "run_id": "run-47611b421221",
+ "incident_id": "inc-252b92d675c6",
+ "decision": "ask_human",
+ "causes": [
+  [
+   "memory_limit_too_low",
+   "cartservice"
+  ],
+  [
+   "service_selector_mismatch",
+   "cartservice"
+  ]
+ ],
+ "right": false,
+ "tokens": 1760,
+ "cost_usd": 0.054796,
+ "skeptic_refuted": true,
+ "self_corrected": true,
+ "seconds": 332.2,
+ "exit_code": 2,
+ "error": "",
+ "truth": [
+  {
+   "label": "networkpolicy_blocks_dependency",
+   "resource": "NetworkPolicy/boutique/productcatalogservice"
+  }
+ ]
+}

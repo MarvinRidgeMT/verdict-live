@@ -29,7 +29,7 @@ Taken from what P5's eval harness already codes against, so the two can't drift:
 | P4 incident | receiver + log | health `curl -fsS http://localhost:8787/healthz`, start `python -m incident serve`; rows `{incident_id, path}` appended to `runs/incidents.jsonl` |
 | P3 verify | apply / run | `python -m verify apply-and-check --verdict … --run-dir … --out apply.json`; `python -m verify run --contract … --incident-id … --out verify.json` |
 | P5 eval | scorer | `python -m verdict_eval score --run-dir … --variant … --out score.json` (optional) |
-| Abhinav | evidence | `python -m sie.evidence --incident … --run-dir …` → `evidence.json` + run-log lines |
+| Abhinav | evidence | `python -m evidence --incident … --run-dir …` → `evidence.json` + run-log lines |
 | Sid | agent | `python -m agent --incident … --evidence … --run-dir … --approval-policy …` → `verdict.json`, applies the fix itself (writes `apply.json`) |
 
 ## File map

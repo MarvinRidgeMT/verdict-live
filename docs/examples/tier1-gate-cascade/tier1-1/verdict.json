@@ -1,0 +1,90 @@
+{
+  "schema_version": "1.0",
+  "incident_id": "inc-fc238753453c",
+  "run_id": "run-8776496145b0",
+  "tier": "1",
+  "decision": "ask_human",
+  "cause_set": [
+    {
+      "cause_label": "networkpolicy_blocks_dependency",
+      "target": {
+        "kind": "NetworkPolicy",
+        "namespace": "boutique",
+        "name": "productcatalogservice"
+      },
+      "score": 0.999994,
+      "evidence_ids": [
+        "ev-22099893adf9",
+        "ev-5d8be4788941",
+        "ev-5f258344046e",
+        "ev-71d6fbc33f07",
+        "ev-900c56195020",
+        "ev-beef8ed4bc98",
+        "ev-c5e637af3c41"
+      ]
+    }
+  ],
+  "coverage_level": 0.9,
+  "fix": null,
+  "gate": null,
+  "approval": null,
+  "verify": null,
+  "verify_evidence_id": null,
+  "claims": [
+    {
+      "text": "Alert HighErrorRate (critical) firing since 2026-12-02T06:22:23.462Z.",
+      "evidence_ids": [
+        "ev-5da05d5e59cf"
+      ]
+    },
+    {
+      "text": "Alert HighErrorRate (critical) firing since 2026-12-02T06:22:08.462Z.",
+      "evidence_ids": [
+        "ev-a61bfde08a8b"
+      ]
+    },
+    {
+      "text": "First log line containing 'error' in frontend-598f86f67b-wr5w6/server: {\"error\":\"failed to get ads: rpc error: code = Unavailable desc = connection error: desc = \\\"transport: Error while dialing: dial tcp 10.96.126.159:9555: connect: connection refused\\\"\",\"http.req.id\":\"523a3f72-d449-4917-a4f8-90905f9be67b\",\"http.req.method\":\"GET\",\"http.req.path\":\"/product/OLJCESPC7Z\",\"message\":\"failed to retrieve ads\",\"session\":\"2a894196-ce6b-413e-aee2-85534e8a49a3\",\"severity\":\"warning\",\"timestamp\":\"2026-12-02T",
+      "evidence_ids": [
+        "ev-05d21cbbd5c4"
+      ]
+    }
+  ],
+  "frontier_tokens": 95755,
+  "cost_usd_list_equiv": 0.204394,
+  "time_to_healthy_s": null,
+  "evidence_ids": [
+    "ev-22099893adf9",
+    "ev-5d8be4788941",
+    "ev-5f258344046e",
+    "ev-71d6fbc33f07",
+    "ev-900c56195020",
+    "ev-beef8ed4bc98",
+    "ev-c5e637af3c41",
+    "ev-5da05d5e59cf",
+    "ev-a61bfde08a8b",
+    "ev-05d21cbbd5c4",
+    "ev-65a3fa63658f"
+  ],
+  "outcome": {
+    "applied": false,
+    "claimed_fixed": false,
+    "commit": null
+  },
+  "route": {
+    "tier": "1",
+    "rule": "stub_no_router",
+    "cause_label": null,
+    "sie_class": null,
+    "sie_score": null,
+    "threshold": 0.8,
+    "memory_hit": false,
+    "evidence_ids": [
+      "ev-65a3fa63658f"
+    ],
+    "reasons": [
+      "router stub (S0)"
+    ]
+  },
+  "error": "no_manifest: no manifest under platform/manifests defines NetworkPolicy/boutique/productcatalogservice"
+}

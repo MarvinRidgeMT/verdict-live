@@ -188,13 +188,21 @@ def test_no_time_left_skips_tier1(tmp_path: Path, cfg: dict) -> None:
     assert out.exit_code == EXIT_ASK_HUMAN and "no time left" in out.verdict["error"]
 
 
-def test_nan_scores_from_the_model_are_dropped(tmp_path: Path, cfg: dict) -> None:
+def test_tier1_scores_are_finite_probabilities(tmp_path: Path, cfg: dict) -> None:
+    """Tier 1 scores come from code (inclusion probabilities), never from the model."""
     incident, run_dir = _incident(tmp_path)
-    answer = {"cause_set": [{"cause_label": "cpu_limit_too_low", "target": None,
-                             "score": float("nan"), "evidence_ids": []},
-                            {"cause_label": "memory_limit_too_low", "target": None, "score": 0.4,
-                             "evidence_ids": []}],
-              "proposal": None, "no_action": False}  # fmt: skip
+    hyp = {
+        "target_resource": "Deployment/boutique/cartservice",
+        "supporting_evidence_ids": [],
+        "contradicting_evidence_ids": [],
+        "predicted_observations": [],
+    }
+    answer = {
+        "hypotheses": [
+            {**hyp, "cause_label": "missing_env_var"},
+            {**hyp, "cause_label": "wrong_env_value"},
+        ]
+    }
     events = [
         {"type": "system", "subtype": "init", "apiKeySource": "ANTHROPIC_API_KEY"},
         {"type": "result", "subtype": "success", "is_error": False, "structured_output": answer,
@@ -202,20 +210,24 @@ def test_nan_scores_from_the_model_are_dropped(tmp_path: Path, cfg: dict) -> Non
     ]  # fmt: skip
     out = run(RunArgs(incident, run_dir, "deny-all"), cfg=cfg,
               llm=FakeLlm(cfg, [[json.dumps(e) for e in events]]), environ=ENV)  # fmt: skip
-    assert [c["cause_label"] for c in out.verdict["cause_set"]] == ["memory_limit_too_low"]
+    scores = [c["score"] for c in out.verdict["cause_set"]]
+    assert scores and all(0.0 <= s <= 1.0 for s in scores)
     json.loads((run_dir / "verdict.json").read_text())  # strict JSON on disk
 
 
 def test_provisional_verdict_exists_before_any_stage(tmp_path: Path, cfg: dict) -> None:
     incident, run_dir = _incident(tmp_path)
 
+    class Stop(BaseException):  # Tier 1 turns any Exception into ask_human (ADD-07 rule 6)
+        pass
+
     class Boom(FakeLlm):
         def run_claude(self, *a, **k):
             verdict = json.loads((run_dir / "verdict.json").read_text())
             assert verdict["decision"] == "ask_human" and "provisional" in verdict["error"]
-            raise RuntimeError("stop here")
+            raise Stop("stop here")
 
-    with pytest.raises(RuntimeError, match="stop here"):
+    with pytest.raises(Stop, match="stop here"):
         run(RunArgs(incident, run_dir, "deny-all"), cfg=cfg, llm=Boom(cfg, []), environ=ENV)
 
 
@@ -313,23 +325,24 @@ def test_tier1_leaves_the_whole_apply_budget(tmp_path: Path, cfg: dict, monkeypa
     assert cfg["apply"]["wall_s"] >= cfg["apply"]["window_s"] + cfg["apply"]["timeout_s"]
 
 
-def test_cause_labels_outside_the_taxonomy_are_dropped_and_logged(tmp_path, cfg) -> None:
+def test_cause_labels_outside_the_taxonomy_are_dropped_and_logged(
+    tmp_path, cfg, monkeypatch
+) -> None:
+    """The pipeline's safety net. Tier 1 already validates labels against the same
+    taxonomy, so a Tier 1 result is stubbed here to reach the filter."""
+    from agent import tier1
+    from agent.types import Cause, Tier1Result
+
     causes = tmp_path / "causes.yaml"
     causes.write_text("causes:\n  - label: b\n")
     cfg = {**cfg, "paths": {**cfg["paths"], "causes": str(causes)}}
     incident, run_dir = _incident(tmp_path)
-    answer = {"cause_set": [{"cause_label": "invented.label", "target": None, "score": 0.9,
-                             "evidence_ids": []},
-                            {"cause_label": "b", "target": None, "score": 0.4,
-                             "evidence_ids": []}],
-              "proposal": None, "no_action": False}  # fmt: skip
-    events = [
-        {"type": "system", "subtype": "init", "apiKeySource": "ANTHROPIC_API_KEY"},
-        {"type": "result", "subtype": "success", "is_error": False, "structured_output": answer,
-         "num_turns": 1, "modelUsage": {}},
-    ]  # fmt: skip
-    out = run(RunArgs(incident, run_dir, "deny-all"), cfg=cfg,
-              llm=FakeLlm(cfg, [[json.dumps(e) for e in events]]), environ=ENV)  # fmt: skip
+    result = Tier1Result(
+        cause_set=(Cause("invented.label", None, 0.9), Cause("b", None, 0.4)),
+        coverage_level=0.9, proposal=None, ask_human_reason="2 causes",
+    )  # fmt: skip
+    monkeypatch.setattr(tier1, "run", lambda *a, **k: result)
+    out = run(RunArgs(incident, run_dir, "deny-all"), cfg=cfg, llm=FakeLlm(cfg, []), environ=ENV)
     assert [c["cause_label"] for c in out.verdict["cause_set"]] == ["b"]
     line = next(ln for ln in _lines(run_dir) if ln["component"] == "labels")
     assert line["extra"]["unknown_labels"] == ["invented.label"] and line["ok"] is False

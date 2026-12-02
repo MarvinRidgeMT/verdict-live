@@ -1,0 +1,21 @@
+{
+ "variant": "netpol-catalog-port",
+ "run_id": "run-95af2b4cac6c",
+ "incident_id": "",
+ "decision": "none",
+ "causes": [],
+ "right": false,
+ "tokens": 0,
+ "cost_usd": 0,
+ "skeptic_refuted": false,
+ "self_corrected": false,
+ "seconds": 1011.2,
+ "exit_code": null,
+ "error": "TimeoutError: no incident within 900s",
+ "truth": [
+  {
+   "label": "networkpolicy_blocks_dependency",
+   "resource": "NetworkPolicy/boutique/productcatalogservice"
+  }
+ ]
+}
