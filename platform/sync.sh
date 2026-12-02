@@ -92,17 +92,22 @@ cat "$work/apply.out"
 
 # Drift: fields Git no longer has that another manager keeps alive (see header).
 drifted=0
+# Compare against the Git objects after API defaulting (a dry-run create of copies), so
+# defaulted fields owned by e.g. "before-first-apply" are not drift.
+git_args=(--git "$work/namespaces.yaml" --git "$work/all.yaml")
 check_drift() {
   "${KCTL[@]}" get -f "$work/namespaces.yaml" -f "$work/all.yaml" -o json \
     --show-managed-fields >"$work/live.json" || return 2
-  "$PY" "$ROOT/scripts/sync_drift.py" "$work/live.json" >"$work/drift.out"
+  "$PY" "$ROOT/scripts/sync_drift.py" "${git_args[@]}" "$work/live.json" -- "${KCTL[@]}" \
+    >"$work/drift.out"
 }
 if $ok; then
   rc=0; check_drift || rc=$?
   if [[ $rc -eq 1 ]] && $repair; then
     log "drift found; removing fields verdict-sync does not own"
     cat "$work/drift.out"
-    "$PY" "$ROOT/scripts/sync_drift.py" --repair "$work/live.json" "${KCTL[@]}" || true
+    "$PY" "$ROOT/scripts/sync_drift.py" --repair "${git_args[@]}" "$work/live.json" \
+      -- "${KCTL[@]}" || true
     rc=0; check_drift || rc=$?
   fi
   if [[ $rc -eq 1 ]]; then

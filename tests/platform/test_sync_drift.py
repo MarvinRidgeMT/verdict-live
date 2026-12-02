@@ -93,6 +93,12 @@ def test_system_managers_and_status_are_ignored() -> None:
     assert sync_drift.find_drift(obj) == []
 
 
+def test_namespace_name_label_is_ignored_whoever_owns_it() -> None:
+    entry = _entry("helm", {"f:metadata": {"f:labels": {"f:kubernetes.io/metadata.name": {}}}})
+    ns = {"kind": "Namespace", "metadata": {"name": "monitoring", "managedFields": [entry]}}
+    assert sync_drift.find_drift(ns) == []
+
+
 def test_namespace_name_label_from_apiserver_is_ignored() -> None:
     ns = {
         "apiVersion": "v1",
@@ -226,3 +232,114 @@ def test_repair_plan_skips_patch_for_apply_entries_and_none_without_drift() -> N
     assert plan.manager == "someone-else" and plan.patch == []
     clean = _deploy(_entry(SYNC, _env_fields("A"), operation="Apply"))
     assert sync_drift.repair_plan(clean) is None
+
+
+# --- value-aware: compare with what Git alone produces after API defaulting ---------
+
+
+def _with_template(obj: dict, env: list[dict], **spec: object) -> dict:
+    obj = json.loads(json.dumps(obj))
+    obj["spec"] = {
+        **spec,
+        "template": {"spec": {"containers": [{"name": "server", "env": env}]}},
+    }
+    return obj
+
+
+def _defaults_entry() -> dict:
+    return _entry(
+        "before-first-apply",
+        {"f:spec": {"f:revisionHistoryLimit": {}, "f:template": {"f:spec": {"f:dnsPolicy": {}}}}},
+    )
+
+
+def test_defaulted_fields_equal_to_reference_are_not_drift() -> None:
+    live = _with_template(
+        _deploy(_entry(SYNC, _env_fields("A"), operation="Apply"), _defaults_entry()),
+        [{"name": "A", "value": "1"}],
+        revisionHistoryLimit=10,
+    )
+    live["spec"]["template"]["spec"]["dnsPolicy"] = "ClusterFirst"
+    ref = json.loads(json.dumps(live))  # Git object after API defaulting: same values
+    assert sync_drift.find_drift(live) != []  # ownership alone flags them
+    assert sync_drift.find_drift(live, reference=ref) == []
+
+
+def test_foreign_field_differing_from_reference_is_drift() -> None:
+    live = _with_template(
+        _deploy(_entry(SYNC, _env_fields("A"), operation="Apply"), _defaults_entry()),
+        [{"name": "A", "value": "1"}],
+        revisionHistoryLimit=3,
+    )
+    live["spec"]["template"]["spec"]["dnsPolicy"] = "ClusterFirst"
+    ref = json.loads(json.dumps(live))
+    ref["spec"]["revisionHistoryLimit"] = 10
+    drift = sync_drift.find_drift(live, reference=ref)
+    assert drift[0].paths == ["spec.revisionHistoryLimit"]
+
+
+def test_list_item_missing_from_reference_is_drift() -> None:
+    live = _with_template(
+        _deploy(
+            _entry(SYNC, _env_fields("A"), operation="Apply"),
+            _entry("kubectl-replace", _env_fields("A", "B")),
+        ),
+        [{"name": "A", "value": "1"}, {"name": "B", "value": "1"}],
+    )
+    ref = _with_template(_deploy(), [{"name": "A", "value": "1"}])
+    paths = sync_drift.find_drift(live, reference=ref)[0].paths
+    assert "spec.template.spec.containers[name=server].env[name=B]" in paths
+
+
+def test_allocated_and_controller_fields_are_ignored() -> None:
+    svc = {
+        "apiVersion": "v1",
+        "kind": "Service",
+        "metadata": {
+            "name": "frontend",
+            "namespace": "boutique",
+            "managedFields": [
+                _entry(SYNC, {"f:spec": {"f:selector": {}}}, operation="Apply"),
+                _entry(
+                    "before-first-apply",
+                    {
+                        "f:metadata": {
+                            "f:annotations": {"f:deployment.kubernetes.io/revision": {}}
+                        },
+                        "f:spec": {"f:clusterIP": {}, "f:clusterIPs": {}},
+                    },
+                ),
+            ],
+        },
+    }
+    assert sync_drift.find_drift(svc) == []
+
+
+def test_resolve_follows_keys_items_sets_and_indexes() -> None:
+    obj = {
+        "spec": {
+            "ports": [{"port": 80, "protocol": "TCP", "name": "http"}],
+            "finalizers": ["a", "b"],
+            "args": ["x", "y"],
+        }
+    }
+    port = ("f:spec", "f:ports", 'k:{"port":80,"protocol":"TCP"}', "f:name")
+    assert sync_drift.resolve(obj, port) == "http"
+    assert sync_drift.resolve(obj, ("f:spec", "f:finalizers", 'v:"b"')) == "b"
+    assert sync_drift.resolve(obj, ("f:spec", "f:args", "i:1")) == "y"
+    assert sync_drift.resolve(obj, ("f:spec", "f:missing")) is sync_drift.MISSING
+
+
+def test_reference_copies_are_renamed_and_matched_back() -> None:
+    svc = {
+        "apiVersion": "v1",
+        "kind": "Service",
+        "metadata": {"name": "frontend-external", "namespace": "boutique"},
+        "spec": {"type": "NodePort", "ports": [{"port": 80, "nodePort": 30080}]},
+    }
+    copies = sync_drift.reference_copies([svc])
+    assert copies[0]["metadata"]["name"] != "frontend-external"
+    assert "nodePort" not in copies[0]["spec"]["ports"][0]  # avoids a port clash
+    assert svc["spec"]["ports"][0]["nodePort"] == 30080  # original untouched
+    back = sync_drift.index_references(copies)
+    assert back[("Service", "boutique", "frontend-external")] is copies[0]

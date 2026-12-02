@@ -4,29 +4,38 @@ Server-side apply removes a field that disappears from Git only when the applyin
 manager (verdict-sync) is its sole owner. A field also owned by another manager, for
 example after `kubectl replace` (manager kubectl-replace) or `kubectl patch`, stays on
 the live object, and `kubectl diff --server-side` shows no difference. So after each
-apply, sync checks every synced object: a field owned by some other manager but not by
-verdict-sync is live state that Git does not describe.
+apply, sync checks every synced object for fields owned by some other manager but not
+by verdict-sync.
 
-Ignored: the built-in control plane managers (they own defaulted or derived fields such
-as the deployment revision annotation and the namespace name label) and the status
-subresource.
+Ownership alone over-reports: an object whose managedFields were once cleared gets a
+"before-first-apply" entry owning every defaulted field (dnsPolicy, probe thresholds,
+...). So with --git, each such field counts only if its live value differs from the
+Git object after API defaulting (a server-side dry-run create of a renamed copy), i.e.
+only where live state really differs from Git.
+
+Always ignored: the built-in control plane managers, the status subresource, fields the
+API server allocates or maintains (Service clusterIP/clusterIPs, the namespace name
+label) and the deployment revision annotation the controller maintains.
 
 CLI (used by platform/sync.sh):
-    python scripts/sync_drift.py <live.json>
+    python scripts/sync_drift.py [--repair] [--git <git.yaml>]... <live.json> [-- kubectl...]
         <live.json> is `kubectl get -o json --show-managed-fields` output (a List or one
-        object). Prints each drifted object, manager and field; exits 1 on any drift.
-    python scripts/sync_drift.py --repair <live.json> <kubectl command...>
-        Removes the drifted fields (repair_plan) object by object with the given kubectl
-        command (e.g. kubectl --context kind-verdict); exits 1 if any drift is left.
+        object); <git.yaml> the manifests sync applied (enables the value comparison).
+        Prints each drifted object, manager and field; exits 1 on any drift.
+        --repair removes the drifted fields (repair_plan) object by object, then exits 1
+        only if drift is left. The kubectl command defaults to `kubectl`.
 """
 
 from __future__ import annotations
 
+import copy
 import json
 import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass
+
+import yaml
 
 SYNC_MANAGER = "verdict-sync"
 MAX_REPAIRS_PER_OBJECT = 10  # one per foreign manager; more means something re-adds them
@@ -35,6 +44,16 @@ SYSTEM_MANAGERS = frozenset(
 )
 
 Path = tuple[str, ...]
+MISSING = object()  # resolve(): the path does not exist in the object
+REFERENCE_OF = "verdict/drift-reference-of"  # annotation on dry-run copies
+IGNORED_PATHS = frozenset(
+    {
+        ("f:spec", "f:clusterIP"),  # allocated by the API server
+        ("f:spec", "f:clusterIPs"),
+        ("f:metadata", "f:annotations", "f:deployment.kubernetes.io/revision"),
+        ("f:metadata", "f:labels", "f:kubernetes.io/metadata.name"),  # set by the API server
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -89,7 +108,57 @@ def format_path(path: Path) -> str:
     return "".join(_segment(k, p) for k, p in zip(path, parents, strict=True)).lstrip(".")
 
 
-def find_drift(obj: dict) -> list[Drift]:
+def resolve(obj: object, path: Path) -> object:
+    """The value at a managedFields path in an object, or MISSING."""
+    cur = obj
+    for key in path:
+        kind, _, rest = key.partition(":")
+        if kind == "f":
+            if not isinstance(cur, dict) or rest not in cur:
+                return MISSING
+            cur = cur[rest]
+        elif kind == "k":
+            want = json.loads(rest)
+            items = cur if isinstance(cur, list) else []
+            match = [i for i in items if isinstance(i, dict) and _matches(i, want)]
+            if not match:
+                return MISSING
+            cur = match[0]
+        elif kind == "v":
+            value = json.loads(rest)
+            if not isinstance(cur, list) or value not in cur:
+                return MISSING
+            cur = value
+        elif kind == "i":
+            index = int(rest)
+            if not isinstance(cur, list) or index >= len(cur):
+                return MISSING
+            cur = cur[index]
+        else:
+            return MISSING
+    return cur
+
+
+def _matches(item: dict, want: dict) -> bool:
+    return all(item.get(k) == v for k, v in want.items())
+
+
+def _ignored(path: Path) -> bool:
+    if not path or path[0] == "f:status" or path in IGNORED_PATHS:
+        return True
+    return path[-1] in MAP_FIELDS  # the annotations/labels map itself, not a key in it
+
+
+def _same_as_git(obj: dict, reference: dict | None, path: Path) -> bool:
+    if reference is None:
+        return False
+    live = resolve(obj, path)
+    return live is not MISSING and live == resolve(reference, path)
+
+
+def find_drift(obj: dict, reference: dict | None = None) -> list[Drift]:
+    """Fields another manager owns and verdict-sync does not. With `reference` (the Git
+    object after API defaulting), only those whose live value differs from it."""
     entries = obj.get("metadata", {}).get("managedFields") or []
     synced: set[Path] = set()
     for e in entries:
@@ -103,7 +172,9 @@ def find_drift(obj: dict) -> list[Drift]:
         if e.get("subresource") == "status":
             continue
         foreign = {
-            p for p in owned_paths(e.get("fieldsV1") or {}) - synced if p and p[0] != "f:status"
+            p
+            for p in owned_paths(e.get("fieldsV1") or {}) - synced
+            if not _ignored(p) and not _same_as_git(obj, reference, p)
         }
         if foreign:
             paths = sorted(format_path(p) for p in foreign)
@@ -111,7 +182,7 @@ def find_drift(obj: dict) -> list[Drift]:
     return drift
 
 
-def repair_plan(obj: dict) -> RepairPlan | None:
+def repair_plan(obj: dict, reference: dict | None = None) -> RepairPlan | None:
     """How to remove the first drifted manager's fields, or None when there is no drift.
 
     Server-side apply removes the fields a manager alone owns when that manager applies
@@ -121,7 +192,7 @@ def repair_plan(obj: dict) -> RepairPlan | None:
     then apply an identity-only object as that manager. Fields it shares with
     verdict-sync keep verdict-sync as owner; fields only it owned are removed.
     """
-    drift = find_drift(obj)
+    drift = find_drift(obj, reference)
     if not drift:
         return None
     d = drift[0]
@@ -147,15 +218,64 @@ def _objects(doc: dict) -> list[dict]:
     return doc.get("items", []) if doc.get("kind", "").endswith("List") else [doc]
 
 
+def _key(obj: dict) -> tuple[str, str, str]:
+    meta = obj.get("metadata", {})
+    return obj.get("kind", ""), meta.get("namespace", ""), meta.get("name", "")
+
+
+def reference_copies(objects: list[dict]) -> list[dict]:
+    """Renamed copies of the Git objects to dry-run create (the originals exist)."""
+    copies = []
+    for obj in objects:
+        c = copy.deepcopy(obj)
+        meta = c.setdefault("metadata", {})
+        meta.setdefault("annotations", {})[REFERENCE_OF] = meta["name"]
+        meta["name"] = f"{meta['name'][:52]}-drift-ref"
+        for port in (c.get("spec") or {}).get("ports") or []:
+            if isinstance(port, dict):
+                port.pop("nodePort", None)  # a fixed nodePort is already taken
+        copies.append(c)
+    return copies
+
+
+def index_references(copies: list[dict]) -> dict[tuple[str, str, str], dict]:
+    """Map each (dry-run) copy back to its original's (kind, namespace, name)."""
+    out = {}
+    for c in copies:
+        kind, ns, _ = _key(c)
+        original = (c["metadata"].get("annotations") or {}).get(REFERENCE_OF)
+        if original:
+            out[(kind, ns, original)] = c
+    return out
+
+
+def defaulted_references(git_objects: list[dict], kubectl: list[str]) -> dict:
+    """Git objects as the API server would store them (dry-run create of copies)."""
+    copies = reference_copies(git_objects)
+    created: list[dict] = []
+    with tempfile.TemporaryDirectory() as tmp:
+        for c in copies:  # one by one: one refusal must not lose the others
+            path = f"{tmp}/ref.json"
+            with open(path, "w") as f:
+                json.dump(c, f)
+            try:
+                out = _kubectl(kubectl, "create", "--dry-run=server", "-o", "json", "-f", path)
+                created.append(json.loads(out))
+            except RuntimeError as exc:
+                print(f"warning: no defaulted reference for {_where(c)}: {exc}", file=sys.stderr)
+    return index_references(created)
+
+
 def _where(obj: dict) -> str:
     meta = obj.get("metadata", {})
     return f"{meta.get('namespace', '-')} {obj.get('kind')}/{meta.get('name')}"
 
 
-def report(objects: list[dict]) -> int:
+def report(objects: list[dict], references: dict | None = None) -> int:
     found = 0
     for obj in objects:
-        for d in find_drift(obj):
+        ref = None if references is None else references.get(_key(obj))
+        for d in find_drift(obj, ref):
             found += 1
             print(
                 f"{_where(obj)}: {len(d.paths)} field(s) owned by {d.manager} "
@@ -173,22 +293,23 @@ def _kubectl(kubectl: list[str], *args: str) -> str:
     return result.stdout
 
 
-def repair(objects: list[dict], kubectl: list[str]) -> int:
+def repair(objects: list[dict], kubectl: list[str], references: dict | None = None) -> int:
     """Repair each drifted object; return how many still drift afterwards."""
     left = 0
     with tempfile.TemporaryDirectory() as tmp:
         ident = f"{tmp}/object.json"
         for obj in objects:
-            if not find_drift(obj):
+            ref = None if references is None else references.get(_key(obj))
+            if not find_drift(obj, ref):
                 continue
             plan = None
             for _ in range(MAX_REPAIRS_PER_OBJECT):
                 with open(ident, "w") as f:
-                    json.dump(repair_plan(obj).release if plan is None else plan.release, f)
+                    json.dump(repair_plan(obj, ref).release if plan is None else plan.release, f)
                 live = json.loads(
                     _kubectl(kubectl, "get", "-f", ident, "-o", "json", "--show-managed-fields")
                 )
-                plan = repair_plan(live)
+                plan = repair_plan(live, ref)
                 if plan is None:
                     print(f"{_where(obj)}: no drift left")
                     break
@@ -211,20 +332,51 @@ def repair(objects: list[dict], kubectl: list[str]) -> int:
     return left
 
 
+def _parse(argv: list[str]) -> tuple[bool, list[str], str, list[str]] | None:
+    kubectl = ["kubectl"]
+    if "--" in argv:
+        cut = argv.index("--")
+        argv, kubectl = argv[:cut], argv[cut + 1 :]
+    do_repair, git_files, rest = False, [], list(argv)
+    while rest and rest[0].startswith("--"):
+        flag = rest.pop(0)
+        if flag == "--repair":
+            do_repair = True
+        elif flag == "--git" and rest:
+            git_files.append(rest.pop(0))
+        else:
+            return None
+    if len(rest) != 1 or not kubectl:
+        return None
+    return do_repair, git_files, rest[0], kubectl
+
+
 def main(argv: list[str]) -> int:
-    if argv[:1] == ["--repair"] and len(argv) >= 3:
-        with open(argv[1]) as f:
-            objects = _objects(json.load(f))
-        try:
-            return 1 if repair(objects, argv[2:]) else 0
-        except RuntimeError as exc:
-            print(f"repair failed: {exc}", file=sys.stderr)
-            return 1
-    if len(argv) != 1:
+    parsed = _parse(argv)
+    if parsed is None:
         print(__doc__, file=sys.stderr)
         return 64
-    with open(argv[0]) as f:
-        return 1 if report(_objects(json.load(f))) else 0
+    do_repair, git_files, live_path, kubectl = parsed
+    with open(live_path) as f:
+        objects = _objects(json.load(f))
+    try:
+        references = None
+        if git_files:
+            git_objects = []
+            for name in git_files:
+                with open(name) as f:
+                    git_objects += [d for d in yaml.safe_load_all(f) if d]
+            # Only objects with ownership drift need a reference (one dry-run each).
+            suspects = {_key(o) for o in objects if find_drift(o)}
+            references = defaulted_references(
+                [g for g in git_objects if _key(g) in suspects], kubectl
+            )
+        if do_repair:
+            return 1 if repair(objects, kubectl, references) else 0
+        return 1 if report(objects, references) else 0
+    except RuntimeError as exc:
+        print(f"drift check failed: {exc}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":
