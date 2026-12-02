@@ -66,3 +66,22 @@ Codex CLI was over its usage limit (resets 17:49), so the independent review was
 8. **Auto-approve** requires `VERDICT_EVAL=1`, approves only `allow`, never `ask_human`.
 9. **Decision precedence** block > ask_human > allow. Fix test absent is recorded `skipped` and shown as a warning on the page; guard unavailable is shown as a warning, not a pass.
 10. **Injection check** is defence in depth, with bounded decoding (≤ 64 KiB scanned, base64/hex/URL decode depth ≤ 2); tests assert every ADD-05 variant is blocked by check 2 or 3 and report which layer.
+
+## Approval page checklist (ui-consistency, 2026-12-01)
+Sized as a new page. No HTML page, template, stylesheet, theme or DESIGN.md exists in the repo or on any team branch, so nothing is near in kind: **every line below is a proposal, not what the project does**, settled by the request (level 1: the S3 spec names the page, its contents and its buttons) and otherwise by "the element whose meaning the role has". No shared piece exists, so nothing is extracted; the template is the one the request names (level 1, not asked).
+
+| Role | As | Settled by |
+|---|---|---|
+| page holder | `<main>`, one column, max 72rem | proposal (video-readable) |
+| title | `<h1>` "Approve a fix", incident id + gate decision badge | request |
+| what happened | `<section>` + `<h2>`, alert list from incident.json | request ("incident summary") |
+| likely causes | `<table>` cause, score, target; caption with the coverage level | request |
+| second opinion | `<section>`; `skeptic.json` if S2 wrote one, else "Not available yet" | request |
+| the change | rationale `<p>`, diff `<pre>` with added/removed lines marked by colour **and** +/- | request |
+| safety checks | `<table>` check, result, reason; warnings (fix test not run, guard unavailable) shown as warnings, never as passes | request + review finding 9 |
+| fix test | its own row in the checks table plus a line under it | request |
+| evidence | `<ul>` of links to the run-log line for each evidence id | request |
+| decision | `<form method=post>`; `<button>`s "Approve and apply" / "Reject" / "Ask for a change" + `<textarea>`; Approve absent on a block | request + gate rule |
+| values | one `:root` block of custom properties at the top of the template (the single place for shared values; no theme exists) | proposal |
+
+Copy (new, for a person to read): button labels above; blocked reason "The safety gate blocked this change, so it can't be approved."; empty state "Nothing is waiting for approval."; decided state "Approved by <who> at <time>. The pipeline applies it next."
