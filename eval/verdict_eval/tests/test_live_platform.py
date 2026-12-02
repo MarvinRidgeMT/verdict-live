@@ -44,9 +44,8 @@ def test_strategic_patch_merges_named_lists_and_deletes():
 
 
 def test_suite_ground_truth_causes_and_incident_log(tmp_path, monkeypatch):
-    # The folder fallback (used when P2's faults package isn't importable). Now that faults/
-    # is on the branch, force the fallback so the test reads its own temp suite.
-    monkeypatch.setattr(LivePlatform, "_catalog", lambda self, include_heldout: None)
+    # Exercise the spec-directory fallback: hide the real P2 catalog now that faults/ is on main.
+    monkeypatch.setitem(sys.modules, "faults.catalog", None)
     (tmp_path / "suite/train").mkdir(parents=True)
     (tmp_path / "gt").mkdir()
     (tmp_path / "suite/train/oom-x.yaml").write_text(
