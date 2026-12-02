@@ -6,7 +6,7 @@ You correct a Kubernetes object that exists in the cluster but not in Git, so it
 
 ## Rules (a manifest that breaks one is rejected)
 - Change only what the cause requires, and only in these fields:
-  - **NetworkPolicy:** `spec.ingress`, `spec.egress`, `spec.podSelector`, `spec.policyTypes`.
+  - **NetworkPolicy:** `spec.ingress` only. Keep `podSelector`, `policyTypes` and `egress` exactly as live. In `ingress`, name callers only as `podSelector: {matchLabels: {...}}` (no ipBlock, namespaceSelector or matchExpressions), and give ports as integers (no named ports, no `endPort`).
   - **Service:** `spec.selector`.
   - **ConfigMap:** `data`.
   - **Deployment:** container resources, env and probes, `spec.strategy`, `spec.paused`.

@@ -112,13 +112,19 @@ def _image_ok(before: dict[str, Any], after: dict[str, Any], path: Path_) -> boo
     return old.rsplit(":", 1)[0] == new.rsplit(":", 1)[0] and "@" not in new
 
 
-def check_target(before: dict, after: dict, kind: str, cause_label: str | None) -> list[str]:
+def check_target(
+    before: dict,
+    after: dict,
+    kind: str,
+    cause_label: str | None,
+    allowed: tuple[tuple[str, ...], ...] | None = None,
+) -> list[str]:
     paths = changed_paths(before, after)
     if not paths:
         return ["patch changes nothing in the target object"]
     problems = []
     for p in paths:
-        if any(_matches(p, a) for a in ALLOWED.get(kind, ())):
+        if any(_matches(p, a) for a in (allowed if allowed is not None else ALLOWED.get(kind, ()))):
             continue
         if cause_label == "bad_image_tag" and _matches(p, IMAGE) and _image_ok(before, after, p):
             continue

@@ -385,7 +385,7 @@ def test_an_object_only_in_the_cluster_is_adopted_into_git(ctx, adopt_repo):
     tel = ObjTelemetry({UPSTREAM: LIVE_NETPOL})
     llm = ScriptedLlm([llm_result(adopt_answer())])
     out = propose(ctx, llm, clock(), CAUSE, adopt_repo, (), telemetry=tel)
-    assert isinstance(out, Proposal) and out.action == "patch"
+    assert isinstance(out, Proposal) and out.action == "adopt"
     assert "platform/manifests/boutique/networkpolicy-productcatalogservice.yaml" in out.diff
     assert "kustomization.yaml" in out.diff
     prompt = llm.calls[0]["prompt"]
@@ -423,3 +423,35 @@ def test_bad_adoptions_are_rejected(ctx, adopt_repo, manifest, why):
 def test_no_manifest_and_no_live_object_asks_a_human(ctx, adopt_repo):
     out = propose(ctx, ScriptedLlm([]), clock(), CAUSE, adopt_repo, (), telemetry=ObjTelemetry({}))
     assert isinstance(out, AskHuman) and out.reason == "no_manifest"
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "why"),
+    [
+        # P3/S3 adoption rules for a NetworkPolicy: podSelector/policyTypes/egress as live
+        ("      app: productcatalogservice\n", "      app: other\n", "not allowed"),
+        ("  policyTypes: [Ingress]\n", "  policyTypes: [Ingress, Egress]\n", "not allowed"),
+        # ingress `from` peers: only non-empty podSelector.matchLabels
+        (
+            "    - podSelector:\n        matchLabels:\n          app: frontend\n",
+            "    - ipBlock: {cidr: 0.0.0.0/0}\n",
+            "peer",
+        ),
+        (
+            "    - podSelector:\n        matchLabels:\n          app: frontend\n",
+            "    - podSelector: {}\n",
+            "peer",
+        ),
+        # integer ports, no endPort
+        ("    - port: 3550\n", "    - port: grpc\n", "port"),
+        ("    - port: 3550\n", "    - port: 3550\n      endPort: 3560\n", "endPort"),
+    ],
+)
+def test_networkpolicy_adoption_follows_the_gate_rules(ctx, adopt_repo, old, new, why):
+    manifest = FIXED_NETPOL_YAML.replace(old, new, 1)
+    assert manifest != FIXED_NETPOL_YAML
+    tel = ObjTelemetry({UPSTREAM: LIVE_NETPOL})
+    llm = ScriptedLlm([llm_result(adopt_answer(manifest)), llm_result(adopt_answer(manifest))])
+    out = propose(ctx, llm, clock(), CAUSE, adopt_repo, (), telemetry=tel)
+    assert isinstance(out, AskHuman) and out.reason == "invalid_adoption"
+    assert why in llm.calls[1]["prompt"]

@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 import subprocess
 import tempfile
+from dataclasses import replace
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -316,7 +317,7 @@ def _adopt(ctx, llm, clock, cause, repo_root, live) -> Proposal | AskHuman:
                 target_resource=cause.target,
                 rationale=f"Adopt into Git, corrected: {out.rationale}"[:600],
             )
-            return _proposal(cause, fix, ev)
+            return replace(_proposal(cause, fix, ev), action="adopt")
         retry = "\n".join(problems)
     return AskHuman("invalid_adoption", retry or "")
 

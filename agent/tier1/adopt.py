@@ -25,6 +25,9 @@ MANIFESTS = PurePosixPath("platform/manifests")
 KEEP_METADATA = ("name", "namespace", "labels")
 DROP_TOP = ("status",)
 GIT_APPLY_TIMEOUT_S = 15
+# Adoption is stricter than a normal fix (the gate's and P3's rule, PRs #33/#43): for a
+# NetworkPolicy only `ingress` may differ from live; podSelector, policyTypes and egress stay.
+ADOPT_ALLOWED: dict[str, tuple[tuple[str, ...], ...]] = {"NetworkPolicy": (("spec", "ingress"),)}
 
 
 def clean_live(obj: dict[str, Any]) -> dict[str, Any]:
@@ -111,6 +114,43 @@ def _applies(patch: str, repo_root: Path, rel_k: str) -> list[str]:
     return [] if done.returncode == 0 else [f"patch does not apply: {done.stderr.strip()[:200]}"]
 
 
+def _peer_ok(peer: Any) -> bool:
+    if not isinstance(peer, dict) or set(peer) != {"podSelector"}:
+        return False
+    sel = peer["podSelector"]
+    labels = sel.get("matchLabels") if isinstance(sel, dict) else None
+    return (
+        isinstance(sel, dict)
+        and set(sel) == {"matchLabels"}
+        and isinstance(labels, dict)
+        and bool(labels)
+        and all(isinstance(v, str) for v in labels.values())
+    )
+
+
+def _port_problems(port: Any) -> list[str]:
+    if not isinstance(port, dict):
+        return ["each ingress port must be a mapping"]
+    if "endPort" in port:
+        return ["ingress ports may not use endPort"]
+    value = port.get("port")
+    if not isinstance(value, int) or isinstance(value, bool):
+        return [f"ingress port must be an integer, got {value!r}"]
+    return []
+
+
+def netpol_problems(doc: dict[str, Any]) -> list[str]:
+    """Ingress `from` peers only by non-empty podSelector.matchLabels; integer ports only."""
+    problems: list[str] = []
+    for rule in (doc.get("spec") or {}).get("ingress") or []:
+        rule = rule if isinstance(rule, dict) else {}
+        if not all(_peer_ok(p) for p in rule.get("from") or []):
+            problems.append("ingress peers may only be non-empty podSelector.matchLabels")
+        for port in rule.get("ports") or []:
+            problems += _port_problems(port)
+    return problems
+
+
 def check(
     manifest_text: str, target: str, live: dict[str, Any], cause_label: str, repo_root: Path
 ) -> tuple[list[str], str]:
@@ -123,7 +163,10 @@ def check(
         return problems, ""
     before = clean_live(live)
     after = {**doc, "metadata": {**before["metadata"], **(doc.get("metadata") or {})}}
-    problems = patch_scope.check_target(before, after, target.split("/")[0], cause_label)
+    kind = target.split("/")[0]
+    problems = patch_scope.check_target(before, after, kind, cause_label, ADOPT_ALLOWED.get(kind))
+    if kind == "NetworkPolicy":
+        problems += netpol_problems(doc)
     if problems:
         return problems, ""
     if (repo_root / new_path(target)).exists():
