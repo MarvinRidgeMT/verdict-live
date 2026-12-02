@@ -158,7 +158,13 @@ def _same_as_git(obj: dict, reference: dict | None, path: Path) -> bool:
 
 def find_drift(obj: dict, reference: dict | None = None) -> list[Drift]:
     """Fields another manager owns and verdict-sync does not. With `reference` (the Git
-    object after API defaulting), only those whose live value differs from it."""
+    object after API defaulting), only those whose live value differs from it.
+
+    Contract: verify (P3, verify/drift.py) calls this too and relies on it having no
+    false positives. Keep the signature find_drift(obj, reference=None) -> list[Drift]
+    and the rule "with a reference, a field counts only if live differs from the
+    defaulted Git object". Change either only together with verify.
+    """
     entries = obj.get("metadata", {}).get("managedFields") or []
     synced: set[Path] = set()
     for e in entries:

@@ -96,7 +96,9 @@ P3 has asked P2's `faults clear` to do this.
 "live == Git" (such as verify's `drift_free`) should also run
 `scripts/sync_drift.py` on the target objects. Its `find_drift(obj, reference)` takes
 one object from `kubectl get -o json --show-managed-fields`, plus optionally the
-defaulted Git object (`defaulted_references`).
+defaulted Git object (`defaulted_references`). verify depends on this, so treat
+`find_drift(obj, reference=None) -> list[Drift]` and its rule as a stable contract: with
+a reference, a field counts only if its live value differs from the defaulted Git object.
 
 Verified on the cluster in a throwaway namespace, 2026-12-02:
 

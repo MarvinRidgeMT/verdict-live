@@ -343,3 +343,12 @@ def test_reference_copies_are_renamed_and_matched_back() -> None:
     assert svc["spec"]["ports"][0]["nodePort"] == 30080  # original untouched
     back = sync_drift.index_references(copies)
     assert back[("Service", "boutique", "frontend-external")] is copies[0]
+
+
+def test_find_drift_signature_is_stable_for_verify() -> None:
+    # verify/drift.py (P3) calls find_drift(obj, reference); change only together.
+    import inspect
+
+    params = list(inspect.signature(sync_drift.find_drift).parameters.values())
+    assert [p.name for p in params] == ["obj", "reference"]
+    assert params[1].default is None
