@@ -99,6 +99,13 @@ Superlinked's rule: use the agent only for what varies. Every row that can be de
     - So in the eval, Tier 1 gets about 240 s. `tier1_seconds: 420` stays as the cap for longer runs.
     - Asked by P5 (2026-12-01).
 
+19. **`resync` is wired (2026-12-02, for S2's drift fixes).**
+    - `apply.py` runs P3's `python -m verify resync --incident <id> --targets Kind/ns/name --as patcher [--contract c]`, or `$VERDICT_VERIFY_RESYNC_CMD` as an override.
+    - It reads `runs/<incident>/resync.json` (an earlier one is moved aside first) and binds it: same incident, identity `patcher`, exactly the approved target, the requested contract.
+    - A passing resync is `fixed`; a re-applied target that fails verify is `fix_applied_unverified`. Nothing is committed and nothing can be reverted.
+    - `revert` is still not wired.
+    - **Adoption** (a live-only object added to Git) needs a wider gate floor (S3) and a P3 change, so both were requested from their owners. The floor still refuses new files.
+
 ## Live check (`claude -p` on the Max plan)
 
 `RUN_LIVE=1 uv run pytest agent/tests/test_llm_live.py -s` makes two tiny calls at low effort:
