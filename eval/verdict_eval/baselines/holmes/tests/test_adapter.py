@@ -224,7 +224,7 @@ def test_prepare_inputs_writes_only_what_holmes_needs(tmp_path):
     assert run["token_cap"] == 600000 and run["wall_s"] == 600 and run["max_steps"] == 30
     assert run["jaeger_url"] == "http://verdict-control-plane:30686"
     assert "memory_limit_too_low" in run["labels"]
-    assert meta["task_sha256"] == render_task(CFG)[1]
+    assert meta["task_sha256"] == render_task(CFG, c.root)[1]
     blob = " ".join(p.read_text() for p in in_dir.rglob("*") if p.is_file()).lower()
     assert "ground_truth" not in blob
 
