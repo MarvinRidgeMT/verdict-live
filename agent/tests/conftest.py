@@ -16,8 +16,10 @@ INCIDENT_ID = "inc-3f9a1c0b7e2d"
 
 
 @pytest.fixture
-def cfg() -> dict:
-    return load_config()
+def cfg(tmp_path: Path) -> dict:
+    cfg = load_config()
+    # Never let a unit test read the live cluster (Tier 1's telemetry and verdict-read).
+    return {**cfg, "paths": {**cfg["paths"], "reader_kubeconfig": str(tmp_path / "no-reader")}}
 
 
 @pytest.fixture

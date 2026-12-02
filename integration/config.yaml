@@ -89,8 +89,8 @@ components:
     owner: Abhinav
     label: evidence
     override_env: VERDICT_EVIDENCE_CMD
-    # CONFIRM (Abhinav): writes {run_dir}/evidence.json and run-log lines to {run_dir}/runlog.jsonl
-    real: {module: sie, cmd: ["{python}", -m, sie.evidence, --incident, "{incident}", --run-dir, "{run_dir}"]}
+    # Abhinav (evidence/ package): writes {run_dir}/evidence.json and run-log lines to {run_dir}/runlog.jsonl
+    real: {module: evidence, cmd: ["{python}", -m, evidence, --incident, "{incident}", --run-dir, "{run_dir}"]}
     mock: {cmd: ["{python}", -m, integration.mocks.evidence, --incident, "{incident}", --run-dir, "{run_dir}"]}
   agent:
     owner: Sid

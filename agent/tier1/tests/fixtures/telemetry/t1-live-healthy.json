@@ -1,0 +1,289 @@
+{
+ "_comment": "Recorded read-only from the live kind-verdict cluster (healthy, no fault) at 2026-12-02T15:45:44+00:00. Values only.",
+ "now": "2026-12-02T15:45:44Z",
+ "after": "2026-12-02T15:35:44Z",
+ "prom": {
+  "(sum(rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_SERVER\",service_name=\"frontend\",status_code=\"STATUS_CODE_ERROR\"}[120s])) or vector(0)) / sum(rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_SERVER\",service_name=\"frontend\"}[120s]))": [
+   {
+    "metric": {},
+    "value": 0.20346320346320346
+   }
+  ],
+  "(sum(rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_SERVER\",service_name=\"productcatalogservice\",status_code=\"STATUS_CODE_ERROR\"}[120s])) or vector(0)) / sum(rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_SERVER\",service_name=\"productcatalogservice\"}[120s]))": [
+   {
+    "metric": {},
+    "value": 0.0
+   }
+  ],
+  "(sum(rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_SERVER\",service_name=\"currencyservice\",status_code=\"STATUS_CODE_ERROR\"}[120s])) or vector(0)) / sum(rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_SERVER\",service_name=\"currencyservice\"}[120s]))": [
+   {
+    "metric": {},
+    "value": 0.0
+   }
+  ],
+  "(sum(rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_SERVER\",service_name=\"checkoutservice\",status_code=\"STATUS_CODE_ERROR\"}[120s])) or vector(0)) / sum(rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_SERVER\",service_name=\"checkoutservice\"}[120s]))": [
+   {
+    "metric": {},
+    "value": 0.0
+   }
+  ],
+  "(sum(rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_SERVER\",service_name=\"recommendationservice\",status_code=\"STATUS_CODE_ERROR\"}[120s])) or vector(0)) / sum(rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_SERVER\",service_name=\"recommendationservice\"}[120s]))": [
+   {
+    "metric": {},
+    "value": 0.0
+   }
+  ],
+  "(sum(rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_CLIENT\",span_name=~\"/?hipstershop[.]CartService/.*\",status_code=\"STATUS_CODE_ERROR\"}[120s])) or vector(0)) / sum(rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_CLIENT\",span_name=~\"/?hipstershop[.]CartService/.*\"}[120s]))": [
+   {
+    "metric": {},
+    "value": 0.0
+   }
+  ],
+  "(sum(rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_CLIENT\",span_name=~\"/?hipstershop[.]AdService/.*\",status_code=\"STATUS_CODE_ERROR\"}[120s])) or vector(0)) / sum(rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_CLIENT\",span_name=~\"/?hipstershop[.]AdService/.*\"}[120s]))": [
+   {
+    "metric": {},
+    "value": 0.0
+   }
+  ],
+  "(sum(rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_CLIENT\",span_name=~\"/?hipstershop[.]ShippingService/.*\",status_code=\"STATUS_CODE_ERROR\"}[120s])) or vector(0)) / sum(rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_CLIENT\",span_name=~\"/?hipstershop[.]ShippingService/.*\"}[120s]))": [
+   {
+    "metric": {},
+    "value": 0.0
+   }
+  ],
+  "histogram_quantile(0.95, sum by (le) (rate(traces_span_metrics_duration_milliseconds_bucket{span_kind=\"SPAN_KIND_SERVER\",service_name=\"frontend\"}[120s])))": [
+   {
+    "metric": {},
+    "value": 24.919902912621353
+   }
+  ],
+  "histogram_quantile(0.95, sum by (le) (rate(traces_span_metrics_duration_milliseconds_bucket{span_kind=\"SPAN_KIND_SERVER\",service_name=\"productcatalogservice\"}[120s])))": [
+   {
+    "metric": {},
+    "value": 1.9
+   }
+  ],
+  "histogram_quantile(0.95, sum by (le) (rate(traces_span_metrics_duration_milliseconds_bucket{span_kind=\"SPAN_KIND_SERVER\",service_name=\"checkoutservice\"}[120s])))": [
+   {
+    "metric": {},
+    "value": 8.375
+   }
+  ],
+  "sum(rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_CLIENT\",service_name=\"frontend\",span_name=~\"/?hipstershop[.]ProductCatalogService/.*\",status_code!=\"STATUS_CODE_ERROR\"}[120s]))": [
+   {
+    "metric": {},
+    "value": 7.606770882918563
+   }
+  ],
+  "sum(rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_CLIENT\",service_name=\"frontend\",span_name=~\"/?hipstershop[.]CartService/.*\",status_code!=\"STATUS_CODE_ERROR\"}[120s]))": [
+   {
+    "metric": {},
+    "value": 1.4090138806907977
+   }
+  ],
+  "sum(rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_CLIENT\",service_name=\"recommendationservice\",span_name=~\"/?hipstershop[.]ProductCatalogService/.*\",status_code!=\"STATUS_CODE_ERROR\"}[120s]))": [
+   {
+    "metric": {},
+    "value": 1.132923322987871
+   }
+  ],
+  "sum(rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_CLIENT\",service_name=\"checkoutservice\",span_name=~\"/?hipstershop[.]PaymentService/.*\",status_code!=\"STATUS_CODE_ERROR\"}[120s]))": [
+   {
+    "metric": {},
+    "value": 0.03808145623488642
+   }
+  ],
+  "sum(increase(kube_pod_container_status_restarts_total{namespace=\"boutique\",pod=~\"cartservice-[a-z0-9]+-[a-z0-9]+\"}[600s]))": [
+   {
+    "metric": {},
+    "value": 0.0
+   }
+  ],
+  "sum(increase(kube_pod_container_status_restarts_total{namespace=\"boutique\",pod=~\"frontend-[a-z0-9]+-[a-z0-9]+\"}[600s]))": [
+   {
+    "metric": {},
+    "value": 0.0
+   }
+  ],
+  "(sum(count by (namespace, endpointslice) (kube_endpointslice_endpoints{namespace=\"boutique\",ready=\"true\"}) * on (namespace, endpointslice) group_left max by (namespace, endpointslice) (kube_endpointslice_labels{namespace=\"boutique\",label_kubernetes_io_service_name=\"productcatalogservice\"})) or on () (max(kube_service_info{namespace=\"boutique\",service=\"productcatalogservice\"}) * 0))": [
+   {
+    "metric": {},
+    "value": 1.0
+   }
+  ],
+  "(sum(count by (namespace, endpointslice) (kube_endpointslice_endpoints{namespace=\"boutique\",ready=\"true\"}) * on (namespace, endpointslice) group_left max by (namespace, endpointslice) (kube_endpointslice_labels{namespace=\"boutique\",label_kubernetes_io_service_name=\"cartservice\"})) or on () (max(kube_service_info{namespace=\"boutique\",service=\"cartservice\"}) * 0))": [
+   {
+    "metric": {},
+    "value": 1.0
+   }
+  ]
+ },
+ "objects": {},
+ "expected": [
+  {
+   "observation": {
+    "kind": "error_rate_above",
+    "service": "frontend",
+    "value": 0.05,
+    "after": "2026-12-02T15:35:44Z"
+   },
+   "verdict": "true"
+  },
+  {
+   "observation": {
+    "kind": "error_rate_above",
+    "service": "productcatalogservice",
+    "value": 0.05,
+    "after": "2026-12-02T15:35:44Z"
+   },
+   "verdict": "false"
+  },
+  {
+   "observation": {
+    "kind": "error_rate_above",
+    "service": "currencyservice",
+    "value": 0.05,
+    "after": "2026-12-02T15:35:44Z"
+   },
+   "verdict": "false"
+  },
+  {
+   "observation": {
+    "kind": "error_rate_above",
+    "service": "checkoutservice",
+    "value": 0.05,
+    "after": "2026-12-02T15:35:44Z"
+   },
+   "verdict": "false"
+  },
+  {
+   "observation": {
+    "kind": "error_rate_above",
+    "service": "recommendationservice",
+    "value": 0.05,
+    "after": "2026-12-02T15:35:44Z"
+   },
+   "verdict": "false"
+  },
+  {
+   "observation": {
+    "kind": "error_rate_above",
+    "service": "cartservice",
+    "value": 0.05,
+    "after": "2026-12-02T15:35:44Z"
+   },
+   "verdict": "false"
+  },
+  {
+   "observation": {
+    "kind": "error_rate_above",
+    "service": "adservice",
+    "value": 0.05,
+    "after": "2026-12-02T15:35:44Z"
+   },
+   "verdict": "false"
+  },
+  {
+   "observation": {
+    "kind": "error_rate_above",
+    "service": "shippingservice",
+    "value": 0.05,
+    "after": "2026-12-02T15:35:44Z"
+   },
+   "verdict": "false"
+  },
+  {
+   "observation": {
+    "kind": "latency_p95_above",
+    "service": "frontend",
+    "ms": 100,
+    "after": "2026-12-02T15:35:44Z"
+   },
+   "verdict": "false"
+  },
+  {
+   "observation": {
+    "kind": "latency_p95_above",
+    "service": "productcatalogservice",
+    "ms": 100,
+    "after": "2026-12-02T15:35:44Z"
+   },
+   "verdict": "false"
+  },
+  {
+   "observation": {
+    "kind": "latency_p95_above",
+    "service": "checkoutservice",
+    "ms": 100,
+    "after": "2026-12-02T15:35:44Z"
+   },
+   "verdict": "false"
+  },
+  {
+   "observation": {
+    "kind": "no_traffic",
+    "from": "frontend",
+    "to": "productcatalogservice",
+    "after": "2026-12-02T15:35:44Z"
+   },
+   "verdict": "false"
+  },
+  {
+   "observation": {
+    "kind": "no_traffic",
+    "from": "frontend",
+    "to": "cartservice",
+    "after": "2026-12-02T15:35:44Z"
+   },
+   "verdict": "false"
+  },
+  {
+   "observation": {
+    "kind": "no_traffic",
+    "from": "recommendationservice",
+    "to": "productcatalogservice",
+    "after": "2026-12-02T15:35:44Z"
+   },
+   "verdict": "false"
+  },
+  {
+   "observation": {
+    "kind": "no_traffic",
+    "from": "checkoutservice",
+    "to": "paymentservice",
+    "after": "2026-12-02T15:35:44Z"
+   },
+   "verdict": "false"
+  },
+  {
+   "observation": {
+    "kind": "restarts_rising",
+    "deployment": "cartservice"
+   },
+   "verdict": "false"
+  },
+  {
+   "observation": {
+    "kind": "restarts_rising",
+    "deployment": "frontend"
+   },
+   "verdict": "false"
+  },
+  {
+   "observation": {
+    "kind": "endpoint_count",
+    "service": "productcatalogservice",
+    "equals": 1
+   },
+   "verdict": "true"
+  },
+  {
+   "observation": {
+    "kind": "endpoint_count",
+    "service": "cartservice",
+    "equals": 1
+   },
+   "verdict": "true"
+  }
+ ]
+}

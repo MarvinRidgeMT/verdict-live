@@ -1,0 +1,87 @@
+{
+  "schema_version": "1.0",
+  "incident_id": "inc-f2e23b3379f4",
+  "run_id": "run-8c967e7434b4",
+  "tier": "1",
+  "decision": "ask_human",
+  "cause_set": [
+    {
+      "cause_label": "networkpolicy_blocks_dependency",
+      "target": {
+        "kind": "NetworkPolicy",
+        "namespace": "boutique",
+        "name": "productcatalogservice"
+      },
+      "score": 1.0,
+      "evidence_ids": [
+        "ev-12e03f852621",
+        "ev-3f9d352818cd",
+        "ev-52798b466a3d",
+        "ev-6fb2a616fdf9",
+        "ev-9222ec99148f",
+        "ev-9f12b2757e1f"
+      ]
+    }
+  ],
+  "coverage_level": 0.9,
+  "fix": null,
+  "gate": null,
+  "approval": null,
+  "verify": null,
+  "verify_evidence_id": null,
+  "claims": [
+    {
+      "text": "Alert HighErrorRate (critical) firing since 2026-12-02T07:05:08.462Z.",
+      "evidence_ids": [
+        "ev-3cc0b4d2a3d1"
+      ]
+    },
+    {
+      "text": "Alert HighErrorRate (critical) firing since 2026-12-02T07:04:53.462Z.",
+      "evidence_ids": [
+        "ev-164362494343"
+      ]
+    },
+    {
+      "text": "First log line containing 'error' in frontend-598f86f67b-wr5w6/server: {\"error\":\"could not retrieve product: rpc error: code = Unavailable desc = connection error: desc = \\\"transport: Error while dialing: dial tcp 10.96.178.182:3550: i/o timeout\\\"\",\"http.req.id\":\"36f89515-2f8e-4a6e-8bc9-96efd14fe523\",\"http.req.method\":\"GET\",\"http.req.path\":\"/product/0PUK6V6EV0\",\"message\":\"request error\",\"session\":\"7c60f95a-4865-4b04-a894-681e42ce5073\",\"severity\":\"error\",\"timestamp\":\"2026-12-02T07:02:31.530728135",
+      "evidence_ids": [
+        "ev-52798b466a3d"
+      ]
+    }
+  ],
+  "frontier_tokens": 73662,
+  "cost_usd_list_equiv": 0.140714,
+  "time_to_healthy_s": null,
+  "evidence_ids": [
+    "ev-12e03f852621",
+    "ev-3f9d352818cd",
+    "ev-52798b466a3d",
+    "ev-6fb2a616fdf9",
+    "ev-9222ec99148f",
+    "ev-9f12b2757e1f",
+    "ev-3cc0b4d2a3d1",
+    "ev-164362494343",
+    "ev-b57ebf07f917"
+  ],
+  "outcome": {
+    "applied": false,
+    "claimed_fixed": false,
+    "commit": null
+  },
+  "route": {
+    "tier": "1",
+    "rule": "stub_no_router",
+    "cause_label": null,
+    "sie_class": null,
+    "sie_score": null,
+    "threshold": 0.8,
+    "memory_hit": false,
+    "evidence_ids": [
+      "ev-b57ebf07f917"
+    ],
+    "reasons": [
+      "router stub (S0)"
+    ]
+  },
+  "error": "no_manifest: no manifest under platform/manifests defines NetworkPolicy/boutique/productcatalogservice"
+}

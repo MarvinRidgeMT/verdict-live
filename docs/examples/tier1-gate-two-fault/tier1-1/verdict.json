@@ -1,0 +1,92 @@
+{
+  "schema_version": "1.0",
+  "incident_id": "inc-6f7bfb0b2419",
+  "run_id": "run-e157c188ea95",
+  "tier": "1",
+  "decision": "ask_human",
+  "cause_set": [
+    {
+      "cause_label": "missing_env_var",
+      "target": {
+        "kind": "Deployment",
+        "namespace": "boutique",
+        "name": "checkoutservice"
+      },
+      "score": 0.72181,
+      "evidence_ids": [
+        "ev-25412a1e843f",
+        "ev-2cbc3298dd3b",
+        "ev-41f2c4a271c7",
+        "ev-5bb8f4a9397e",
+        "ev-ee992b7b653f",
+        "ev-f9e6ecd0a2db",
+        "ev-feabd779e78c"
+      ]
+    },
+    {
+      "cause_label": "networkpolicy_blocks_dependency",
+      "target": {
+        "kind": "NetworkPolicy",
+        "namespace": "boutique",
+        "name": "currencyservice"
+      },
+      "score": 0.72181,
+      "evidence_ids": [
+        "ev-7a9612ccf15a",
+        "ev-80c2d1c874a1",
+        "ev-ea92ade0e63a"
+      ]
+    }
+  ],
+  "coverage_level": 0.9,
+  "fix": null,
+  "gate": null,
+  "approval": null,
+  "verify": null,
+  "verify_evidence_id": null,
+  "claims": [
+    {
+      "text": "Alert PodCrashLooping (critical) firing since 2026-12-02T07:19:59.417Z.",
+      "evidence_ids": [
+        "ev-5bb8f4a9397e"
+      ]
+    }
+  ],
+  "frontier_tokens": 31625,
+  "cost_usd_list_equiv": 0.050485,
+  "time_to_healthy_s": null,
+  "evidence_ids": [
+    "ev-25412a1e843f",
+    "ev-2cbc3298dd3b",
+    "ev-41f2c4a271c7",
+    "ev-5bb8f4a9397e",
+    "ev-ee992b7b653f",
+    "ev-f9e6ecd0a2db",
+    "ev-feabd779e78c",
+    "ev-7a9612ccf15a",
+    "ev-80c2d1c874a1",
+    "ev-ea92ade0e63a",
+    "ev-8bf4df4767ad"
+  ],
+  "outcome": {
+    "applied": false,
+    "claimed_fixed": false,
+    "commit": null
+  },
+  "route": {
+    "tier": "1",
+    "rule": "stub_no_router",
+    "cause_label": null,
+    "sie_class": null,
+    "sie_score": null,
+    "threshold": 0.8,
+    "memory_hit": false,
+    "evidence_ids": [
+      "ev-8bf4df4767ad"
+    ],
+    "reasons": [
+      "router stub (S0)"
+    ]
+  },
+  "error": "2 causes in the conformal set: a human decides"
+}

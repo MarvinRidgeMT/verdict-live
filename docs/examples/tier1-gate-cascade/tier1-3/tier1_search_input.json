@@ -1,0 +1,32 @@
+{
+ "alerting": [
+  "checkoutservice",
+  "frontend"
+ ],
+ "n_evidence": 21,
+ "candidates": [
+  {
+   "cause_label": "networkpolicy_blocks_dependency",
+   "target": "NetworkPolicy/boutique/productcatalogservice",
+   "service": "productcatalogservice",
+   "supporting": [
+    "ev-12e03f852621",
+    "ev-3f9d352818cd",
+    "ev-52798b466a3d",
+    "ev-6fb2a616fdf9",
+    "ev-9222ec99148f",
+    "ev-9f12b2757e1f"
+   ],
+   "contradicting": [],
+   "checks": [
+    "true",
+    "true",
+    "true",
+    "true",
+    "true"
+   ],
+   "decide_score": null,
+   "source": "hypothesis"
+  }
+ ]
+}

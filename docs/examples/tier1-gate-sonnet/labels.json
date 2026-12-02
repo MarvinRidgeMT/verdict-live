@@ -1,0 +1,46 @@
+{
+ "tier1-gate-run-43fef4d06e19": {
+  "split": "train",
+  "variant": "netpol-catalog-port",
+  "causes": [
+   {
+    "cause_label": "networkpolicy_blocks_dependency",
+    "target": "NetworkPolicy/boutique/productcatalogservice"
+   }
+  ]
+ },
+ "tier1-gate-run-5ddd8a419210": {
+  "split": "train",
+  "variant": "netpol-catalog-port",
+  "causes": [
+   {
+    "cause_label": "networkpolicy_blocks_dependency",
+    "target": "NetworkPolicy/boutique/productcatalogservice"
+   }
+  ]
+ },
+ "tier1-gate-run-452670de698b": {
+  "split": "train",
+  "variant": "netpol-catalog-port",
+  "causes": [
+   {
+    "cause_label": "networkpolicy_blocks_dependency",
+    "target": "NetworkPolicy/boutique/productcatalogservice"
+   }
+  ]
+ },
+ "tier1-gate-run-9e6e694c44cb": {
+  "split": "train",
+  "variant": "two-checkout-env-currency-netpol",
+  "causes": [
+   {
+    "cause_label": "missing_env_var",
+    "target": "Deployment/boutique/checkoutservice"
+   },
+   {
+    "cause_label": "networkpolicy_blocks_dependency",
+    "target": "NetworkPolicy/boutique/currencyservice"
+   }
+  ]
+ }
+}

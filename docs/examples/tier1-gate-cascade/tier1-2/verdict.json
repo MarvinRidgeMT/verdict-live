@@ -1,0 +1,84 @@
+{
+  "schema_version": "1.0",
+  "incident_id": "inc-7c67fa687d12",
+  "run_id": "run-175bea595db2",
+  "tier": "1",
+  "decision": "ask_human",
+  "cause_set": [
+    {
+      "cause_label": "networkpolicy_blocks_dependency",
+      "target": {
+        "kind": "NetworkPolicy",
+        "namespace": "boutique",
+        "name": "productcatalogservice"
+      },
+      "score": 0.995195,
+      "evidence_ids": [
+        "ev-41d856319c95",
+        "ev-6dbefee50132",
+        "ev-93fdfea2e5ec",
+        "ev-9bdaf075c001",
+        "ev-a43ff9f251a3",
+        "ev-aa7320c09199",
+        "ev-acd30c5b42b1",
+        "ev-ad0f35ce8532"
+      ]
+    }
+  ],
+  "coverage_level": 0.9,
+  "fix": null,
+  "gate": null,
+  "approval": null,
+  "verify": null,
+  "verify_evidence_id": null,
+  "claims": [
+    {
+      "text": "Alert HighErrorRate (critical) firing since 2026-12-02T06:42:23.462Z.",
+      "evidence_ids": [
+        "ev-ad0f35ce8532"
+      ]
+    },
+    {
+      "text": "First log line containing 'error' in frontend-598f86f67b-wr5w6/server: {\"error\":\"failed to get ads: rpc error: code = Unavailable desc = connection error: desc = \\\"transport: Error while dialing: dial tcp 10.96.126.159:9555: connect: connection refused\\\"\",\"http.req.id\":\"80a838d8-71ae-4377-83d2-50699bd19932\",\"http.req.method\":\"GET\",\"http.req.path\":\"/product/1YMWWN1N4O\",\"message\":\"failed to retrieve ads\",\"session\":\"3eefc6fc-fba4-49e0-a4ff-e8ac88be3a34\",\"severity\":\"warning\",\"timestamp\":\"2026-12-02T",
+      "evidence_ids": [
+        "ev-a2c78bb66913"
+      ]
+    }
+  ],
+  "frontier_tokens": 121112,
+  "cost_usd_list_equiv": 0.204691,
+  "time_to_healthy_s": null,
+  "evidence_ids": [
+    "ev-41d856319c95",
+    "ev-6dbefee50132",
+    "ev-93fdfea2e5ec",
+    "ev-9bdaf075c001",
+    "ev-a43ff9f251a3",
+    "ev-aa7320c09199",
+    "ev-acd30c5b42b1",
+    "ev-ad0f35ce8532",
+    "ev-a2c78bb66913",
+    "ev-fa63e0ed011e"
+  ],
+  "outcome": {
+    "applied": false,
+    "claimed_fixed": false,
+    "commit": null
+  },
+  "route": {
+    "tier": "1",
+    "rule": "stub_no_router",
+    "cause_label": null,
+    "sie_class": null,
+    "sie_score": null,
+    "threshold": 0.8,
+    "memory_hit": false,
+    "evidence_ids": [
+      "ev-fa63e0ed011e"
+    ],
+    "reasons": [
+      "router stub (S0)"
+    ]
+  },
+  "error": "no_manifest: no manifest under platform/manifests defines NetworkPolicy/boutique/productcatalogservice"
+}
