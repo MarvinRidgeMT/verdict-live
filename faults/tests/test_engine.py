@@ -465,8 +465,17 @@ def test_removal_fault_lands_after_an_earlier_clear(platform, runs_dir):
     assert "CHECKOUT_SERVICE_ADDR" not in _env_names(platform)
 
 
-def test_a_removal_that_does_not_land_fails_loudly(platform, runs_dir):
-    platform.kube.co_owned.add("Deployment/boutique/frontend")  # stale shared ownership
+def test_a_stale_co_owner_is_dropped_before_the_fault_commit(platform, runs_dir):
+    """Someone patched frontend between runs (shared ownership); inject cleans it up first."""
+    platform.kube.co_owned.add("Deployment/boutique/frontend")
+    v = _remove_checkout_addr()
+    inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
+    assert "CHECKOUT_SERVICE_ADDR" not in _env_names(platform)
+
+
+def test_a_removal_that_does_not_land_fails_loudly(platform, runs_dir, monkeypatch):
+    platform.kube.co_owned.add("Deployment/boutique/frontend")  # stale shared ownership...
+    monkeypatch.setattr(platform.kube, "drop_foreign_owners", lambda t: None)  # ...that sticks
     v = _remove_checkout_addr()
     with pytest.raises(InjectionError, match="still live"):
         inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
@@ -494,7 +503,7 @@ def test_clear_resets_ownership_on_every_object_a_run_could_touch(platform, runs
     clear(rec.run_id, platform=platform, runs_dir=runs_dir)
     image = platform.kube.get(other)["spec"]["template"]["spec"]["containers"][0]["image"]
     assert image.endswith("paymentservice:v0.10.7")
-    resets = {c[1] for c in platform.kube.calls if c[0] == "reset_managed_fields"}
+    resets = {c[1] for c in platform.kube.calls if c[0] == "drop_foreign_owners"}
     assert other.ref in resets and "Deployment/boutique/cartservice" in resets
 
 
@@ -505,3 +514,19 @@ def test_reset_baseline_returns_ownership_to_git(platform, runs_dir, monkeypatch
     platform.kube.co_owned.update({"Deployment/boutique/frontend", "Service/boutique/frontend"})
     engine.reset_baseline(platform)
     assert not platform.kube.co_owned
+
+
+def test_foreign_owners_dropped_keeps_only_sync_apply_and_status():
+    """The real managedFields P3 and I saw on frontend: before-first-apply (from a [{}] reset)
+    and kubectl-replace co-owned the env entries; only verdict-sync's Apply may stay."""
+    from faults.kube import foreign_owners_dropped
+
+    managed = [
+        {"manager": "verdict-sync", "operation": "Apply", "fieldsV1": {"f:spec": {}}},
+        {"manager": "before-first-apply", "operation": "Update", "fieldsV1": {"f:spec": {}}},
+        {"manager": "kubectl-replace", "operation": "Update", "fieldsV1": {"f:spec": {}}},
+        {"manager": "kubectl-patch", "operation": "Update", "fieldsV1": {"f:spec": {}}},
+        {"manager": "kube-controller-manager", "operation": "Update", "subresource": "status"},
+    ]
+    kept = foreign_owners_dropped(managed)
+    assert [m["manager"] for m in kept] == ["verdict-sync", "kube-controller-manager"]

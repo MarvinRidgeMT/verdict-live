@@ -270,6 +270,11 @@ def _apply_commit(
 ) -> InjectionRecord:
     created = []
     removals = _expected_removals(tree, changes)
+    # Another session (or an agent's fix) may have patched these objects since the last clear;
+    # make Git their sole owner first, or a removal in this commit would not land.
+    for ch in changes:
+        if platform.kube.get(ch.target) is not None:
+            platform.kube.drop_foreign_owners(ch.target)
     for ch in changes:
         if ch.new_object is not None:
             tree.add_object(ch.new_object, near=ch.restart or step.target)
@@ -564,7 +569,7 @@ def clear(
             if live is None or _state(live) != _state(snap["object"]):
                 platform.kube.replace(restorable(snap["object"]))
             # replace (and any patch) co-owns fields; drop that so Git owns them alone again
-            platform.kube.reset_managed_fields(target)
+            platform.kube.drop_foreign_owners(target)
         for obj in rec.created:
             platform.kube.delete(Target(**obj["target"]))
         # 2. Git last, so it wins on every field it owns and every object carries the base sha.
@@ -616,7 +621,7 @@ def reset_baseline(
         if busy:
             raise InjectionError(f"run {busy[0].run_id} is active; clear it first")
         for obj in platform.kube.list_objects(namespace):
-            platform.kube.reset_managed_fields(
+            platform.kube.drop_foreign_owners(
                 Target(obj["kind"], namespace, obj["metadata"]["name"])
             )
         if not platform.sync(platform.repo):

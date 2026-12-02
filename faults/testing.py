@@ -79,8 +79,8 @@ class FakeKube:
             if ref.split("/")[0] in kinds and ref.split("/")[1] == namespace
         ]
 
-    def reset_managed_fields(self, target: Target) -> None:
-        self.calls.append(("reset_managed_fields", target.ref))
+    def drop_foreign_owners(self, target: Target) -> None:
+        self.calls.append(("drop_foreign_owners", target.ref))
         self.co_owned.discard(target.ref)
 
     def delete(self, target: Target) -> None:

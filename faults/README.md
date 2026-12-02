@@ -260,9 +260,14 @@ for it. All contact goes through `faults/platform.py`:
   and `kubectl replace`/`patch` make their manager a co-owner. So:
   - `inject` snapshots every Deployment, Service, ConfigMap and NetworkPolicy in the fault's
     namespace, not only its targets, because the agent may patch others.
-  - `clear` restores the objects that differ, deletes created objects, resets `managedFields`
-    on every snapshot object, and then resets the run branch and syncs last. Git ends as the
-    sole owner of its fields and every object ends at the base commit.
+  - `clear` restores the objects that differ and deletes created objects. On every snapshot
+    object it drops all `managedFields` entries except `verdict-sync`'s Apply and status
+    owners, then resets the run branch and syncs last. Git ends as the sole owner of its
+    fields, and every object ends at the base commit.
+  - Resetting `managedFields` to `[{}]` does **not** work: the next apply hands every existing
+    field to a synthetic `before-first-apply` owner.
+  - Before a commit-method fault, `inject` drops foreign owners on its targets too, because
+    other sessions or an agent's fix may have patched them since the last clear.
   - After a commit-method sync, `inject` checks that each removed field is really gone, and
     fails loudly if not. Without that check a removal fault could silently never land (found
     live by P3).
