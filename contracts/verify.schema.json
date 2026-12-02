@@ -16,6 +16,21 @@
     "checks"
   ],
   "properties": {
+    "doc_type": {
+      "description": "Optional (ADD-06): which kind of signed document this is, inside the signed body so one kind can't be passed off as another.",
+      "const": "verify"
+    },
+    "signature": {
+      "description": "Optional (ADD-06): HMAC-SHA256 by the platform over the canonical JSON of this document without `signature`. Consumers treat unsigned or bad documents as not verified (verdict_common.signing.verify_sig).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["alg", "key_id", "value"],
+      "properties": {
+        "alg": { "const": "HMAC-SHA256" },
+        "key_id": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+        "value": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
     "schema_version": {
       "type": "string",
       "enum": [
