@@ -101,7 +101,7 @@ warm cache shows SIE facts but no SIE calls or cost; relevant to request row 32 
 |---|---:|---:|
 | decide test, try runs, probes (main cache) | 14 | $0.0008 |
 | cold run (separate cache) | 7 | $0.000465 |
-| overflow probe (one refused `system_one` via the SDK) | 1 | not in the ledger (refused before billing is reported) |
+| refused `system_one` calls (INPUT_TOO_LONG): two before the fix through `evidence.sie`, one direct SDK probe | 3 | not in the ledger; whether SIE bills a refused call wasn't checked |
 | **total** | | **≈ $0.0013** (budget for this task $0.50) |
 
 ## Blocked or not checked
