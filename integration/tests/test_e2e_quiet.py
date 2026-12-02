@@ -45,3 +45,29 @@ def test_no_prometheus_is_not_a_failure(monkeypatch):
 
     monkeypatch.setattr(vh, "Prometheus", Down)
     assert e2e._Pipeline._wait_quiet(SimpleNamespace()) is None
+
+
+def _window(monkeypatch, views):
+    slept = []
+    p = SimpleNamespace(_receiver_views=lambda: views)
+    monkeypatch.setattr(e2e.time, "sleep", slept.append)
+    monkeypatch.setenv("INCIDENT_UPDATE_WINDOW_S", "600")
+    e2e._Pipeline._wait_receiver_window(p)
+    return slept
+
+
+def test_waits_out_the_receiver_update_window(monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    frozen = (datetime.now(UTC) - timedelta(seconds=100)).isoformat()
+    slept = _window(monkeypatch, [{"incident_id": "inc-0123456789ab", "frozen_at": frozen}])
+    assert len(slept) == 1 and 500 < slept[0] <= 520
+
+
+def test_old_or_missing_incidents_do_not_wait(monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    old = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
+    assert _window(monkeypatch, [{"frozen_at": old}]) == []
+    assert _window(monkeypatch, []) == []
+    assert _window(monkeypatch, None) == []
