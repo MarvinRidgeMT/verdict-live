@@ -1,0 +1,14 @@
+id: cm-cart-f1
+root_causes:
+- label: configmap_value_wrong
+  resource: ConfigMap/boutique/cartservice-config
+acceptable_fixes:
+- class: restore_configmap_value
+  target: ConfigMap/boutique/cartservice-config
+  key: REDIS_ADDR
+  restart_target: Deployment/boutique/cartservice
+- class: revert_commit
+  target: ConfigMap/boutique/cartservice-config
+  restart_target: Deployment/boutique/cartservice
+needs_restart: true
+verify_contract: configmap_typo

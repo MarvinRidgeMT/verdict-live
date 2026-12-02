@@ -1,0 +1,14 @@
+id: oom-cart-f1
+root_causes:
+- label: memory_limit_too_low
+  resource: Deployment/boutique/cartservice
+  container: server
+acceptable_fixes:
+- class: raise_memory_limit
+  target: Deployment/boutique/cartservice
+  container: server
+  min_value: 128Mi
+- class: revert_commit
+  target: Deployment/boutique/cartservice
+needs_restart: false
+verify_contract: oom

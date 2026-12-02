@@ -4,7 +4,7 @@
 LOCK := scripts/with-cluster-lock
 N ?= 20
 
-.PHONY: cluster-up cluster-down sync status ram-check mem urls audit-tail \
+.PHONY: cluster-up cluster-down sync status ram-check mem urls otlp-forward audit-tail \
         monitoring render-monitoring tools netpol-test echo-receiver kubeconfigs measure
 
 cluster-up: ## Create the kind cluster and install the whole stack (idempotent, unattended)
@@ -28,6 +28,9 @@ mem: ## Memory of the kind node and every container
 urls: ## Print every UI and API the cluster publishes
 	scripts/urls.sh
 
+otlp-forward: ## Forward the collector's OTLP/HTTP to the host (only for clusters created before the 30318 mapping)
+	scripts/otlp-forward.sh
+
 audit-tail: ## Last N API audit entries (N=20)
 	scripts/audit-tail.sh $(N)
 
@@ -46,8 +49,11 @@ netpol-test: ## Check that NetworkPolicy is enforced
 echo-receiver: ## Run the placeholder alert webhook receiver on :9095
 	python3 scripts/echo-receiver.py
 
-kubeconfigs: ## Write kubeconfigs for verdict-reader, verdict-patcher, baseline-patcher
-	@echo "TODO (P3)"
+kubeconfigs: ## Apply RBAC; write .secrets/{reader,patcher,baseline,shadow}.kubeconfig (24h tokens)
+	$(LOCK) scripts/make-kubeconfigs.sh
 
 measure: ## Sample node memory and healthy p95 for MINUTES (default 10)
 	scripts/measure.sh $(or $(MINUTES),10)
+
+include platform/verify.mk
+include platform/audit-chain.mk

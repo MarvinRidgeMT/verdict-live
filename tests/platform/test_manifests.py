@@ -182,6 +182,32 @@ def test_frontend_exposed_on_nodeport_30080(objects: list[dict]) -> None:
     assert svc["spec"]["ports"][0]["nodePort"] == 30080
 
 
+def test_collector_otlp_exposed_on_nodeports_for_the_host(objects: list[dict]) -> None:
+    svc = next(
+        o
+        for o in objects
+        if o["kind"] == "Service" and o["metadata"]["name"] == "otel-collector-host"
+    )
+    assert svc["spec"]["type"] == "NodePort"
+    assert svc["spec"]["selector"] == {"app": "otel-collector"}
+    ports = {p["name"]: (p["targetPort"], p["nodePort"]) for p in svc["spec"]["ports"]}
+    assert ports == {"otlp-grpc": (4317, 30317), "otlp-http": (4318, 30318)}
+
+
+def test_every_nodeport_is_published_by_kind(objects: list[dict]) -> None:
+    # A NodePort that kind doesn't map to the host is unreachable from the host.
+    kind_cfg = (ROOT / "platform" / "kind.yaml").read_text()
+    mapped = {int(m) for m in re.findall(r"containerPort:\s*(\d+)", kind_cfg)}
+    node_ports = {
+        p["nodePort"]
+        for o in objects
+        if o["kind"] == "Service" and o["spec"].get("type") == "NodePort"
+        for p in o["spec"]["ports"]
+        if "nodePort" in p
+    }
+    assert node_ports <= mapped, node_ports - mapped
+
+
 def test_rendered_helm_output_is_not_applied_by_sync(objects: list[dict]) -> None:
     # Helm owns the kube-prometheus-stack objects; sync must never apply them.
     helm_owned = [

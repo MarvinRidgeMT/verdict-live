@@ -26,6 +26,7 @@ class StepResult:
     seconds: float
     detail: str
     log: str | None = None
+    code: int | None = None  # the command's exit code, when one ran to completion
 
 
 def skipped(name: str, component: str, reason: str) -> StepResult:
@@ -93,8 +94,10 @@ def run_command(
     log_path: Path,
     env: dict[str, str] | None = None,
     cwd: Path = REPO_ROOT,
+    ok_codes: frozenset[int] = frozenset({0}),
 ) -> StepResult:
-    """Run argv; stdout+stderr go to log_path. Non-zero exit or timeout is a failure."""
+    """Run argv; stdout+stderr go to log_path. An exit code outside ok_codes, or a timeout,
+    is a failure."""
     log_path.parent.mkdir(parents=True, exist_ok=True)
     start = time.monotonic()
     with log_path.open("w", encoding="utf-8") as log:
@@ -122,9 +125,9 @@ def run_command(
             )
             return StepResult(name, component, FAIL, seconds, detail, str(log_path))
     seconds = time.monotonic() - start
-    if code != 0:
+    if code not in ok_codes:
         detail = f"{component} exited {code}: {_last_line(log_path)}; log: {short_path(log_path)}"
-        return StepResult(name, component, FAIL, seconds, detail, str(log_path))
+        return StepResult(name, component, FAIL, seconds, detail, str(log_path), code)
     last = _last_line(log_path)
     return StepResult(
         name,
@@ -133,4 +136,5 @@ def run_command(
         seconds,
         "done (no output)" if last == NO_OUTPUT else last,
         str(log_path),
+        code,
     )

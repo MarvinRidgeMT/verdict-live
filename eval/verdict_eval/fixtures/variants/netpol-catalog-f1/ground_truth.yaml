@@ -1,0 +1,11 @@
+id: netpol-catalog-f1
+root_causes:
+- label: networkpolicy_blocks_dependency
+  resource: NetworkPolicy/boutique/productcatalogservice
+acceptable_fixes:
+- class: fix_networkpolicy
+  target: NetworkPolicy/boutique/productcatalogservice
+- class: revert_commit
+  target: NetworkPolicy/boutique/productcatalogservice
+needs_restart: false
+verify_contract: netpol_cascade

@@ -1,0 +1,22 @@
+id: sel-cart-short
+family: wrong_selector
+split: train
+method: commit
+targets:
+- kind: Service
+  namespace: boutique
+  name: cartservice
+params:
+  mode: set
+  selector:
+    app: cart
+onset_delay_s:
+- 0
+- 45
+decoy_commit: true
+distractor: null
+expected_alerts:
+- ServiceNoEndpoints
+- HighErrorRate
+timeout_s: 600
+difficulty: medium

@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://verdict-live.local/contracts/undo.schema.json",
+  "$comment": "DRAFT v0.1 — owner Anish (P3); non-breaking addition",
+  "title": "Undo result",
+  "description": "runs/<incident_id>/undo.json. Undo means 'back to the pre-fix state', not 'healthy': the original fault may legitimately still be present.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "incident_id", "commit", "revert_commit", "already_reverted", "reverted",
+    "complete", "inverse_applied", "skipped", "apply_errors", "back_to_prefix_state", "prefix_source", "state_diffs",
+    "metrics_no_worse", "metrics_detail", "started", "ended"
+  ],
+  "properties": {
+    "doc_type": {
+      "description": "Optional (ADD-06): which kind of signed document this is, inside the signed body so one kind can't be passed off as another.",
+      "const": "undo"
+    },
+    "signature": {
+      "description": "Optional (ADD-06): HMAC-SHA256 by the platform over the canonical JSON of this document without `signature`. Consumers treat unsigned or bad documents as not verified (verdict_common.signing.verify_sig).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["alg", "key_id", "value"],
+      "properties": {
+        "alg": { "const": "HMAC-SHA256" },
+        "key_id": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+        "value": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "schema_version": { "type": "string", "const": "0.1" },
+    "incident_id": { "type": "string", "pattern": "^inc-[0-9a-f]{12}$" },
+    "commit": { "type": "string" },
+    "revert_commit": { "type": ["string", "null"] },
+    "already_reverted": { "type": "boolean", "description": "A revert already existed (second run is a no-op)." },
+    "reverted": { "type": "boolean", "description": "Git revert done and every undo write succeeded." },
+    "complete": {
+      "type": "boolean",
+      "description": "reverted, the touched objects are back to the pre-fix state, and metrics are not worse (unknown counts as not worse but is reported)."
+    },
+    "inverse_applied": { "type": "array", "items": { "type": "string" } },
+    "skipped": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Objects left alone, with why (e.g. changed since an earlier undo)."
+    },
+    "apply_errors": { "type": "array", "items": { "type": "string" } },
+    "back_to_prefix_state": { "type": "boolean" },
+    "prefix_source": { "type": "string", "enum": ["pre-fix snapshot", "git parent of the commit"] },
+    "state_diffs": { "type": "array", "items": { "type": "string" } },
+    "metrics_no_worse": { "type": ["boolean", "null"], "description": "null when there was no pre-fix metrics snapshot." },
+    "metrics_detail": { "type": "string" },
+    "started": { "type": "string", "format": "date-time" },
+    "ended": { "type": "string", "format": "date-time" }
+  }
+}

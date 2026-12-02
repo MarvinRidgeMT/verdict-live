@@ -1,0 +1,11 @@
+method: drift
+time_to_alert_s: 150
+mutations:
+- resource: Deployment/boutique/adservice
+  path: spec.template.spec.containers[server].resources.limits.memory
+  value: 96Mi
+health:
+- resource: Deployment/boutique/adservice
+  op: ge_quantity
+  path: spec.template.spec.containers[server].resources.limits.memory
+  value: 256Mi
