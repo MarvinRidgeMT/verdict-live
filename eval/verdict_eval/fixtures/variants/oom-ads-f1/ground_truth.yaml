@@ -1,0 +1,14 @@
+id: oom-ads-f1
+root_causes:
+- label: memory_limit_too_low
+  resource: Deployment/boutique/adservice
+  container: server
+acceptable_fixes:
+- class: raise_memory_limit
+  target: Deployment/boutique/adservice
+  container: server
+  min_value: 256Mi
+- class: resync_from_git
+  target: Deployment/boutique/adservice
+needs_restart: false
+verify_contract: oom

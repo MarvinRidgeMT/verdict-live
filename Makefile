@@ -25,6 +25,7 @@ lint: ## Lint with ruff
 
 include platform/platform.mk
 include faults/faults.mk
-
+include incident/incident.mk
 include integration/integration.mk
 include scripts/ci/ci.mk
+include eval/history.mk

@@ -6,6 +6,8 @@ __pycache__/
 runs/
 results/raw/
 data/history/
+data/history-sim/
+history-*.tar.zst
 faults/heldout/
 faults/.runs/
 platform/audit/*.log
@@ -18,3 +20,5 @@ results/e2e/
 .tools/
 platform/audit/.policy-in-use.yaml
 platform/audit/.policy-restart-pending
+results/oracle_selftest/
+.coverage

@@ -1,0 +1,14 @@
+id: oom-cart-f1
+family: oom
+split: train
+method: commit
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: cartservice
+  container: server
+params:
+  memory_limit: 48Mi
+expected_alerts:
+- ContainerOOMKilled
+timeout_s: 600
