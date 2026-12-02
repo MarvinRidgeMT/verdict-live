@@ -247,6 +247,7 @@ def _act(
         cause_targets=tuple(gate_mod.target_label(c.target) for c in st.causes if c.target),
         run_dir=args.run_dir,
     )  # fmt: skip
+    gate_mod.write_approval_context(args.run_dir, args.incident, st.tier, st.causes, st.coverage)
     st.approval = gate_mod.approve(
         st.proposal, st.gate, policy=args.approval_policy, run_log=log, tier=st.tier, ask=ask,
         interactive=interactive, run_dir=args.run_dir,

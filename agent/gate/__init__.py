@@ -269,6 +269,32 @@ def check(
     )
 
 
+def write_approval_context(
+    run_dir: Path,
+    incident_path: Path,
+    tier: str,
+    causes: tuple[Any, ...],
+    coverage: float,
+) -> None:
+    """What the approval page shows besides the proposal, written before approval waits
+    (verdict.json is only final after approval)."""
+    doc = {
+        "incident_path": str(Path(incident_path).resolve()),
+        "tier": tier,
+        "coverage_level": coverage,
+        "cause_set": [
+            {
+                "cause": c.cause_label,
+                "score": c.score,
+                "target": c.target,
+                "evidence_ids": list(c.evidence_ids),
+            }
+            for c in causes
+        ],
+    }
+    records.atomic_write_json(Path(run_dir) / "approval_context.json", doc)
+
+
 def approve(
     proposal: Proposal,
     gate_result: GateResult,
