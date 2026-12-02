@@ -61,6 +61,7 @@ with open({str(incidents_log)!r}, "a") as fh:
         "cmd": ["{python}", "-c", copy, str(FIXTURE / "verify.json"), "{out}"]
     }
     comps["score"]["real"]["module"] = "no_such_scorer_p11"
+    cfg["e2e"]["incidents_url"] = None  # never the real receiver that may run on this machine
     cfg["e2e"]["default_time_to_alert_s"] = 5
     cfg["e2e"]["incident_grace_s"] = 0
     return {"root": root, "cfg": cfg, "cleared": marker}
@@ -68,7 +69,8 @@ with open({str(incidents_log)!r}, "a") as fh:
 
 def _run(world: dict, **kw) -> object:
     base = {"fault": "oom-train-1", "evidence": "mock", "agent": "mock", "poll_s": 0.1}
-    opts = E2EOptions(root=world["root"], hold_lock=False, **{**base, **kw})
+    base = {"hold_lock": False, **base}
+    opts = E2EOptions(root=world["root"], **{**base, **kw})
     return run_e2e(opts, world["cfg"])
 
 
@@ -652,3 +654,172 @@ def test_real_agent_without_its_scoped_kubeconfig_fails_naming_the_fix(world, mo
     step = _step(result, "agent")
     assert step.status == "fail"
     assert "patcher.kubeconfig" in step.detail and "make kubeconfigs" in step.detail
+
+
+def test_incident_is_found_through_the_receivers_api_wherever_it_writes(world, tmp_path):
+    # Alertmanager posts to one receiver per machine (:9095), often started from another
+    # checkout, so its runs/incidents.jsonl is not ours. Its GET /incidents lists id + path.
+    import http.server
+    import threading
+
+    elsewhere = tmp_path / "other-checkout" / "runs" / "inc-3f9a1c0b7e2d"
+    old = tmp_path / "other-checkout" / "runs" / "inc-0000000000aa" / "incident.json"
+    listed: list[dict] = [{"incident_id": "inc-0000000000aa", "path": str(old), "status": "frozen"}]
+
+    class Receiver(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            body = json.dumps(listed).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args) -> None:
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Receiver)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    inject = f"""
+import json, pathlib, shutil, sys, urllib.request
+d = pathlib.Path({str(elsewhere)!r}); d.mkdir(parents=True, exist_ok=True)
+shutil.copy({str(FIXTURE / "incident.json")!r}, d / "incident.json")
+"""
+    comps = world["cfg"]["components"]
+    comps["inject"]["real"] = {"cmd": ["{python}", "-c", inject, "{fault}"]}
+    world["cfg"]["e2e"]["incidents_url"] = f"http://127.0.0.1:{server.server_port}/incidents"
+    real_run = run_command
+
+    def after_inject(name, *args, **kwargs):  # the receiver lists the incident once it exists
+        step = real_run(name, *args, **kwargs)
+        if name == "inject":
+            listed.append(
+                {
+                    "incident_id": "inc-3f9a1c0b7e2d",
+                    "path": str(elsewhere / "incident.json"),
+                    "status": "frozen",
+                }
+            )
+        return step
+
+    import integration.e2e as e2e_mod
+
+    e2e_mod.run_command = after_inject
+    try:
+        result = _run(world)
+    finally:
+        e2e_mod.run_command = real_run
+        server.shutdown()
+    assert _step(result, "incident").status == "ok", _step(result, "incident").detail
+    assert result.incident_dir == world["root"] / "runs" / "inc-3f9a1c0b7e2d"
+    assert (result.incident_dir / "incident.json").exists()
+    assert not (world["root"] / "runs" / "incidents.jsonl").exists()
+
+
+def test_cluster_status_is_checked_while_holding_the_lock(world: dict, monkeypatch, tmp_path):
+    # On a shared cluster another session's fault may be live until it releases the lock:
+    # checking status before the lock aborts runs that should queue, and proves nothing.
+    import contextlib
+
+    import integration.e2e as e2e_mod
+
+    @contextlib.contextmanager
+    def fake_lock(holder):
+        monkeypatch.setenv("VERDICT_CLUSTER_LOCK_HELD", "/tmp/verdict-cluster.lock")
+        yield 3
+
+    monkeypatch.setattr(e2e_mod, "cluster_lock", fake_lock)
+    seen = tmp_path / "status-seen.txt"
+    record = (
+        "import os, sys; open(sys.argv[1], 'a')"
+        ".write(os.environ.get('VERDICT_CLUSTER_LOCK_HELD', 'NOT HELD') + '\\n')"
+    )
+    world["cfg"]["components"]["status"]["real"] = {"cmd": ["{python}", "-c", record, str(seen)]}
+    result = _run(world, hold_lock=True)
+    assert seen.read_text().splitlines() == ["/tmp/verdict-cluster.lock"] * 2
+    assert _step(result, "status").status == "ok" and _step(result, "status_after").status == "ok"
+
+
+def test_lock_timeout_lists_every_step_it_skipped(world: dict, monkeypatch) -> None:
+    import contextlib
+
+    import integration.e2e as e2e_mod
+    from verdict_common.cluster import ClusterLockTimeout
+
+    @contextlib.contextmanager
+    def busy_lock(holder):
+        raise ClusterLockTimeout("cluster lock still held by pid=1 pytest after 1800s")
+        yield
+
+    monkeypatch.setattr(e2e_mod, "cluster_lock", busy_lock)
+    result = _run(world, hold_lock=True)
+    statuses = {s.name: s.status for s in result.steps}
+    assert statuses["lock"] == "fail"
+    for name in ("status", "inject", "incident", "evidence", "agent", "clear", "status_after"):
+        assert statuses.get(name) == "skip", name
+
+
+def test_red_status_names_the_failing_rows_not_makes_error_line(world: dict) -> None:
+    table = (
+        "print(' FAIL  pods boutique            not Ready: frontend-x (of 13)'); "
+        "print('  OK   alertmanager             healthy'); "
+        "print('1 check(s) red'); print('make[1]: *** [status] Error 1'); raise SystemExit(2)"
+    )
+    world["cfg"]["components"]["status"]["real"] = {"cmd": ["{python}", "-c", table]}
+    step = _step(_run(world), "status")
+    assert step.status == "fail"
+    assert "pods boutique" in step.detail and "frontend-x" in step.detail
+    assert "Error 1" not in step.detail
+
+
+def test_failed_verify_names_its_failed_checks_even_when_it_exits_nonzero(world, tmp_path):
+    # P3's verify exits 1 when the contract fails; its last output line is JSON ("}").
+    doc = json.loads((FIXTURE / "verify.json").read_text())
+    doc["pass"] = False
+    doc["checks"][0]["pass"] = False
+    src = tmp_path / "failed-verify.json"
+    src.write_text(json.dumps(doc))
+    script = "import shutil, sys; shutil.copy(sys.argv[1], sys.argv[2]); print('}'); sys.exit(1)"
+    world["cfg"]["components"]["verify_run"]["real"]["cmd"] = [
+        "{python}",
+        "-c",
+        script,
+        str(src),
+        "{out}",
+    ]
+    step = _step(_run(world), "verify")
+    assert step.status == "fail"
+    assert doc["checks"][0]["name"] in step.detail and "exited 1: }" not in step.detail
+
+
+THEN_EXIT = "import subprocess, sys; subprocess.call(sys.argv[2:]); sys.exit(int(sys.argv[1]))"
+
+
+def _agent_exits(world: dict, code: int) -> None:
+    """Run the mock agent as before, then exit with `code` (the real agent's exit codes)."""
+    mock = world["cfg"]["components"]["agent"]["mock"]
+    mock["cmd"] = ["{python}", "-c", THEN_EXIT, str(code), *mock["cmd"]]
+
+
+def test_agent_exit_2_with_ask_human_is_a_normal_finish(world, monkeypatch, tmp_path):
+    # S0 spec: 0 handled, 2 asked a human, 3 infra error. Exit 2 is not a crash.
+    empty = tmp_path / "no-manifests"
+    empty.mkdir()
+    monkeypatch.setenv("VERDICT_MANIFESTS_ROOT", str(empty))  # mock agent: ask_human
+    _agent_exits(world, 2)
+    result = _run(world)
+    agent = _step(result, "agent")
+    assert agent.status == "ok" and "ask_human" in agent.detail
+    assert _step(result, "apply").status == "skip"
+    assert not result.passed  # an ask_human verdict never passes
+
+
+def test_agent_exit_2_without_ask_human_fails_naming_the_decision(world: dict) -> None:
+    _agent_exits(world, 2)  # mock agent proceeds with a fix
+    agent = _step(_run(world), "agent")
+    assert agent.status == "fail"
+    assert "exit 2" in agent.detail and "decision" in agent.detail and "proceed" in agent.detail
+
+
+def test_agent_infra_exit_3_is_a_failure(world: dict) -> None:
+    _agent_exits(world, 3)
+    assert _step(_run(world), "agent").status == "fail"
