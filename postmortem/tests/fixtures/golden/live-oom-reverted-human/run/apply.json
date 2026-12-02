@@ -1,0 +1,43 @@
+{
+  "schema_version": "0.1",
+  "incident_id": "inc-df6ef30d970a",
+  "contract": "oom",
+  "identity": "patcher",
+  "outcome": "reverted",
+  "applied": true,
+  "verified": false,
+  "reverted": true,
+  "back_to_prefix_state": true,
+  "commit": "3a131958e8b4a76f3424c37c9eaf0e0835ef56ae",
+  "revert_commit": "7119115104ea486a68e93d972b0df9c5cdce7889",
+  "changed_objects": [
+    "Deployment/boutique/cartservice"
+  ],
+  "restart_bumped": [],
+  "refusals": [],
+  "apply_errors": [],
+  "verify": {
+    "contract": "oom",
+    "pass": false,
+    "failed_checks": [
+      "pods_ready",
+      "memory_headroom",
+      "rollout_complete",
+      "alerts_resolved"
+    ],
+    "reason": "timeout after 420s; failing at the end: pods_ready, memory_headroom, rollout_complete, alerts_resolved",
+    "path": "/private/tmp/claude-501/-Users-anishmeruva-verdict-live--claude-worktrees-postmortem-timeline-60ed99/a4d15b45-10de-4978-b80e-ce9cff9be63e/scratchpad/live/runs/inc-df6ef30d970a/verify.json"
+  },
+  "undo": {
+    "revert_commit": "7119115104ea486a68e93d972b0df9c5cdce7889",
+    "complete": true,
+    "back_to_prefix_state": true,
+    "state_diffs": [],
+    "metrics_no_worse": true,
+    "metrics_detail": "no service worse than before the fix",
+    "path": "/private/tmp/claude-501/-Users-anishmeruva-verdict-live--claude-worktrees-postmortem-timeline-60ed99/a4d15b45-10de-4978-b80e-ce9cff9be63e/scratchpad/live/runs/inc-df6ef30d970a/undo.json"
+  },
+  "patch_sha256": "03fa16c0e13e020ac946d38524e94fdd941630167732d7ac521dc218dc0c1f12",
+  "started": "2026-12-01T19:12:06.607Z",
+  "ended": "2026-12-01T19:19:38.399Z"
+}

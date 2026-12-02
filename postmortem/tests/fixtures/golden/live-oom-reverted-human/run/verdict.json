@@ -1,0 +1,44 @@
+{
+  "schema_version": "0.1",
+  "incident_id": "inc-df6ef30d970a",
+  "tier": "0",
+  "cause_set": [
+    {
+      "cause": "memory_limit_too_low",
+      "score": 1.0,
+      "evidence_ids": [
+        "ev-3e198873b018"
+      ]
+    }
+  ],
+  "coverage_level": 0.9,
+  "decision": "proceed",
+  "fix": {
+    "patch": "--- a/platform/manifests/boutique/cartservice.yaml\n+++ b/platform/manifests/boutique/cartservice.yaml\n@@ -58,7 +58,7 @@\n             memory: 24Mi\n           limits:\n             cpu: 500m\n-            memory: 24Mi\n+            memory: 48Mi\n         readinessProbe:\n           initialDelaySeconds: 15\n           grpc:\n",
+    "target": {
+      "kind": "Deployment",
+      "name": "cartservice",
+      "namespace": "boutique"
+    }
+  },
+  "approval": {
+    "required": true,
+    "approved": true,
+    "by": "policy:auto-approve-if-gate-passes (mock agent: no safety gate)",
+    "at": "2026-12-01T19:12:06.517Z"
+  },
+  "claims": [
+    {
+      "text": "cartservice-55f67b59c7-hgkws/server terminated with reason OOMKilled (exit 137); 4 restarts; memory limit 24Mi.",
+      "evidence_ids": [
+        "ev-3e198873b018"
+      ]
+    },
+    {
+      "text": "Tier 0 playbook: raise cartservice/server memory limit 24Mi -> 48Mi (2x) in boutique/cartservice.yaml.",
+      "evidence_ids": [
+        "ev-3e198873b018"
+      ]
+    }
+  ]
+}

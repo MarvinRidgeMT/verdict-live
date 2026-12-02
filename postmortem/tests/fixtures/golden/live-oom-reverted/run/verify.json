@@ -1,0 +1,108 @@
+{
+  "schema_version": "0.1",
+  "incident_id": "inc-df6ef30d970a",
+  "contract": "oom",
+  "pass": false,
+  "started": "2026-12-01T19:19:38.590Z",
+  "ended": "2026-12-01T19:26:40.999Z",
+  "checks": [
+    {
+      "name": "deployment_available",
+      "pass": true,
+      "observed": 0,
+      "threshold": 0,
+      "detail": "12 deployments available"
+    },
+    {
+      "name": "pods_ready",
+      "pass": false,
+      "observed": 1,
+      "threshold": 0,
+      "detail": "not ready: cartservice-55f67b59c7-9cb5k"
+    },
+    {
+      "name": "no_new_restarts",
+      "pass": true,
+      "observed": 0,
+      "threshold": 0,
+      "detail": "no restarts since last poll"
+    },
+    {
+      "name": "no_oomkilled",
+      "pass": true,
+      "observed": 0,
+      "threshold": 0,
+      "detail": "no OOMKilled terminations"
+    },
+    {
+      "name": "memory_headroom",
+      "pass": false,
+      "observed": null,
+      "threshold": 0.92,
+      "detail": "no memory working-set/limit data for cartservice-55f67b59c7-9cb5k"
+    },
+    {
+      "name": "rollout_complete",
+      "pass": false,
+      "observed": 1,
+      "threshold": 0,
+      "detail": "cartservice: 2 pods for 1 desired (old pods)"
+    },
+    {
+      "name": "endpoints_nonempty",
+      "pass": true,
+      "observed": 0,
+      "threshold": 0,
+      "detail": "12 services have ready endpoints"
+    },
+    {
+      "name": "drift_free",
+      "pass": true,
+      "observed": 0,
+      "threshold": 0,
+      "detail": "27 objects match Git HEAD"
+    },
+    {
+      "name": "error_rate_below[targets]",
+      "pass": true,
+      "observed": 0.0,
+      "threshold": 0.05,
+      "detail": "within threshold (targets); no pre-injection snapshot, so absolute thresholds (weaker)"
+    },
+    {
+      "name": "latency_p95_below[targets]",
+      "pass": true,
+      "observed": 23.5652,
+      "threshold": 1000.0,
+      "detail": "within threshold (targets); no pre-injection snapshot, so absolute thresholds (weaker)"
+    },
+    {
+      "name": "alerts_resolved",
+      "pass": true,
+      "observed": 0,
+      "threshold": 0,
+      "detail": "incident alerts resolved"
+    },
+    {
+      "name": "frontend_ok",
+      "pass": true,
+      "observed": "3/3",
+      "threshold": "3/3",
+      "detail": "home, product and add-to-cart OK"
+    },
+    {
+      "name": "error_rate_below[system]",
+      "pass": true,
+      "observed": 0.0,
+      "threshold": 0.05,
+      "detail": "within threshold (system)"
+    },
+    {
+      "name": "latency_p95_below[system]",
+      "pass": true,
+      "observed": 23.5652,
+      "threshold": 1000.0,
+      "detail": "within threshold (system)"
+    }
+  ]
+}

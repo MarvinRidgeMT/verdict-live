@@ -1,0 +1,84 @@
+{
+  "schema_version": "0.1-draft",
+  "incident_id": "inc-df6ef30d970a",
+  "_comment": "SYNTHETIC human input for postmortem golden tests, laid over a real recorded train run. Replace with ADD-01 recorded fixtures.",
+  "claims": [
+    {
+      "evidence_id": "ev-6a1d0c3e9f21",
+      "kind": "symptom",
+      "service": "cartservice",
+      "quote": "add to cart keeps erroring since about 7:10",
+      "source": {
+        "file": "thread.jsonl",
+        "offset_or_segment": 1
+      },
+      "check": {
+        "status": "confirmed"
+      }
+    },
+    {
+      "evidence_id": "ev-b7e2f4a90c13",
+      "kind": "symptom",
+      "service": "paymentservice",
+      "quote": "payment is down too",
+      "source": {
+        "file": "thread.jsonl",
+        "offset_or_segment": 2
+      },
+      "check": {
+        "status": "contradicted"
+      }
+    },
+    {
+      "evidence_id": "ev-e4f8a2c61d07",
+      "kind": "action_taken",
+      "service": "cartservice",
+      "quote": "I bounced the cart pod once",
+      "source": {
+        "file": "voice.m4a",
+        "offset_or_segment": 0
+      },
+      "check": {
+        "status": "unverifiable"
+      }
+    }
+  ],
+  "timeline": [
+    {
+      "ts": "2026-12-01T19:11:40Z",
+      "source": "human",
+      "channel": "chat",
+      "text": "add to cart keeps erroring since about 7:10",
+      "evidence_id": "ev-6a1d0c3e9f21",
+      "claim_ids": [
+        "ev-6a1d0c3e9f21"
+      ]
+    },
+    {
+      "ts": "2026-12-02T00:42:15+05:30",
+      "source": "human",
+      "channel": "chat",
+      "text": "payment is down too",
+      "evidence_id": "ev-b7e2f4a90c13",
+      "claim_ids": [
+        "ev-b7e2f4a90c13"
+      ]
+    },
+    {
+      "ts": "2026-12-01T19:10:59Z",
+      "source": "alert",
+      "text": "ContainerOOMKilled firing",
+      "evidence_id": "ev-6a1d0c3e9f21"
+    },
+    {
+      "ts": "2026-12-01T19:12:30Z",
+      "source": "human",
+      "channel": "voice",
+      "text": "I bounced the cart pod once and it died again right away",
+      "evidence_id": "ev-0d93c5e1a7b4",
+      "claim_ids": [
+        "ev-e4f8a2c61d07"
+      ]
+    }
+  ]
+}
