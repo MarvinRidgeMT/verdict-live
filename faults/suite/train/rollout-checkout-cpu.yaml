@@ -1,0 +1,21 @@
+id: rollout-checkout-cpu
+family: stuck_rollout
+split: train
+method: commit
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: checkoutservice
+  container: server
+params:
+  mode: requests
+  cpu: '2000'
+onset_delay_s:
+- 5
+- 45
+decoy_commit: before
+distractor: null
+expected_alerts:
+- DeploymentRolloutStuck
+timeout_s: 660
+difficulty: medium

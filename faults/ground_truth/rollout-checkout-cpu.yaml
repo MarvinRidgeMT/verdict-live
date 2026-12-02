@@ -1,0 +1,19 @@
+id: rollout-checkout-cpu
+root_causes:
+- label: unschedulable_resources
+  resource: Deployment/boutique/checkoutservice
+  container: server
+acceptable_fixes:
+- class: reduce_resource_request
+  target: Deployment/boutique/checkoutservice
+  container: server
+  resource: cpu
+  max_value: 500m
+- class: revert_commit
+  commit: $fault_commit
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: stuck_rollout
+k8s_af: loveholidays-gke-ips-2020
+notes: "A cpu request of 2000 cores (meant 2000m) leaves the new pod Pending with Insufficient cpu; the old pod keeps serving, so users are not hurt. Scheduling only looks at the request; the limit was raised with it and should come back down too. Decoy commit on another service lands first."

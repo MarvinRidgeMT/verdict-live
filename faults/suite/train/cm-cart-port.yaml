@@ -1,0 +1,21 @@
+id: cm-cart-port
+family: configmap_typo
+split: train
+method: commit
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: cartservice
+  container: server
+params:
+  env: REDIS_ADDR
+  value: redis-cart:6380
+onset_delay_s:
+- 0
+- 30
+decoy_commit: false
+distractor: null
+expected_alerts:
+- HighErrorRate
+timeout_s: 600
+difficulty: easy

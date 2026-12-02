@@ -1,0 +1,21 @@
+{
+  "scenario": "bad",
+  "incident_id": "inc-99076142da7d",
+  "expected": "reverted, back at the pre-fix state, fault still present (incident still open)",
+  "fault_visible_after_s": 5.1,
+  "outcome": "reverted",
+  "applied": true,
+  "verified": false,
+  "reverted": true,
+  "back_to_prefix_state": true,
+  "failed_checks": [
+    "pods_ready",
+    "memory_headroom",
+    "rollout_complete",
+    "alerts_resolved"
+  ],
+  "fault_present_after": true,
+  "verify_duration_s": 600.9,
+  "as_expected": true,
+  "fault_cleared": true
+}

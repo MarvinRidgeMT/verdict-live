@@ -1,0 +1,8 @@
+# Everything `make sync` applies. Helm-managed kube-prometheus-stack objects are NOT
+# here (see platform/monitoring/README.md); monitoring/rendered.yaml is for review only.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - boutique
+  - monitoring
+  - policy

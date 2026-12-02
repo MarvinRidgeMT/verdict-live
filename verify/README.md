@@ -1,3 +1,11 @@
 # verify/ (owner: Anish)
 
-Python package `verify`: verify contracts (what "fixed" means for each kind of incident), the independent health checks that judge them, undo (`git revert` of the fix commit followed by `make sync`), and fix-test copies used to dry-run a patch before it touches the real manifests. Every verification run emits a document matching `contracts/verify.schema.json` and run-log lines via `verdict_common.runlog`. Health checks must not trust the agent's own claims; they observe the cluster directly.
+Python package `verify`: verify contracts (what "fixed" means for each fault family), the
+independent health checks that judge them, undo (`git revert` of the fix commit plus its
+inverse delta, back to the exact pre-fix state), resync for drift, and apply-and-check,
+the pipeline the agent calls after a fix is approved. Health checks read the cluster with
+the admin context and never trust the agent's claims. Every run writes schema-valid JSON
+under `runs/<incident_id>/` and run-log lines via `verdict_common.runlog`.
+
+Start with `docs/platform/verify.md` (contracts, window/timeout, API) and
+`docs/platform/rbac.md` (accounts and permission matrix). `python -m verify --help`.

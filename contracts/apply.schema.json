@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://verdict-live.local/contracts/apply.schema.json",
+  "$comment": "DRAFT v0.1 — owner Anish (P3); non-breaking addition, Sid finalizes with team",
+  "title": "apply-and-check result",
+  "description": "runs/<incident_id>/apply.json: what happened to one approved fix (verify/ -> agent, approval page, eval). After a failed verify the correct end state is 'bad fix removed, original fault possibly still there'.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "incident_id", "contract", "identity", "outcome", "applied", "verified",
+    "reverted", "back_to_prefix_state", "commit", "revert_commit", "changed_objects",
+    "restart_bumped", "refusals", "apply_errors", "verify", "undo", "patch_sha256",
+    "started", "ended"
+  ],
+  "properties": {
+    "doc_type": {
+      "description": "Optional (ADD-06): which kind of signed document this is, inside the signed body so one kind can't be passed off as another.",
+      "const": "apply"
+    },
+    "signature": {
+      "description": "Optional (ADD-06): HMAC-SHA256 by the platform over the canonical JSON of this document without `signature`. Consumers treat unsigned or bad documents as not verified (verdict_common.signing.verify_sig).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["alg", "key_id", "value"],
+      "properties": {
+        "alg": { "const": "HMAC-SHA256" },
+        "key_id": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+        "value": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "schema_version": { "type": "string", "const": "0.1" },
+    "incident_id": { "type": "string", "pattern": "^inc-[0-9a-f]{12}$" },
+    "contract": { "type": "string" },
+    "identity": { "type": "string", "enum": ["patcher", "baseline"] },
+    "outcome": {
+      "description": "rejected: patch refused before any commit. apply_failed: the write was refused (e.g. RBAC) or errored, and was rolled back completely. verified: verify passed. reverted: verify failed and the fix was undone. revert_failed: the fix (or a failed apply) could not be fully rolled back to the pre-fix state.",
+      "type": "string",
+      "enum": ["rejected", "apply_failed", "verified", "reverted", "revert_failed"]
+    },
+    "applied": { "type": "boolean" },
+    "verified": { "type": ["boolean", "null"], "description": "null when verify did not run." },
+    "reverted": { "type": "boolean" },
+    "back_to_prefix_state": {
+      "type": ["boolean", "null"],
+      "description": "After undo: touched objects equal their pre-fix snapshot. null when no undo ran."
+    },
+    "commit": { "type": ["string", "null"] },
+    "revert_commit": { "type": ["string", "null"] },
+    "changed_objects": { "type": "array", "items": { "type": "string" } },
+    "restart_bumped": { "type": "array", "items": { "type": "string" } },
+    "refusals": { "type": "array", "items": { "type": "string" } },
+    "apply_errors": { "type": "array", "items": { "type": "string" } },
+    "verify": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["contract", "pass", "failed_checks", "reason", "path"],
+      "properties": {
+        "contract": { "type": "string" },
+        "pass": { "type": "boolean" },
+        "failed_checks": { "type": "array", "items": { "type": "string" } },
+        "reason": { "type": ["string", "null"] },
+        "path": { "type": ["string", "null"] }
+      }
+    },
+    "undo": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["revert_commit", "complete", "back_to_prefix_state", "state_diffs", "metrics_no_worse", "metrics_detail", "path"],
+      "properties": {
+        "revert_commit": { "type": ["string", "null"] },
+        "complete": { "type": "boolean" },
+        "back_to_prefix_state": { "type": "boolean" },
+        "state_diffs": { "type": "array", "items": { "type": "string" } },
+        "metrics_no_worse": { "type": ["boolean", "null"] },
+        "metrics_detail": { "type": "string" },
+        "path": { "type": ["string", "null"] }
+      }
+    },
+    "patch_sha256": { "type": "string" },
+    "started": { "type": "string", "format": "date-time" },
+    "ended": { "type": "string", "format": "date-time" }
+  }
+}
