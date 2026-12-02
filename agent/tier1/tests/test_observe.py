@@ -301,6 +301,13 @@ def test_endpoint_count_uses_the_alerts_endpointslice_metric():
 
 def test_no_traffic_ignores_pre_fault_traffic_before_after():
     """`after` an hour ago: the query still looks only at the last 2 minutes."""
-    q = promql_for(obs(kind="no_traffic", **{"from": "frontend"}, to="productcatalogservice",
-                       after="2026-12-02T13:10:00Z"), NOW)
+    q = promql_for(
+        obs(
+            kind="no_traffic",
+            **{"from": "frontend"},
+            to="productcatalogservice",
+            after="2026-12-02T13:10:00Z",
+        ),
+        NOW,
+    )
     assert "[120s]" in q

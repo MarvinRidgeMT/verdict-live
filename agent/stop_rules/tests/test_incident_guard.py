@@ -10,7 +10,7 @@ from agent.types import ApplyResult
 
 VERIFIED = ApplyResult(
     ran=True, applied=True, outcome="verified", verify_pass=True, exit_code=0, signed=True
-)
+)  # signed=True: since ADD-06 (S3) an unsigned result is not `verified`
 UNSIGNED = ApplyResult(ran=True, applied=True, outcome="verified", verify_pass=True, exit_code=0)
 REVERTED = ApplyResult(ran=True, applied=True, outcome="reverted", verify_pass=False, exit_code=0)
 KILLED = ApplyResult(ran=True, applied=True, outcome=None, verify_pass=None, exit_code=None)
