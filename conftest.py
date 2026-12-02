@@ -28,6 +28,20 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             item.add_marker(skip_live)
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _test_signing_key(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    """Every test signs with a throwaway key, never the real .secrets/verify.key."""
+    from verdict_common.signing import generate_key
+
+    previous = os.environ.get("VERDICT_VERIFY_KEY")
+    os.environ["VERDICT_VERIFY_KEY"] = str(generate_key(tmp_path_factory.mktemp("k") / "v.key"))
+    yield
+    if previous is None:
+        os.environ.pop("VERDICT_VERIFY_KEY", None)
+    else:
+        os.environ["VERDICT_VERIFY_KEY"] = previous
+
+
 @pytest.fixture
 def kind_cluster() -> None:
     assert_kind_context()
