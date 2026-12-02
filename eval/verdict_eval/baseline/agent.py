@@ -21,7 +21,12 @@ from typing import Any
 import yaml
 
 from verdict_eval import _compat
-from verdict_eval.claude_route import selected_route
+from verdict_eval.claude_route import (
+    CLAUDE_P_ROUTES,
+    expected_key_source,
+    read_api_key,
+    selected_route,
+)
 from verdict_eval.config import (
     REPO_ROOT,
     ConfigError,
@@ -163,8 +168,13 @@ def _labels_block(cfg: dict[str, Any], root: Path) -> tuple[str, list[str]]:
     return "\n".join(lines), labels
 
 
+# Which PROMPT.md tool section each route uses: api and plan both run Claude Code.
+TOOL_SECTIONS = {"api": "claude_code", "plan": "claude_code", "sdk": "sdk"}
+
+
 def _tools_block(raw: str, route: str) -> str:
-    start, end = f"<!-- TOOLS {route} START -->", f"<!-- TOOLS {route} END -->"
+    section = TOOL_SECTIONS.get(route, route)
+    start, end = f"<!-- TOOLS {section} START -->", f"<!-- TOOLS {section} END -->"
     if start not in raw or end not in raw:
         raise ConfigError(f"PROMPT.md has no tool section for route {route!r}")
     return raw[raw.index(start) + len(start) : raw.index(end)].strip()
@@ -292,7 +302,7 @@ def _log(
         ok=ok,
         result_summary=summary[:300],
         evidence_id=ev_id,
-        extra={"route": "api", **extra},
+        extra={"route": "sdk", **extra},
     )
     return ev_id
 
@@ -462,9 +472,9 @@ def write_transcript(path: Path, outcome: BaselineOutcome, prompt_sha: str) -> N
 
 def run_baseline_sut(ctx: Any) -> Any:
     """Adapter used by sut.BaselineSut: the configured model route, files in the run folder."""
-    if selected_route(ctx.cfg) == "claude_code":
+    if selected_route(ctx.cfg) in CLAUDE_P_ROUTES:
         return _run_claude_code_sut(ctx)
-    return _run_api_sut(ctx)
+    return _run_sdk_sut(ctx)
 
 
 def _finish(ctx: Any, outcome: BaselineOutcome, sha: str) -> dict[str, Any] | None:
@@ -484,7 +494,7 @@ def _is_limit_error(exc: Exception) -> bool:
     return status in (429, 529) or type(exc).__name__ in ("RateLimitError", "OverloadedError")
 
 
-def _run_api_sut(ctx: Any) -> Any:
+def _run_sdk_sut(ctx: Any) -> Any:
     import anthropic
 
     from verdict_eval.baseline.tools import (
@@ -498,10 +508,10 @@ def _run_api_sut(ctx: Any) -> Any:
     read_tools = observability_from_mcp_read()
     kubeconfig = repo_path(ctx.cfg, ctx.cfg["systems"]["baseline"]["kubeconfig_key"], ctx.root)
     tools = BaselineTools(kubectl=KubectlRunner(str(kubeconfig)).run, **read_tools)
-    prompt, sha = render_prompt(ctx.cfg, ctx.root, "api")
+    prompt, sha = render_prompt(ctx.cfg, ctx.root, "sdk")
     run = BaselineRun(
         cfg=ctx.cfg,
-        client=anthropic.Anthropic(),
+        client=anthropic.Anthropic(api_key=read_api_key(ctx.cfg, ctx.root)),
         tools=tools,
         system_prompt=prompt,
         labels=cause_labels(ctx.cfg, ctx.root),
@@ -542,20 +552,24 @@ def _run_claude_code_sut(ctx: Any) -> Any:
     from verdict_eval.models import USAGE_LIMIT, SutResult
 
     start = ctx.platform.now()
-    prompt, sha = render_prompt(ctx.cfg, ctx.root, "claude_code")
+    route = selected_route(ctx.cfg)
+    prompt, sha = render_prompt(ctx.cfg, ctx.root, route)
     labels = cause_labels(ctx.cfg, ctx.root)
     out = run_claude_code(ctx, prompt, sha, labels)
     state, failure = out["state"], out["failure"]
     info = {**init_summary(state), "unexpected_tools": unexpected_tools(state)}
     ctx.run_dir.mkdir(parents=True, exist_ok=True)
     (ctx.run_dir / "claude_init.json").write_text(json.dumps(info, indent=2))
-    if info["apiKeySource"] not in (None, "none"):
+    if failure is not None and failure.kind in ("auth", "billing"):
         raise ConfigError(
-            f"claude -p authenticated with {info['apiKeySource']!r}, not the Max plan; "
-            "stopping so no run is billed to an API key by accident"
+            f"claude -p on the {route} route can't authenticate or pay: {failure.message}"
         )
-    if failure is not None and failure.kind == "auth":
-        raise ConfigError(f"claude -p is not signed in to the Max plan: {failure.message}")
+    want = expected_key_source(route)
+    if state.init is not None and (info["apiKeySource"] or "none") != want:
+        raise ConfigError(
+            f"claude -p authenticated with {info['apiKeySource']!r}, not {want!r} as the "
+            f"{route} route requires; stopping so no run is paid for the wrong way"
+        )
     result = state.result or {}
     answer = result.get("structured_output") if isinstance(result, dict) else None
     errs = validate_final_answer(answer, labels) if isinstance(answer, dict) else ["no answer"]

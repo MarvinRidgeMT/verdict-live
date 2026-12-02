@@ -154,10 +154,10 @@ def cmd_run(args: argparse.Namespace, cfg: dict) -> int:
         runs = [(s, v.family) for v in variants for s in systems for _ in range(args.n)]
         fit = plan_fit(cfg, *plan_totals(cfg, runs))
         print(format_plan_fit(fit))
-        if fit.status == "exceeds_weekly" and not args.ignore_plan_limits:
+        if fit.status in ("exceeds_weekly", "exceeds") and not args.ignore_plan_limits:
             print(
-                "the plan needs more than a week of the plan's usable limit; cut runs, raise "
-                "the plan, or pass --ignore-plan-limits (the runner backs off and waits)",
+                "the plan needs more than the usable API credits or a week of the plan's "
+                "limit; cut runs, add credit, or pass --ignore-plan-limits",
                 file=sys.stderr,
             )
             return 2
@@ -213,10 +213,10 @@ def cmd_validate(args: argparse.Namespace, cfg: dict) -> int:
     except (OSError, KeyError, ConfigError) as exc:
         problems.append(f"baseline prompt cannot be rendered: {exc}")
     try:
-        if route_settings(cfg)["route"] == "api":
+        if route_settings(cfg)["route"] == "sdk":
             from verdict_eval.baseline.tools import observability_from_mcp_read
 
-            observability_from_mcp_read()  # the api route binds verdict-read's functions
+            observability_from_mcp_read()  # the sdk loop binds verdict-read's functions
         else:
             from verdict_eval.claude_route import mcp_config_for
             from verdict_eval.config import repo_path
@@ -231,26 +231,34 @@ def cmd_validate(args: argparse.Namespace, cfg: dict) -> int:
 
 
 def _route_problems(cfg: dict) -> list[str]:
-    """The claude_code route needs the CLI and a Max-plan token; the api route a key."""
+    """api/plan run `claude -p` (CLI needed); api and sdk need the key file; plan the token."""
     try:
         block = route_settings(cfg)
     except ConfigError as exc:
         return [str(exc)]
-    if block["route"] == "api":
-        return [] if os.environ.get("ANTHROPIC_API_KEY") else ["ANTHROPIC_API_KEY is not set"]
     import shutil
     import subprocess
 
+    from verdict_eval.claude_route import CLAUDE_P_ROUTES, read_api_key
+
     out = []
-    exe = shutil.which(str(block.get("claude_bin") or "claude"))
-    if not exe:
-        out.append("`claude` is not on PATH (model_route.claude_bin)")
+    route = block["route"]
+    if route in CLAUDE_P_ROUTES:
+        exe = shutil.which(str(block.get("claude_bin") or "claude"))
+        if not exe:
+            out.append("`claude` is not on PATH (model_route.claude_bin)")
+        else:
+            ver = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=30)
+            print(f"claude: {ver.stdout.strip()} (tested: {block.get('claude_code_version')})")
+    if route == "plan":
+        token_env = str(block.get("oauth_token_env") or "CLAUDE_CODE_OAUTH_TOKEN")
+        if not os.environ.get(token_env):
+            out.append(f"{token_env} is not set (run `claude setup-token` on the Max plan)")
     else:
-        ver = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=30)
-        print(f"claude: {ver.stdout.strip()} (tested: {block.get('claude_code_version')})")
-    token_env = str(block.get("oauth_token_env") or "CLAUDE_CODE_OAUTH_TOKEN")
-    if not os.environ.get(token_env):
-        out.append(f"{token_env} is not set (run `claude setup-token` on the Max plan)")
+        try:
+            read_api_key(cfg, REPO_ROOT)
+        except ConfigError as exc:
+            out.append(str(exc))
     return out
 
 

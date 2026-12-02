@@ -213,11 +213,12 @@ def plan_fit(cfg: dict[str, Any], usd: float | None, hours: float) -> PlanFit:
     """Average demand per rolling window and per week against the calibrated capacity, with a
     share held back for the team's other Claude use. Runs are spread evenly over `hours` (one
     cluster, back to back), which is how the runner spends them."""
-    route = cfg.get("model_route") or {}
-    if route.get("route") != "claude_code":
-        return PlanFit("n/a", usd, hours, notes=("api route: billed per token, no plan limits",))
+    route = dict(cfg.get("model_route") or {})
+    name = {"claude_code": "plan"}.get(route.get("route"), route.get("route"))
     if usd is None:
         return PlanFit("unknown", None, hours, notes=("prices are null in config.yaml",))
+    if name != "plan":
+        return _credit_fit(route, usd, hours)
     plan = route.get("plan") or {}
     window_h = float(plan.get("window_h") or 5)
     usable = 1.0 - float(plan.get("reserve_share") or 0.0)
@@ -260,6 +261,19 @@ def plan_fit(cfg: dict[str, Any], usd: float | None, hours: float) -> PlanFit:
             status = "tight"
             notes.append(f"uses {max(ratios):.0%} of a usable limit; other Claude use may tip it")
     return PlanFit(status, **base, extra_hours=extra, notes=tuple(notes))
+
+
+def _credit_fit(route: dict[str, Any], usd: float, hours: float) -> PlanFit:
+    """API-key routes: the eval is paid from prepaid credits (`model_route.api_credit_usd`,
+    shared by every machine's key in the same Console org), less the reserve."""
+    credit = route.get("api_credit_usd")
+    if credit is None:
+        return PlanFit("unknown", usd, hours, notes=("model_route.api_credit_usd not set",))
+    usable = float(credit) * (1.0 - float((route.get("plan") or {}).get("reserve_share") or 0))
+    share = usd / usable if usable else float("inf")
+    status = "exceeds" if share > 1 else ("tight" if share > TIGHT else "fits")
+    note = f"API credits: ${usd:,.0f} of ${usable:,.0f} usable (${float(credit):,.0f} total)"
+    return PlanFit(status, usd, hours, usd_per_week=usd, weekly_capacity=usable, notes=(note,))
 
 
 def format_plan_fit(fit: PlanFit) -> str:

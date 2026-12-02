@@ -19,11 +19,9 @@ from typing import Any, Protocol
 
 from verdict_eval import _compat
 from verdict_eval.claude_route import (
-    API_CREDENTIAL_ENV,
-    ROUTE_ENV,
     USAGE_LIMIT_EXIT,
+    auth_env,
     reset_epoch_from,
-    selected_route,
     usage_limit_in_runlog,
 )
 from verdict_eval.config import REPO_ROOT
@@ -67,11 +65,10 @@ class Sut(Protocol):
 
 def sut_env(ctx: SutContext, kubeconfig_key: str) -> dict[str, str]:
     ev = ctx.cfg["eval"]
-    route = selected_route(ctx.cfg)
     env = {k: v for k, v in os.environ.items() if not k.startswith(SCRUBBED_ENV_PREFIXES)}
-    if route == "claude_code":
-        # Same billing for both systems: no API key reaches a system on the Max-plan route.
-        env = {k: v for k, v in env.items() if k not in API_CREDENTIAL_ENV}
+    # Same billing for both systems: exactly the route's credential (api: the key file's key,
+    # plan: the Max-plan OAuth token), and VERDICT_MODEL_ROUTE.
+    env = auth_env(env, ctx.cfg, ctx.root)
     env.update(
         {
             "RUN_ID": ctx.run_id,
@@ -84,7 +81,6 @@ def sut_env(ctx: SutContext, kubeconfig_key: str) -> dict[str, str]:
             "VERDICT_BUDGET_USD": str(ev["sut_max_usd"]),
             "VERDICT_APPROVAL_POLICY": str(ev["approval_policy"]),
             "VERDICT_SIE": "on" if ctx.sie else "off",
-            ROUTE_ENV: route,
         }
     )
     return env

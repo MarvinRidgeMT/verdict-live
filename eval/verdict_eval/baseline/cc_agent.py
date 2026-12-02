@@ -38,6 +38,7 @@ from verdict_eval.claude_route import (
     classify_failure,
     hook_settings,
     mcp_config_for,
+    selected_route,
     unlogged_usage,
 )
 from verdict_eval.config import ConfigError, TokenUsage, cost_usd, repo_path, tier1_settings
@@ -93,7 +94,7 @@ def _log_line(
         ok=ok,
         result_summary=summary[:300],
         evidence_id=_compat.new_id("ev"),
-        extra={"route": "claude_code", **extra},
+        extra={"route": selected_route(ctx.cfg), **extra},
     )
 
 
@@ -186,7 +187,10 @@ def run_claude_code(
     usd_cap = t1.get("list_usd_cap")
     work, conf, cmd = _prepare_dirs(ctx, prompt, labels)
     env = child_env(
-        sut_env(ctx, ctx.cfg["systems"]["baseline"]["kubeconfig_key"]), ctx.cfg, config_dir=conf
+        sut_env(ctx, ctx.cfg["systems"]["baseline"]["kubeconfig_key"]),
+        ctx.cfg,
+        config_dir=conf,
+        root=ctx.root,
     )
     state, stop = StreamState(), "eof"
     ctx.run_dir.mkdir(parents=True, exist_ok=True)
