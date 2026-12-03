@@ -1,8 +1,9 @@
-"""Build incident.json from the reader account, Jaeger and Git.
+"""Build incident.json from the reader account, Jaeger, Prometheus and Git.
 
-Collects pod status, events, log pointers (never log text), trace pointers and recent manifest
-commits for the incident window. Every section is collected independently: a backend failure
-leaves that section empty and is recorded in ``meta["errors"]``, so an incident is still written.
+Collects pod status, events, log pointers (never log text), trace pointers, recent manifest
+commits and per-service spanmetrics peaks (error ratio, p95 latency) for the incident window.
+Every section is collected independently: a backend failure leaves that section empty (metrics:
+absent) and is recorded in ``meta["errors"]``, so an incident is still written.
 Nothing here reads ``faults/``, ``.secrets/`` or any ground truth.
 """
 
@@ -10,11 +11,12 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from typing import Any
 
@@ -25,11 +27,12 @@ from mcp_read.gitread import MANIFESTS_DIR, GitReader
 from mcp_read.jaeger import JaegerClient, is_telemetry_noise, trace_summary
 from mcp_read.kube import KubeReader
 from mcp_read.paths import CONTRACTS_DIR
+from mcp_read.prom import MAX_POINTS, MAX_RANGE_MINUTES, PromClient
 from mcp_read.timeutil import iso, parse_ts
 
 log = logging.getLogger("incident")
 
-SCHEMA_VERSION = "0.1"
+SCHEMA_VERSION = "1.1"
 WINDOW_LEAD = timedelta(minutes=5)
 COMMITS_LEAD = timedelta(hours=1)
 MAX_ERROR_TRACES = 20
@@ -42,6 +45,19 @@ MAX_COMMITS = 50
 MAX_NAMESPACES = 5
 MAX_TRACE_SERVICES = 10
 BUILD_DEADLINE_S = 60.0
+# Spanmetrics peaks: the two queries of docs/platform/metrics.md (what HighErrorRate and
+# HighLatencyP95 use), as a range query over the incident window.
+ERROR_RATE_QUERY = (
+    'sum by (service_name) (rate(traces_span_metrics_calls_total{span_kind="SPAN_KIND_SERVER",'
+    'status_code="STATUS_CODE_ERROR"}[2m])) / sum by (service_name) '
+    '(rate(traces_span_metrics_calls_total{span_kind="SPAN_KIND_SERVER"}[2m]))'
+)
+LATENCY_P95_QUERY = (
+    "histogram_quantile(0.95, sum by (service_name, le) "
+    '(rate(traces_span_metrics_duration_milliseconds_bucket{span_kind="SPAN_KIND_SERVER"}[2m])))'
+)
+METRICS_STEP_S = 15
+MAX_METRIC_SERVICES = 30
 # Alert labels that name a workload (deployment, service, pod ...) rather than a scrape target.
 WORKLOAD_LABELS = (
     "deployment",
@@ -62,6 +78,7 @@ class Sources:
     git: GitReader | None
     context: str = "kind-verdict"
     default_namespace: str = "boutique"
+    prom: PromClient | None = None  # None: the snapshot carries no `metrics`
 
 
 @lru_cache(maxsize=1)
@@ -270,6 +287,69 @@ def _collect_traces(
     return list(pointers.values()), dropped, partial
 
 
+Peak = tuple[float | None, str | None]  # (value, UTC time of its first occurrence)
+
+
+def _peaks(data: dict[str, Any]) -> dict[str, Peak]:
+    """Per service_name, the window's maximum and when it first occurred.
+
+    NaN samples are no data. A service whose samples are all NaN had no traffic and is left
+    out. An infinite sample makes the peak unknown (None): any finite number would understate it.
+    """
+    peaks: dict[str, Peak] = {}
+    for series in data.get("result", []):
+        service = (series.get("metric") or {}).get("service_name")
+        if not service:
+            continue
+        best: tuple[float, float] | None = None
+        infinite = False
+        for ts, raw in series.get("values", []):
+            value = float(raw)
+            if math.isnan(value):
+                continue
+            if math.isinf(value):
+                infinite = True
+            elif best is None or value > best[0]:
+                best = (value, float(ts))
+        if infinite:
+            peaks[service] = (None, None)
+        elif best is not None:
+            peaks[service] = (best[0], iso(datetime.fromtimestamp(best[1], UTC)))
+    return peaks
+
+
+def _collect_metrics(prom: PromClient, start: datetime, end: datetime) -> list[dict[str, Any]]:
+    """One item per service with server-span traffic in the window (latest 6h of it at most).
+
+    A service with traffic but no error spans has no ratio series, so its error rate is null
+    (no data), like a ratio that is NaN at every step."""
+    minutes = min(max((end - start).total_seconds() / 60, 1.0), MAX_RANGE_MINUTES)
+    step = max(METRICS_STEP_S, math.ceil(minutes * 60 / MAX_POINTS))  # what range_query uses
+    errors, latency = (
+        _peaks(prom.range_query(q, minutes=minutes, step_s=step, end=end.timestamp()))
+        for q in (ERROR_RATE_QUERY, LATENCY_P95_QUERY)
+    )
+    services = sorted(set(errors) | set(latency))
+    if len(services) > MAX_METRIC_SERVICES:
+        log.warning("%d services with spanmetrics; keeping %d", len(services), MAX_METRIC_SERVICES)
+    items = []
+    for svc in services[:MAX_METRIC_SERVICES]:
+        rate, rate_at = errors.get(svc, (None, None))
+        p95, p95_at = latency.get(svc, (None, None))
+        items.append(
+            {
+                "service": svc,
+                "error_rate_peak": None if rate is None else round(min(max(rate, 0.0), 1.0), 6),
+                "error_rate_peak_at": rate_at,
+                "latency_p95_peak_ms": None if p95 is None else round(max(p95, 0.0), 3),
+                "latency_p95_peak_at": p95_at,
+                "step_s": step,
+                "source": "spanmetrics",
+            }
+        )
+    return items
+
+
 def build_incident(
     incident_id: str, alerts: list[dict[str, Any]], sources: Sources, now: datetime
 ) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -345,6 +425,12 @@ def build_incident(
     )
     if partial_events:
         errors["events"] = f"partial: build deadline of {BUILD_DEADLINE_S:.0f}s reached"
+    # Before traces: two bounded queries that the trace search must not starve.
+    metrics = (
+        section("metrics", lambda: _collect_metrics(sources.prom, start, now), None)
+        if sources.prom is not None
+        else None
+    )
     traces, dropped_traces, partial_traces = section(
         "trace_pointers",
         lambda: _collect_traces(
@@ -367,6 +453,8 @@ def build_incident(
         "recent_commits": commits,
         "cluster": {"context": sources.context, "manifests_head": head},
     }
+    if metrics is not None:  # absent: not collected (no Prometheus, or the query failed)
+        incident["metrics"] = metrics
     meta = {
         "errors": errors,
         "namespaces": namespaces,
@@ -379,7 +467,9 @@ def build_incident(
                 "log_pointers",
                 "trace_pointers",
                 "recent_commits",
+                "metrics",
             )
+            if key in incident
         },
         "dropped": {"trace_pointers": dropped_traces},
         "latency_ms": round((time.monotonic() - started) * 1000, 1),

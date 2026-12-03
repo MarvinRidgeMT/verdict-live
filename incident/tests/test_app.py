@@ -239,6 +239,17 @@ def test_malformed_kubeconfig_degrades_to_empty_pods(tmp_path):
     assert factory().kube is None  # logged, not raised
 
 
+def test_sources_factory_reads_prometheus_from_verdict_prom_url(tmp_path, monkeypatch):
+    from incident.app import default_sources_factory
+
+    monkeypatch.setenv("VERDICT_PROM_URL", "http://prom.example:9091")
+    settings = Settings.from_env()
+    assert settings.prom_url == "http://prom.example:9091"
+    missing = tmp_path / "none.kubeconfig"
+    prom = default_sources_factory(Settings(reader_kubeconfig=missing, runs_dir=tmp_path))().prom
+    assert prom is not None and prom.base_url == "http://localhost:9090"  # the default
+
+
 def test_builder_loop_survives_a_failing_due(isolated_runs, sources):
     from incident.grouping import IncidentTracker
 
