@@ -29,6 +29,7 @@ from verdict_eval.evidence_source import mock_evidence, with_evidence_command
 from verdict_eval.k8sstate import MISSING, diff_paths, flatten, template_annotations
 from verdict_eval.models import MOCK_EVIDENCE, USAGE_LIMIT, GroundTruth, SutResult
 from verdict_eval.platform import Platform
+from verdict_eval.verify_env import admin_kubeconfig, with_admin_verify
 
 ORACLE_ENV = "EVAL_ALLOW_ORACLE"
 RESTART_ANNOTATION = "kubectl.kubernetes.io/restartedAt"
@@ -130,8 +131,11 @@ class VerdictSut:
                 cwd=ctx.root,
                 stdout=out,
                 stderr=subprocess.STDOUT,
-                env=with_evidence_command(
-                    sut_env(ctx, ctx.cfg["systems"]["verdict"]["kubeconfig_key"]), ctx.cfg
+                env=with_admin_verify(
+                    with_evidence_command(
+                        sut_env(ctx, ctx.cfg["systems"]["verdict"]["kubeconfig_key"]), ctx.cfg
+                    ),
+                    admin_kubeconfig(),
                 ),
                 start_new_session=True,  # own process group, so we can stop all of it
             )
