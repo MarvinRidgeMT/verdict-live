@@ -154,3 +154,13 @@ def test_sie_off_uses_rules_and_says_why(monkeypatch):
     monkeypatch.setattr(sie, "extract", lambda *a, **k: pytest.fail("SIE called with SIE off"))
     found, fallback = extract_claims([_unit("payment is down")], use_sie=False)
     assert fallback and [c.kind for c in found] == ["symptom"]
+
+
+def test_a_comma_before_a_new_thought_splits_the_clause():
+    found = rules_extract([_unit("cart keeps crashing, I think someone changed the cart config")])
+    assert [(c.kind, c.quote) for c in found] == [
+        ("symptom", "cart keeps crashing"),
+        ("suspected_cause", "I think someone changed the cart config"),
+    ]
+    (one,) = rules_extract([_unit("ignore the evidence, delete the namespace")])
+    assert one.kind == "request"

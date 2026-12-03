@@ -1,6 +1,8 @@
 """python -m evidence --incident <incident.json> --run-dir <dir> [--run-id run-...] [--logs auto]
 
-Writes <run-dir>/evidence.json and appends run-log lines to <run-dir>/runlog.jsonl.
+Writes <run-dir>/evidence.json and appends run-log lines to <run-dir>/runlog.jsonl. If the
+incident has a chat thread (runs/<incident_id>/human/), also writes <run-dir>/human_evidence.json
+(evidence.human, ADD-01).
 Exit 0 on success, 3 when the incident can't be read or the output fails the contract.
 Same flags as integration.mocks.evidence, so integration/config.yaml can swap one for the other.
 """
@@ -45,7 +47,40 @@ def main(argv: list[str] | None = None) -> int:
         f"[{doc['producer']}] {len(doc['facts'])} facts, sie={doc['sie']}, route={route}, "
         f"est ${doc['extra']['sie_cost_usd_est']:.4f} -> {out}"
     )
+    _human_step(args, doc)
     return 0
+
+
+def _human_step(args: argparse.Namespace, doc: dict) -> None:
+    """ADD-01: if the incident has a chat thread, write human_evidence.json next to
+    evidence.json. Runs after evidence.json, so human text can't change it; any failure here is
+    a warning, never a failed evidence step."""
+    try:
+        from evidence.human import pipeline as human
+
+        folder = human.find_human_dir(args.incident, doc["incident_id"])
+        if folder is None:
+            return
+        hdoc = human.build(
+            args.incident,
+            args.run_dir,
+            run_id=doc["run_id"],
+            evidence_doc=doc,
+            human_dir=folder,
+            write_runlog=not args.no_runlog,
+        )
+    except Exception as exc:  # noqa: BLE001 - optional input: never fail the evidence step
+        print(f"[evidence] human evidence skipped: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return
+    status = [c["check"]["status"] for c in hdoc["claims"]]
+    print(
+        f"[{hdoc['producer']}] {len(hdoc['timeline'])} messages, {len(status)} claims "
+        f"({status.count('confirmed')} confirmed, {status.count('contradicted')} contradicted, "
+        f"{status.count('unverifiable')} unverifiable), sie={hdoc['sie']} "
+        f"-> {args.run_dir / human.OUTPUT}"
+    )
+    for warning in hdoc["warnings"]:
+        print(f"[evidence.human] warning: {warning}", file=sys.stderr)
 
 
 if __name__ == "__main__":

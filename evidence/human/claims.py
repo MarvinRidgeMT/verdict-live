@@ -30,7 +30,10 @@ from evidence.human.timeparse import TimeRef, normalize
 KINDS = ("symptom", "time", "scope", "suspected_cause", "action_taken", "request", "other")
 RULES_CONFIDENCE = 0.5
 
-_CLAUSE_SPLIT = re.compile(r"[.!?;]+\s+|,\s+(?=(?:and|but|so)\b)|\s+(?=but\b)", re.IGNORECASE)
+_CLAUSE_SPLIT = re.compile(
+    r"[.!?;]+\s+|,\s+(?=(?:and|but|so|i|we|maybe|probably|someone|somebody)\b)|\s+(?=but\b)",
+    re.IGNORECASE,
+)
 _ACTION = re.compile(
     r"\b(?:i|we|i've|we've|i'?ve|i\s+just|we\s+just|already)\s+(?:already\s+|just\s+|have\s+)?"
     r"(?:restarted|bounced|killed|deleted|rolled\s+back|scaled|redeployed|cycled|kicked)\b"
