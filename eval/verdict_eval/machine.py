@@ -92,12 +92,18 @@ def _ram_gb(probe: Probe) -> float | None:
     return None
 
 
+# kind preloads these per CPU architecture (arm64 names and local IDs on a Mac), so they differ
+# between an arm64 and an amd64 machine by design; the system under test lives elsewhere.
+KIND_PRELOADED_NAMESPACES = frozenset({"kube-system", "local-path-storage"})
+
+
 def image_digests(probe: Probe) -> dict[str, list[str]] | None:
-    """Image -> sorted image IDs (digests) of every running container in the cluster. Keyed
-    by image, not pod, since pod names differ between machines."""
+    """Image -> sorted image IDs (digests) of every running container outside kind's own
+    namespaces. Keyed by image, not pod, since pod names differ between machines."""
+    # One line per pod: "<namespace>|<image>\t<imageID>|<image>\t<imageID>|..."
     template = (
-        '{range .items[*]}{range .status.containerStatuses[*]}{.image}{"\\t"}{.imageID}'
-        '{"\\n"}{end}{end}'
+        '{range .items[*]}{.metadata.namespace}{"|"}{range .status.containerStatuses[*]}'
+        '{.image}{"\\t"}{.imageID}{"|"}{end}{"\\n"}{end}'
     )
     out = probe(
         ["kubectl", "--context", KUBE_CONTEXT, "get", "pods", "-A", "-o", f"jsonpath={template}"]
@@ -106,9 +112,13 @@ def image_digests(probe: Probe) -> dict[str, list[str]] | None:
         return None
     digests: dict[str, set[str]] = {}
     for line in out.splitlines():
-        image, _, image_id = line.partition("\t")
-        if image and image_id:  # a container still pulling has no image ID yet
-            digests.setdefault(image, set()).add(image_id)
+        namespace, *containers = line.split("|")
+        if namespace in KIND_PRELOADED_NAMESPACES:
+            continue
+        for entry in containers:
+            image, _, image_id = entry.partition("\t")
+            if image and image_id:  # a container still pulling has no image ID yet
+                digests.setdefault(image, set()).add(image_id)
     return {k: sorted(v) for k, v in sorted(digests.items())}
 
 
