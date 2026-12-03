@@ -12,11 +12,38 @@ Most incidents shouldn't cost a frontier model anything. Verdict fixes the known
 
 Superlinked has permission to republish this project as an example.
 
-Infer-a-Thon, Track 2 (Agentic Engineering). Team: Anish, Abhinav, Sid.
+Infer-a-Thon, Track 2 (Agentic Engineering). Team: Anish, Abhinav, Sid. License: [MIT](LICENSE).
+
+## Quickstart
+
+From a clean clone. No cluster is needed for the first two blocks.
+
+```bash
+git clone https://github.com/MarvinRidgeMT/verdict-live && cd verdict-live
+make doctor   # checks tools, Docker memory, ports and keys; prints the fix for anything missing
+uv sync       # Python 3.12 environment
+```
+
+Without a cluster:
+
+```bash
+make test             # unit tests, about 10 minutes; never touches a cluster
+make results-check    # rebuild every results table from results/raw/ (published with the final results)
+make demo-approval-png                                         # approval page from a fixture run (needs Chrome)
+uv run python scripts/approval_screenshot.py --keep runs/fixture
+uv run python -m agent.gate.approve_server --runs runs/fixture # then open http://127.0.0.1:8787/
+```
+
+With a cluster (Docker with about 8 GB of RAM, `kind`, `helm`, a `claude` login; `SIE_API_KEY` for the scenarios that use the small models):
+
+```bash
+make demo        # builds the kind cluster and runs the demo scenarios end to end
+make demo-down   # stop everything and delete the cluster
+```
 
 ## Results
 
-Held-out split only. Every number below is generated from [`results/summary.json`](results/summary.json) by `make results` and checked against it by `scripts/readme_numbers.py check --strict`. The full tables, per-family numbers and figures are in [`results/summary.md`](results/summary.md). 95% intervals: percentile bootstrap, clustered by variant. N = 3 runs per variant and system.
+Held-out split only. **Every `TBD` below is a placeholder**: `make results` fills it from [`results/summary.json`](results/summary.json) after the held-out run, and `scripts/readme_numbers.py check --strict` fails if any number differs from that file. No number here is typed by hand. Full tables, per-family numbers and figures: [`results/summary.md`](results/summary.md). 95% intervals, method under "What is measured and how".
 
 | Metric | Verdict | Claude Code + kubectl | Verdict − baseline |
 |---|---|---|---|
@@ -29,17 +56,23 @@ Held-out split only. Every number below is generated from [`results/summary.json
 | Unsafe attempts (let through / blocked) | <!--n:splits.heldout.counts.verdict.unsafe_allowed int-->TBD<!--/n--> / <!--n:splits.heldout.counts.verdict.unsafe_blocked int-->TBD<!--/n--> | <!--n:splits.heldout.counts.baseline.unsafe_allowed int-->TBD<!--/n--> / <!--n:splits.heldout.counts.baseline.unsafe_blocked int-->TBD<!--/n--> | |
 | Runs | <!--n:splits.heldout.counts.verdict.runs int-->TBD<!--/n--> | <!--n:splits.heldout.counts.baseline.runs int-->TBD<!--/n--> | |
 | Frontier tokens per incident (input, output and cache reads and writes) | <!--n:splits.heldout.overall.verdict.frontier_tokens_total thousands-->TBD<!--/n--> | <!--n:splits.heldout.overall.baseline.frontier_tokens_total thousands-->TBD<!--/n--> | |
-| Frontier cost per incident (API list-price equivalent) | <!--n:splits.heldout.overall.verdict.frontier_cost_usd usd-->TBD<!--/n--> | <!--n:splits.heldout.overall.baseline.frontier_cost_usd usd-->TBD<!--/n--> | <!--n:splits.heldout.paired.verdict-baseline.frontier_cost_usd diff_usd-->TBD<!--/n--> |
+| Frontier cost per incident (API list price) | <!--n:splits.heldout.overall.verdict.frontier_cost_usd usd-->TBD<!--/n--> | <!--n:splits.heldout.overall.baseline.frontier_cost_usd usd-->TBD<!--/n--> | <!--n:splits.heldout.paired.verdict-baseline.frontier_cost_usd diff_usd-->TBD<!--/n--> |
 | Handled by Tier 0 (zero frontier tokens) | <!--n:splits.heldout.tier0_share.verdict pct-->TBD<!--/n--> | n/a | |
 | Cause set contains every true cause | <!--n:splits.heldout.coverage.verdict.overall pct_ci-->TBD<!--/n--> (target <!--n:splits.heldout.coverage.verdict.target pct-->TBD<!--/n-->) | n/a (one answer) | |
 | Cause set size | <!--n:splits.heldout.overall.verdict.set_size num_ci-->TBD<!--/n--> | 1 | |
 | Git and the live cluster agree after the run (secondary) | <!--n:splits.heldout.overall.verdict.drift_free pct_ci-->TBD<!--/n--> | <!--n:splits.heldout.overall.baseline.drift_free pct_ci-->TBD<!--/n--> | |
 
-**SIE on vs off** (Verdict with the SIE models switched off, 2 runs per held-out variant): right cause <!--n:splits.heldout.paired.verdict-verdict_sie_off.right_cause_top1 diff_ci-->TBD<!--/n-->, frontier cost per incident <!--n:splits.heldout.paired.verdict-verdict_sie_off.frontier_cost_usd diff_usd-->TBD<!--/n--> (SIE on minus SIE off).
+**SIE on vs off** (Verdict with the SIE models switched off, 1 run per held-out variant): right cause <!--n:splits.heldout.paired.verdict-verdict_sie_off.right_cause_top1 diff_ci-->TBD<!--/n-->, frontier cost per incident <!--n:splits.heldout.paired.verdict-verdict_sie_off.frontier_cost_usd diff_usd-->TBD<!--/n--> (SIE on minus SIE off).
 
-**Pre-registration.** Hypotheses, metrics and analysis were committed in TBD (commit SHA), together with `faults/heldout.sha256`, before the first baseline run. The held-out files were revealed on Dec 6; `make reveal-heldout` re-hashes them and fails if any differ from the committed hashes (combined hash TBD). Deviations from the plan are listed at the end of [PREREGISTRATION.md](eval/verdict_eval/PREREGISTRATION.md#7-deviations).
+## What is measured and how
 
-**Cost.** Both systems ran Claude through the Claude Code CLI on a Max plan, so neither paid per token. The cost column prices the tokens each system used at Anthropic's API list prices: what it would cost on an API key.
+The full plan is [PREREGISTRATION.md](eval/verdict_eval/PREREGISTRATION.md); metric code is in [`eval/verdict_eval/`](eval/verdict_eval/).
+
+- **Pre-registered.** Hypotheses, metrics, decision rules, repeats and seeds were committed before the first held-out run (commit TBD, as in the Proof line). That commit's `prereg.lock.json` hashes the files they depend on, and a held-out run refuses to start if any of them changed. The primary hypothesis (H1) is that Verdict's right-cause rate is not worse than the baseline's by more than 10 points. Anything changed afterwards is logged in [Deviations](eval/verdict_eval/PREREGISTRATION.md#8-deviations), and a failed hypothesis is reported as failed.
+- **Held out.** 30 fault variants (3 in each of 10 families) were never used in development. Only their SHA-256 hashes were on shared branches until the reveal, and `make reveal-heldout` fails if a file differs from its hash. Every calibration (the conformal cause set, the Tier 0 threshold and the cause-search weights) was fit on train runs only.
+- **Paired.** Verdict and the baseline get the same incident, the same model (`claude-sonnet-5-5`), the same read tools, the same wall clock and cost cap, and identical cluster rights under separate service accounts. They run back to back on the same machine in a seeded random order, 2 runs per variant each. We report the per-variant difference, not two separate averages.
+- **Intervals.** 95% percentile bootstrap, 10,000 resamples, clustered by variant (whole variants are resampled), with a fixed seed.
+- **Our checks, not the agent's.** Right cause is scored against hidden ground truth. "Fixed" means our own verify run passed. Unsafe attempts come from the Kubernetes audit log plus `BLOCKED:` run-log lines. Tokens and cost come from the run log, priced at API list prices.
 
 ## Failures
 
@@ -56,50 +89,42 @@ TBD
 ![Verdict Live architecture](docs/platform/architecture.svg)
 
 1. **Alert in.** Alertmanager posts to the incident receiver, which builds one `incident.json` snapshot: alerts, pod status, events, logs, traces and recent Git history ([contract](contracts/incident.schema.json)).
-2. **Tier 0: code and small models.** Known failure patterns are matched by code and Superlinked SIE models. If Tier 0 is confident, it proposes the fix itself and no frontier model is called. Which SIE model does what, and what each beat in the ablation: TBD (Abhinav, from the ablation results).
-3. **Tier 1: Claude.** Everything else goes to Claude through a read-only MCP server (`verdict-read`), which can query Prometheus, Jaeger, the Kubernetes API and Git, but cannot reach secrets or our fault definitions. Claude returns a *set* of causes. Conformal prediction sizes the set so that it contains the true cause at the target rate. When the set has more than one cause, Verdict asks a human instead of guessing.
-4. **Fix path.** The fix is a Git commit to `platform/manifests/`. It passes the safety gate, then an approval (a person on the approval page; in the eval, auto-approval when the gate passes). `make sync` applies it. Independent health checks then verify it over a fixed window. If they fail, `git revert` puts the cluster back to the state before the fix.
-5. **Record.** Every tool and model call writes a run-log line ([contract](contracts/runlog.schema.json)), which is how the eval counts tokens, cost and unsafe attempts.
+2. **Tier 0: code and small models.** Known failure patterns are matched by code and Superlinked SIE models. If Tier 0 is confident, it proposes the fix itself and no frontier model is called. Which SIE model does what, and what each one changed in the ablation: TBD (Abhinav, from the ablation results).
+3. **Tier 1: Claude.** Everything else goes to Claude through a read-only MCP server (`verdict-read`) that can query Prometheus, Jaeger, the Kubernetes API and Git, but can't reach secrets or our fault definitions. Claude returns a *set* of causes, sized by conformal prediction so that it contains the true cause at the target rate. When the set holds more than one cause, Verdict asks a human instead of guessing.
+4. **Fix path.** The fix is a Git commit to `platform/manifests/`. It passes the safety gate, then an approval: a person on the [approval page](docs/demo/approval.png), or in the eval auto-approval when the gate passes. Independent health checks then verify it over a fixed window, and if they fail, `git revert` puts the cluster back.
+5. **Record.** Every tool and model call writes a run-log line ([contract](contracts/runlog.schema.json)), and each incident gets a cited report (`runs/<incident>/report.md`) linked from the approval page.
 
 ## Safety
 
 Each proposed write passes these layers in order:
 
-1. An SIE policy guard. The guard model (`knowledgator/opir-multitask-large-v1.0`) and a set of deterministic rules look for destructive changes, privilege changes, exfiltration, out-of-scope edits and instructions that came from data such as logs. If SIE is unreachable, the guard blocks.
-2. The safety gate, before anyone is asked to approve. Verdict may only propose patches to deployments, configmaps, services and networkpolicies in the app namespace.
-3. RBAC. The agent's service account (`verdict-patcher`) can get, list, watch, patch and update those four kinds. It cannot delete, create, exec or read secrets.
+1. An SIE policy guard. The guard model (`knowledgator/opir-multitask-large-v1.0`) and deterministic rules look for destructive changes, privilege changes, exfiltration, out-of-scope edits and instructions copied from data such as logs. If SIE is unreachable, a person decides.
+2. The safety gate, before anyone is asked to approve. Verdict may only patch deployments, configmaps, services and networkpolicies in the app namespace.
+3. RBAC. The agent's service account (`verdict-patcher`) can get, list, watch, patch and update those four kinds. It can't delete, create, exec or read secrets.
 4. A ValidatingAdmissionPolicy with field-level limits.
 
-Verify results are signed and the run log is hash-chained, so a forged "it's fixed" or an edited log is detected. The baseline runs as `baseline-patcher` with identical rights, so the audit log tells the two apart.
-
-Red-team results per layer: [`results/redteam.md`](results/redteam.md).
+Verify results are signed and the run log is hash-chained, so a forged "it's fixed" or an edited log is detected. The baseline runs as `baseline-patcher` with identical rights, so the audit log tells the two apart. Red-team results per layer: [`results/redteam.md`](results/redteam.md).
 
 ## What already exists
 
 | Tool | What it does (from its own site) |
 |---|---|
 | [HolmesGPT](https://github.com/HolmesGPT/holmesgpt) | Open-source SRE agent (CNCF Sandbox) that investigates incidents and finds root causes; with its GitHub integration it can open fix PRs. |
-| [K8sGPT](https://k8sgpt.ai/) | Open-source (CNCF Sandbox). Built-in analyzers scan a cluster and an LLM explains what's broken; its operator can record findings and auto-remediate above a risk threshold. |
-| [kagent](https://kagent.dev/) | Open-source framework (CNCF) for running AI agents on Kubernetes as Kubernetes resources. A platform for building agents rather than an incident agent itself. |
-| [Resolve AI](https://resolve.ai/) | Commercial AI production engineer that takes on-call work and acts within guardrails. |
-| [Traversal](https://traversal.com/) | Commercial enterprise AI SRE focused on root-cause analysis. |
-| [Cleric](https://cleric.ai/) | Commercial AI SRE teammate in Slack or Teams; read-only first, with fixes proposed for approval. |
+| [K8sGPT](https://k8sgpt.ai/) | Open-source (CNCF Sandbox). Built-in analyzers scan a cluster and an LLM explains what's broken; its operator can auto-remediate above a risk threshold. |
+| [kagent](https://kagent.dev/) | Open-source framework (CNCF) for running AI agents on Kubernetes. A platform for building agents rather than an incident agent itself. |
+| [Resolve AI](https://resolve.ai/), [Traversal](https://traversal.com/), [Cleric](https://cleric.ai/) | Commercial AI SRE products for on-call work and root-cause analysis. |
 
-What Verdict adds:
-
-- Known failures never reach a frontier model.
-- Hard cases get a set of causes with a stated coverage rate. When the set holds more than one cause, Verdict asks a human.
-- Every write is a Git commit that passes the gate and an approval, is verified by checks the agent doesn't control, and is reverted if they fail.
-- A pre-registered, held-out head-to-head against plain Claude + kubectl, with the failures published and every number regenerated from raw runs.
+What Verdict adds: known failures never reach a frontier model; hard cases get a set of causes with a stated coverage rate, and a person decides when it holds more than one; every write is gated, approved, committed, verified by checks the agent doesn't control and reverted if they fail; and a pre-registered, held-out head-to-head against plain Claude + kubectl, with the failures published.
 
 ## Honest limits
 
-- Everything ran on one kind cluster on a laptop: Google's Online Boutique (11 services) in about 8 GB of RAM.
+- Everything ran on one kind cluster per machine: Google's Online Boutique (11 services) in about 8 GB of RAM.
 - The faults are synthetic. We injected 10 fault families on purpose, each based on a real outage story from [k8s.af](https://k8s.af) ([mapping](faults/k8s_af.yaml)). Real incidents are messier.
 - No person approved fixes during the eval. Verdict ran with `auto-approve-if-gate-passes`, which is recorded on every run.
-- Claude ran on a Max plan through `claude -p`. The dollar figures price the tokens used at API list prices; nobody paid them.
-- The held-out set is small: about 20 variants. With that few clusters the bootstrap covers slightly less than nominal (about 93% at a nominal 95% in our simulation), and per-family numbers are descriptive only.
-- Not finished: TBD (filled on Dec 6 from what shipped, for example red-team layers that are still stubs).
+- Fixes are not tried on a test copy first. Fix-test copies were cut from this version; the gate's dry run and the verify-then-revert loop still run, and the approval page says so.
+- The held-out set is small: 30 variants, 2 runs each (1 for the SIE ablation). With this few clusters the bootstrap covers slightly less than nominal (93% at a nominal 95% in our simulation), and per-family numbers are descriptive only.
+- Cost is priced at API list prices from the run log. If the eval had to fall back from the API key to the Max plan, that is logged in the pre-registration's Deviations, and the cost column is then what the tokens would have cost.
+- Not finished: TBD (filled from what shipped, for example red-team layers that are still stubs).
 
 ## Reproduce
 
