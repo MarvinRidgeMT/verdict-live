@@ -184,10 +184,10 @@ def _load_metrics(db: sqlite3.Connection, files: list[Path]) -> int:
                 value = float(r[2]) if ts is not None else None
             except ValueError:
                 value = None
-            if value is None or not r[0]:
+            labels = nz.metric_labels(names, r[3:]) if value is not None and r[0] else None
+            if labels is None:
                 rejected += 1
                 continue
-            labels = nz.metric_labels(names, r[3:])
             yield (r[0], ts, value, json.dumps(labels, sort_keys=True))
 
     for path in files:

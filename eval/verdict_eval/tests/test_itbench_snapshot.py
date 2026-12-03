@@ -203,3 +203,36 @@ def test_rows_without_identity_are_rejected(tmp_path):
     spans.write_text(spans.read_text() + "\t".join(row) + "\n")  # no trace or span id
     snap = Snapshot.open(d, tmp_path / "cache")
     assert snap.rejected["spans"] == 1
+
+
+@pytest.mark.parametrize("body", ["[]", "null", '{"object": []}', '{"kind": "Pod", "metadata": 7}'])
+def test_wrongly_shaped_json_rows_are_rejected_not_crashing(tmp_path, body):
+    d = write_scenario(tmp_path / "s", fmt="otel")
+    for name in ("k8s_objects_raw.tsv", "k8s_events_raw.tsv"):
+        f = d / name
+        cols = f.read_text().splitlines()[0].split("\t")
+        row = [{"Timestamp": "2026-03-12 21:31:00.0", "Body": body}.get(c, "") for c in cols]
+        f.write_text(
+            f.read_text() + "\t".join('"' + v.replace('"', '""') + '"' for v in row) + "\n"
+        )
+    snap = Snapshot.open(d, tmp_path / "cache")
+    assert snap.rejected["objects"] == 1
+    assert snap.rejected["events"] == 1
+
+
+def test_unparseable_attributes_and_tags_are_rejected(tmp_path):
+    d = write_scenario(tmp_path / "s", fmt="otel")
+    logs = d / "otel_logs_raw.tsv"
+    cols = logs.read_text().splitlines()[0].split("\t")
+    vals = {"Timestamp": "2026-03-12 21:31:00.0", "Body": "x", "ResourceAttributes": "{'k8s.pod"}
+    logs.write_text(logs.read_text() + "\t".join(vals.get(c, "") for c in cols) + "\n")
+    metric = d / "metrics" / "pod_extra_raw.tsv"
+    metric.write_text(
+        "metric_name\ttimestamp\tvalue\tpod_name\tnamespace\ttags\n"
+        "m\t2026-03-12 21:31:00.000\t1\tp\tns\t{'broken\n"
+        "m\t2026-03-12 21:32:00.000\t2\tp\tns\t{}\n"
+    )
+    snap = Snapshot.open(d, tmp_path / "cache")
+    assert snap.rejected["logs"] == 1
+    assert snap.rejected["metrics"] == 1
+    assert snap.query("SELECT count(*) AS n FROM metrics WHERE metric_name = 'm'")[0]["n"] == 1

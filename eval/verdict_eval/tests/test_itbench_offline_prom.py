@@ -171,7 +171,8 @@ def test_too_many_series_asks_to_narrow(prom, monkeypatch):
 
 @pytest.mark.parametrize(
     "regex",
-    ["(a+)+b", "(x*)*", "(?=x)y", "(a)\\\\1", "x" * 300, "(a|aa)+$", "(a?)+$", "(ab)*"],
+    ["(a+)+b", "(x*)*", "(?=x)y", "(a)\\\\1", "x" * 300, "(a|aa)+$", "(a?)+$", "(ab)*",
+     "a+a+a+a+a+a+a+a+a+b", ".+" * 10 + "X", ".*a.*b.*c"],
 )  # fmt: skip
 def test_regexes_that_could_hang_or_that_re2_rejects_are_refused(prom, regex):
     with pytest.raises(ValueError, match="regex"):
@@ -179,7 +180,8 @@ def test_regexes_that_could_hang_or_that_re2_rejects_are_refused(prom, regex):
 
 
 @pytest.mark.parametrize(
-    "regex", [".*ERROR", "STATUS_CODE_(ERROR|UNSET)", "[A-Z_]+ERROR", "STATUS_CODE_ERROR|x"]
+    "regex",
+    [".*ERROR", "STATUS_CODE_(ERROR|UNSET)", "[A-Z_]+ERROR", "STATUS_CODE_ERROR|x", ".*ERR.*"],
 )  # fmt: skip
 def test_ordinary_regexes_still_work(prom, regex):
     out = prom.instant_query(f'{CALLS}{{status_code=~"{regex}"}}')

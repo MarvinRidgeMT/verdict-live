@@ -76,15 +76,19 @@ def parse_ts(text: str | None) -> float | None:
 
 
 @lru_cache(maxsize=4096)
-def pydict(text: str) -> dict[str, Any]:
-    """A Python dict literal (``{'k8s.pod.name': 'x'}``) as written by the exporter, or {}."""
-    if not text or not text.startswith("{"):
+def pydict(text: str) -> dict[str, Any] | None:
+    """A Python dict literal (``{'k8s.pod.name': 'x'}``) as written by the exporter; {} for an
+    empty cell; None when the text is not a dict literal (the row is then rejected and counted,
+    never silently stripped of its pod or labels)."""
+    if not text:
         return {}
+    if not text.startswith("{"):
+        return None
     try:
         value = ast.literal_eval(text)
     except (ValueError, SyntaxError, MemoryError, RecursionError):
-        return {}
-    return value if isinstance(value, dict) else {}
+        return None
+    return value if isinstance(value, dict) else None
 
 
 def _int(text: Any) -> int | None:
@@ -108,9 +112,23 @@ def _is_otel(header: list[str]) -> bool:
     return "Timestamp" in header
 
 
-def _unwrap(body: dict[str, Any]) -> dict[str, Any]:
-    obj = body.get("object")
-    return obj if isinstance(obj, dict) and "kind" not in body else body
+def _map(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _decode(text: str) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """A k8sobjectsreceiver ``Body``: ``(record, object)``, unwrapping a watch event
+    ``{"type", "object"}``; None for anything that isn't a JSON object of that shape."""
+    try:
+        body = json.loads(text)
+    except ValueError:
+        return None
+    if not isinstance(body, dict):
+        return None
+    if "kind" not in body and "object" in body:
+        obj = body["object"]
+        return (body, obj) if isinstance(obj, dict) else None
+    return body, body
 
 
 def objects(header: list[str]) -> Normalizer:
@@ -125,11 +143,11 @@ def objects(header: list[str]) -> Normalizer:
         )
 
     def otel(r: list[str]) -> Row | None:
-        try:
-            obj = _unwrap(json.loads(get(r, "Body")))
-        except ValueError:
+        decoded = _decode(get(r, "Body"))
+        if decoded is None:
             return None
-        meta = obj.get("metadata") or {}
+        obj = decoded[1]
+        meta = _map(obj.get("metadata"))
         return (parse_ts(get(r, "Timestamp")), obj.get("kind", ""), meta.get("namespace", ""),
                 meta.get("name", ""), json.dumps(obj))  # fmt: skip
 
@@ -147,19 +165,18 @@ def events(header: list[str]) -> Normalizer:
         )  # fmt: skip
 
     def otel(r: list[str]) -> Row | None:
-        try:
-            body = json.loads(get(r, "Body"))
-        except ValueError:
+        decoded = _decode(get(r, "Body"))
+        if decoded is None:
             return None
-        ev = _unwrap(body)
-        meta = ev.get("metadata") or {}
+        body, ev = decoded
+        meta = _map(ev.get("metadata"))
         watch = body.get("type", "") if ev is not body else ""
-        about = ev.get("regarding") or ev.get("involvedObject") or {}
-        source = ev.get("deprecatedSource") or ev.get("source") or {}
-        series = ev.get("series") or {}
+        about = _map(ev.get("regarding")) or _map(ev.get("involvedObject"))
+        source = _map(ev.get("deprecatedSource")) or _map(ev.get("source"))
+        series = _map(ev.get("series"))
         return (
             parse_ts(get(r, "Timestamp")),
-            about.get("namespace") or (ev.get("metadata") or {}).get("namespace", ""),
+            about.get("namespace") or meta.get("namespace", ""),
             ev.get("type", ""),
             ev.get("reason", ""),
             ev.get("note") or ev.get("message") or "",
@@ -186,8 +203,10 @@ def logs(header: list[str]) -> Normalizer:
             get(r, "trace_id"), get(r, "span_id"),
         )  # fmt: skip
 
-    def otel(r: list[str]) -> Row:
+    def otel(r: list[str]) -> Row | None:
         res = pydict(get(r, "ResourceAttributes"))
+        if res is None:
+            return None
         return (
             parse_ts(get(r, "Timestamp")), get(r, "ServiceName"), get(r, "SeverityText"),
             get(r, "Body"), res.get("k8s.namespace.name", ""), res.get("k8s.pod.name", ""),
@@ -207,8 +226,10 @@ def spans(header: list[str]) -> Normalizer:
             get(r, "status_message"), "",
         )  # fmt: skip
 
-    def otel(r: list[str]) -> Row:
+    def otel(r: list[str]) -> Row | None:
         res = pydict(get(r, "ResourceAttributes"))
+        if res is None:
+            return None
         return (
             parse_ts(get(r, "Timestamp")), get(r, "TraceId"), get(r, "SpanId"),
             get(r, "ParentSpanId"), get(r, "SpanName"), get(r, "SpanKind"),
@@ -227,13 +248,16 @@ NORMALIZERS: dict[str, Callable[[list[str]], Normalizer]] = {
 }
 
 
-def metric_labels(names: list[str], values: list[str]) -> dict[str, str]:
+def metric_labels(names: list[str], values: list[str]) -> dict[str, str] | None:
     """Label columns after ``metric_name, timestamp, value``; a ``tags`` dict literal is merged
-    in without overriding the named columns. Empty cells are dropped."""
+    in without overriding the named columns. Empty cells are dropped. None when ``tags`` is not
+    a dict literal (the row is rejected: losing its labels could merge distinct series)."""
     labels = {k: v for k, v in zip(names, values, strict=False) if v != "" and k != "tags"}
     if "tags" in names:
         i = names.index("tags")
         tags = pydict(values[i]) if i < len(values) else {}
+        if tags is None:
+            return None
         for k, v in tags.items():
             labels.setdefault(str(k), str(v))
     return labels
