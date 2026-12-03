@@ -25,8 +25,9 @@ from verdict_eval.claude_route import (
     usage_limit_in_runlog,
 )
 from verdict_eval.config import REPO_ROOT
+from verdict_eval.evidence_source import mock_evidence, with_evidence_command
 from verdict_eval.k8sstate import MISSING, diff_paths, flatten, template_annotations
-from verdict_eval.models import USAGE_LIMIT, GroundTruth, SutResult
+from verdict_eval.models import MOCK_EVIDENCE, USAGE_LIMIT, GroundTruth, SutResult
 from verdict_eval.platform import Platform
 
 ORACLE_ENV = "EVAL_ALLOW_ORACLE"
@@ -129,7 +130,9 @@ class VerdictSut:
                 cwd=ctx.root,
                 stdout=out,
                 stderr=subprocess.STDOUT,
-                env=sut_env(ctx, ctx.cfg["systems"]["verdict"]["kubeconfig_key"]),
+                env=with_evidence_command(
+                    sut_env(ctx, ctx.cfg["systems"]["verdict"]["kubeconfig_key"]), ctx.cfg
+                ),
                 start_new_session=True,  # own process group, so we can stop all of it
             )
             try:
@@ -142,6 +145,17 @@ class VerdictSut:
                 _kill_group(proc)
         verdict, err = _read_json(ctx.run_dir / "verdict.json")
         limit = _usage_limit(ctx, proc.returncode)
+        mock = None if limit else mock_evidence(ctx.run_dir)
+        if mock:  # not the pre-registered system: excluded and re-run, never scored
+            return SutResult(
+                exit_code=proc.returncode,
+                timed_out=timed_out,
+                started=start,
+                ended=ctx.platform.now(),
+                verdict=verdict,
+                error=mock,
+                infra_reason=MOCK_EVIDENCE,
+            )
         return SutResult(
             exit_code=proc.returncode,
             timed_out=timed_out,
