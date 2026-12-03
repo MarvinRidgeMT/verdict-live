@@ -371,3 +371,21 @@ def test_labels_accumulate_across_saves(tmp_path):
     save([run("run-a")], tmp_path, out)
     labels = json.loads(save([run("run-b")], tmp_path, out).read_text())
     assert set(labels) == {"tier1-gate-run-a", "tier1-gate-run-b"}
+
+
+def test_saved_example_keeps_the_incident_report(tmp_path):
+    """The agent writes report.md/report.json to runs/<incident_id>/, not the run folder."""
+    from verdict_eval.tier1_gate import save
+
+    runs = tmp_path / "runs"
+    (runs / "tier1-gate-run-1").mkdir(parents=True)
+    (runs / "tier1-gate-run-1" / "verdict.json").write_text("{}")
+    (runs / "inc-3f9a1c0b7e2d").mkdir()
+    (runs / "inc-3f9a1c0b7e2d" / "report.md").write_text("# Incident report\n")
+    (runs / "inc-3f9a1c0b7e2d" / "report.json").write_text("{}")
+    r = GateRun("v", "run-1", "inc-3f9a1c0b7e2d", "ask_human", (), True, 0, 0.0, False, False,
+                1.0, 2)  # fmt: skip
+    save([r], runs, tmp_path / "out")
+    dest = tmp_path / "out" / "tier1-1"
+    assert (dest / "report.md").read_text() == "# Incident report\n"
+    assert (dest / "report.json").is_file()
