@@ -530,3 +530,32 @@ def test_foreign_owners_dropped_keeps_only_sync_apply_and_status():
     ]
     kept = foreign_owners_dropped(managed)
     assert [m["manager"] for m in kept] == ["verdict-sync", "kube-controller-manager"]
+
+
+def test_clear_restarts_the_faults_workload_once_when_unhealthy(platform, runs_dir):
+    # configmap_typo on machine A: the revert synced cleanly but the pod that started during it
+    # kept the old value; one restart of the chosen Deployment made the cluster healthy.
+    v = variant(method="drift")
+    rec = inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
+    assert any(t["kind"] == "Deployment" for t in rec.chosen_targets)
+    platform.healthy = False
+    real = platform.kube.rollout_restart
+
+    def restart_heals(target):
+        real(target)
+        platform.healthy = True
+
+    platform.kube.rollout_restart = restart_heals
+    clear(rec.run_id, platform=platform, runs_dir=runs_dir, health_timeout_s=0)
+    after = records.load(rec.run_id, runs_dir)
+    assert after.state == "cleared"
+    assert any(w.startswith("restarted Deployment/") for w in after.warnings)
+
+
+def test_clear_still_fails_when_a_restart_does_not_help(platform, runs_dir):
+    v = variant(method="drift")
+    rec = inject(v.id, platform=platform, catalog=catalog_with(v), runs_dir=runs_dir)
+    platform.healthy = False
+    with pytest.raises(InjectionError, match="not healthy"):
+        clear(rec.run_id, platform=platform, runs_dir=runs_dir, health_timeout_s=0)
+    assert ("restart", "Deployment/boutique/cartservice") in platform.kube.calls
