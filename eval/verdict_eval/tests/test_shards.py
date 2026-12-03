@@ -190,14 +190,14 @@ def test_heldout_shard_run_pins_n_and_systems():
 def test_unweighted_plan_is_unchanged_by_unit_weights_except_the_key():
     vs = opaque_variants()
     plain = plan_shards(vs, 3, 20261207, CFG, "heldout")
-    unit = plan_shards(vs, 3, 20261207, CFG, "heldout", [1.0, 1.0, 1.0])
+    unit = plan_shards(vs, 3, 20261207, CFG, "heldout", weights=[1.0, 1.0, 1.0])
     assert "weights" not in plain
     assert {k: v for k, v in unit.items() if k != "weights"} == plain
 
 
 def test_slower_machine_gets_less_load():
     vs = opaque_variants(per_family=6)
-    plan = plan_shards(vs, 2, 20261207, CFG, "heldout", [1.0, 0.5])
+    plan = plan_shards(vs, 2, 20261207, CFG, "heldout", weights=[1.0, 0.5])
     by_id = {v.id: v for v in vs}
     load = {
         m: sum(variant_seconds(CFG, by_id[i]) for i in ids) for m, ids in plan["assignment"].items()
@@ -208,8 +208,23 @@ def test_slower_machine_gets_less_load():
 
 def test_bad_weights_refused():
     with pytest.raises(ValueError):
-        plan_shards(opaque_variants(), 2, 1, CFG, "heldout", [1.0])
+        plan_shards(opaque_variants(), 2, 1, CFG, "heldout", weights=[1.0])
     with pytest.raises(ValueError):
-        plan_shards(opaque_variants(), 2, 1, CFG, "heldout", [1.0, 0.0])
+        plan_shards(opaque_variants(), 2, 1, CFG, "heldout", weights=[1.0, 0.0])
     with pytest.raises(ValueError):
-        plan_shards(opaque_variants(), 2, 1, CFG, "heldout", [1.0, float("nan")])
+        plan_shards(opaque_variants(), 2, 1, CFG, "heldout", weights=[1.0, float("nan")])
+
+
+def test_by_family_keeps_each_family_on_one_machine(tmp_path):
+    vs = opaque_variants()
+    plan = plan_shards(vs, 3, 20261207, CFG, "heldout", whole_families=True)
+    fam = {v.id: v.family for v in vs}
+    homes: dict[str, set[str]] = {}
+    for m, ids in plan["assignment"].items():
+        for i in ids:
+            homes.setdefault(fam[i], set()).add(m)
+    assert all(len(ms) == 1 for ms in homes.values())
+    assert sorted(i for ids in plan["assignment"].values() for i in ids) == sorted(v.id for v in vs)
+    assert plan["by_family"] is True
+    write_plan(plan, tmp_path / "p.json")
+    assert not any(f in (tmp_path / "p.json").read_text() for f in FAMILIES)

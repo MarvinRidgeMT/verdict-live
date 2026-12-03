@@ -44,6 +44,7 @@ def plan_shards(
     seed: int,
     cfg: dict[str, Any],
     split: str,
+    whole_families: bool = False,
     weights: list[float] | None = None,
 ) -> dict[str, Any]:
     """Assign variants to machines, deterministically from `seed`.
@@ -70,6 +71,15 @@ def plan_shards(
     rng.shuffle(families)
     load = dict.fromkeys(names, 0.0)
     assignment: dict[str, list[str]] = {m: [] for m in names}
+    if whole_families:
+        # Whole families on one machine (fault timing differs by machine, Dec 2): biggest
+        # family first to the least-loaded machine.
+        cost = {f: sum(variant_seconds(cfg, v) for v in by_family[f]) for f in families}
+        for fam in sorted(families, key=lambda f: (-cost[f], families.index(f))):
+            m = min(names, key=lambda n: (load[n] / speed[n], names.index(n)))
+            assignment[m].extend(v.id for v in by_family[fam])
+            load[m] += cost[fam]
+        families = []
     for fam in families:
         members = list(by_family[fam])
         rng.shuffle(members)
@@ -86,6 +96,7 @@ def plan_shards(
         "n_repeats": int(cfg["eval"]["n_repeats"]),
         "n_repeats_ablation": int(cfg["eval"]["n_repeats_ablation"]),
         "machines": names,
+        "by_family": whole_families,
         "assignment": {m: sorted(ids) for m, ids in assignment.items()},
         "expected_hours": {m: round(load[m] / speed[m] / 3600, 2) for m in names},
     }

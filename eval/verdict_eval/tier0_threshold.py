@@ -189,13 +189,70 @@ def report(samples: Sequence[Sample]) -> dict[str, Any]:
     }
 
 
+def history_from_runs(runs: Path, labels_path: Path, dest: Path) -> Path:
+    """Build the P6 layout from Tier 1 train runs (tier1_gate labels format), so the
+    threshold can be fit without a separate `make history` run.
+
+    Each labelled run dir holds the evidence.json the agent saw; its incident comes from the
+    run log's incident_id (runs/<incident_id>/incident.json)."""
+    _guard(runs)
+    _guard(labels_path)
+    labels = json.loads(labels_path.read_text())
+    rows = []
+    for run_dir_name, lab in sorted(labels.items()):
+        if lab.get("split") != "train":
+            raise CalibrationError(f"refusing non-train run {run_dir_name!r}")
+        rdir = runs / run_dir_name
+        ev, rl = rdir / "evidence.json", rdir / "runlog.jsonl"
+        if not ev.is_file() or not rl.is_file():
+            continue
+        inc_id = next(
+            (
+                json.loads(x).get("incident_id")
+                for x in rl.read_text().splitlines()
+                if x.strip() and json.loads(x).get("incident_id")
+            ),
+            None,
+        )
+        inc = runs / str(inc_id) / "incident.json"
+        if not inc_id or not inc.is_file():
+            continue
+        causes = lab.get("causes") or []
+        first = causes[0] if causes else {"cause_label": "benign_noise", "target": None}
+        service = str(first.get("target") or "").rsplit("/", 1)[-1] or None
+        sdir = dest / run_dir_name
+        sdir.mkdir(parents=True, exist_ok=True)
+        (sdir / "incident.json").write_text(inc.read_text())
+        (sdir / "evidence.json").write_text(ev.read_text())
+        rows.append(
+            {
+                "sample_id": run_dir_name,
+                "variant_id": lab.get("variant") or run_dir_name,
+                "root_cause": first["cause_label"],
+                "label": f"{first['cause_label']}:{service}" if service else first["cause_label"],
+                "split": "train",
+            }
+        )
+    (dest / "labels.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    return dest
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m verdict_eval.tier0_threshold")
-    ap.add_argument("--history", type=Path, required=True)
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--history", type=Path)
+    src.add_argument("--runs", type=Path, help="Tier 1 train runs dir (with --labels)")
+    ap.add_argument("--labels", type=Path, help="tier1_gate labels json (with --runs)")
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args(argv)
     _guard(args.out)
-    result = report(load_samples(args.history))
+    if args.runs is not None:
+        if args.labels is None:
+            ap.error("--runs needs --labels")
+        with tempfile.TemporaryDirectory() as tmp:
+            result = report(load_samples(history_from_runs(args.runs, args.labels, Path(tmp))))
+    else:
+        result = report(load_samples(args.history))
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, indent=2) + "\n")
     lo = result["lovo"]

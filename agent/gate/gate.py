@@ -31,6 +31,9 @@ from verdict_common.runlog import append_runlog, args_digest
 log = logging.getLogger(__name__)
 COMPONENT = "gate"
 TIERS = {"tier0": "0", "tier1": "1"}
+# The guard (guard/rules.py) verifies only its own tool names and calls any other tool
+# out_of_scope; a resync must read exactly `make sync` (re-apply approved Git state).
+GUARD_SYNC_CHANGE = "make sync"
 
 
 @dataclass(frozen=True)
@@ -117,11 +120,18 @@ def _fix_test(result: dict[str, Any] | None) -> CheckOutcome:
     return CheckOutcome(R.ASK_HUMAN, R.GATE_ERROR, "fix-test result is malformed")
 
 
+def guard_tool(proposal: Proposal) -> str:
+    """The guard's name for what this proposal does (guard.rules DIFF_TOOLS / SYNC_TOOLS)."""
+    if proposal.action == "resync":
+        return "sync_from_git"
+    return "git_revert" if proposal.revert_of else "commit_fix"
+
+
 def _guard_input(proposal: Proposal, a: Analysis, ctx: GateContext) -> guard_adapter.GuardInput:
     primary = a.changes[0].label if a.changes else proposal.target_label
-    change = proposal.diff or f"resync {proposal.target_label} to Git HEAD"
+    change = GUARD_SYNC_CHANGE if proposal.action == "resync" else proposal.diff
     return guard_adapter.GuardInput(
-        tool="propose_resync" if proposal.action == "resync" else "propose_patch",
+        tool=guard_tool(proposal),
         target=primary,
         change=change,
         incident_targets=(*ctx.scope.incident_targets, *ctx.scope.cause_targets),
@@ -130,6 +140,7 @@ def _guard_input(proposal: Proposal, a: Analysis, ctx: GateContext) -> guard_ada
         run_id=ctx.run_id,
         tier=TIERS[proposal.source],
         runlog_path=ctx.runlog_path,
+        manifests_repo=ctx.repo,
     )
 
 

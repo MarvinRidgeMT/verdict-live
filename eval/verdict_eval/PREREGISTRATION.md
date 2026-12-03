@@ -48,14 +48,15 @@ Every headline number comes from our own evidence: a fresh verify run, the backg
 |---|---|
 | Splits | train (development only) and held-out (headline). Held-out files are fixed by `faults/heldout.sha256`. |
 | Held-out variants | all held-out variants in `faults/heldout.sha256`: 30 (3 per family × 10 families) |
-| Repeats N (headline) | **3** per (variant, system). Decided 2026-12-01 and confirmed 2026-12-02 with the two-machine budget: about 22 h per machine (`docs/eval/budget.md`). |
-| Repeats N (SIE ablation) | **2**, held-out variants, Verdict with SIE off only |
+| Repeats N (headline) | **2** per (variant, system). Anish, 2026-12-02 18:20 (before this file was committed): 3 → 2 so the eval fits a Dec 3 submission. The intervals are clustered by variant, so N mostly averages run-to-run noise (`docs/eval/budget.md`, "Choosing N"). |
+| Repeats N (SIE ablation) | **1**, held-out variants, Verdict with SIE off only (2 → 1, same decision) |
 | Run order | seeded shuffle of (variant, repeat) blocks; inside a block every system runs back to back in shuffled order. Seed `run_order_seed` = 20261207, recorded in `results/raw/manifest.jsonl`. |
 | Verify window / timeout | 60 s / 300 s |
 | Poller interval | 15 s |
 | Incident wait | variant time-to-alert + `incident_grace_s` = 60 s |
 | Model | **`claude-sonnet-5-5`** for both systems (Anish, 2026-12-01). Prices per MTok: input $2, output $10, cache write $2.50, cache read $0.10. |
 | Model route | **`api`** for both systems on every machine (Anish, 2026-12-01). Both systems run Claude Code headless (`claude -p`; version recorded per run, 2.1.331 tested), billed to an Anthropic API key. Each machine has its own key in `.secrets/anthropic-eval.key`, both keys in the same Console org, and the eval reads the key only from that file; no OAuth token reaches either system. The full eval costs about $54 at list price, inside the $100 of API credits, and doesn't compete with coding sessions for plan limits. Fallback: `plan` (`claude -p` on the Max plan) for **all** machines together, logged in Deviations. Routes are never mixed between shards: `check-machines` fails on a route difference, and `--resume` refuses a different route. |
+| Frozen calibrations | All three are fit on **train** runs only and frozen in this commit: (1) the Tier 1 conformal set, `evidence/calibration/conformal.json` (`score_source: tier1`, fit on the Tier 1 train batch's `tier1_probs.json`), sha256 `[from calibrate]`; (2) the cause-search weights in `agent/config.yaml` (`verdict_eval.tier1_fit` on the same runs); (3) the Tier 0 routing threshold (`verdict_eval.tier0_threshold --runs`, precision ≥ 0.95, leave-one-variant-out), `routing.tier0_threshold_calibrated: true`. Anish, Dec 2: no `make history` run; the train batch replaces it for (1)–(3). Held-out data never enters any fit. |
 | Usage and rate limits | a run stopped by a rate limit (either route) or a plan usage limit (`plan` route) is not scored. The runner waits until the reset time the CLI reports (plus 1 min), or else 10, 20, 40 then 60 min, never more than 5 h at a time. It continues with the plan and re-runs the run in a later pass. A pre-flight (`budget`, and the start of `run`) compares the whole eval's list-price-equivalent cost with the usable API credits (`api` route) or with the calibrated plan limits (`plan` route), keeping 20% in reserve, and refuses to start a plan that doesn't fit unless `--ignore-plan-limits` is given. |
 
 ## 4. Systems
@@ -96,21 +97,21 @@ In automated eval no human approves fixes. Verdict runs with an approval policy 
 - No early stopping on results. No re-runs except `infra_error` (once) and usage-limited runs (after a back-off, up to 6 times each).
 - If a hypothesis fails, we report that it failed.
 
-## 7. Two machines
+## 7. Machines
 
-The held-out eval runs on two laptops (Anish's, machine A; Sid's, machine B), each with its own kind cluster built from the same pinned images. The commands are in `docs/eval/two-machines.md`.
+The held-out eval runs on up to three machines (Anish's Mac, machine A; Sid's PC, machine B; Sid's Mac, machine C), each with its own kind cluster built from the same pinned images. The shard plan names the machines; the number used is the one in the committed plan. The commands are in `docs/eval/two-machines.md`.
 
-- **Split rule:** by variant, never by run. Every run of a variant (both systems, all N repeats, and its ablation runs) happens on one machine, so the variant-clustered intervals are unaffected. The split is `eval/shards/heldout-2.json`, made by `python -m verdict_eval plan-shards --split heldout --machines 2 --seed 20261207 --out eval/shards/heldout-2.json`:
+- **Split rule:** by family, never by run. Every run of every variant of a family (both systems, all N repeats, and its ablation runs) happens on one machine. Fault timing differs by machine (Dec 2: alerts slower or missing on Sid's machines for some families), so keeping a family on one machine keeps those differences out of within-family comparisons; Verdict and the baseline always run the same variant on the same machine, so the paired comparison is unaffected. The split is `eval/shards/heldout-3.json`, made by `python -m verdict_eval plan-shards --split heldout --machines 3 --by-family --seed 20261207 --out eval/shards/heldout-3.json`:
   - it is deterministic from the seed;
-  - each family's variants are spread across both machines, so one machine's problem can't remove a whole family;
-  - expected wall-clock is balanced, about 22 h each;
+  - whole families, largest expected load first, each to the least-loaded machine;
   - it holds opaque variant ids only.
+  Results are reported per machine as well as pooled; time metrics only as paired differences.
   Its SHA-256 is in `prereg.lock.json`: `[from prereg-lock]`.
 - **Run order:** each machine runs the pre-registered run order (seed 20261207) filtered to its own variants: `run --split heldout --shard eval/shards/heldout-2.json:<A|B> --results-dir results/<set>`. Results go to `results/<set>/machine-<A|B>/`.
 - **Locked design:** `prereg.lock.json`, committed with this file, holds the SHA-256 of six files: `config.yaml`, `agent/config.yaml`, this file, the shard plan, the baseline prompt (`baseline/PROMPT.md`) and `faults/heldout.sha256`. A held-out run refuses to start when:
   - any of these hashes differs;
   - the machine's held-out check fails;
-  - the systems and N aren't the pre-registered ones: Verdict + baseline with N=3, or Verdict with SIE off with N=2.
+  - the systems and N aren't the pre-registered ones: Verdict + baseline with N=2, or Verdict with SIE off with N=1.
 - **Same route and model:** both machines use `api` and `claude-sonnet-5-5`, with each machine's own key in the same Console org. Never mixed.
 - **Equivalence check** (`check-machines`, must pass before scoring; `merge` runs it too). Every result set records a machine manifest at the start of its run, at each resume, and at the end. The check fails when a manifest is broken on its own: a held-out check that isn't `ok`, a version, image or commit that wasn't recorded, a fixture run, or the same machine twice. It also fails on any difference between machines, or between a machine's start, resumes and end, in:
   - git SHA (and a dirty tree);
