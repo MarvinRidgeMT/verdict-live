@@ -6,11 +6,13 @@
 # 24h). Idempotent: re-running refreshes every token. Run under scripts/with-cluster-lock
 # (the Makefile does) because it first applies the RBAC manifests.
 #
-# Only ever talks to the kind-verdict context.
+# Only ever talks to this slot's context (kind-verdict by default).
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-context="kind-verdict"
+# shellcheck source=cluster-env
+source "$repo_root/scripts/cluster-env"
+context="$VERDICT_KUBE_CONTEXT"  # kind-verdict, or this slot's
 secrets_dir="$repo_root/.secrets"
 duration="${VERDICT_TOKEN_DURATION:-24h}"
 
@@ -56,7 +58,7 @@ for row in "${accounts[@]}"; do
 apiVersion: v1
 kind: Config
 clusters:
-  - name: kind-verdict
+  - name: $context
     cluster:
       server: $server
       certificate-authority-data: $ca_data
@@ -67,7 +69,7 @@ users:
 contexts:
   - name: $sa
     context:
-      cluster: kind-verdict
+      cluster: $context
       user: $sa
       namespace: $namespace
 current-context: $sa

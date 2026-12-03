@@ -47,6 +47,9 @@ systems:
   verdict:
     command: [uv, run, python, -m, agent, --incident, "{incident}", --run-dir, "{run_dir}",
               --approval-policy, "{approval_policy}"]
+    # PREREG: always passed as $VERDICT_EVIDENCE_CMD (evidence_source.py); without it the agent
+    # falls back to the P11 mock. {python}/{incident}/{run_dir} are filled by agent/evidence.py.
+    evidence_command: "{python} -m evidence --incident {incident} --run-dir {run_dir}"
     kubeconfig_key: patcher_kubeconfig
     # Every account Verdict acts through. CONFIRM the shadow account's namespace with P3/P7.
     service_accounts: [system:serviceaccount:boutique:verdict-patcher,
@@ -151,7 +154,11 @@ timing:
     oom: 90
     crashloop_env: 100
     bad_probe: 150
-    stuck_rollout: 210
+    # The runner waits time_to_alert + incident_grace_s (60) for the incident. An unschedulable-
+    # requests rollout alerts only after progressDeadlineSeconds 600 + for: 3m = ~780 s (machine C,
+    # Dec 2; docs/platform/requests.md), so 210 would make such a variant no_incident (excluded).
+    # 800 is the worst train case; an earlier incident ends the wait early.
+    stuck_rollout: 800
     netpol_cascade: 180
     latency: 160
     configmap_typo: 190

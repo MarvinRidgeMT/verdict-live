@@ -17,7 +17,7 @@ from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from typing import Any, Protocol
 
-from verdict_common.cluster import assert_kind_context, cluster_lock
+from verdict_common.cluster import assert_kind_context, cluster_lock, host_port
 from verdict_common.ids import new_id
 from verdict_common.runlog import append_runlog
 
@@ -121,13 +121,14 @@ class ClusterPlatform:
     def __init__(
         self,
         runs_dir: Path = RUNS_DIR,
-        alertmanager_url: str = "http://127.0.0.1:9093",
+        alertmanager_url: str | None = None,  # default: 127.0.0.1, 9093 + slot offset
         sleep: Any = None,
         clock: Any = None,
     ) -> None:
         import time  # noqa: PLC0415
 
         self.runs_dir = runs_dir
+        alertmanager_url = alertmanager_url or f"http://127.0.0.1:{host_port('alertmanager')}"
         self.alertmanager_url = alertmanager_url.rstrip("/")
         self._sleep = sleep or time.sleep
         self._clock = clock or time.time

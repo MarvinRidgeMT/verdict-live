@@ -33,11 +33,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from verdict_common.cluster import kube_context
 from verify.shadow.manifests import ObjKey
 from verify.shadow.render import parse_quantity
 from verify.shadow.scope import NOT_TESTABLE, configmap_refs
 
-ADMIN_CONTEXT = "kind-verdict"
+ADMIN_CONTEXT = kube_context()  # kind-verdict, or this checkout's cluster slot
 KUBECTL_TIMEOUT_S = 60
 
 DRIFT_REASON = (

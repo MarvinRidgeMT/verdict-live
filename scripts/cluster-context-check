@@ -1,9 +1,16 @@
 #!/usr/bin/env bash
-# Exit 0 if the current kube context is kind-verdict, else print why and exit 2.
+# Exit 0 if the current kube context is this slot's context (kind-verdict by default, or
+# kind-$VERDICT_CLUSTER; see scripts/cluster-env), else print why and exit 2.
 # Used by scripts/with-cluster-lock and verdict_common.cluster.assert_kind_context().
 set -uo pipefail
 
-expected="kind-verdict"
+# shellcheck source=cluster-env
+source "$(dirname "${BASH_SOURCE[0]}")/cluster-env" || exit 2
+expected="$VERDICT_KUBE_CONTEXT"
+if [[ ! "$expected" =~ ^kind-verdict(-[0-9])?$ ]]; then  # the allowlist; cluster-env validates too
+  echo "cluster-context-check: refusing: '$expected' is not an allowed context" >&2
+  exit 2
+fi
 
 if ! command -v kubectl >/dev/null 2>&1; then
   echo "cluster-context-check: kubectl not found on PATH; refusing." >&2

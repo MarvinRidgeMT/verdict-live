@@ -29,6 +29,8 @@ from pathlib import Path
 from typing import Any
 
 from agent.tier1.depgraph import DepGraph
+from verdict_eval.config import load_config
+from verdict_eval.evidence_source import MOCK_PRODUCER, mock_evidence, with_evidence_command
 
 REPO = Path(__file__).resolve().parents[2]
 POLL_S = 5.0
@@ -144,7 +146,7 @@ def agent_subprocess(
         "--approval-policy",
         approval_policy,
     ]
-    env = {**os.environ, "RUN_ID": run_id}
+    env = with_evidence_command({**os.environ, "RUN_ID": run_id}, load_config())
     return subprocess.run(cmd, cwd=REPO, env=env, timeout=900, check=False).returncode
 
 
@@ -177,6 +179,9 @@ def run_variant(
         incident_id = incident.parent.name
         run_dir = runs / f"tier1-gate-{run_id}"
         exit_code = run_agent(incident, run_dir, run_id)
+        mock = mock_evidence(run_dir)
+        if mock:  # calibrating on the mock's evidence would fit the wrong inputs
+            raise RuntimeError(mock)
         verdict = json.loads((run_dir / "verdict.json").read_text())
         lines = _read_lines(run_dir / "runlog.jsonl")
     except Exception as exc:  # report the failed run, then always clear the fault
@@ -229,6 +234,8 @@ def save(results: list[GateRun], runs: Path, out: Path) -> Path:
             if src.is_file():
                 shutil.copy(src, dest / src.name)
         (dest / "gate.json").write_text(json.dumps(asdict(r), indent=1) + "\n")
+        if MOCK_PRODUCER in r.error:  # kept for the record, never a calibration label
+            continue
         labels[f"tier1-gate-{r.run_id}"] = {
             "split": "train",
             "variant": r.variant,

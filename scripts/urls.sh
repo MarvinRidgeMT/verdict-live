@@ -13,5 +13,8 @@ Alertmanager      http://127.0.0.1:$HOST_PORT_ALERTMANAGER/
 Jaeger UI         http://127.0.0.1:$HOST_PORT_JAEGER/      (API: /api/v3/services, /api/v3/traces)
 OTLP (agent)      VERDICT_OTLP_ENDPOINT=http://127.0.0.1:$HOST_PORT_OTLP_HTTP   (gRPC: 127.0.0.1:$HOST_PORT_OTLP_GRPC; $(otlp_note))
 Alert webhook     $("$ROOT/scripts/webhook-url.sh" 2>/dev/null || echo "?")   (as seen from inside kind)
+Incident receiver http://127.0.0.1:$INCIDENT_WEBHOOK_PORT/healthz   (make incident-receiver-bg)
+Approval page     http://127.0.0.1:$VERDICT_PORT_APPROVAL/
+Cluster slot      $CLUSTER_NAME (context $KUBE_CONTEXT, port offset $VERDICT_PORT_OFFSET, lock $VERDICT_CLUSTER_LOCK)
 Audit log         $AUDIT_LOG
 EOF

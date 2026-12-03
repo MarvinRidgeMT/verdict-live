@@ -29,6 +29,7 @@ from mcp_read.selfcheck import (  # noqa: F401  (re-exported for callers and tes
     UnsafeConfiguration,
     self_check,
 )
+from verdict_common.cluster import host_port
 
 SERVER_NAME = "verdict-read"
 log = logging.getLogger("mcp_read")
@@ -62,9 +63,12 @@ def backends_from_env() -> t.Backends:
         kube=RefreshingKubeReader(
             kubeconfig, verify=lambda p: self_check(p, namespaces=(namespace,))
         ),
-        prom=PromClient(os.environ.get("VERDICT_PROM_URL", "http://localhost:9090"), session),
+        prom=PromClient(
+            os.environ.get("VERDICT_PROM_URL", f"http://localhost:{host_port('prometheus')}"),
+            session,
+        ),
         jaeger=JaegerClient(
-            os.environ.get("VERDICT_JAEGER_URL", "http://localhost:16686"), session
+            os.environ.get("VERDICT_JAEGER_URL", f"http://localhost:{host_port('jaeger')}"), session
         ),
         git=GitReader(Path(os.environ.get("VERDICT_REPO_ROOT", REPO_ROOT))),
         default_namespace=os.environ.get("VERDICT_NAMESPACE", "boutique"),

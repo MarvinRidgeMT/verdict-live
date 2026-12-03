@@ -5,6 +5,12 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=../platform/versions.env
 source "$ROOT/platform/versions.env"
 export PATH="$ROOT/.tools/bin:$PATH"
+# Cluster slot (docs/platform/multi-cluster.md): VERDICT_CLUSTER / VERDICT_PORT_OFFSET, or the
+# worktree's .env.cluster. The default slot keeps versions.env's verdict / kind-verdict.
+# shellcheck source=cluster-env
+source "$ROOT/scripts/cluster-env" || exit 1
+CLUSTER_NAME="$VERDICT_CLUSTER"
+KUBE_CONTEXT="$VERDICT_KUBE_CONTEXT"
 
 # Always name the context explicitly: never act on whatever context is current.
 KCTL=(kubectl --context "$KUBE_CONTEXT")
@@ -13,12 +19,13 @@ LOCK="$ROOT/scripts/with-cluster-lock"
 # Host ports the cluster publishes. Read from the kind node container itself
 # (`docker port`), so every worktree sees the real mapping even if kind-create fell
 # back from a busy default. Defaults apply when the node is not running.
-HOST_PORT_FRONTEND=8080
-HOST_PORT_PROMETHEUS=9090
-HOST_PORT_ALERTMANAGER=9093
-HOST_PORT_JAEGER=16686
-HOST_PORT_OTLP_GRPC=4317
-HOST_PORT_OTLP_HTTP=4318
+# Defaults are 8080/9090/9093/16686/4317/4318 plus the slot's port offset.
+HOST_PORT_FRONTEND=$VERDICT_PORT_FRONTEND
+HOST_PORT_PROMETHEUS=$VERDICT_PORT_PROMETHEUS
+HOST_PORT_ALERTMANAGER=$VERDICT_PORT_ALERTMANAGER
+HOST_PORT_JAEGER=$VERDICT_PORT_JAEGER
+HOST_PORT_OTLP_GRPC=$VERDICT_PORT_OTLP_GRPC
+HOST_PORT_OTLP_HTTP=$VERDICT_PORT_OTLP_HTTP
 node_port_on_host() { # container port -> host port; empty (and success) if unknown
   local out port
   out="$(docker port "${CLUSTER_NAME}-control-plane" "$1/tcp" 2>/dev/null)" || return 0
@@ -45,7 +52,12 @@ main_checkout() {
   common="$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || { echo "$ROOT"; return; }
   dirname "$common"
 }
-AUDIT_DIR="${VERDICT_AUDIT_DIR:-$(main_checkout)/platform/audit}"
+# Each extra slot gets its own subdirectory: two API servers must never append to one log.
+if [[ "$CLUSTER_NAME" == verdict ]]; then
+  AUDIT_DIR="${VERDICT_AUDIT_DIR:-$(main_checkout)/platform/audit}"
+else
+  AUDIT_DIR="${VERDICT_AUDIT_DIR:-$(main_checkout)/platform/audit/$CLUSTER_NAME}"
+fi
 AUDIT_LOG="$AUDIT_DIR/kube-apiserver-audit.log"
 
 if [[ -t 1 ]]; then GREEN=$'\e[32m'; RED=$'\e[31m'; YELLOW=$'\e[33m'; RESET=$'\e[0m'
@@ -55,6 +67,21 @@ log() { printf '%s[%s]%s %s\n' "$YELLOW" "$(date +%H:%M:%S)" "$RESET" "$*" >&2; 
 die() { printf '%sERROR:%s %s\n' "$RED" "$RESET" "$*" >&2; exit 1; }
 
 cluster_exists() { kind get clusters 2>/dev/null | grep -qx "$CLUSTER_NAME"; }
+
+# kind create/delete rewrite the kubeconfig and switch its current context. An extra slot must
+# do that in its own file (.env.cluster's KUBECONFIG), never in ~/.kube/config, where the default
+# slot's lock checks `kubectl config current-context` == kind-verdict.
+require_slot_kubeconfig() {
+  [[ "$CLUSTER_NAME" == verdict ]] && return 0
+  local kc="${KUBECONFIG:-}" real global
+  [[ -n "$kc" && "$kc" != *:* && "$(basename "$kc")" == "kind-$CLUSTER_NAME.yaml" ]] \
+    || die "slot '$CLUSTER_NAME' needs KUBECONFIG=<dir>/kind-$CLUSTER_NAME.yaml, its own file (see .env.cluster; make cluster-slot), got '${kc:-<unset>}'"
+  # Resolve symlinks (the file itself may not exist yet; its directory does).
+  real="$(cd "$(dirname "$kc")" 2>/dev/null && pwd -P)/$(basename "$kc")"
+  [[ -L "$kc" ]] && real="$("$PY" -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$kc")"
+  global="$("$PY" -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$HOME/.kube/config")"
+  [[ "$real" != "$global" ]] || die "slot '$CLUSTER_NAME': KUBECONFIG resolves to ~/.kube/config; refusing"
+}
 
 # Python with the project's dependencies (PyYAML, jsonschema): the uv venv when present.
 PY="python3"

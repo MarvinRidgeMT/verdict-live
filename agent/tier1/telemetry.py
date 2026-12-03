@@ -88,7 +88,10 @@ def make_telemetry(
     except ImportError:
         return NullTelemetry()
     try:
-        prom = PromClient(env.get("VERDICT_PROM_URL", "http://localhost:9090"), requests.Session())
+        from verdict_common.cluster import host_port
+
+        default_prom = f"http://localhost:{host_port('prometheus')}"
+        prom = PromClient(env.get("VERDICT_PROM_URL", default_prom), requests.Session())
         return LiveTelemetry(prom, reader_from_kubeconfig(kubeconfig))
     except Exception as exc:
         log.warning("live telemetry unavailable: %s", type(exc).__name__)

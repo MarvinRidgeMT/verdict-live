@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import random
+import re
 import string
 from collections import defaultdict
 from pathlib import Path
@@ -38,6 +39,64 @@ def variant_seconds(cfg: dict[str, Any], v: Variant) -> float:
     return head * int(ev["n_repeats"]) + abl * int(ev["n_repeats_ablation"])
 
 
+MACHINE_NAME = re.compile(r"^[a-z0-9]{1,8}$")
+
+
+def _check_family_map(fmap: dict[str, Any], machines: int, families: set[str]) -> list[str]:
+    """Validate a family map; returns its machine names in plan order."""
+    names = list(fmap.get("machines") or [])
+    if len(names) != machines:
+        raise ValueError(f"family map names {len(names)} machines, plan wants {machines}")
+    if len(set(names)) != len(names) or not all(MACHINE_NAME.match(str(n)) for n in names):
+        raise ValueError(f"machine names must be unique and match [a-z0-9]{{1,8}}: {names}")
+    homes = fmap.get("families") or {}
+    unmapped = sorted(families - set(homes))
+    if unmapped:
+        raise ValueError(f"family map has no machine for {len(unmapped)} famil(ies)")
+    unknown = sorted({m for m in homes.values() if m not in names})
+    if unknown:
+        raise ValueError(f"family map sends families to unknown machines {unknown}")
+    weights = fmap.get("weights")
+    if weights is not None and (
+        set(weights) != set(names) or not all(0 < float(w) <= 10 for w in weights.values())
+    ):
+        raise ValueError(f"weights must give every machine a positive speed: {weights}")
+    return names
+
+
+def _plan_from_family_map(
+    variants: list[Variant], machines: int, seed: int, cfg: dict[str, Any], split: str,
+    fmap: dict[str, Any],
+) -> dict[str, Any]:  # fmt: skip
+    """Every variant goes to the machine its family is mapped to (pre-registered by hand:
+    timing-sensitive families on the machine they were measured on). Weights (measured
+    relative speed, 1.0 = the budget's per-run time) only scale expected_hours."""
+    names = _check_family_map(fmap, machines, {v.family for v in variants})
+    speed = {m: float((fmap.get("weights") or {}).get(m, 1.0)) for m in names}
+    assignment: dict[str, list[str]] = {m: [] for m in names}
+    load = dict.fromkeys(names, 0.0)
+    for v in variants:
+        m = fmap["families"][v.family]
+        assignment[m].append(v.id)
+        load[m] += variant_seconds(cfg, v)
+    canonical = json.dumps(fmap, sort_keys=True, separators=(",", ":")).encode()
+    plan = {
+        "version": PLAN_VERSION,
+        "split": split,
+        "seed": seed,
+        "n_repeats": int(cfg["eval"]["n_repeats"]),
+        "n_repeats_ablation": int(cfg["eval"]["n_repeats_ablation"]),
+        "machines": names,
+        "by_family": True,
+        "family_map_sha256": hashlib.sha256(canonical).hexdigest(),
+        "assignment": {m: sorted(ids) for m, ids in assignment.items()},
+        "expected_hours": {m: round(load[m] / speed[m] / 3600, 2) for m in names},
+    }
+    if fmap.get("weights") is not None:
+        plan["weights"] = {m: speed[m] for m in names}
+    return plan
+
+
 def plan_shards(
     variants: list[Variant],
     machines: int,
@@ -45,14 +104,33 @@ def plan_shards(
     cfg: dict[str, Any],
     split: str,
     whole_families: bool = False,
+    weights: list[float] | None = None,
+    family_map: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Assign variants to machines, deterministically from `seed`.
 
     Families are visited in a seeded order. Within a family (variants in a seeded order),
     each variant goes to the machine holding the fewest variants of that family so far, ties
     to the machine with the least expected load: no family sits wholly on one machine when it
-    has two or more variants, and total load stays within about one variant of balanced."""
+    has two or more variants, and total load stays within about one variant of balanced.
+
+    `weights` (one per machine, measured relative speed: 1.0 = as fast as the budget assumes,
+    0.8 = runs take 25% longer, e.g. a cluster slot sharing a laptop with others) divide each
+    machine's load, so slower machines get proportionally less. Without weights the plan is
+    exactly the unweighted one (no `weights` key).
+
+    With `family_map` ({"machines": [names], "families": {family: name}, "weights": {name:
+    speed} | null}) the assignment is the map's, and the plan still holds only opaque ids.
+    `weights` apply to the unmapped plan only; a family map carries its own."""
+    if family_map is not None:
+        if weights is not None:
+            raise ValueError("--weights and --family-map together: put weights in the map")
+        return _plan_from_family_map(variants, machines, seed, cfg, split, family_map)
     names = machine_names(machines)
+    if weights is not None:
+        if len(weights) != machines or not all(0 < w < float("inf") for w in weights):
+            raise ValueError(f"need {machines} positive weights, got {weights}")
+    speed = dict(zip(names, weights or [1.0] * machines, strict=True))
     rng = random.Random(seed)
     by_family: dict[str, list[Variant]] = defaultdict(list)
     for v in sorted(variants, key=lambda v: v.id):
@@ -66,7 +144,7 @@ def plan_shards(
         # family first to the least-loaded machine.
         cost = {f: sum(variant_seconds(cfg, v) for v in by_family[f]) for f in families}
         for fam in sorted(families, key=lambda f: (-cost[f], families.index(f))):
-            m = min(names, key=lambda n: (load[n], names.index(n)))
+            m = min(names, key=lambda n: (load[n] / speed[n], names.index(n)))
             assignment[m].extend(v.id for v in by_family[fam])
             load[m] += cost[fam]
         families = []
@@ -75,11 +153,11 @@ def plan_shards(
         rng.shuffle(members)
         count = dict.fromkeys(names, 0)
         for v in members:
-            m = min(names, key=lambda n: (count[n], load[n], names.index(n)))
+            m = min(names, key=lambda n: (count[n] / speed[n], load[n] / speed[n], names.index(n)))
             assignment[m].append(v.id)
             count[m] += 1
             load[m] += variant_seconds(cfg, v)
-    return {
+    plan = {
         "version": PLAN_VERSION,
         "split": split,
         "seed": seed,
@@ -88,8 +166,11 @@ def plan_shards(
         "machines": names,
         "by_family": whole_families,
         "assignment": {m: sorted(ids) for m, ids in assignment.items()},
-        "expected_hours": {m: round(load[m] / 3600, 2) for m in names},
+        "expected_hours": {m: round(load[m] / speed[m] / 3600, 2) for m in names},
     }
+    if weights is not None:
+        plan["weights"] = dict(speed)
+    return plan
 
 
 def write_plan(plan: dict[str, Any], out: Path) -> None:

@@ -244,6 +244,43 @@ def test_write_failure_leaves_no_temp_file(key: bytes, tmp_path: Path) -> None:
     assert not out.exists() or list(out.iterdir()) == []
 
 
+def test_key_must_be_a_regular_file(tmp_path: Path) -> None:
+    folder = tmp_path / "verify.key"
+    folder.mkdir(mode=0o700)
+    with pytest.raises(SigningKeyError, match="regular file"):
+        load_key(folder)
+
+
+def test_keygen_failure_leaves_no_partial_key(tmp_path: Path, monkeypatch) -> None:
+    path = tmp_path / "verify.key"
+
+    def boom(fd: int) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "fsync", boom)
+    with pytest.raises(OSError, match="disk full"):
+        generate_key(path)
+    assert not path.exists()
+
+
+def test_key_loaded_once_survives_removal(tmp_path: Path) -> None:
+    """A process keeps the key it first loaded, so a key removed or rotated during a long
+    verify window can't strand an applied fix without a signed receipt."""
+    path = generate_key(tmp_path / "verify.key")
+    first = load_key(path)
+    path.unlink()
+    assert load_key(path) == first
+
+
+def test_cli_keygen_reports_os_errors(tmp_path: Path, monkeypatch, capsys) -> None:
+    def boom(fd: int) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(os, "fsync", boom)
+    assert signing.main(["keygen", "--path", str(tmp_path / "k.key")]) == 1
+    assert "No space left on device" in capsys.readouterr().err
+
+
 def test_loose_mode_rejected(tmp_path: Path) -> None:
     path = generate_key(tmp_path / "verify.key")
     path.chmod(0o644)

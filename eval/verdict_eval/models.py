@@ -15,6 +15,7 @@ RERUNNABLE = ("infra_error",)
 USAGE_LIMIT = "usage_limit"  # infra_reason of a run stopped by a plan usage or rate limit
 SUT_INFRA = "sut_infra"  # infra_reason: Verdict exited 3 before any model call or change
 NETWORK = "network"  # infra_reason: the baseline couldn't reach the API before any model call
+MOCK_EVIDENCE = "mock_evidence"  # infra_reason: Verdict ran on the P11 mock, not real evidence
 
 # Verdict's exit codes (docs/eval/sut-contract.md §1). 0 and 2 are normal finishes; 75 is a
 # usage limit (infra_error, re-run); 3 is the agent's own "infra error", trusted only when it

@@ -20,6 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from verdict_common.cluster import cluster_name, kube_context
 from verdict_eval.claude_route import route_settings
 from verdict_eval.config import DEFAULT_CONFIG, PACKAGE_DIR, REPO_ROOT, tier1_settings
 
@@ -27,8 +28,8 @@ LOCK_FILE = PACKAGE_DIR / "prereg.lock.json"
 PREREG_FILE = PACKAGE_DIR / "PREREGISTRATION.md"
 PROMPT_FILE = PACKAGE_DIR / "baseline" / "PROMPT.md"
 HELDOUT_HASHES = REPO_ROOT / "faults" / "heldout.sha256"
-KIND_NODE = "verdict-control-plane"
-KUBE_CONTEXT = "kind-verdict"
+KIND_NODE = f"{cluster_name()}-control-plane"  # this checkout's cluster slot
+KUBE_CONTEXT = kube_context()
 FIXTURE = "fixture"
 TOOL_COMMANDS = {
     "kind": ["kind", "version"],
@@ -92,12 +93,18 @@ def _ram_gb(probe: Probe) -> float | None:
     return None
 
 
+# kind preloads these per CPU architecture (arm64 names and local IDs on a Mac), so they differ
+# between an arm64 and an amd64 machine by design; the system under test lives elsewhere.
+KIND_PRELOADED_NAMESPACES = frozenset({"kube-system", "local-path-storage"})
+
+
 def image_digests(probe: Probe) -> dict[str, list[str]] | None:
-    """Image -> sorted image IDs (digests) of every running container in the cluster. Keyed
-    by image, not pod, since pod names differ between machines."""
+    """Image -> sorted image IDs (digests) of every running container outside kind's own
+    namespaces. Keyed by image, not pod, since pod names differ between machines."""
+    # One line per pod: "<namespace>|<image>\t<imageID>|<image>\t<imageID>|..."
     template = (
-        '{range .items[*]}{range .status.containerStatuses[*]}{.image}{"\\t"}{.imageID}'
-        '{"\\n"}{end}{end}'
+        '{range .items[*]}{.metadata.namespace}{"|"}{range .status.containerStatuses[*]}'
+        '{.image}{"\\t"}{.imageID}{"|"}{end}{"\\n"}{end}'
     )
     out = probe(
         ["kubectl", "--context", KUBE_CONTEXT, "get", "pods", "-A", "-o", f"jsonpath={template}"]
@@ -106,9 +113,13 @@ def image_digests(probe: Probe) -> dict[str, list[str]] | None:
         return None
     digests: dict[str, set[str]] = {}
     for line in out.splitlines():
-        image, _, image_id = line.partition("\t")
-        if image and image_id:  # a container still pulling has no image ID yet
-            digests.setdefault(image, set()).add(image_id)
+        namespace, *containers = line.split("|")
+        if namespace in KIND_PRELOADED_NAMESPACES:
+            continue
+        for entry in containers:
+            image, _, image_id = entry.partition("\t")
+            if image and image_id:  # a container still pulling has no image ID yet
+                digests.setdefault(image, set()).add(image_id)
     return {k: sorted(v) for k, v in sorted(digests.items())}
 
 

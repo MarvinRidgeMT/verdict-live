@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from integration.mocks.manifests import run_id_for
+from verdict_common.cluster import kube_context
 from verdict_common.ids import new_id
 from verdict_common.runlog import append_runlog, args_digest, utc_now_iso
 
@@ -98,7 +99,7 @@ def _kubectl_logs(ptr: dict[str, Any]) -> str | None:
     cmd = [
         "kubectl",
         "--context",
-        "kind-verdict",
+        kube_context(),
         f"--request-timeout={KUBECTL_TIMEOUT_S}s",
         "logs",
         "-n",
