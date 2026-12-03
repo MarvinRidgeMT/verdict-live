@@ -21,25 +21,25 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
 from agent.stop_rules.clock import Clock, render_turn_header
-from agent.stop_rules.gate import (
-    GateState,
-    SignatureCheck,
-    StopRuleGate,
-    VerifyOutcome,
-    VerifyRecord,
-)
+from agent.stop_rules.gate import GateState, SignatureCheck, StopRuleGate, VerifyOutcome
 from agent.stop_rules.gatelog import GateLog
 from agent.stop_rules.reasons import Reason
-from agent.stop_rules.verdict_guard import escalation_verdict, finalize_verdict
+from agent.stop_rules.verdict_guard import (
+    emergency_verdict,
+    escalation_verdict,
+    finalize_verdict,
+)
 
 STOP_RULES_PROMPT = (Path(__file__).parent / "PROMPT.md").read_text(encoding="utf-8")
 RESULT_MAX_CHARS = 4000  # per tool result shown to the model
-PENDING_EVIDENCE_ID = "ev-000000000000"  # placeholder until the run-log line exists
+SERIALIZE_MAX_DEPTH = 6
+SERIALIZE_MAX_ITEMS = 200
+ERROR_TEXT_MAX_CHARS = 500
 
 Tool = Callable[[dict[str, Any]], Any]
 VerifyFn = Callable[[str], Mapping[str, Any]]
@@ -86,7 +86,6 @@ class _Run:
     config: LoopConfig
     tools: Mapping[str, Tool]
     verify_fn: VerifyFn
-    signature_ok: SignatureCheck | None
     cause_set: list[dict[str, Any]] = field(default_factory=list)
 
 
@@ -107,21 +106,30 @@ def run_tier1(
     log = GateLog(runlog_path, run_id, incident_id)
     run = _Run(
         gate=StopRuleGate(
-            incident_id, write_tools=config.write_tools, read_tools=config.read_tools, log=log
+            incident_id,
+            write_tools=config.write_tools,
+            read_tools=config.read_tools,
+            log=log,
+            signature_ok=signature_ok,
         ),
         log=log,
         clock=Clock(config.budget_s, config.turn_budget, now=now),
         config=config,
         tools=tools,
         verify_fn=verify_fn,
-        signature_ok=signature_ok,
     )
     system = f"{system_prompt.rstrip()}\n\n{STOP_RULES_PROMPT}"
     try:
         return _loop(run, model, system)
     except Exception as exc:  # noqa: BLE001 - rule 6: a bug still ends in a hand-off
-        # If even the hand-off can't be logged, this raises: nothing trustworthy to return.
-        return _escalate(run, Reason.LOOP_ERROR_NO_DECISION, f"loop error: {type(exc).__name__}")
+        try:
+            return _escalate(
+                run, Reason.LOOP_ERROR_NO_DECISION, f"loop error: {type(exc).__name__}"
+            )
+        except Exception:  # noqa: BLE001 - the run log itself is failing
+            return emergency_verdict(
+                gate=run.gate, cause_set=run.cause_set, coverage_level=config.coverage_level
+            )
 
 
 def _loop(run: _Run, model: Model, system: str) -> dict[str, Any]:
@@ -137,9 +145,16 @@ def _loop(run: _Run, model: Model, system: str) -> dict[str, Any]:
             return _escalate(run, Reason.MODEL_ERROR_NO_DECISION, "model call failed")
         if turn.cause_set is not None:
             run.cause_set = turn.cause_set
-        feedback = _run_tools(run, turn.tool_calls)
-        if run.gate.state is GateState.AWAITING_VERIFY:
-            feedback.append(_run_verify(run))  # rule 3: wait for recovery before declaring
+        verify_feedback = None
+        try:
+            feedback = _run_tools(run, turn.tool_calls)
+        finally:
+            # Rule 3, unconditionally: a write is always followed by verify, even if
+            # something after it raised (the exception then ends in a hand-off).
+            if run.gate.state is GateState.AWAITING_VERIFY:
+                verify_feedback = _run_verify(run)
+        if verify_feedback is not None:
+            feedback.append(verify_feedback)
         if turn.declare is None:
             continue
         verdict, rejection = _try_declare(run, turn.declare)
@@ -214,12 +229,37 @@ def _user_prompt(header: str, feedback: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+def _primitive(value: Any, depth: int = 0) -> Any:
+    """Plain JSON data from `value`, never calling its __str__/__repr__ (they may raise)."""
+    if value is None or isinstance(value, bool | int | float | str):
+        return value
+    if depth >= SERIALIZE_MAX_DEPTH:
+        return "<truncated>"
+    if isinstance(value, Mapping):
+        items = list(value.items())[:SERIALIZE_MAX_ITEMS]
+        return {
+            (k if isinstance(k, str) else f"<{type(k).__name__}>"): _primitive(v, depth + 1)
+            for k, v in items
+        }
+    if isinstance(value, list | tuple):
+        return [_primitive(v, depth + 1) for v in value[:SERIALIZE_MAX_ITEMS]]
+    return f"<{type(value).__name__}>"
+
+
 def _safe_json(value: Any) -> str:
-    """JSON for the prompt; never raises (circular or odd objects fall back to repr)."""
+    """JSON for the prompt; never raises."""
     try:
-        return json.dumps(value, default=str)
-    except (TypeError, ValueError):
-        return json.dumps(repr(value)[:RESULT_MAX_CHARS])
+        return json.dumps(_primitive(value))
+    except Exception:  # noqa: BLE001 - e.g. a Mapping whose items() raises
+        return '"<unserializable>"'
+
+
+def _error_text(exc: BaseException) -> str:
+    try:
+        message = str(exc)
+    except Exception:  # noqa: BLE001 - a hostile exception message
+        message = ""
+    return f"{type(exc).__name__}: {message}"[:ERROR_TEXT_MAX_CHARS]
 
 
 def _log_model_turn(run: _Run, turn: ModelTurn) -> None:
@@ -257,7 +297,7 @@ def _run_tool(run: _Run, call: ToolCall) -> dict[str, Any]:
         result: Any = fn(call.args)
         ok = True
     except Exception as exc:  # noqa: BLE001 - any tool failure is reported to the model
-        result, ok = {"error": f"{type(exc).__name__}: {exc}"}, False
+        result, ok = {"error": _error_text(exc)}, False
     if is_write:
         # Even a failed write may have changed the cluster, so it still needs a verify.
         run.gate.record_write()
@@ -281,47 +321,53 @@ def _run_tool(run: _Run, call: ToolCall) -> dict[str, Any]:
 
 
 def _run_verify(run: _Run) -> dict[str, Any]:
-    """Run verify once. Errors and untrustworthy results leave writes blocked (retried
-    after the next turn); only a trustworthy pass or fail moves the gate."""
+    """Run verify once. The gate classifies the raw result itself. Errors and invalid
+    results leave writes blocked (retried after the next turn)."""
     incident_id = run.gate.incident_id
     started = time.monotonic()
     try:
         result = run.verify_fn(incident_id)
-        pending = VerifyRecord.from_result(
-            result,
-            incident_id,
-            evidence_id=PENDING_EVIDENCE_ID,
-            captured_at=run.clock.now(),
-            signature_ok=run.signature_ok,
-            not_before=run.gate.last_write_at,
-        )
+        outcome = run.gate.classify(result)
     except Exception as exc:  # noqa: BLE001 - verify unavailable: stay blocked, retry
+        return _verify_error(run, f"verify error: {type(exc).__name__}", started)
+    contract = result.get("contract") if isinstance(result, Mapping) else None
+    try:
         ev = run.log.event(
             "tier1.verify",
             tool="verify",
             args={"incident_id": incident_id},
-            ok=False,
-            summary=f"verify error: {type(exc).__name__}",
+            ok=outcome is VerifyOutcome.PASS,
+            summary=f"verify {outcome.value}",
             latency_ms=(time.monotonic() - started) * 1000,
+            extra={
+                "outcome": outcome.value,
+                "contract": contract[:64] if isinstance(contract, str) else None,
+            },
         )
-        return {"verify": "error", "evidence_id": ev, "note": "writes stay blocked; retrying"}
-    contract = result.get("contract") if isinstance(result, Mapping) else None
-    ev = run.log.event(
-        "tier1.verify",
-        tool="verify",
-        args={"incident_id": incident_id},
-        ok=pending.passed,
-        summary=f"verify {pending.outcome.value}",
-        latency_ms=(time.monotonic() - started) * 1000,
-        extra={"outcome": pending.outcome.value, "contract": str(contract)[:64]},
-    )
-    record = replace(pending, evidence_id=ev)
-    run.gate.record_verify(record)
+    except Exception:  # noqa: BLE001 - an unlogged result can't be cited, so can't count
+        return {"verify": "error", "note": "result could not be logged; writes stay blocked"}
+    record = run.gate.record_verify(result, evidence_id=ev, captured_at=run.clock.now())
     feedback: dict[str, Any] = {"verify": record.outcome.value, "evidence_id": ev}
     if record.outcome is VerifyOutcome.FAIL:
         feedback["failing_checks"] = _failing_checks(result)
     elif record.outcome is VerifyOutcome.INVALID:
         feedback["note"] = "untrustworthy verify result; writes stay blocked; retrying"
+    return feedback
+
+
+def _verify_error(run: _Run, summary: str, started: float) -> dict[str, Any]:
+    feedback: dict[str, Any] = {"verify": "error", "note": "writes stay blocked; retrying"}
+    try:
+        feedback["evidence_id"] = run.log.event(
+            "tier1.verify",
+            tool="verify",
+            args={"incident_id": run.gate.incident_id},
+            ok=False,
+            summary=summary,
+            latency_ms=(time.monotonic() - started) * 1000,
+        )
+    except Exception:  # noqa: BLE001 - logging is best effort here; the gate is unchanged
+        pass
     return feedback
 
 

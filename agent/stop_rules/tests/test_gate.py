@@ -13,13 +13,16 @@ WRITES = frozenset({"patch_deployment", "patch_configmap"})
 READS = frozenset({"get_pods", "get_events"})
 
 
-def _gate(log: GateLog) -> StopRuleGate:
-    return StopRuleGate(INCIDENT_ID, write_tools=WRITES, read_tools=READS, log=log)
+EV = "ev-00000000000a"
+
+
+def _gate(log: GateLog, **kw) -> StopRuleGate:
+    return StopRuleGate(INCIDENT_ID, write_tools=WRITES, read_tools=READS, log=log, **kw)
 
 
 def _record(passed: bool, **kw) -> VerifyRecord:
     return VerifyRecord.from_result(
-        make_verify(passed, **kw), INCIDENT_ID, evidence_id="ev-00000000000a", captured_at=0.0
+        make_verify(passed, **kw), INCIDENT_ID, evidence_id=EV, captured_at=0.0
     )
 
 
@@ -51,7 +54,7 @@ def test_write_after_verify_passes_is_refused_incident_resolved(gate_log, refusa
     gate = _gate(gate_log)
     gate.check("patch_deployment", {})
     gate.record_write()
-    gate.record_verify(_record(True))
+    gate.record_verify(make_verify(True), evidence_id=EV)
 
     decision = gate.check("patch_deployment", {})
 
@@ -64,7 +67,7 @@ def test_reads_stay_allowed_after_resolve(gate_log, refusals) -> None:
     gate = _gate(gate_log)
     gate.check("patch_deployment", {})
     gate.record_write()
-    gate.record_verify(_record(True))
+    gate.record_verify(make_verify(True), evidence_id=EV)
 
     assert gate.check("get_pods", {}).allowed
     assert refusals() == []
@@ -74,7 +77,7 @@ def test_failed_verify_opens_a_new_cycle(gate_log, refusals) -> None:
     gate = _gate(gate_log)
     gate.check("patch_deployment", {})
     gate.record_write()
-    gate.record_verify(_record(False))
+    gate.record_verify(make_verify(False), evidence_id=EV)
 
     decision = gate.check("patch_deployment", {})
 
@@ -189,18 +192,14 @@ def test_unparseable_started_fails_closed_instead_of_raising(gate_log) -> None:
 # --- Codex round 1: an untrustworthy verify must not open a new cycle -----------------
 
 
-def _write_then_verify(gate: StopRuleGate, result: dict | Callable[[], dict], **kw) -> VerifyRecord:
-    """Record a write, then a verify. Pass a factory to build verify.json after the write, so
-    its `started` is never earlier than the write (a dict is used as given)."""
+def _write_then_verify(gate: StopRuleGate, result: object | Callable[[], object]) -> VerifyRecord:
+    """Record a write, then a raw verify result. Pass a factory to build verify.json after the
+    write, so its `started` is never earlier than the write (anything else is used as given)."""
     gate.check("patch_deployment", {})
     gate.record_write()
     if callable(result):
         result = result()
-    rec = VerifyRecord.from_result(
-        result, INCIDENT_ID, evidence_id="ev-00000000000a", not_before=gate.last_write_at, **kw
-    )
-    gate.record_verify(rec)
-    return rec
+    return gate.record_verify(result, evidence_id=EV)
 
 
 def test_wrong_incident_verify_is_invalid_and_keeps_writes_blocked(gate_log, refusals) -> None:
@@ -226,8 +225,8 @@ def test_malformed_stale_or_unsigned_verify_is_invalid(gate_log) -> None:
         ("not a mapping", {}),
     ]
     for result, kw in cases:
-        gate = _gate(gate_log)
-        rec = _write_then_verify(gate, result, **kw)
+        gate = _gate(gate_log, **kw)
+        rec = _write_then_verify(gate, result)
         assert rec.outcome is VerifyOutcome.INVALID, result
         assert gate.state is GateState.AWAITING_VERIFY
 
@@ -243,11 +242,46 @@ def test_valid_failing_verify_is_fail(gate_log) -> None:
 
 def test_verify_starting_even_slightly_before_the_write_is_invalid(gate_log) -> None:
     write_at = datetime(2026, 12, 1, 12, 0, 0, tzinfo=UTC)
-    gate = StopRuleGate(
-        INCIDENT_ID, write_tools=WRITES, read_tools=READS, log=gate_log, wall_now=lambda: write_at
-    )
+    gate = _gate(gate_log, wall_now=lambda: write_at)
     early = make_verify(True, started=iso(write_at - timedelta(milliseconds=500)))
 
     rec = _write_then_verify(gate, early)
 
     assert rec.outcome is VerifyOutcome.INVALID
+
+
+# --- Codex round 2: the gate classifies raw results itself; resolved is terminal -------
+
+
+def test_verify_without_a_pending_write_is_ignored(gate_log) -> None:
+    gate = _gate(gate_log)
+
+    gate.record_verify(make_verify(True), evidence_id=EV)
+
+    assert gate.state is GateState.INVESTIGATING
+    assert gate.last_verify is None
+
+
+def test_resolved_is_terminal(gate_log) -> None:
+    gate = _gate(gate_log)
+    _write_then_verify(gate, lambda: make_verify(True))
+
+    gate.record_verify(make_verify(False), evidence_id="ev-00000000000b")
+
+    assert gate.state is GateState.RESOLVED
+    assert gate.last_verify.evidence_id == EV
+    assert not gate.check("patch_deployment", {}).allowed
+
+
+def test_record_verify_does_not_accept_a_prebuilt_record(gate_log) -> None:
+    gate = _gate(gate_log)
+    gate.check("patch_deployment", {})
+    gate.record_write()
+    forged = VerifyRecord(
+        result={"pass": True}, evidence_id=EV, captured_at=0.0, outcome=VerifyOutcome.PASS
+    )
+
+    rec = gate.record_verify(forged, evidence_id=EV)  # treated as a raw (invalid) result
+
+    assert rec.outcome is VerifyOutcome.INVALID
+    assert gate.state is GateState.AWAITING_VERIFY
