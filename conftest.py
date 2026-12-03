@@ -29,6 +29,19 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
 
 @pytest.fixture(scope="session", autouse=True)
+def _memory_off() -> Iterator[None]:
+    """Reports from tests (also `python -m agent` subprocesses) queue in their own runs root and
+    never reach the real incident-memory store (.cache/evidence/memory-incidents.json)."""
+    previous = os.environ.get("VERDICT_MEMORY")
+    os.environ["VERDICT_MEMORY"] = "off"
+    yield
+    if previous is None:
+        os.environ.pop("VERDICT_MEMORY", None)
+    else:
+        os.environ["VERDICT_MEMORY"] = previous
+
+
+@pytest.fixture(scope="session", autouse=True)
 def _test_signing_key(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
     """Every test signs with a throwaway key, never the real .secrets/verify.key."""
     from verdict_common.signing import generate_key

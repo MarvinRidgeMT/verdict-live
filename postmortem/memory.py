@@ -3,7 +3,10 @@
 The memory API is Abhinav's `evidence.memory:add_incident` (upserts by incident_id). Only
 that one allowlisted function is ever imported (no module named by an environment variable).
 If it isn't installed, or it fails, the document waits in `<runs root>/memory_pending.jsonl`,
-one entry per incident, for `make evidence-memory-load`.
+one entry per incident, for `make evidence-memory-load`. `VERDICT_MEMORY=off` queues instead of
+calling the API (the test session sets it), and so does a run outside the runs dir
+(`VERDICT_RUNS_DIR`, default `<repo>/runs`): the store sits beside that folder, so reports of
+runs in temp folders (tests, even ones that strip VERDICT_* from a subprocess) never reach it.
 Either way one run-log line (component report.memory) in the run's own run log records it.
 """
 
@@ -19,6 +22,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from mcp_read.paths import runs_dir
 from postmortem.load import RunBundle
 from verdict_common.ids import new_id
 from verdict_common.runlog import append_runlog, args_digest
@@ -27,6 +31,11 @@ API = "evidence.memory:add_incident"  # the only memory function this package wi
 QUEUE_FILE = "memory_pending.jsonl"
 
 MemoryApi = Callable[[dict[str, Any]], Any]
+OFF_ENV = "VERDICT_MEMORY"  # "off": never call the API, queue instead
+
+
+def _switched_off() -> bool:
+    return os.environ.get(OFF_ENV, "").strip().lower() == "off"
 
 
 class MemoryApiBroken(RuntimeError):
@@ -34,7 +43,9 @@ class MemoryApiBroken(RuntimeError):
 
 
 def _resolve() -> MemoryApi | None:
-    """The allowlisted API function; None if its module isn't installed."""
+    """The allowlisted API function; None if its module isn't installed or memory is off."""
+    if _switched_off():
+        return None
     module_name, _, func_name = API.partition(":")
     try:
         found = importlib.util.find_spec(module_name)
@@ -46,6 +57,10 @@ def _resolve() -> MemoryApi | None:
         return getattr(importlib.import_module(module_name), func_name)
     except (ImportError, AttributeError) as exc:
         raise MemoryApiBroken(f"{type(exc).__name__}: {exc}") from exc
+
+
+def _in_runs_dir(root: Path) -> bool:
+    return root.resolve() == runs_dir().resolve()
 
 
 def _log(
@@ -99,9 +114,11 @@ def write_atomic(path: Path, text: str) -> None:
 def write_memory(doc: dict[str, Any], bundle: RunBundle, *, api: MemoryApi | None = None) -> str:
     """Store `doc` (report.json) in incident memory. Returns "api" or "queued"."""
     t0 = time.perf_counter()
+    root = bundle.runs_root or bundle.run_dir.parent
+    outside = api is None and not _in_runs_dir(root)
     installed = api is not None
     try:
-        fn = api or _resolve()
+        fn = api or (None if outside else _resolve())
         installed = fn is not None
         if fn is not None:
             ref = fn(doc)  # the API should upsert by incident_id (reruns resend the doc)
@@ -110,8 +127,15 @@ def write_memory(doc: dict[str, Any], bundle: RunBundle, *, api: MemoryApi | Non
     except Exception as exc:  # the report is still valid; queue it instead
         installed = True
         _log(bundle, doc, "memory.api", False, f"{API} failed: {exc}", t0)
-    queue = (bundle.runs_root or bundle.run_dir.parent) / QUEUE_FILE
+    queue = root / QUEUE_FILE
     _queue(queue, doc)
-    why = "API failed" if installed else f"{API} not installed"
+    if installed:
+        why = "API failed"
+    elif outside:
+        why = "run outside the runs dir"
+    elif _switched_off():
+        why = f"{OFF_ENV}=off"
+    else:
+        why = f"{API} not installed"
     _log(bundle, doc, "memory.queued", True, f"queued in {queue.name} ({why})", t0)
     return "queued"
