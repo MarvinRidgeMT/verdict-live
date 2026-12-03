@@ -1,6 +1,6 @@
 # Verdict Live: instructions for Claude Code sessions
 
-Team: **Anish** (platform and proof), **Abhinav** (evidence and models), **Sid** (agent, safety gate, approval page, README, submission). Deadline: Dec 7. Each owner keeps a section below; append yours, don't rewrite someone else's.
+Team: **Anish** (platform and proof, plus the agent, safety gate, approval page and the README/submission story, which were Sid's until Dec 2), **Abhinav** (evidence and models), **Sid** (runs eval machines B and C). Deadline: Dec 7. Each owner keeps a section below; append yours, don't rewrite someone else's.
 
 ## Token budget (every session)
 
@@ -29,12 +29,12 @@ Verdict Live is an on-call (SRE) agent for Kubernetes. Alerts come in, it reads 
 **Contracts** (drafts, `schema_version` 0.1; see `contracts/README.md`):
 - `contracts/incident.schema.json`: incident snapshot (Anish → Abhinav, Sid)
 - `contracts/runlog.schema.json`: one line per tool/model call (everyone → eval)
-- `contracts/verdict.schema.json`: agent output (Sid → Anish)
+- `contracts/verdict.schema.json`: agent output (agent → eval; both Anish)
 - `contracts/verify.schema.json`: health-check result (Anish)
 
 Bump `schema_version` on any breaking change and tell the team.
 
-**Layout (Anish's directories):** `platform/` (no `__init__.py`: it would shadow stdlib `platform`), `faults/`, `verify/`, `incident/`, `mcp_read/`, `eval/` (package `verdict_eval`), `contracts/`, `scripts/`, `docs/platform/`, `verdict_common/`. Python 3.12 via uv (`uv sync`); packages are listed in `pyproject.toml`. Platform make targets live in `platform/platform.mk`.
+**Layout (Anish's directories):** `platform/` (no `__init__.py`: it would shadow stdlib `platform`), `faults/`, `verify/`, `incident/`, `mcp_read/`, `eval/` (package `verdict_eval`), `contracts/`, `scripts/`, `docs/platform/`, `verdict_common/`, and since Dec 2 also `agent/` (incl. the safety gate and the approval page, `agent/gate/approve_server.py`) and the README. Abhinav owns `evidence/` and `guard/`. Sid runs eval machines B and C (machine A is Anish's Mac; see `eval/verdict_eval/PREREGISTRATION.md` §7) and reports machine results in `docs/platform/requests.md`. Python 3.12 via uv (`uv sync`); packages are listed in `pyproject.toml`. Platform make targets live in `platform/platform.mk`.
 
 **Shared helpers:**
 - `verdict_common.cluster`: `assert_kind_context()`, `cluster_lock()`.
@@ -52,5 +52,5 @@ Bump `schema_version` on any breaking change and tell the team.
 - Tests that need the cluster are marked `@pytest.mark.live` (run with `make test-live`). Use the `kind_cluster` fixture for read-only live tests and `locked_cluster` (holds the cluster lock) for tests that change the cluster.
 - Test layout: unit tests sit next to the code in `<package>/tests/test_*.py` (e.g. `faults/tests/`, `eval/verdict_eval/tests/`), so each session only touches its own directory. Top-level `tests/` holds only cross-package tests (contracts, end-to-end). No `__init__.py` in test dirs (pytest uses `--import-mode=importlib`); shared fixtures go in that package's `tests/conftest.py`, repo-wide ones in the root `conftest.py`.
 - Every tool or model call that matters for evaluation writes a run-log line.
-- Don't edit Sid's or Abhinav's directories; open a note in `docs/platform/requests.md` instead.
+- Don't edit Abhinav's directories (`evidence/`, `guard/`); open a note in `docs/platform/requests.md` instead. Requests addressed to Sid for the agent, gate or approval page now go to Anish.
 - Commit small and often on your `anish/<topic>` branch.
