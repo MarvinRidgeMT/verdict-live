@@ -79,8 +79,8 @@ def lookup(signature: str, k: int = 3, use_sie: bool = False) -> list[dict[str, 
             order = sorted(order, key=lambda i: -by_id[i])
             scores = by_id
             method = "bm25+dense"
-        except sie.SieError:
-            pass
+        except sie.SieError as exc:
+            sie.log_fallback("memory", f"dense re-score failed, BM25 only: {exc}")
     return [
         {
             "memory_id": entries[i]["id"],

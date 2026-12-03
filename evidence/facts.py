@@ -160,11 +160,11 @@ def event_facts(incident: dict[str, Any]) -> list[dict[str, Any]]:
                     "name": obj.get("name") or "unknown",
                     "namespace": obj.get("namespace"),
                 },
-                "text": f"{ev.get('reason')} x{ev.get('count', 1)} on {obj.get('kind')}/"
+                "text": f"{ev.get('reason')} x{ev.get('count') or 1} on {obj.get('kind')}/"
                 f"{obj.get('name')}: {ev.get('message', '')}"[:500],
                 "value": {
                     "reason": ev.get("reason"),
-                    "count": ev.get("count", 1),
+                    "count": ev.get("count") or 1,  # null on real Events
                     "message": (ev.get("message") or "")[:300],
                 },
                 "score": 1.0,

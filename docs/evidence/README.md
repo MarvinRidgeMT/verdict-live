@@ -17,7 +17,7 @@ ablation baseline.
 | 1 | Incident fields | OOMKilled, exit codes, waiting reasons, restarts, Pending, Warning events, firing alerts, manifest commits | – | `container.*`, `pod.pending`, `event.*`, `alert.firing`, `change.commit` |
 | 2 | Logs | first error line, Drain-style templates (masking ids/numbers), per-language regex entities (Go, C#, Node, Python, Java) | GLiNER2 entities on the top error lines (natural-language labels), merged with the rule entities: SIE adds, never removes | `log.first_error_line`, `log.error_template`, `log.entities` |
 | 3 | Signals → cause scores | 26 per-target signals (`evidence/features.py`), softmax per target over cause labels + none | SIE entity counts as one more signal | `class.fault_cause` (value `{label, scores, signals, evidence_ids}`) |
-| 4 | Route | act only if top cause has a Tier 0 playbook, p ≥ 0.80, margin ≥ 0.30 | GLiNER2.5-Decide answers `decide_questions.yaml` on a ≤1,000-char state (512-token window); can veto act, never upgrade | `class.decide` (value `{label: act\|escalate, answers}`) |
+| 4 | Route | act only if top cause has a Tier 0 playbook, p ≥ 0.80, margin ≥ 0.30 | GLiNER2.5-Decide answers `decide_questions.yaml` on a ≤1,000-char state (512-token window); can veto act, never upgrade | `class.decide` on the top cause's Deployment, value `{label: act\|escalate, answers}`, `score` = confidence in the label (act: top p; veto: the veto's P; rule escalate: 1 − top p) |
 | 5 | Runbooks | BM25 over `runbooks/*.md` | bge-m3 dense + sparse, RRF, Qwen3 reranker | `extra.runbook_hits` |
 | 6 | Memory | BM25 over train incident signatures | bge-m3 re-score | `extra.similar_incidents` (runtime reports: `add_incident`, below) |
 | 7 | Alert groups | same dependency path (from manifests' `*_ADDR`) within 5 min | + near-duplicate alert text (cosine ≥ 0.86) | `extra.groups` |
@@ -37,13 +37,42 @@ arguments, output shape, cold/warm latency and cost: [sie-smoke.md](sie-smoke.md
   Cost = billed `credits_charged` x $0.00001 when SIE reports it, else tokens x `prices.yaml`.
   The ledger lives in each checkout's `.cache/`, so each worktree has its own total.
 - `VERDICT_SIE=off` all off; `VERDICT_SIE_OFF=rerank,decide` per job.
-- Any SDK/network error → `SieUnavailable`; callers fall back. A run-log line per uncached call
-  (`component: sie.<job>`).
+- Any SDK/network error → `SieUnavailable` (a too-long input → `SieInputTooLong`); callers fall
+  back.
+
+## Run-log lines (what the eval counts; `docs/eval/sut-contract.md`)
+
+| component | when | `model` | `cost_usd` |
+|---|---|---|---|
+| `sie.<job>` | one per **uncached** SIE call, ok or failed | SIE model id | see basis below |
+| `fallback.<stage>` | a rules-only step ran where an SIE step would have: SIE off, the job turned off (`VERDICT_SIE_OFF`), or the call failed / was refused / hit the budget; `result_summary` says why | null | 0 |
+| `evidence` | one per fact in evidence.json (its `evidence_id`); not a model call | null | 0 |
+
+Jobs and stages: `extract` → `fallback.extract`, `decide` → `fallback.decide`, `classify` →
+`fallback.classify`, `rerank` → `fallback.rerank` (runbook search; its `embed` calls too),
+`embed` → `fallback.memory` (similar incidents, only when the index has candidates) and
+`fallback.group` (alert grouping, only with firing alerts). With `VERDICT_SIE=off` a run writes
+no `sie.*` line (the eval flags one as contamination). `--no-runlog` writes none of these.
+The guard logs its own `sie.guard` line (`guard/gate.py`).
+
+**`cost_usd` basis** (per `sie.<job>` line, also in the ledger as `cost_source`):
+1. `credits`: what SIE Serverless billed, `request.usage.credits_charged` x **$0.00001** per credit
+   ([FAQ](https://superlinked.com/docs/cloud/faq), "One credit is worth $0.00001"). Most jobs.
+2. `tokens`: when no credits are reported (decide: `SIEClient.system_one` drops them), input
+   tokens SIE reported x the list price per million tokens in `evidence/prices.yaml`.
+3. If SIE reported no tokens either: ceil(characters / 4) tokens x list price, marked
+   `estimated: true` in the ledger.
+
+A failed call costs 0 (whether SIE bills a refused call is not known). A cache hit is not an SIE
+call: it writes no line and costs $0, so `sie_calls` counts only real calls and a warm rerun shows
+fewer than a cold one. `guard/` logs `cost_usd: 0` for now (hosted price not wired in).
 
 ## Cause scores and conformal sets
 
 - `evidence/cause_scores.py`: hand-set prior (`PRIOR`) until a model is fit; the fit pulls
   toward the prior (L2), so a small history refines it.
+- Target coverage **0.90** (`alpha=0.1` in `evidence/conformal.py`), matching
+  `conformal.target_coverage` in `eval/verdict_eval/config.yaml`.
 - `evidence/conformal.py`: split conformal, LAC (default) or APS; two faults = max over true
   keys; empty or > 3 members = unknown (escalate). `save()` freezes a calibration + `.sha256`;
   `load()` refuses an edited file. Two files, one per score source:

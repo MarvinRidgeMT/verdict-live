@@ -129,7 +129,8 @@ def _hybrid(query: str, bm25_rank: list[int]) -> tuple[list[int], dict[int, floa
         cand = sorted(cand, key=lambda i: -scores.get(i, float("-inf")))
         method = "hybrid+rerank"
         return cand + order[CANDIDATES:], scores, method
-    except sie.SieError:
+    except sie.SieError as exc:
+        sie.log_fallback("rerank", f"reranker failed, kept hybrid fusion order: {exc}")
         return order, dict(fused), method
 
 
@@ -144,8 +145,8 @@ def search(query: str, k: int = 3, use_sie: bool | None = None) -> list[dict[str
     if use_sie:
         try:
             order, scores, method = _hybrid(query, order)
-        except sie.SieError:
-            pass
+        except sie.SieError as exc:
+            sie.log_fallback("rerank", f"hybrid search failed, BM25 only: {exc}")
     out, seen = [], set()
     for i in order:
         c = chunks[i]

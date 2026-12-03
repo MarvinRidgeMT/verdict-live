@@ -312,6 +312,39 @@ def _runlog(
     return evidence_id
 
 
+def log_fallback(stage: str, reason: str) -> str | None:
+    """A rules-only step that ran where an SIE step would have: one `fallback.<stage>` run-log
+    line (model null, cost 0, docs/eval/sut-contract.md), written only when this process belongs
+    to a run (same context as the `sie.<job>` lines). Returns the evidence id, or None."""
+    path = _run_ctx.get("path") or os.environ.get("VERDICT_RUNLOG")
+    run_id = _run_ctx.get("run_id") or os.environ.get("RUN_ID") or os.environ.get("VERDICT_RUN_ID")
+    incident_id = _run_ctx.get("incident_id") or os.environ.get("INCIDENT_ID")
+    if not (path and run_id and incident_id):
+        return None
+    from verdict_common.ids import new_id  # noqa: PLC0415
+    from verdict_common.runlog import append_runlog, args_digest  # noqa: PLC0415
+
+    evidence_id = new_id("ev")
+    append_runlog(
+        path,
+        run_id=run_id,
+        incident_id=incident_id,
+        component=f"fallback.{stage}",
+        tier="0",
+        model=None,
+        tokens_in=0,
+        tokens_out=0,
+        cost_usd=0.0,
+        latency_ms=0.0,
+        tool=f"rules.{stage}",
+        args_digest=args_digest({"stage": stage}),
+        ok=True,
+        result_summary=_redact(reason)[:300],
+        evidence_id=evidence_id,
+    )
+    return evidence_id
+
+
 _observers: list[Callable[[str, Any, bool], None]] = []
 _cache_only_depth = 0
 _fresh_depth = 0
