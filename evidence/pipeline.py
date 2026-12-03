@@ -39,7 +39,38 @@ PRODUCER_ON = "sie.evidence"
 PRODUCER_OFF = "evidence.rules"
 MAX_SIE_LINES = 24
 TOP_TEMPLATES = 8
-ENTITY_LABELS = list(errors.LABELS)
+# GLiNER2 reads natural-language labels better than snake_case ones (live check: with
+# "grpc_code" it found nothing on a gRPC error line, with "gRPC status code" it found
+# "Unavailable"). SIE answers with the label it was sent; we map it back to errors.LABELS.
+SIE_ENTITY_LABELS = {
+    "error message": "error_message",
+    "exception type": "exception_type",
+    "remote host": "remote_host",
+    "remote port": "remote_port",
+    "configuration key": "config_key",
+    "HTTP status code": "http_status",
+    "gRPC status code": "grpc_code",
+    "timeout duration": "timeout_ms",
+    "memory size": "memory_value",
+}
+assert set(SIE_ENTITY_LABELS.values()) == set(errors.LABELS)
+
+
+def merge_entities(
+    rules: list[dict[str, Any]], model: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Rule entities first, then SIE entities they don't already have (same label and text,
+    case ignored). SIE can add entities but never removes one a rule found."""
+    out: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    for source, ents in (("rules", rules), ("sie", model)):
+        for e in ents:
+            key = (str(e.get("label")), str(e.get("text") or "").strip().lower())
+            if not key[1] or key in seen:
+                continue
+            seen.add(key)
+            out.append({**e, "source": source})
+    return out
 
 
 class Recorder:
@@ -169,18 +200,19 @@ def build(
             tool="rule.log.template",
         )
 
-    # 3. SIE entities on the top error lines (rules fallback per line)
+    # 3. entities on the top error lines: rules always, SIE entities merged in when on
     sie_errors: dict[str, int] = defaultdict(int)
     picked = error_lines[:MAX_SIE_LINES]
-    entity_lists: list[list[dict[str, Any]]] = [errors.extract(t) for _, t in picked]
+    rule_lists: list[list[dict[str, Any]]] = [errors.extract(t) for _, t in picked]
+    sie_lists: list[list[dict[str, Any]]] = [[] for _ in picked]
     entity_source = "rules"
     if use_sie and picked and st.job_enabled("extract"):
         try:
-            res = sie.extract("extract", [t for _, t in picked], labels=ENTITY_LABELS)
-            entity_lists = [
+            res = sie.extract("extract", [t for _, t in picked], labels=list(SIE_ENTITY_LABELS))
+            sie_lists = [
                 [
                     {
-                        "label": e.get("label"),
+                        "label": SIE_ENTITY_LABELS.get(e.get("label"), e.get("label")),
                         "text": e.get("text"),
                         "score": float(e.get("score") or 0),
                     }
@@ -188,14 +220,15 @@ def build(
                 ]
                 for r in res
             ]
-            entity_source = "sie"
+            entity_source = "rules+sie"
         except sie.SieError as exc:
             notes.append(f"extract fell back to rules: {exc}"[:200])
-    for (ptr, line), ents in zip(picked, entity_lists, strict=True):
+    for (ptr, line), rule_ents, sie_ents in zip(picked, rule_lists, sie_lists, strict=True):
+        ents = merge_entities(rule_ents, sie_ents)
         if not ents:
             continue
         svc = graph.service_of_pod(ptr["pod"]) or ptr["pod"]
-        sie_errors[svc] += sum(e["label"] in ("error_message", "exception_type") for e in ents)
+        sie_errors[svc] += sum(e["label"] in ("error_message", "exception_type") for e in sie_ents)
         rec.add(
             {
                 "kind": "log.entities",
@@ -208,12 +241,12 @@ def build(
                 },
             },
             tool=f"{entity_source}.extract",
-            model=config.models()["extract"]["model"] if entity_source == "sie" else None,
+            model=config.models()["extract"]["model"] if entity_source != "rules" else None,
         )
 
     # 4. target signals -> cause scores
     sig = features.collect(
-        incident, rec.facts, logs_by_service, sie_errors if entity_source == "sie" else None
+        incident, rec.facts, logs_by_service, sie_errors if entity_source != "rules" else None
     )
     model = cause_scores.CauseModel.load()
     scores = cause_scores.score_targets(sig, model)
@@ -244,6 +277,8 @@ def build(
     # 5. decide
     state = decide.state_text(rec.facts, tpl_rows)
     dec = decide.decide(scores, state, use_sie and st.job_enabled("decide"))
+    if dec["fallback"]:
+        notes.append(f"decide fell back to rules: {dec['fallback']}"[:200])
     rec.add(
         {
             "kind": "class.decide",

@@ -1,0 +1,29 @@
+{
+ "alerting": [
+  "frontend"
+ ],
+ "n_evidence": 8,
+ "candidates": [
+  {
+   "cause_label": "networkpolicy_blocks_dependency",
+   "target": "NetworkPolicy/boutique/productcatalogservice",
+   "service": "productcatalogservice",
+   "supporting": [
+    "ev-48b4060b0410",
+    "ev-4deae5ee1fcf",
+    "ev-8bfb81f4e0a0",
+    "ev-f2c2a69c3c71"
+   ],
+   "contradicting": [
+    "ev-bf797de3e9ec"
+   ],
+   "checks": [
+    "true",
+    "true",
+    "true"
+   ],
+   "decide_score": null,
+   "source": "hypothesis"
+  }
+ ]
+}

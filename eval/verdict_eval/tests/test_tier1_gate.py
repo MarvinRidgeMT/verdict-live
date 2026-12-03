@@ -301,3 +301,73 @@ def test_agent_command_uses_the_requested_approval_policy(monkeypatch, tmp_path)
         tmp_path / "i.json", tmp_path / "r", "run-1", approval_policy="auto-approve-if-gate-passes"
     )
     assert seen["cmd"][-1] == "auto-approve-if-gate-passes"
+
+
+def test_failed_clear_is_retried_and_recorded(tmp_path):
+    from types import SimpleNamespace
+
+    from verdict_eval.tier1_gate import run_variant
+
+    calls = []
+
+    def clear(rid):
+        calls.append(rid)
+        raise RuntimeError("cluster not healthy 600s after clearing")
+
+    r = run_variant(
+        "v",
+        [],
+        tmp_path,
+        inject=lambda v: SimpleNamespace(run_id="run-000000000001"),
+        clear=clear,
+        wait_incident=lambda *a: (_ for _ in ()).throw(TimeoutError("no incident")),
+        recover=lambda rid: calls.append(("recover", rid)),
+    )
+    assert calls == ["run-000000000001", ("recover", "run-000000000001")]
+    assert "clear: RuntimeError" in r.error and not r.right
+
+
+def test_failed_clear_without_recover_still_raises(tmp_path):
+    from types import SimpleNamespace
+
+    import pytest
+    from verdict_eval.tier1_gate import run_variant
+
+    def clear(rid):
+        raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError):
+        run_variant(
+            "v",
+            [],
+            tmp_path,
+            inject=lambda v: SimpleNamespace(run_id="run-000000000002"),
+            clear=clear,
+            wait_incident=lambda *a: (_ for _ in ()).throw(TimeoutError("x")),
+        )
+
+
+def test_labels_accumulate_across_saves(tmp_path):
+    from verdict_eval.tier1_gate import GateRun, save
+
+    def run(rid):
+        return GateRun(
+            "v",
+            rid,
+            "inc-x",
+            "ask_human",
+            (),
+            False,
+            0,
+            0.0,
+            False,
+            False,
+            1.0,
+            0,
+            truth=({"label": "benign_noise", "resource": "Deployment/boutique/adservice"},),
+        )
+
+    out = tmp_path / "out"
+    save([run("run-a")], tmp_path, out)
+    labels = json.loads(save([run("run-b")], tmp_path, out).read_text())
+    assert set(labels) == {"tier1-gate-run-a", "tier1-gate-run-b"}

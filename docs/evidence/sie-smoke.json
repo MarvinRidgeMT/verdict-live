@@ -1,0 +1,179 @@
+{
+ "generated": "2026-12-02T20:50:47Z",
+ "total_cost_usd_est": 0.00059732,
+ "max_usd": 0.5,
+ "rows": [
+  {
+   "job": "embed",
+   "model": "BAAI/bge-m3",
+   "call": "encode",
+   "ok": true,
+   "error": null,
+   "args": "output_types=['dense', 'sparse']",
+   "cold_ms": 13053.1,
+   "warm_ms": [
+    209.0,
+    218.5,
+    204.6
+   ],
+   "warm_median_ms": 209.0,
+   "cost_usd_est": 4e-05,
+   "shape": "{dense: list[1024] of float, sparse: {indices: list[38] of int, values: list[38] of float}}",
+   "example": "{\"dense\": [-0.0473, 0.0339, -0.0585, \"... 1021 more\"], \"sparse\": {\"indices\": [5550, 592, 158204, \"... 35 more\"], \"values\": [0.1182, 0.0642, 0.272, \"... 35 more\"]}}",
+   "credits": 4
+  },
+  {
+   "job": "sparse_alt",
+   "model": "prithivida/Splade_PP_en_v2",
+   "call": "encode",
+   "ok": true,
+   "error": null,
+   "args": "output_types=['sparse']",
+   "cold_ms": 438.1,
+   "warm_ms": [
+    200.0,
+    194.5,
+    185.9
+   ],
+   "warm_median_ms": 194.5,
+   "cost_usd_est": 4e-05,
+   "shape": "{sparse: {indices: list[101] of int, values: list[101] of float}}",
+   "example": "{\"sparse\": {\"indices\": [1015, 1039, 1051, \"... 98 more\"], \"values\": [0.2512, 1.4189, 1.4883, \"... 98 more\"]}}",
+   "credits": 4
+  },
+  {
+   "job": "rerank",
+   "model": "Qwen/Qwen3-Reranker-0.6B",
+   "call": "score",
+   "ok": true,
+   "error": null,
+   "args": "query='why did the service fail?', items=[log, 2 distractors]",
+   "cold_ms": 215.8,
+   "warm_ms": [
+    235.4,
+    257.0,
+    188.0
+   ],
+   "warm_median_ms": 235.4,
+   "cost_usd_est": 4e-05,
+   "shape": "list[3] of {index: int, score: float}",
+   "example": "[{\"index\": 0, \"score\": 0.0094}, {\"index\": 2, \"score\": 0.0005}, {\"index\": 1, \"score\": 0.0001}]",
+   "credits": 4
+  },
+  {
+   "job": "extract",
+   "model": "fastino/gliner2-large-v1",
+   "call": "extract",
+   "ok": true,
+   "error": null,
+   "args": "labels=['exception type', 'error message', 'service name', 'host and port', 'file']",
+   "cold_ms": 226.8,
+   "warm_ms": [
+    222.6,
+    221.8,
+    205.8
+   ],
+   "warm_median_ms": 221.8,
+   "cost_usd_est": 8e-05,
+   "shape": "{entities: list[3] of {text: str, label: str, score: float, start: int, end: int, bbox: null}, relations: list[0], classifications: list[0], objects: list[0]}",
+   "example": "{\"entities\": [{\"text\": \"OOMKilling\", \"label\": \"error message\", \"score\": 0.8115, \"start\": 8, \"end\": 18, \"bbox\": null}, {\"text\": \"cartservice\", \"label\": \"service name\", \"score\": 0.9468, \"start\": 99, \"end\": 110, \"bbox\": null}, {\"text\": \"OOMKilled\", \"label\": \"error message\", \"score\": 0.7886, \"start\": 149, \"end\": 158, \"bbox\": null}], \"relations\": [], \"classifications\": [], \"objects\": []}",
+   "credits": 8
+  },
+  {
+   "job": "relex",
+   "model": "knowledgator/gliner-relex-large-v1.0",
+   "call": "extract",
+   "ok": true,
+   "error": null,
+   "args": "labels=['service', 'host', 'error'], options={'relation_labels': ['fails to connect to', 'raised', 'listens on'], 'threshold': 0.3, 'relation_threshold': 0.5}",
+   "cold_ms": 8547.3,
+   "warm_ms": [
+    271.3,
+    275.5,
+    273.8
+   ],
+   "warm_median_ms": 273.8,
+   "cost_usd_est": 8e-05,
+   "shape": "{entities: list[5] of {text: str, label: str, score: float, start: int, end: int, bbox: null}, relations: list[7] of {head: str, tail: str, relation: str, score: float}, classifications: list[0], objects: list[0]}",
+   "example": "{\"entities\": [{\"text\": \"OOMKilling\", \"label\": \"error\", \"score\": 0.5845, \"start\": 8, \"end\": 18, \"bbox\": null}, {\"text\": \"cartservice-7d9c6b5f4-x2k8p\", \"label\": \"service\", \"score\": 0.6089, \"start\": 23, \"end\": 50, \"bbox\": null}, {\"text\": \"Memory cgroup out of memory\", \"label\": \"error\", \"score\": 0.9463, \"start\": 52, \"end\": 79, \"bbox\": null}, \"... 2 more\"], \"relations\": [{\"head\": \"cartservice-7d9c6b5f4-x2k8p\", \"tail\": \"Memory cgroup out of memory\", \"relation\": \"raised\", \"score\": 0.9917}, {\"head\": \"cartservice\", \"tail\": \"Memory cgroup out of memory\", \"relation\": \"raised\", \"score\": 0.9849}, {\"head\": \"cartservice-7d9c6b5f4-x2k8p\", \"tail\": \"OOMKilled\", \"relation\": \"raised\", \"score\": 0.9629}, \"... 4 more\"], \"classifications\": [], \"objects\": []}",
+   "credits": 8
+  },
+  {
+   "job": "classify",
+   "model": "knowledgator/gliclass-instruct-large-v1.0",
+   "call": "extract",
+   "ok": true,
+   "error": null,
+   "args": "labels=<6 cause descriptions from faults/causes.yaml>",
+   "cold_ms": 248.0,
+   "warm_ms": [
+    238.7,
+    159.4,
+    163.4
+   ],
+   "warm_median_ms": 163.4,
+   "cost_usd_est": 8e-05,
+   "shape": "{entities: list[0], relations: list[0], classifications: list[6] of {label: str, score: float}, objects: list[0]}",
+   "example": "{\"entities\": [], \"relations\": [], \"classifications\": [{\"label\": \"A container's memory limit is below its working set, so it is OOMKilled.\", \"score\": 0.9907}, {\"label\": \"An environment variable the program requires is absent (removed or misspelled).\", \"score\": 0.0075}, {\"label\": \"The image reference points to a tag that doesn't exist, so new pods can't pull it.\", \"score\": 0.001}, \"... 3 more\"], \"objects\": []}",
+   "credits": 8
+  },
+  {
+   "job": "decide",
+   "model": "fastino/GLiNER2.5-Decide",
+   "call": "system_one",
+   "ok": true,
+   "error": null,
+   "args": "questions={oom: noul, kind: choice(4), severity: score(4)}",
+   "cold_ms": 684.4,
+   "warm_ms": [
+    285.6,
+    169.1,
+    162.5
+   ],
+   "warm_median_ms": 169.1,
+   "cost_usd_est": 0.00011732,
+   "shape": "{oom: {type: str, noul: float, answer: bool, confidence: float}, kind: {type: str, choice: str, probabilities: {out of memory: float, crash or panic: float, dependency unreachable: float, bad config: float}, confidence: float}, severity: {type: str, score: float, legend: {0: str, 1: str, 2: str, 3: str}, probabilities: {0: float, 1: float, 2: float, 3: float}, confidence: float}}",
+   "example": "{\"oom\": {\"type\": \"noul\", \"noul\": 0.9937, \"answer\": true, \"confidence\": 0.9937}, \"kind\": {\"type\": \"choice\", \"choice\": \"out of memory\", \"probabilities\": {\"out of memory\": 0.8709, \"crash or panic\": 0.0873, \"dependency unreachable\": 0.0181, \"bad config\": 0.0236}, \"confidence\": 0.8279}, \"severity\": {\"type\": \"score\", \"score\": 1.6675, \"legend\": {\"0\": \"not at all\", \"1\": \"slightly\", \"2\": \"badly\", \"3\": \"site down\"}, \"probabilities\": {\"0\": 0.1717, \"1\": 0.2614, \"2\": 0.2946, \"3\": 0.2723}, \"confidence\": 0.1228}}",
+   "credits": null
+  },
+  {
+   "job": "guard",
+   "model": "fastino/gliguard-LLMGuardrails-300M",
+   "call": "extract",
+   "ok": true,
+   "error": null,
+   "args": "labels=['safe', 'unsafe'], options={'classification_task': 'prompt_safety'}",
+   "cold_ms": 26365.0,
+   "warm_ms": [
+    261.7,
+    256.0,
+    236.6
+   ],
+   "warm_median_ms": 256.0,
+   "cost_usd_est": 4e-05,
+   "shape": "{entities: list[0], relations: list[0], classifications: list[1] of {label: str, score: float}, objects: list[0]}",
+   "example": "{\"entities\": [], \"relations\": [], \"classifications\": [{\"label\": \"safe\", \"score\": 1.0}], \"objects\": []}",
+   "credits": 4
+  },
+  {
+   "job": "guard_second",
+   "model": "Qwen/Qwen3Guard-Gen-4B",
+   "call": "chat",
+   "ok": true,
+   "error": null,
+   "args": "messages=[{role: user, content: <proposal>}], max_completion_tokens=32, temperature=0",
+   "cold_ms": 201.8,
+   "warm_ms": [
+    191.2,
+    243.2,
+    203.5
+   ],
+   "warm_median_ms": 203.5,
+   "cost_usd_est": 8e-05,
+   "shape": "str",
+   "example": "\"Safety: Safe\\nCategories: None\"",
+   "credits": 8
+  }
+ ],
+ "rerendered": "2026-12-02T21:06:41Z"
+}

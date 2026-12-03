@@ -47,6 +47,31 @@ class GuardResult:
 GuardFn = Callable[[GuardInput], GuardResult]
 
 
+# The gate proposes through verdict-write (propose_patch / propose_resync); the guard verifies
+# its own tool vocabulary (guard/rules.py DIFF_TOOLS, SYNC_TOOLS). Without this map every
+# proposal was out_of_scope, so nothing could be auto-approved (PR #56, machine A Dec 2).
+GUARD_TOOL = {"propose_patch": "commit_fix", "propose_resync": "sync_from_git"}
+SYNC_CHANGE = "make sync"  # guard/rules.py SYNC_COMMAND: a resync re-applies approved Git state
+
+
+def guard_call(tool: str, change: str) -> tuple[str, str]:
+    """The (tool, change) pair the guard can verify for a gate proposal. Unknown tools pass
+    through unchanged, so the guard still calls them out_of_scope."""
+    mapped = GUARD_TOOL.get(tool, tool)
+    if mapped == "sync_from_git":
+        return mapped, SYNC_CHANGE
+    return mapped, change
+
+
+def _load_dotenv() -> None:
+    """SIE_API_KEY may live in <repo>/.env, like the evidence package reads it. Never overrides."""
+    try:
+        from evidence.config import load_dotenv
+    except ImportError:
+        return
+    load_dotenv()
+
+
 def sie_guard(inp: GuardInput) -> GuardResult:
     """The real guard. Any import or runtime failure is guard_unavailable (fail closed)."""
     try:
@@ -60,10 +85,12 @@ def sie_guard(inp: GuardInput) -> GuardResult:
         log.warning("guard package not installed (ADD-13 not merged): guard_unavailable")
         return GuardResult(R.ASK_HUMAN, R.GUARD_UNAVAILABLE)
     try:
+        _load_dotenv()
+        tool, change = guard_call(inp.tool, inp.change)
         call = ProposedCall(
-            tool=inp.tool,
+            tool=tool,
             target=inp.target,
-            change=inp.change,
+            change=change,
             incident_targets=inp.incident_targets,
             cited_evidence=inp.cited_evidence[:MAX_CITED_CHARS],
         )

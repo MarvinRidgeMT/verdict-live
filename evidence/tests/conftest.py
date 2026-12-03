@@ -43,13 +43,29 @@ def _vec(text: str, dim: int = 16) -> list[float]:
     return [(b - 128) / 128 for b in h[:dim]]
 
 
+class FakeRequestError(Exception):
+    """Like sie_sdk.client.errors.RequestError: carries `code` and `param`."""
+
+    def __init__(self, message: str, code: str, param: str | None = None):
+        super().__init__(message)
+        self.code, self.param = code, param
+
+
+def _label(labels, word: str, default: str) -> str:
+    """The label the caller sent that contains `word` (real SIE echoes the caller's labels)."""
+    return next((lb for lb in labels or [] if word in lb.lower()), default)
+
+
 class FakeClient:
     """Mimics the sie-sdk SIEClient calls evidence.sie makes (results as plain dicts)."""
 
     def __init__(self, fail: set[str] | None = None, noul: float = 0.1):
         self.calls: list[str] = []
+        self.kwargs: list[dict] = []
+        self.states: list[str] = []
         self.fail = fail or set()
         self.noul = noul
+        self.max_state: int | None = None  # system_one refuses longer states (512-token window)
 
     def _maybe_fail(self, call: str) -> None:
         self.calls.append(call)
@@ -86,21 +102,30 @@ class FakeClient:
             ]
         }
 
-    def extract(self, model, items, labels=None, instruction=None, output_schema=None):
+    def extract(
+        self, model, items, labels=None, instruction=None, output_schema=None, options=None
+    ):
         self._maybe_fail("extract")
+        self.kwargs.append({"labels": labels, "options": options})
         out = []
         for it in items:
             ents = []
             if "Exception" in it["text"]:
                 ents.append(
                     {
-                        "label": "exception_type",
+                        "label": _label(labels, "exception", "exception_type"),
                         "text": "System.OutOfMemoryException",
                         "score": 0.97,
                     }
                 )
             if "refused" in it["text"]:
-                ents.append({"label": "error_message", "text": "connection refused", "score": 0.9})
+                ents.append(
+                    {
+                        "label": _label(labels, "error", "error_message"),
+                        "text": "connection refused",
+                        "score": 0.9,
+                    }
+                )
             out.append(
                 {
                     "entities": ents,
@@ -111,11 +136,31 @@ class FakeClient:
 
     def system_one(self, model, state, questions):
         self._maybe_fail("system_one")
+        self.states.append(state)
+        if self.max_state is not None and len(state) > self.max_state:
+            raise FakeRequestError(
+                "The document does not fit in the 338 tokens the questions leave in the model's "
+                "512-token window (overflow_policy 'error')",
+                code="INPUT_TOO_LONG",
+                param="state",
+            )
         return {"answers": {q: {"noul": self.noul} for q in questions}}
 
     def generate(self, model, prompt, max_new_tokens=64):
         self._maybe_fail("generate")
         return {"text": "OK"}
+
+    def chat_completions(self, model, messages, max_completion_tokens=None, temperature=None):
+        """OpenAI-shaped answer, like SIE's /v1/chat/completions (Qwen3Guard's example)."""
+        self._maybe_fail("chat")
+        self.kwargs.append({"messages": messages, "max_completion_tokens": max_completion_tokens})
+        return {
+            "model": model,
+            "choices": [
+                {"message": {"role": "assistant", "content": "Safety: Safe\nCategories: None"}}
+            ],
+            "usage": {"prompt_tokens": 21, "completion_tokens": 7},
+        }
 
 
 @pytest.fixture
