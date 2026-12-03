@@ -11,7 +11,9 @@ README = (ROOT / "README.md").read_text()
 REPUBLISH = "Superlinked has permission to republish this project as an example."
 CI_LABEL = re.compile(r"95% (confidence )?intervals?")  # the method, not a result
 SECTIONS = [
+    "## Quickstart",
     "## Results",
+    "## What is measured and how",
     "## Failures",
     "## How it works",
     "## Safety",

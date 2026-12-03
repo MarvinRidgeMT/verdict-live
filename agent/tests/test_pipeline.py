@@ -527,3 +527,21 @@ def test_adopt_goes_through_apply_and_check_and_must_adopt_its_target(
 def test_a_plain_patch_must_not_adopt_anything(tmp_path, cfg, run_log) -> None:
     res = _apply_adopt(tmp_path, cfg, run_log, OK_ADOPT, action="patch")
     assert not res.verified and "adopted_objects" in res.error
+
+
+def test_provisional_verdict_builds_no_report(tmp_path: Path, cfg: dict, capsys) -> None:
+    """The 'run in progress' verdict is written before the first run-log line, so building a
+    report from it always failed ("report error: runlog.jsonl: missing in runs/...") and
+    swapped the incident's full report for a minimal one until the run finished. Only the
+    final verdict builds a report, and it is the full one."""
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    incident, run_dir = _incident(runs)
+    llm = FakeLlm(cfg, ["ok_structured.jsonl"])
+    out = run(RunArgs(incident, run_dir, "deny-all"), cfg=cfg, llm=llm, environ=ENV)
+    assert out.exit_code == EXIT_ASK_HUMAN
+    err = capsys.readouterr().err
+    assert "report error" not in err, err
+    report_dir = runs / out.verdict["incident_id"]
+    assert (report_dir / "report.json").is_file()  # the full report, not the minimal fallback
+    assert "Not claim-checked" not in (report_dir / "report.md").read_text()

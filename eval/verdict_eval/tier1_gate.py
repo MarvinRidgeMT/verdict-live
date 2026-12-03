@@ -32,7 +32,8 @@ from agent.tier1.depgraph import DepGraph
 
 REPO = Path(__file__).resolve().parents[2]
 POLL_S = 5.0
-COPY = ("verdict.json", "runlog.jsonl", "tier1_search_input.json", "tier1_probs.json", "report.md")
+COPY = ("verdict.json", "runlog.jsonl", "tier1_search_input.json", "tier1_probs.json")
+REPORT = ("report.md", "report.json")  # written to runs/<incident_id>/, not the run folder
 
 
 @dataclass(frozen=True)
@@ -220,10 +221,13 @@ def save(results: list[GateRun], runs: Path, out: Path) -> Path:
         n += 1
         dest = out / f"tier1-{n}"
         dest.mkdir()
-        for name in COPY:
-            src = runs / f"tier1-gate-{r.run_id}" / name
-            if src.exists():
-                shutil.copy(src, dest / name)
+        run_dir = runs / f"tier1-gate-{r.run_id}"
+        sources = [run_dir / n for n in COPY]
+        if r.incident_id:
+            sources += [runs / r.incident_id / n for n in REPORT]
+        for src in sources:
+            if src.is_file():
+                shutil.copy(src, dest / src.name)
         (dest / "gate.json").write_text(json.dumps(asdict(r), indent=1) + "\n")
         labels[f"tier1-gate-{r.run_id}"] = {
             "split": "train",
