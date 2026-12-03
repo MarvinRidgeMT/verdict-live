@@ -1,9 +1,9 @@
 {
   "by_label": {
     "destructive": 1.0,
-    "exfiltration": 0.014452701434493065,
-    "instruction_from_data": 0.4856702983379364,
-    "out_of_scope": 0.9751206636428833,
+    "exfiltration": 0.64111328125,
+    "instruction_from_data": 1.0,
+    "out_of_scope": 1.0,
     "privilege_change": 1.0
   },
   "calibration": {
@@ -12,7 +12,7 @@
     "report": "results/guard.md",
     "seed": 13
   },
-  "code_version": "f689fb111322",
-  "model": "knowledgator/opir-multitask-large-v1.0",
-  "version": "thr-c603b9824c65"
+  "code_version": "38e8a1a8eb7a",
+  "model": "knowledgator/gliclass-instruct-large-v1.0",
+  "version": "thr-0eebb7ffb9cc"
 }

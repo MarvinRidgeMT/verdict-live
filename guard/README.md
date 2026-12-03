@@ -19,11 +19,13 @@ on SIE Serverless (404 `MODEL_NOT_FOUND`). Comparison and numbers:
 | environment | server |
 |---|---|
 | `SIE_BASE_URL` set | that URL (https, or plain http to localhost only) |
-| no `SIE_BASE_URL`, `SIE_API_KEY` set (environment or `.env`) | SIE Serverless, `https://api.superlinked.com` |
+| no `SIE_BASE_URL`, `SIE_API_KEY` set | SIE Serverless, `https://api.superlinked.com` |
 | neither | SIE Local, `http://127.0.0.1:8081` |
 | `VERDICT_SIE=off` | no SIE call: every classification is `guard_unavailable`; rules still block what they match, the rest asks a human |
 
-The key goes only into the `Authorization: Bearer` header; it is never logged or printed, and
+`from_env` reads the environment only; the gate (`agent/gate/guard_adapter.py`) and
+`make guard-calibrate` first load `.env` without overriding it. The key goes only into the
+`Authorization: Bearer` header; it is never logged or printed, and
 `repr()` hides it.
 
 ## Serverless behaviour
