@@ -132,3 +132,50 @@ def test_low_confidence_decide_escalate_blocks_only_at_thresholds_it_reaches():
     )
     assert x.fires(0.7) is True  # runtime ignores an escalate below the threshold
     assert x.fires(0.55) is False  # ... and obeys one at or above it
+
+
+def test_history_from_tier1_runs(tmp_path):
+    import json
+
+    from verdict_eval.tier0_threshold import history_from_runs
+
+    runs = tmp_path / "runs"
+    rd = runs / "tier1-gate-run-000000000001"
+    rd.mkdir(parents=True)
+    (rd / "evidence.json").write_text(json.dumps({"facts": []}))
+    (rd / "runlog.jsonl").write_text(
+        json.dumps({"incident_id": None}) + "\n" + json.dumps({"incident_id": "inc-0a"}) + "\n"
+    )
+    (runs / "inc-0a").mkdir()
+    (runs / "inc-0a" / "incident.json").write_text(json.dumps({"incident_id": "inc-0a"}))
+    (runs / "tier1-gate-run-000000000002").mkdir()  # no evidence: skipped
+    labels = tmp_path / "labels.json"
+    labels.write_text(
+        json.dumps(
+            {
+                "tier1-gate-run-000000000001": {
+                    "split": "train",
+                    "variant": "oom-x",
+                    "causes": [
+                        {
+                            "cause_label": "memory_limit_too_low",
+                            "target": "Deployment/boutique/cartservice",
+                        }
+                    ],
+                },
+                "tier1-gate-run-000000000002": {"split": "train", "variant": "y", "causes": []},
+            }
+        )
+    )
+    dest = history_from_runs(runs, labels, tmp_path / "hist")
+    rows = [json.loads(x) for x in (dest / "labels.jsonl").read_text().splitlines()]
+    assert rows == [
+        {
+            "sample_id": "tier1-gate-run-000000000001",
+            "variant_id": "oom-x",
+            "root_cause": "memory_limit_too_low",
+            "label": "memory_limit_too_low:cartservice",
+            "split": "train",
+        }
+    ]
+    assert (dest / "tier1-gate-run-000000000001" / "incident.json").is_file()
