@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Print the URL Alertmanager (inside kind) uses to reach the incident webhook on the host.
 #   INCIDENT_WEBHOOK_URL set      -> printed as is
-#   Docker Desktop (macOS/Windows) -> http://host.docker.internal:9095/alerts
+#   Docker Desktop (macOS/Windows) -> http://host.docker.internal:9095/alerts (9095 + slot offset)
 #   Linux (native Docker)          -> http://<kind network IPv4 gateway>:9095/alerts
 set -euo pipefail
 
-PORT="${INCIDENT_WEBHOOK_PORT:-9095}"
+# shellcheck source=cluster-env
+source "$(dirname "${BASH_SOURCE[0]}")/cluster-env"  # INCIDENT_WEBHOOK_PORT: 9095 + slot offset
+PORT="$INCIDENT_WEBHOOK_PORT"
 PATH_PART="${INCIDENT_WEBHOOK_PATH:-/alerts}"
 
 if [[ -n "${INCIDENT_WEBHOOK_URL:-}" ]]; then

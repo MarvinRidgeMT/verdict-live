@@ -9,8 +9,9 @@ it with whatever python3 is on the machine.
         ...  # change the cluster
 
 While the lock is held:
-- the kube context has been checked to be kind-verdict (before waiting and after);
-- KUBECONFIG points at a private copy holding only kind-verdict, so another session
+- the kube context has been checked to be this slot's (kind-verdict by default; see
+  kube_context()), before waiting and after;
+- KUBECONFIG points at a private copy holding only that context, so another session
   switching the global context can't redirect this work;
 - VERDICT_CLUSTER_LOCK_HELD is set, so nested cluster_lock() calls and child processes
   that run scripts/with-cluster-lock re-enter instead of deadlocking.
@@ -28,6 +29,7 @@ from __future__ import annotations
 
 import fcntl
 import os
+import re
 import signal
 import stat
 import subprocess
@@ -39,8 +41,33 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-EXPECTED_CONTEXT = "kind-verdict"
-DEFAULT_LOCK_PATH = "/tmp/verdict-cluster.lock"
+# Cluster slots (docs/platform/multi-cluster.md). One knob per slot: VERDICT_CLUSTER picks the
+# kind cluster (default "verdict") and VERDICT_PORT_OFFSET shifts every host port (slot n uses
+# 100*(n-1)). A slot's worktree holds them in .env.cluster, which load_slot_env() reads.
+# With neither set, everything is the single-cluster default below.
+DEFAULT_CLUSTER = "verdict"
+EXPECTED_CONTEXT = "kind-verdict"  # the default slot's context
+DEFAULT_LOCK_PATH = "/tmp/verdict-cluster.lock"  # the default slot's lock
+CLUSTER_ENV = "VERDICT_CLUSTER"
+PORT_OFFSET_ENV = "VERDICT_PORT_OFFSET"
+SLOT_ENV_FILE = ".env.cluster"
+SLOT_ENV_KEYS = (CLUSTER_ENV, PORT_OFFSET_ENV, "KUBECONFIG")
+SLOT_PORT_STEP = 100
+MAX_PORT_OFFSET = 900
+_CLUSTER_NAME_RE = re.compile(r"verdict(-[0-9])?")
+_CONTEXT_RE = re.compile(r"kind-verdict(-[0-9])?")
+# Every host port the platform publishes or listens on. scripts/cluster-env mirrors this table
+# (verdict_common/tests/test_cluster_slots.py checks they agree).
+BASE_HOST_PORTS = (
+    ("frontend", 8080),
+    ("prometheus", 9090),
+    ("alertmanager", 9093),
+    ("jaeger", 16686),
+    ("otlp_grpc", 4317),
+    ("otlp_http", 4318),
+    ("incident", 9095),  # incident receiver; Alertmanager's webhook points here
+    ("approval", 8787),  # agent.gate.approve_server
+)
 LOCK_PATH_ENV = "VERDICT_CLUSTER_LOCK"
 LOCK_TIMEOUT_ENV = "VERDICT_LOCK_TIMEOUT_S"
 LOCK_HELD_ENV = "VERDICT_CLUSTER_LOCK_HELD"
@@ -76,11 +103,85 @@ class ClusterLockTimeout(TimeoutError):
     """The cluster lock was not acquired in time."""
 
 
+# --- slot ----------------------------------------------------------------------------
+
+
+def load_slot_env(root: Path) -> dict[str, str]:
+    """Fill unset VERDICT_CLUSTER / VERDICT_PORT_OFFSET / KUBECONFIG from `root/.env.cluster`.
+
+    Values already in the environment win (a pinned KUBECONFIG is never replaced). Other keys
+    in the file are ignored. Returns what was set.
+    """
+    path = Path(root) / SLOT_ENV_FILE
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {}
+    loaded: dict[str, str] = {}
+    for line in lines:
+        key, sep, value = line.strip().partition("=")
+        if not sep or key not in SLOT_ENV_KEYS or key in os.environ:
+            continue
+        os.environ[key] = value.strip()
+        loaded[key] = value.strip()
+    return loaded
+
+
+def cluster_name() -> str:
+    name = os.environ.get(CLUSTER_ENV, DEFAULT_CLUSTER)
+    if not _CLUSTER_NAME_RE.fullmatch(name):
+        raise ValueError(f"{CLUSTER_ENV} must be 'verdict' or 'verdict-<digit>', got {name!r}")
+    return name
+
+
+def kube_context() -> str:
+    """The one kube context this process may act on: kind-<VERDICT_CLUSTER>."""
+    return f"kind-{cluster_name()}"
+
+
+def context_allowed(context: str) -> bool:
+    """The allowlist: kind-verdict or kind-verdict-<digit>, nothing else."""
+    return bool(_CONTEXT_RE.fullmatch(context))
+
+
+def port_offset() -> int:
+    raw = os.environ.get(PORT_OFFSET_ENV, "0")
+    if not raw.isdigit() or int(raw) > MAX_PORT_OFFSET:
+        raise ValueError(f"{PORT_OFFSET_ENV} must be an integer 0..{MAX_PORT_OFFSET}, got {raw!r}")
+    return int(raw)
+
+
+def host_port(name: str) -> int:
+    """Host port for `name` (see BASE_HOST_PORTS) in this slot. KeyError if unknown."""
+    return dict(BASE_HOST_PORTS)[name] + port_offset()
+
+
+def slot_cluster_name(slot: int) -> str:
+    if not 1 <= slot <= 9:
+        raise ValueError(f"slot must be 1..9, got {slot}")
+    return DEFAULT_CLUSTER if slot == 1 else f"{DEFAULT_CLUSTER}-{slot}"
+
+
+def slot_offset(slot: int) -> int:
+    slot_cluster_name(slot)  # validates
+    return SLOT_PORT_STEP * (slot - 1)
+
+
+load_slot_env(Path(__file__).resolve().parents[1])
+
+
 # --- context -------------------------------------------------------------------------
 
 
 def assert_kind_context() -> None:
-    """Raise ClusterContextError unless `kubectl config current-context` is kind-verdict."""
+    """Raise ClusterContextError unless `kubectl config current-context` is this slot's
+    context (kind-verdict by default)."""
+    try:
+        expected = kube_context()
+    except ValueError as exc:
+        raise ClusterContextError(str(exc)) from exc
+    if not context_allowed(expected):  # unreachable while cluster_name() validates; kept as a guard
+        raise ClusterContextError(f"refusing: context {expected!r} is not allowlisted")
     try:
         result = subprocess.run(
             [str(_CONTEXT_CHECK)],
@@ -97,7 +198,8 @@ def assert_kind_context() -> None:
 
 
 def _minified_kubeconfig() -> str:
-    command = ["kubectl", "config", "view", "--minify", "--flatten", "--context", EXPECTED_CONTEXT]
+    context = kube_context()
+    command = ["kubectl", "config", "view", "--minify", "--flatten", "--context", context]
     try:
         result = subprocess.run(
             command, capture_output=True, text=True, timeout=KUBECTL_TIMEOUT_S, check=False
@@ -106,7 +208,7 @@ def _minified_kubeconfig() -> str:
         raise ClusterContextError(f"could not run kubectl config view: {exc}") from exc
     if result.returncode != 0 or not result.stdout.strip():
         detail = result.stderr.strip() or "empty output"
-        raise ClusterContextError(f"could not extract the {EXPECTED_CONTEXT} kubeconfig: {detail}")
+        raise ClusterContextError(f"could not extract the {context} kubeconfig: {detail}")
     return result.stdout
 
 
@@ -166,7 +268,15 @@ def _pinned_kubeconfig() -> Iterator[str]:
 
 
 def lock_path() -> str:
-    return os.path.abspath(os.environ.get(LOCK_PATH_ENV, DEFAULT_LOCK_PATH))
+    """VERDICT_CLUSTER_LOCK if set, else one lock per cluster (the default slot keeps
+    /tmp/verdict-cluster.lock)."""
+    explicit = os.environ.get(LOCK_PATH_ENV)
+    if explicit:
+        return os.path.abspath(explicit)
+    name = cluster_name()
+    if name == DEFAULT_CLUSTER:
+        return DEFAULT_LOCK_PATH
+    return f"/tmp/verdict-cluster-{name}.lock"
 
 
 def default_timeout_s() -> float:

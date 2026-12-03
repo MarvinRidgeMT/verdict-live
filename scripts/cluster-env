@@ -1,0 +1,71 @@
+# shellcheck shell=bash
+# Cluster slot settings for shell scripts. Source it:  source "$repo_root/scripts/cluster-env"
+# Or print one value:                                  scripts/cluster-env context|cluster|lock|port <name>
+#
+# One knob per slot (docs/platform/multi-cluster.md):
+#   VERDICT_CLUSTER      kind cluster name: verdict (default) or verdict-<digit>
+#   VERDICT_PORT_OFFSET  added to every host port (default 0; slot n uses 100*(n-1))
+# Unset values come from <repo>/.env.cluster (written by `make cluster-slot`), whose KUBECONFIG
+# line is used only when KUBECONFIG is unset (a lock's pinned kubeconfig is never replaced).
+# With nothing set, every value is the single-cluster default.
+# Mirrors verdict_common/cluster.py (BASE_HOST_PORTS); verdict_common/tests/test_cluster_slots.py
+# checks the two agree.
+
+__ce_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+__ce_fail() { echo "cluster-env: $*" >&2; return 1 2>/dev/null || exit 1; }
+
+if [[ -f "$__ce_root/.env.cluster" ]]; then
+  while IFS='=' read -r __ce_key __ce_value; do
+    __ce_value="${__ce_value%$'\r'}"
+    case "$__ce_key" in
+      VERDICT_CLUSTER|VERDICT_PORT_OFFSET|KUBECONFIG)
+        [[ -n "${!__ce_key:-}" ]] || export "$__ce_key=$__ce_value" ;;
+    esac
+  done <"$__ce_root/.env.cluster"
+fi
+
+: "${VERDICT_CLUSTER:=verdict}"
+: "${VERDICT_PORT_OFFSET:=0}"
+if [[ ! "$VERDICT_CLUSTER" =~ ^verdict(-[0-9])?$ ]]; then
+  __ce_fail "VERDICT_CLUSTER must be 'verdict' or 'verdict-<digit>', got '$VERDICT_CLUSTER'" || return 1 2>/dev/null || exit 1
+fi
+if [[ ! "$VERDICT_PORT_OFFSET" =~ ^[0-9]+$ ]] || (( VERDICT_PORT_OFFSET > 900 )); then
+  __ce_fail "VERDICT_PORT_OFFSET must be an integer 0..900, got '$VERDICT_PORT_OFFSET'" || return 1 2>/dev/null || exit 1
+fi
+export VERDICT_CLUSTER VERDICT_PORT_OFFSET
+export VERDICT_KUBE_CONTEXT="kind-$VERDICT_CLUSTER"
+if [[ -z "${VERDICT_CLUSTER_LOCK:-}" ]]; then
+  if [[ "$VERDICT_CLUSTER" == verdict ]]; then VERDICT_CLUSTER_LOCK=/tmp/verdict-cluster.lock
+  else VERDICT_CLUSTER_LOCK="/tmp/verdict-cluster-$VERDICT_CLUSTER.lock"; fi
+fi
+export VERDICT_CLUSTER_LOCK
+
+VERDICT_PORT_FRONTEND=$(( 8080 + VERDICT_PORT_OFFSET ))
+VERDICT_PORT_PROMETHEUS=$(( 9090 + VERDICT_PORT_OFFSET ))
+VERDICT_PORT_ALERTMANAGER=$(( 9093 + VERDICT_PORT_OFFSET ))
+VERDICT_PORT_JAEGER=$(( 16686 + VERDICT_PORT_OFFSET ))
+VERDICT_PORT_OTLP_GRPC=$(( 4317 + VERDICT_PORT_OFFSET ))
+VERDICT_PORT_OTLP_HTTP=$(( 4318 + VERDICT_PORT_OFFSET ))
+VERDICT_PORT_APPROVAL=$(( 8787 + VERDICT_PORT_OFFSET ))
+: "${INCIDENT_WEBHOOK_PORT:=$(( 9095 + VERDICT_PORT_OFFSET ))}"  # incident receiver
+export INCIDENT_WEBHOOK_PORT
+
+unset __ce_key __ce_value
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then  # executed, not sourced: print one value
+  case "${1:-}" in
+    context) echo "$VERDICT_KUBE_CONTEXT" ;;
+    cluster) echo "$VERDICT_CLUSTER" ;;
+    lock) echo "$VERDICT_CLUSTER_LOCK" ;;
+    offset) echo "$VERDICT_PORT_OFFSET" ;;
+    port)
+      case "${2:-}" in
+        frontend) echo "$VERDICT_PORT_FRONTEND" ;; prometheus) echo "$VERDICT_PORT_PROMETHEUS" ;;
+        alertmanager) echo "$VERDICT_PORT_ALERTMANAGER" ;; jaeger) echo "$VERDICT_PORT_JAEGER" ;;
+        otlp_grpc) echo "$VERDICT_PORT_OTLP_GRPC" ;; otlp_http) echo "$VERDICT_PORT_OTLP_HTTP" ;;
+        incident) echo "$INCIDENT_WEBHOOK_PORT" ;; approval) echo "$VERDICT_PORT_APPROVAL" ;;
+        *) echo "usage: scripts/cluster-env port <name>" >&2; exit 64 ;;
+      esac ;;
+    *) echo "usage: scripts/cluster-env context|cluster|lock|offset|port <name>" >&2; exit 64 ;;
+  esac
+fi
