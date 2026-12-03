@@ -1,5 +1,8 @@
 # SIE policy guard targets (owner: Abhinav; ADD-13). Included from the top-level Makefile.
-# Calibration needs an SIE server: SIE_BASE_URL (default http://127.0.0.1:8081), SIE_API_KEY if hosted.
+# SIE server (guard/sie_client.py SieClassifier.from_env): SIE_BASE_URL if set; else SIE Serverless
+# (https://api.superlinked.com) when SIE_API_KEY is set (in the environment or .env); else SIE Local
+# at http://127.0.0.1:8081. VERDICT_SIE=off: the guard makes no SIE call (rules only, fails closed).
+# The key is sent only as a Bearer header and never logged. See guard/README.md.
 
 FAULTS_DIR ?= faults
 
