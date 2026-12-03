@@ -19,6 +19,8 @@ import difflib
 import json
 import math
 import re
+import re._constants as _c  # stdlib regex internals (3.11+), used only to vet patterns
+import re._parser as _sre_parser
 from collections import defaultdict
 from dataclasses import dataclass
 from statistics import fmean
@@ -28,6 +30,20 @@ from mcp_read.prom import MAX_POINTS, guard_promql
 from verdict_eval.itbench.snapshot import Snapshot
 
 LOOKBACK_S = 300.0  # Prometheus' default lookback delta
+MAX_SERIES = 2000  # per selector; the formatter shows a handful anyway
+MAX_ROWS = 500_000  # raw samples read for one selector
+MAX_REGEX_LEN = 200
+# Every choice point (a quantifier whose min and max differ, including `?`, or an alternation)
+# can multiply the backtracking work; capping a pattern at 2 keeps the worst case polynomial
+# (at most quadratic) in a short label value. ".*ERR.*" and "x_(ERROR|UNSET)" are fine.
+MAX_REGEX_CHOICES = 2
+# Python's `re` backtracks, so a model-written regex like (a|aa)+$ could hang the server;
+# Prometheus uses RE2 (linear time, no lookaround or backreferences). Allowed here: literals,
+# classes, `.`, anchors, groups and alternation, with quantifiers only on a single character
+# or class. Checked on the parse tree of the stdlib's own regex parser.
+_ATOMS = {_c.LITERAL, _c.NOT_LITERAL, _c.IN, _c.ANY, _c.CATEGORY}
+_REPEATS = {_c.MAX_REPEAT, _c.MIN_REPEAT, _c.POSSESSIVE_REPEAT}
+_NOT_RE2 = {_c.ASSERT, _c.ASSERT_NOT, _c.GROUPREF, _c.GROUPREF_EXISTS}
 AGGS = {"sum": sum, "avg": fmean, "min": min, "max": max, "count": len}
 FUNCS = ("rate", "increase")
 UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
@@ -164,10 +180,7 @@ class _Parser:
                 except ValueError as exc:
                     raise ValueError(f"bad string literal {raw}: {exc}") from None
                 if op in ("=~", "!~"):
-                    try:
-                        re.compile(value)
-                    except re.error as exc:
-                        raise ValueError(f"invalid regex {value!r} for {label}: {exc}") from None
+                    _check_regex(label, value)
                 matchers.append((label, op, value))
                 if self.peek() and self.peek()[1] == ",":
                     self.i += 1
@@ -179,6 +192,60 @@ class _Parser:
             range_s = float(dur[:-1]) * UNITS[dur[-1]]
             self.take("]")
         return Selector(name, tuple(matchers), range_s)
+
+
+def _check_regex(label: str, value: str) -> None:
+    if len(value) > MAX_REGEX_LEN:
+        raise ValueError(f"regex for {label} is longer than {MAX_REGEX_LEN} characters")
+    try:
+        tree = _sre_parser.parse(value)
+    except re.error as exc:
+        raise ValueError(f"invalid regex {value!r} for {label}: {exc}") from None
+    problem = _unsafe(tree)
+    if problem is None and _choices(tree) > MAX_REGEX_CHOICES:
+        problem = (
+            f"has more than {MAX_REGEX_CHOICES} choice points (quantifiers or alternations); "
+            "it could backtrack"
+        )
+    if problem:
+        raise ValueError(f"regex {value!r} for {label} {problem}; simplify it")
+
+
+def _choices(tree: Any) -> int:
+    """Backtracking choice points in a parsed pattern: quantifiers whose min and max differ
+    (?, *, +, {m,n}) and alternations, counted everywhere in the tree."""
+    total = 0
+    for op, arg in tree:
+        if op in _REPEATS:
+            total += (arg[0] != arg[1]) + _choices(arg[2])
+        elif op == _c.SUBPATTERN:
+            total += _choices(arg[3])
+        elif op == _c.BRANCH:
+            total += 1 + sum(_choices(alt) for alt in arg[1])
+        elif op == _c.ATOMIC_GROUP:
+            total += _choices(arg)
+    return total
+
+
+def _unsafe(tree: Any) -> str | None:
+    """Why a parsed pattern is refused, or None when it is safe (see the allowlist above)."""
+    for op, arg in tree:
+        if op in _NOT_RE2:
+            return "uses lookaround or backreferences, which RE2 rejects"
+        if op in _REPEATS:
+            body = list(arg[2])
+            if len(body) != 1 or body[0][0] not in _ATOMS:
+                return "puts a quantifier on a group (it could backtrack exponentially)"
+        elif op == _c.SUBPATTERN:
+            if (why := _unsafe(arg[3])) is not None:
+                return why
+        elif op == _c.BRANCH:
+            for alt in arg[1]:
+                if (why := _unsafe(alt)) is not None:
+                    return why
+        elif op == _c.ATOMIC_GROUP and (why := _unsafe(arg)) is not None:
+            return why
+    return None
 
 
 def _matches(labels: Labels, matchers: tuple[tuple[str, str, str], ...]) -> bool:
@@ -222,10 +289,22 @@ class SnapshotProm:
         self, sel: Selector, lo: float, hi: float
     ) -> list[tuple[Labels, list[float], list[float]]]:
         self._check_metric(sel.name)
+        # Exact, non-empty label matches are applied in SQL, so they really narrow the scan
+        # (the row cap counts only samples that can match).
+        where = "metric_name = ? AND ts > ? AND ts <= ?"
+        params: list[Any] = [sel.name, lo, hi]
+        for label, op, value in sel.matchers:
+            if op == "=" and value and label != "__name__":
+                where += " AND json_extract(labels, ?) = ?"
+                params += [f'$."{label}"', value]
+        n = self.snap.query(f"SELECT count(*) AS n FROM metrics WHERE {where}", tuple(params))
+        if n[0]["n"] > MAX_ROWS:
+            raise ValueError(
+                f"{sel.name} has {n[0]['n']} matching samples in that range (limit {MAX_ROWS}); "
+                'narrow the query: a shorter range, or exact label matches (label="value")'
+            )
         rows = self.snap.query(
-            "SELECT ts, value, labels FROM metrics WHERE metric_name = ? AND ts > ? AND ts <= ? "
-            "ORDER BY ts",
-            (sel.name, lo, hi),
+            f"SELECT ts, value, labels FROM metrics WHERE {where} ORDER BY ts", tuple(params)
         )
         series: dict[str, tuple[Labels, list[float], list[float]]] = {}
         for r in rows:
@@ -239,7 +318,13 @@ class SnapshotProm:
             if entry[0]:
                 entry[1].append(r["ts"])
                 entry[2].append(r["value"])
-        return [s for s in series.values() if s[0]]
+        kept = [s for s in series.values() if s[0]]
+        if len(kept) > MAX_SERIES:
+            raise ValueError(
+                f"{sel.name} matches {len(kept)} series (limit {MAX_SERIES}); narrow the query "
+                "with label matchers"
+            )
+        return kept
 
     @staticmethod
     def _rate(samples: list[tuple[float, float]]) -> float | None:

@@ -26,7 +26,7 @@ uvx --from huggingface_hub hf download ArtificialAnalysis/ITBench-AA --repo-type
 uv run python -m verdict_eval.itbench prepare      # index all 40 (about 7 min, 24 GB of SQLite in data/itbench/cache)
 ```
 
-`data/itbench/` is gitignored. The answers (`ground_truth.yaml` per scenario and `sre/data.jsonl`, which also embeds them) are downloaded into their own folder. `find data/itbench/$REV/snapshots -name 'ground_truth*'` prints nothing.
+`data/itbench/` is gitignored. Keep it outside any worktree that may be cleaned up (the first download was deleted with its worktree on 2026-12-02); `prepare`, `serve` and `incident` take `--snapshots` and `--cache`. The index refuses symlinked inputs and anything resolving outside the scenario folder. Its cache key fingerprints every input file (name, size, mtime), so a re-downloaded snapshot is re-indexed, and `prepare` prints how many rows per table were rejected: unparseable, no timestamp, no identity, or unparseable attributes or tags. Re-check those counts after re-downloading; the rules got stricter after the first full index. The answers (`ground_truth.yaml` per scenario and `sre/data.jsonl`, which also embeds them) are downloaded into their own folder. `find data/itbench/$REV/snapshots -name 'ground_truth*'` prints nothing.
 
 ### Answer isolation
 
@@ -94,8 +94,8 @@ Two scorer bugs were found by this check and fixed before any run:
 |---|---|
 | `list_pods`, `get_resource` | objects present in the last pull round before "now"; a deleted object returns "not found (deleted; last seen …)". Secrets are refused. |
 | `get_events` | from the events file: each Event once (newest version), in the shape the live tool reads |
-| `get_logs` | OpenTelemetry log records for the pod (`<time> <severity> <body>`, all containers mixed); `previous=True` explains that crashed-instance logs aren't captured |
-| `prom_query`, `prom_instant` | a stated PromQL subset over the raw samples: selectors (`=`, `!=`, `=~`, `!~`, regexes anchored), `rate`/`increase` (slope over the window, counter resets handled, no edge extrapolation), and `sum/avg/min/max/count` with `by`/`without`. Anything else is refused with that list, never answered approximately. So are metrics whose series got mixed (flat scenarios). |
+| `get_logs` | OpenTelemetry log records for the pod (`<time> <severity> <body>`, all containers mixed); `previous=True` explains that crashed-instance logs aren't captured; for a multi-container pod the output says the lines are from all its containers |
+| `prom_query`, `prom_instant` | a stated PromQL subset over the raw samples: selectors (`=`, `!=`, `=~`, `!~`, regexes anchored), `rate`/`increase` (slope over the window, counter resets handled, no edge extrapolation), and `sum/avg/min/max/count` with `by`/`without`. Anything else is refused with that list, never answered approximately. So are metrics whose series got mixed (flat scenarios), selectors over 2,000 series or 500,000 samples ("narrow the query"), and regexes that RE2 would reject or that could backtrack. Allowed are quantifiers on single characters or classes only, at most 2 choice points per pattern (variable quantifiers or alternations), no lookaround or backreferences, and at most 200 characters; `.*ERR.*` and `STATUS_CODE_(ERROR\|UNSET)` work. |
 | `jaeger_search`, `jaeger_trace` | traces rebuilt from spans in Jaeger's JSON shape |
 | `git_log`, `git_show`, `git_diff_live` | "no GitOps history in this offline snapshot" |
 

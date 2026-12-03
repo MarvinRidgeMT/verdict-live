@@ -162,6 +162,8 @@ def aggregate(scores: list[RepeatScore], n_boot: int = 10_000, seed: int = 0) ->
     tasks x repeats that Artificial Analysis reports."""
     if not scores:
         raise ValueError("no scores to aggregate")
+    if n_boot < 1:
+        raise ValueError("n_boot must be at least 1")
     by_task: dict[str, list[float]] = {}
     for s in scores:
         by_task.setdefault(s.scenario, []).append(s.score)

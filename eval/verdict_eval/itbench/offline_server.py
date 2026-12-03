@@ -22,12 +22,14 @@ from verdict_eval.itbench.snapshot import Snapshot
 
 
 def offline_backends(snap: Snapshot) -> t.Backends:
+    kube = SnapshotKube(snap)
     return t.Backends(
-        kube=SnapshotKube(snap),
+        kube=kube,
         prom=SnapshotProm(snap),
         jaeger=SnapshotJaeger(snap),
         git=NoGit(),
         default_namespace=snap.namespace,
+        extra={"log_note": kube.log_note},
     )
 
 

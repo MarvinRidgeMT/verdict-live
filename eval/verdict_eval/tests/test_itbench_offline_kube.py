@@ -139,3 +139,21 @@ def test_kind_absent_from_the_last_round_is_gone(itbench_scenario, tmp_path):
         assert newest == pytest.approx(snap.end.timestamp(), abs=1)
         rows = snap.query("SELECT DISTINCT kind FROM objects")
         assert {r["kind"] for r in rows} >= {"Pod", "Deployment"}
+
+
+def test_log_note_only_for_multi_container_pods(kube):
+    # OTel log records don't say which container wrote them; the tool names one container.
+    assert "all containers" in kube.log_note(NS, FE_POD)
+    assert kube.log_note(NS, CART_POD) is None
+    assert "all containers" not in kube.pod_logs(NS, FE_POD, "main", 3600, 100, False, 10**6)
+
+
+def test_mixed_container_note_survives_grep_and_tail(snap):
+    from verdict_eval.itbench.offline_server import offline_backends
+
+    b = offline_backends(snap)
+    out = t.get_logs(b, FE_POD, "main", 60, 1, False, "fe says", NS)
+    assert out.rstrip().endswith("which container wrote each line)")
+    assert "fe says" in out
+    single = t.get_logs(b, CART_POD, "main", 60, 5, False, "cart", NS)
+    assert "all containers" not in single

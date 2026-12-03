@@ -173,7 +173,13 @@ def get_logs(
         f"logs {ns}/{pod}/{container} ({which} instance, last {minutes} min, "
         f"{len(lines)} lines{filt}; newest last)"
     )
-    return header + ("\n" + "\n".join(lines) if lines else "\n(no matching lines)")
+    body = header + ("\n" + "\n".join(lines) if lines else "\n(no matching lines)")
+    # Optional backend note about where these lines come from (the offline snapshot replay
+    # uses it to say a multi-container pod's lines are mixed); added after grep and tail so
+    # neither can drop it, and never counted as a log line.
+    note_fn = b.extra.get("log_note")
+    note = note_fn(ns, pod) if note_fn else None
+    return body + (f"\n{note}" if note else "")
 
 
 def _grep_matcher(pattern: str) -> Callable[[str], bool]:

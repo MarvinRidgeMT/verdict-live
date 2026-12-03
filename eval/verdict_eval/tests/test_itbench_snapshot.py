@@ -137,3 +137,102 @@ def test_missing_required_file_raises(itbench_scenario, tmp_path):
     (itbench_scenario / "otel_traces_raw.tsv").unlink()
     with pytest.raises(FileNotFoundError, match="otel_traces_raw.tsv"):
         Snapshot.open(itbench_scenario, tmp_path / "cache2")
+
+
+def test_symlinked_input_file_pointing_outside_is_refused(itbench_scenario, tmp_path):
+    outside = tmp_path / "elsewhere.tsv"
+    outside.write_text((itbench_scenario / "otel_logs_raw.tsv").read_text() + CANARY + "\n")
+    (itbench_scenario / "otel_logs_raw.tsv").unlink()
+    (itbench_scenario / "otel_logs_raw.tsv").symlink_to(outside)
+    with pytest.raises(PermissionError, match="otel_logs_raw.tsv"):
+        Snapshot.open(itbench_scenario, tmp_path / "cache")
+
+
+def test_symlinked_metrics_dir_is_refused(itbench_scenario, tmp_path):
+    real = tmp_path / "real-metrics"
+    (itbench_scenario / "metrics").rename(real)
+    (itbench_scenario / "metrics").symlink_to(real, target_is_directory=True)
+    with pytest.raises(PermissionError, match="metrics"):
+        Snapshot.open(itbench_scenario, tmp_path / "cache")
+
+
+def test_cache_is_rebuilt_when_the_snapshot_changes(itbench_scenario, tmp_path):
+    first = Snapshot.open(itbench_scenario, tmp_path / "cache")
+    logs = itbench_scenario / "otel_logs_raw.tsv"
+    kept = [ln for ln in logs.read_text().splitlines() if "cart line 1" not in ln]
+    logs.write_text("\n".join(kept) + "\n")  # drop one whole log record
+    second = Snapshot.open(itbench_scenario, tmp_path / "cache")
+    # Rebuilt in place: one index per scenario, never a new 1 GB file per re-download.
+    assert second.db_path == first.db_path
+    assert len(list((tmp_path / "cache").glob("*.sqlite"))) == 1
+    count = second.query("SELECT count(*) AS n FROM logs")[0]["n"]
+    assert count == first.query("SELECT count(*) AS n FROM logs")[0]["n"] - 1
+
+
+def test_rejected_rows_are_counted_not_silently_dropped(itbench_scenario, tmp_path):
+    logs = itbench_scenario / "otel_logs_raw.tsv"
+    header = logs.read_text().splitlines()[0]
+    bad = "\t".join(["not-a-time"] + ["x"] * (len(header.split("\t")) - 1))
+    logs.write_text(logs.read_text() + bad + "\n")
+    snap = Snapshot.open(itbench_scenario, tmp_path / "cache")
+    assert snap.rejected["logs"] == 1
+    assert snap.query("SELECT count(*) AS n FROM logs WHERE ts IS NULL")[0]["n"] == 0
+
+
+def test_failed_build_leaves_no_temp_file(itbench_scenario, tmp_path):
+    alerts = sorted((itbench_scenario / "alerts").glob("*.json"))[0]
+    alerts.write_text("{not json")
+    with pytest.raises(ValueError):
+        Snapshot.open(itbench_scenario, tmp_path / "cache")
+    assert [p.name for p in (tmp_path / "cache").iterdir() if ".tmp" in p.name] == []
+
+
+def test_missing_required_columns_fail_preparation(itbench_scenario, tmp_path):
+    logs = itbench_scenario / "otel_logs_raw.tsv"
+    first = logs.read_text().splitlines()[0].split("\t")[0]  # keep only the timestamp column
+    logs.write_text(first + "\n2026-03-12 21:31:00.0\n")
+    with pytest.raises(ValueError, match="otel_logs_raw.tsv.*missing columns"):
+        Snapshot.open(itbench_scenario, tmp_path / "cache")
+
+
+def test_rows_without_identity_are_rejected(tmp_path):
+    d = write_scenario(tmp_path / "s", fmt="flat")
+    spans = d / "otel_traces_raw.tsv"
+    cols = spans.read_text().splitlines()[0].split("\t")
+    row = ["2026-03-12 21:38:00.0" if c == "timestamp" else "" for c in cols]
+    spans.write_text(spans.read_text() + "\t".join(row) + "\n")  # no trace or span id
+    snap = Snapshot.open(d, tmp_path / "cache")
+    assert snap.rejected["spans"] == 1
+
+
+@pytest.mark.parametrize("body", ["[]", "null", '{"object": []}', '{"kind": "Pod", "metadata": 7}'])
+def test_wrongly_shaped_json_rows_are_rejected_not_crashing(tmp_path, body):
+    d = write_scenario(tmp_path / "s", fmt="otel")
+    for name in ("k8s_objects_raw.tsv", "k8s_events_raw.tsv"):
+        f = d / name
+        cols = f.read_text().splitlines()[0].split("\t")
+        row = [{"Timestamp": "2026-03-12 21:31:00.0", "Body": body}.get(c, "") for c in cols]
+        f.write_text(
+            f.read_text() + "\t".join('"' + v.replace('"', '""') + '"' for v in row) + "\n"
+        )
+    snap = Snapshot.open(d, tmp_path / "cache")
+    assert snap.rejected["objects"] == 1
+    assert snap.rejected["events"] == 1
+
+
+def test_unparseable_attributes_and_tags_are_rejected(tmp_path):
+    d = write_scenario(tmp_path / "s", fmt="otel")
+    logs = d / "otel_logs_raw.tsv"
+    cols = logs.read_text().splitlines()[0].split("\t")
+    vals = {"Timestamp": "2026-03-12 21:31:00.0", "Body": "x", "ResourceAttributes": "{'k8s.pod"}
+    logs.write_text(logs.read_text() + "\t".join(vals.get(c, "") for c in cols) + "\n")
+    metric = d / "metrics" / "pod_extra_raw.tsv"
+    metric.write_text(
+        "metric_name\ttimestamp\tvalue\tpod_name\tnamespace\ttags\n"
+        "m\t2026-03-12 21:31:00.000\t1\tp\tns\t{'broken\n"
+        "m\t2026-03-12 21:32:00.000\t2\tp\tns\t{}\n"
+    )
+    snap = Snapshot.open(d, tmp_path / "cache")
+    assert snap.rejected["logs"] == 1
+    assert snap.rejected["metrics"] == 1
+    assert snap.query("SELECT count(*) AS n FROM metrics WHERE metric_name = 'm'")[0]["n"] == 1

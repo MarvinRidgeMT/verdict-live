@@ -155,3 +155,45 @@ def test_bad_string_and_bad_regex_are_clear_errors(prom):
 def test_unsupported_function_is_named(prom):
     with pytest.raises(ValueError, match="histogram_quantile"):
         prom.instant_query(f"histogram_quantile(0.9, {CALLS})")
+
+
+def test_too_many_series_asks_to_narrow(prom, monkeypatch):
+    import verdict_eval.itbench.offline_prom as op
+
+    monkeypatch.setattr(op, "MAX_SERIES", 1)
+    with pytest.raises(ValueError, match="narrow"):
+        prom.instant_query(CALLS)
+    monkeypatch.setattr(op, "MAX_SERIES", 100)
+    monkeypatch.setattr(op, "MAX_ROWS", 3)
+    with pytest.raises(ValueError, match="narrow"):
+        prom.instant_query(CALLS)
+
+
+@pytest.mark.parametrize(
+    "regex",
+    ["(a+)+b", "(x*)*", "(?=x)y", "(a)\\\\1", "x" * 300, "(a|aa)+$", "(a?)+$", "(ab)*",
+     "a+a+a+a+a+a+a+a+a+b", ".+" * 10 + "X", ".*a.*b.*c",
+     "a?" * 24 + "a" * 24 + "b", "(a|aa)" * 26 + "b", "(ab|cd)(ef|gh)(ij|kl)"],
+)  # fmt: skip
+def test_regexes_that_could_hang_or_that_re2_rejects_are_refused(prom, regex):
+    with pytest.raises(ValueError, match="regex"):
+        prom.instant_query(f'{CALLS}{{status_code=~"{regex}"}}')
+
+
+@pytest.mark.parametrize(
+    "regex",
+    [".*ERROR", "STATUS_CODE_(ERROR|UNSET)", "[A-Z_]+ERROR", "STATUS_CODE_ERROR|x", ".*ERR.*"],
+)  # fmt: skip
+def test_ordinary_regexes_still_work(prom, regex):
+    out = prom.instant_query(f'{CALLS}{{status_code=~"{regex}"}}')
+    assert "STATUS_CODE_ERROR" in {s["metric"]["status_code"] for s in out["result"]}
+
+
+def test_row_cap_applies_after_exact_label_matchers(prom, monkeypatch):
+    import verdict_eval.itbench.offline_prom as op
+
+    monkeypatch.setattr(op, "MAX_ROWS", 15)  # CALLS has 20 samples in the hour, 10 per code
+    with pytest.raises(ValueError, match="narrow"):
+        prom.range_query(CALLS, minutes=60, step_s=60)
+    ok = prom.range_query(f'{CALLS}{{status_code="STATUS_CODE_ERROR"}}', minutes=60, step_s=60)
+    assert len(ok["result"]) == 1
