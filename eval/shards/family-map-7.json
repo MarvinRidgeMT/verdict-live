@@ -1,0 +1,16 @@
+{
+  "machines": ["a1", "a2", "a3", "a4", "a5", "a6", "a7"],
+  "families": {
+    "stuck_rollout": "a1",
+    "netpol_cascade": "a2",
+    "latency": "a3",
+    "two_faults": "a4",
+    "benign_noise": "a5",
+    "configmap_typo": "a4",
+    "wrong_selector": "a6",
+    "crashloop_env": "a6",
+    "oom": "a7",
+    "bad_probe": "a7"
+  },
+  "weights": {"a1": 0.8, "a2": 0.8, "a3": 0.8, "a4": 0.8, "a5": 0.8, "a6": 0.8, "a7": 0.8}
+}

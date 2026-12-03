@@ -566,7 +566,7 @@ def main(argv: list[str] | None = None) -> int:
     ps.add_argument(
         "--family-map",
         help="JSON {machines: [names], families: {family: name}, weights: {name: speed}}: "
-        "each family on the named machine (eval/shards/family-map-5.json)",
+        "each family on the named machine (eval/shards/family-map-7.json)",
     )
     ps.add_argument("--seed", type=int)
     ps.add_argument(

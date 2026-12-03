@@ -1,0 +1,82 @@
+{
+  "assignment": {
+    "a1": [
+      "hx-093fda",
+      "hx-99e07a",
+      "hx-e81f06"
+    ],
+    "a2": [
+      "hx-2462a9",
+      "hx-908b8c",
+      "hx-ab81ad"
+    ],
+    "a3": [
+      "hx-1b8f15",
+      "hx-583a95",
+      "hx-e8c3a2"
+    ],
+    "a4": [
+      "hx-7c026b",
+      "hx-806cda",
+      "hx-ca8e82",
+      "hx-df050d",
+      "hx-e69088",
+      "hx-eca0f3"
+    ],
+    "a5": [
+      "hx-15ab0c",
+      "hx-5b0ed4",
+      "hx-aad2ad"
+    ],
+    "a6": [
+      "hx-188637",
+      "hx-297ca8",
+      "hx-3d40b7",
+      "hx-44de57",
+      "hx-ab54aa",
+      "hx-d6b069"
+    ],
+    "a7": [
+      "hx-08891d",
+      "hx-94b89f",
+      "hx-ae3606",
+      "hx-bac7dd",
+      "hx-dcbaed",
+      "hx-e62957"
+    ]
+  },
+  "by_family": true,
+  "expected_hours": {
+    "a1": 6.91,
+    "a2": 3.68,
+    "a3": 3.57,
+    "a4": 6.89,
+    "a5": 3.52,
+    "a6": 6.42,
+    "a7": 6.73
+  },
+  "family_map_sha256": "de16a10e6f097e9f84cbe05538dcf382fbeb40d27f12fad2c5130d0a2660993c",
+  "machines": [
+    "a1",
+    "a2",
+    "a3",
+    "a4",
+    "a5",
+    "a6",
+    "a7"
+  ],
+  "n_repeats": 2,
+  "n_repeats_ablation": 1,
+  "seed": 20261207,
+  "split": "heldout",
+  "version": 1,
+  "weights": {
+    "a1": 0.8,
+    "a2": 0.8,
+    "a3": 0.8,
+    "a4": 0.8,
+    "a5": 0.8,
+    "a6": 0.8,
+    "a7": 0.8
+  }
+}

@@ -27,7 +27,7 @@ from agent.tier1.settings import DEFAULT_CONFIG, Tier1Settings, Weights
 
 SEARCH_INPUT = "tier1_search_input.json"
 TIE_EPS = 1e-9
-BEGIN = "# --- tier1 fitted weights (eval/verdict_eval/tier1_fit.py) ---"
+BEGIN = "# --- tier1 fitted weights (verdict_eval.tier1_fit) ---"  # no eval/ path in agent files
 END = "# --- end tier1 fitted weights ---"
 GRID = {
     "w1": (1.0, 2.0, 3.0),

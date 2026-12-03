@@ -237,7 +237,8 @@ def test_no_alerting_services_means_unknown():
     assert out.decision == "ask_human" and out.causes[0].cause_label == "unknown"
 
 
-def test_coverage_is_labelled_uncalibrated_with_the_stub():
+def test_coverage_is_labelled_uncalibrated_with_the_stub(monkeypatch):
+    monkeypatch.setattr("agent.tier1.conformal._real_step", lambda: None)  # force the stub
     fs = facts("a", "d", "c")
     hyps = [hyp("networkpolicy_blocks_dependency", UPSTREAM, sup=[1, 2, 3], obs=[NO_TRAFFIC])]
     _, _, _, out = run(hyps, [[T]], fs, {"a", "d"})

@@ -10,8 +10,9 @@ def test_default_config_has_the_s0_defaults(cfg: dict) -> None:
     assert cfg["model"] == "claude-sonnet-5-5"
     assert cfg["model_route"]["route"] == "api"
     assert cfg["max_turns"] == {"tier1_investigate": 12, "skeptic": 4, "fix": 6}
-    assert cfg["budget"] == {"tier1_seconds": 420, "tier1_list_usd": 1.5}
-    assert cfg["routing"]["tier0_min_class_score"] == 0.8
+    assert cfg["budget"] == {"tier1_seconds": 240, "tier1_list_usd": 1.5}  # PREREG Dec 3
+    assert cfg["routing"]["tier0_min_class_score"] == 0.5  # PREREG Dec 3, fit on train
+    assert cfg["routing"]["tier0_threshold_calibrated"] is True
     assert cfg["retry"] == {"max_attempts": 4, "backoff_s": [5, 20, 60]}
     assert cfg["sie"] == "on"  # YAML's bare `on` is normalized, not True
 

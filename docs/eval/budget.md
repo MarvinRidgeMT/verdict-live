@@ -154,7 +154,7 @@ The `budget` command and `plan-shards`' `expected_hours` still use `config.yaml`
 
 Replace the assumed weights with `676 / measured practice seconds` once each machine has run `make e2e FAULT=oom-ads-jvm` (on machine A: with the other two slots busy). Weights only change `expected_hours` and this estimate. The assignment comes from the family map.
 
-### Family → machine (`eval/shards/family-map-5.json`)
+### Family → machine (`eval/shards/family-map-7.json`)
 
 Rule: every family stays on one machine. Timing-sensitive families run on machine A's slots, where they were developed and their alert timing was measured. These are rollout (the 780 s alert), benign noise (`DependencyErrorRate` at a 5% threshold never fired on machine C at 200m CPU), and the families whose symptom is a rate or latency threshold. Machines b and c get the families whose alert follows directly from a pod or endpoint state (OOMKilled, CrashLoopBackOff, NotReady, no endpoints).
 
@@ -169,7 +169,7 @@ Rule: every family stays on one machine. Timing-sensitive families run on machin
 Command, on machine A with the held-out files present (it reads them to learn each variant's family; the plan it writes holds opaque ids only):
 
 ```bash
-uv run python -m verdict_eval plan-shards --split heldout --family-map eval/shards/family-map-5.json --seed 20261207 --out eval/shards/heldout-5.json
+uv run python -m verdict_eval plan-shards --split heldout --family-map eval/shards/family-map-7.json --seed 20261207 --out eval/shards/heldout-7.json
 ```
 
 Disclosure: the committed map plus the committed plan tell a reader which three opaque held-out ids belong to which pair of families. Neither system can read the repo (Verdict reads only `faults/causes.yaml`, and the baseline has kubectl only), and the family is evident from the alert at run time anyway. The held-out specs and ground truth stay private until Dec 6.

@@ -401,7 +401,9 @@ def test_placeholder_threshold_keeps_sie_on_tier0_off(log):
     assert off.tier == "0"  # the rules-only ablation doesn't use the threshold
 
 
-def test_shipped_config_marks_the_threshold_uncalibrated():
+def test_shipped_config_has_the_preregistered_threshold():
     from agent.config import load_config
 
-    assert load_config()["routing"]["tier0_threshold_calibrated"] is False
+    routing = load_config()["routing"]  # PREREGISTRATION.md, Frozen calibrations (Dec 3)
+    assert routing["tier0_threshold_calibrated"] is True
+    assert routing["tier0_min_class_score"] == 0.5

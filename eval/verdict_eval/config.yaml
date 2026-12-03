@@ -138,7 +138,7 @@ sie:
   fallback_prefix: "fallback." # rules-only fallbacks when VERDICT_SIE=off
 
 conformal:
-  target_coverage: 0.9         # CONFIRM with Abhinav's calibration
+  target_coverage: 0.75        # PREREG Dec 3 (= agent coverage_level; PREREGISTRATION.md H4)
 
 # Budget model (seconds). Refine time_to_alert from faults/README.md once measured.
 timing:
