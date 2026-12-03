@@ -62,7 +62,7 @@ def test_rule_decision():
 
 
 def test_sie_can_veto_but_never_upgrade(fake_sie):
-    fake_sie.noul = 0.9  # "yes" to every question: q_multiple/q_noise/q_dependency veto
+    fake_sie.noul = 0.9  # "yes" to every question: q_multiple/q_noise veto
     d = decide.decide({K: 0.95}, "state", use_sie=True)
     assert d["label"] == "escalate" and d["source"] == "rules+sie"
     fake_sie.noul = 0.5  # (new state text each time: answers are cached per state)
@@ -75,3 +75,13 @@ def test_decide_model_down_keeps_rules(fake_sie):
     fake_sie.fail.add("system_one")
     d = decide.decide({K: 0.95}, "state", use_sie=True)
     assert d["label"] == "act" and d["source"] == "rules"
+
+
+def test_dependency_question_is_not_asked_and_cannot_veto(monkeypatch):
+    # Live probes: q_dependency scored 0.34-0.48 on every state and two rewordings vetoed a
+    # noise-only state instead (docs/evidence/live-check.md), so it was taken out.
+    assert "q_dependency" not in decide.questions()
+    answers = {"q_single_known": 0.9, "q_multiple": 0.1, "q_noise": 0.1, "q_dependency": 0.99}
+    monkeypatch.setattr(decide, "ask", lambda state: answers)
+    d = decide.decide({K: 0.95}, "state", use_sie=True)
+    assert d["label"] == "act" and not any("q_dependency" in w for w in d["why"])

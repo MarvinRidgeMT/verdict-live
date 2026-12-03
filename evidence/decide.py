@@ -2,14 +2,14 @@
 
 Rule core (always): act only when the top cause is a Tier 0 cause (code playbooks exist), its
 score clears ACT_SCORE and beats the runner-up by ACT_MARGIN. With SIE on, GLiNER2.5-Decide
-answers the typed questions in decide_questions.yaml and can veto an act (multiple services,
-noise, dependency problems) but never turns an escalate into an act: escalating costs tokens,
+answers the typed questions in decide_questions.yaml and can veto an act (multiple services
+or noise) but never turns an escalate into an act: escalating costs tokens,
 acting wrongly costs an outage.
 
-GLiNER2.5-Decide reads 512 tokens, questions included (about 174 for ours), and system_one
-refuses a longer state instead of cutting it (overflow_policy "error"). So the state is a short
-list of the most telling facts (STATE_CHARS), and on INPUT_TOO_LONG the call is retried once
-with whole lines cut to half.
+GLiNER2.5-Decide reads 512 tokens, questions included (about 174 for the original four), and
+system_one refuses a longer state instead of cutting it (overflow_policy "error"). So the state
+is a short list of the most telling facts (STATE_CHARS), and on INPUT_TOO_LONG the call is
+retried once with whole lines cut to half.
 """
 
 from __future__ import annotations

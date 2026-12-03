@@ -85,6 +85,37 @@ there is history to test wording against, not on these four examples; it costs w
 and changes nothing today. `q_noise` at 0.59 on the dependency state is below the veto but
 close.
 
+### q_dependency: reworded twice, then taken out of the veto (2026-12-02)
+
+Rule set before any result: keep a wording only if the dependency-outage state reaches the veto
+(P(yes) ≥ 0.65) **and** every other state stays below 0.50. Otherwise remove the question.
+
+The original probe state texts weren't saved (only the answers were cached), so the three
+contrasting states were rewritten to match their descriptions: a noise-only blip; redis-cart not
+ready with cartservice and frontend refusing (callers healthy, no restarts, no changes); and
+three unrelated failures (missing env var, bad tag, unschedulable). The OOM state is the
+pipeline's real one, cut to whole lines under 850 chars because the longer wordings leave 316
+tokens instead of 338. The current wording was rerun on the same states as the control. The
+other three questions were unchanged in every call. 12 calls.
+
+| `q_dependency` wording (P(yes)) | OOM example | noise only | **dependency outage** | three unrelated |
+|---|---:|---:|---:|---:|
+| current: "Are services failing because a service they call is unreachable or slow, rather than because of their own configuration?" | 0.40 | 0.34 | **0.46** | 0.40 |
+| A: "Is the root cause in a dependency (a database, cache or downstream service that is down or unreachable), while the services reporting the errors are themselves healthy, with no crashes, restarts or recent configuration changes?" | 0.26 | 0.72 | **0.46** | 0.17 |
+| B: "Are the pods that report errors themselves healthy (running, ready, no restarts or out-of-memory kills) and only failing when they call another service that is down?" | 0.34 | 0.67 | **0.47** | 0.25 |
+
+**Decision: removed from `evidence/decide_questions.yaml`.** No wording moves the dependency
+outage (0.46–0.47 under all three), and both rewordings score the *noise-only* state above the
+veto threshold, so they would escalate harmless blips. The model answers "are the callers
+healthy?" by matching on calm-sounding lines, not the dependency structure. Removing the question
+changes no decision today (it never reached 0.65 on any state) and gives its share of the 512-token
+window back to the state. Dependency outages are still escalated whenever the rules don't
+see a Tier 0 cause with a clear margin. Try again with labelled history (`make history`), not
+hand-written states. Test: `test_dependency_question_is_not_asked_and_cannot_veto`.
+
+Spend: 12 decide calls, **$0.0009** (ledger, tokens × list price), plus one refused call
+(INPUT_TOO_LONG, wording A on the uncut OOM state) that isn't in the ledger. Budget $0.01.
+
 ## Run log
 
 Every fact's `evidence_id` is a line in `runlog.jsonl` (26/26 on, 25/25 off), and every
