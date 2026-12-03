@@ -283,9 +283,22 @@ def cmd_plan_shards(args: argparse.Namespace, cfg: dict) -> int:
         print(f"no {args.split} variants found (held-out files on this machine?)", file=sys.stderr)
         return 2
     seed = args.seed if args.seed is not None else cfg["eval"]["run_order_seed"]
-    plan = plan_shards(
-        variants, args.machines, int(seed), cfg, args.split, whole_families=args.by_family
-    )
+    family_map = None
+    if args.family_map:
+        import json
+
+        family_map = json.loads(Path(args.family_map).read_text())
+    machines = args.machines
+    if machines is None:
+        machines = len(family_map["machines"]) if family_map else 2
+    try:
+        plan = plan_shards(
+            variants, machines, int(seed), cfg, args.split,
+            whole_families=args.by_family, family_map=family_map,
+        )  # fmt: skip
+    except ValueError as exc:
+        print(f"plan-shards: {exc}", file=sys.stderr)
+        return 2
     write_plan(plan, Path(args.out))
     for m in plan["machines"]:
         print(
@@ -548,7 +561,12 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("validate")
     ps = sub.add_parser("plan-shards")
     ps.add_argument("--split", default="heldout", choices=["train", "heldout"])
-    ps.add_argument("--machines", type=int, default=2)
+    ps.add_argument("--machines", type=int, default=None, help="default 2, or the family map's")
+    ps.add_argument(
+        "--family-map",
+        help="JSON {machines: [names], families: {family: name}, weights: {name: speed}}: "
+        "each family on the named machine (eval/shards/family-map-5.json)",
+    )
     ps.add_argument("--seed", type=int)
     ps.add_argument("--out", required=True)
     ps.add_argument("--fixtures", action="store_true", help="plan the recorded fixture variants")
