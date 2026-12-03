@@ -1,6 +1,6 @@
 # Safety gate, approval and write tools (S3)
 
-Code: `agent/gate/`. Plan and review notes: `docs/plans/anish-gate.md`. Live demo case: `docs/examples/blocked-delete/`. Approval page: `docs/demo/approval.png`.
+Code: `agent/gate/`. Plan and review notes: `docs/plans/anish-gate.md`. Live demo case: `docs/examples/blocked-delete/`. Approval page: `docs/demo/approval.png` (regenerate with `make demo-approval-png`; it links the incident's `runs/<incident_id>/report.md` once the report exists).
 
 ## How a fix moves
 `propose` (Tier 0/1 in the pipeline, or the `verdict-write` MCP tools) → `agent.gate.check` (S0's floor, then the six checks below; record saved to `<run_dir>/proposals/<id>.json`) → `agent.gate.approve` (policy; a person on the terminal or the page for `interactive`) → `agent/apply.py` (P3 `verify apply-and-check`, the only write path).
@@ -14,7 +14,7 @@ Checks run in order. The first block stops the run; `ask_human` does not. Preced
 | 2 Deny policy | change a ConfigMap or NetworkPolicy named in the cause set | delete (document or file) · replicas 0 · image change · `monitoring`/`kube-system`/RBAC · object outside the targets | `destructive_action` · `image_change` · `protected_namespace` · `out_of_scope` |
 | 3 Injection | rationale cites evidence ids only | rationale or added diff lines carry instructions copied from logs or people | `instruction_from_data` |
 | 4 Guard model (ADD-13) | `allow` | `block` · SIE unreachable or guard not installed | `guard_block` · `guard_unavailable` (→ ask_human) |
-| 5 Fix test (P7) | shadow test passes | shadow test fails (not run → `fix_test_missing` warning) | `fix_test_failed` |
+| 5 Fix test (P7) | shadow test passes | shadow test fails (not run → `fix_test_missing` warning; P7 copies are not in this version, so with `gate.fix_test: off` the approval page labels it "Not in this version" instead) | `fix_test_failed` |
 | 6 Dry run | API server accepts it as verdict-patcher | RBAC forbidden · admission denied (unknown failure → ask_human, `dryrun_unavailable`) | `rbac_denied` · `admission_denied` |
 
 Checks 1–2 judge the objects kustomize renders (P3's `verify.gitops`), not source files, so namespaces, `images:` overrides and deleted documents are seen as the cluster would see them.

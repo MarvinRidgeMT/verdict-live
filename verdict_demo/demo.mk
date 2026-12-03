@@ -4,13 +4,16 @@
 SYS_PY ?= python3
 DEMO := $(SYS_PY) -m verdict_demo
 
-.PHONY: doctor demo demo-down results results-check eval-full scrub-check scrub
+.PHONY: doctor demo demo-down demo-approval-png results results-check eval-full scrub-check scrub
 
 doctor: ## Check tools, Docker memory, ports, API keys and disk; print how to fix anything missing
 	@$(DEMO) doctor
 
 demo: ## Run the whole demo unattended (FRESH=1 rebuilds the cluster, INTERACTIVE=1 pauses at approvals, SCENARIOS=a,b runs a subset)
 	@$(DEMO) run --fresh "$(FRESH)" --interactive "$(INTERACTIVE)" --only "$(SCENARIOS)" --verbose "$(VERBOSE)"
+
+demo-approval-png: ## Regenerate docs/demo/approval.png from a fixture run (needs Google Chrome; no cluster)
+	$(UV) run python scripts/approval_screenshot.py
 
 demo-down: ## Stop the demo's background services and delete the kind cluster
 	@$(DEMO) down

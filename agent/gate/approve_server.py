@@ -1,9 +1,10 @@
 """The approval page: `python -m agent.gate.approve_server [--runs runs] [--port 8787]`.
 
 One page per gated proposal: what happened, the likely causes with scores and coverage, the
-Skeptic's second opinion, the change itself, every gate check, the fix-test result and links
-to the cited evidence. A person approves, rejects, or asks for a change (the text goes back to
-Tier 1 as a constraint). Decisions are written by `agent.gate.approval.decide`.
+Skeptic's second opinion, the change itself, every gate check, the fix-test result, links
+to the cited evidence and to the incident's report (`postmortem.link_for`) once it exists.
+A person approves, rejects, or asks for a change (the text goes back to Tier 1 as a
+constraint). Decisions are written by `agent.gate.approval.decide`.
 
 Hardening (the page is reachable from any browser tab on this machine):
 - binds 127.0.0.1 only, and refuses any request whose Host isn't this server (DNS rebinding);
@@ -12,7 +13,12 @@ Hardening (the page is reachable from any browser tab on this machine):
 - every value is HTML-escaped (rationales, diffs and log lines are attacker-influenced);
 - CSP `default-src 'none'`, no scripts, X-Frame-Options DENY, no-store;
 - the approver is the OS user running this server, never a form field;
-- a gate `block` shows no Approve button and is refused again on POST.
+- a gate `block` shows no Approve button and is refused again on POST;
+- the incident report is served as escaped plain text, never rendered as Markdown or HTML.
+
+Fix-test copies (P7) are not part of this version (`gate.fix_test: off` in agent/config.yaml).
+While they are off, a fix test that simply didn't run is labelled that way instead of as a
+warning; a fix test that did run and failed still blocks, exactly as before.
 
 Limits: anyone who can open a page on this machine (any local process or user that can reach
 127.0.0.1:8787) can fetch a form token and decide as this server's OS user. Run it on a
@@ -29,18 +35,27 @@ import json
 import re
 import secrets
 import threading
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from string import Template
 from typing import Any
 
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
+import postmortem
 from agent.gate import approval as human
 from agent.gate import reasons as R
-from agent.gate.proposal import EVIDENCE_ID, PROPOSAL_ID, Proposal, ProposalStore, find_stores
+from agent.gate.proposal import (
+    EVIDENCE_ID,
+    INCIDENT_ID,
+    PROPOSAL_ID,
+    Proposal,
+    ProposalStore,
+    find_stores,
+)
 
 DEFAULT_PORT = 8787
+MAX_REPORT_BYTES = 1_000_000
 TEMPLATE = Template((Path(__file__).parent / "templates" / "approve.html").read_text("utf-8"))
 _PART = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
 SECURITY_HEADERS = {
@@ -82,6 +97,10 @@ REASON_TEXT = {
     R.DRYRUN_UNAVAILABLE: "The cluster dry run didn't finish",
     R.GATE_ERROR: "A check failed to run",
 }
+FIX_TEST_OFF_TEXT = (
+    "Trying the fix on a test copy is not part of this version. The cluster dry run below "
+    "and the health checks after the fix is applied still run."
+)
 DECIDED_TEXT = {
     human.APPROVE: "Approved",
     human.REJECT: "Rejected",
@@ -212,7 +231,23 @@ def _skeptic(run_dir: Path) -> str:
     return f"<p><strong>{e(str(verdict))}</strong>. {e(str(doc.get('summary') or ''))}</p>"
 
 
-def _check_row(c: dict[str, Any]) -> str:
+def _fix_test_not_shipped(c: dict[str, Any], fix_test_enabled: bool) -> bool:
+    """A fix test that didn't run because this version has none (not one that ran and failed)."""
+    return (
+        not fix_test_enabled
+        and c.get("name") == R.FIX_TEST
+        and c.get("status") == R.SKIPPED
+        and c.get("reason") == R.FIX_TEST_MISSING
+    )
+
+
+def _check_row(c: dict[str, Any], fix_test_enabled: bool = True) -> str:
+    if _fix_test_not_shipped(c, fix_test_enabled):
+        return (
+            f"<tr><th scope='row'>{e(CHECK_NAMES[R.FIX_TEST])}</th>"
+            f"<td>{_badge(R.SKIPPED, 'Not in this version')}</td>"
+            f"<td>{e(FIX_TEST_OFF_TEXT)}</td></tr>"
+        )
     reason = c.get("reason") or ""
     code = f" <code>{e(reason)}</code>" if reason else ""
     return (
@@ -222,10 +257,11 @@ def _check_row(c: dict[str, Any]) -> str:
     )
 
 
-def _checks(p: Proposal) -> str:
+def _checks(p: Proposal, fix_test_enabled: bool = True) -> str:
     gate = p.gate_decision or {}
-    rows = "".join(_check_row(c) for c in gate.get("checks", []))
-    warnings = [w for w in gate.get("warnings", []) if w]
+    rows = "".join(_check_row(c, fix_test_enabled) for c in gate.get("checks", []))
+    hidden = () if fix_test_enabled else (R.FIX_TEST_MISSING,)  # explained in its row instead
+    warnings = [w for w in gate.get("warnings", []) if w and w not in hidden]
     if gate.get("decision") == R.ASK_HUMAN and R.GUARD_UNAVAILABLE in gate.get("reasons", []):
         warnings.append(R.GUARD_UNAVAILABLE)
     notes = "".join(f'<p class="note">Warning: {e(REASON_TEXT.get(w, w))}.</p>' for w in warnings)
@@ -233,6 +269,25 @@ def _checks(p: Proposal) -> str:
         f"<table><thead><tr><th scope='col'>Check</th><th scope='col'>Result</th>"
         f"<th scope='col'>Reason</th></tr></thead><tbody>{rows}</tbody></table>"
         f"{notes}"
+    )
+
+
+def _report_path(root: Path, incident_id: str) -> Path | None:
+    """The incident's report under the runs root (`postmortem.link_for` names it relative to
+    the repo, as runs/<incident_id>/report.md), or None if it isn't there."""
+    if not INCIDENT_ID.fullmatch(incident_id or ""):
+        return None
+    rel = PurePosixPath(postmortem.link_for(incident_id))
+    path = root.joinpath(*rel.parts[1:] if rel.parts[0] == "runs" else rel.parts).resolve()
+    return path if path.is_relative_to(root) and path.is_file() else None
+
+
+def _report_link(root: Path, incident_id: str) -> str:
+    if _report_path(root, incident_id) is None:
+        return ""
+    return (
+        f"<p>Incident report: <a href='/r/{e(incident_id)}'>"
+        f"<code>{e(postmortem.link_for(incident_id))}</code></a></p>"
     )
 
 
@@ -278,7 +333,11 @@ def _decision_form(p: Proposal, run: str, token: str, error: str | None) -> str:
 
 
 def create_app(
-    runs_root: Path, *, port: int = DEFAULT_PORT, secret: bytes | None = None
+    runs_root: Path,
+    *,
+    port: int = DEFAULT_PORT,
+    secret: bytes | None = None,
+    fix_test_enabled: bool = False,
 ) -> FastAPI:
     root = Path(runs_root).resolve()
     tokens = Tokens(secret or secrets.token_bytes(32))
@@ -329,7 +388,8 @@ def create_app(
             f"<header><h1>Approve a fix</h1><p class='meta'>{_badge(decision, DECISION_TEXT.get(decision, decision))} "  # noqa: E501
             f"Proposal <code>{e(p.proposal_id)}</code> from {e(p.source)}, {e(p.created_at)}. "
             f"<a href='/'>All proposals</a></p></header>"
-            f"<section aria-labelledby='h-what'><h2 id='h-what'>What happened</h2>{_incident(ctx, p)}</section>"  # noqa: E501
+            f"<section aria-labelledby='h-what'><h2 id='h-what'>What happened</h2>{_incident(ctx, p)}"  # noqa: E501
+            f"{_report_link(root, p.incident_id)}</section>"
             f"<section aria-labelledby='h-causes'><h2 id='h-causes'>Likely causes</h2>{_causes(ctx, lambda ids: links(run, ids))}</section>"  # noqa: E501
             f"<section aria-labelledby='h-skeptic'><h2 id='h-skeptic'>Second opinion (Skeptic)</h2>{_skeptic(store.run_dir)}</section>"  # noqa: E501
             f"<section aria-labelledby='h-change'><h2 id='h-change'>The change</h2>"
@@ -337,7 +397,7 @@ def create_app(
             f"<p class='meta'>diff sha256 <code>{e(p.patch_sha256[:16])}</code>"
             f"{f' · approval covers proposal <code>{e(p.proposal_sha256[:16])}</code>' if p.proposal_sha256 else ''}"  # noqa: E501
             f"</p></section>"
-            f"<section aria-labelledby='h-checks'><h2 id='h-checks'>Safety checks</h2>{_checks(p)}</section>"  # noqa: E501
+            f"<section aria-labelledby='h-checks'><h2 id='h-checks'>Safety checks</h2>{_checks(p, fix_test_enabled)}</section>"  # noqa: E501
             f"<section aria-labelledby='h-ev'><h2 id='h-ev'>Evidence</h2><p>{links(run, list(p.evidence_ids))}</p></section>"  # noqa: E501
             f"<section aria-labelledby='h-decide'><h2 id='h-decide'>Your decision</h2>"
             f"{_decision_form(p, run, tokens.issue(run, p.proposal_id), error)}</section>"
@@ -403,6 +463,20 @@ def create_app(
             return render(store, store.load(pid), str(exc).capitalize() + ".", 409)
         return RedirectResponse(f"/p/{pid}?run={run}", status_code=303)
 
+    @app.get("/r/{incident_id}", response_class=HTMLResponse)
+    def incident_report(incident_id: str) -> HTMLResponse:
+        path = _report_path(root, incident_id)
+        if path is None:
+            return _page("Not found", "<h1>Not found</h1><p><a href='/'>All proposals</a></p>", 404)
+        raw = path.read_bytes()
+        text = raw[:MAX_REPORT_BYTES].decode("utf-8", errors="replace")
+        cut = "<p class='note'>Cut at 1 MB.</p>" if len(raw) > MAX_REPORT_BYTES else ""
+        body = (
+            f"<header><h1>Incident report</h1><p class='meta'><code>{e(postmortem.link_for(incident_id))}</code>. "  # noqa: E501
+            f"<a href='/'>All proposals</a></p></header>{cut}<pre class='report'>{e(text)}</pre>"
+        )
+        return _page(f"Report {incident_id}", body)
+
     @app.get("/e/{eid}", response_class=HTMLResponse)
     def evidence(eid: str, run: str = "") -> HTMLResponse:
         store = store_for(run)
@@ -427,16 +501,28 @@ def create_app(
     return app
 
 
+def _fix_test_enabled(cfg: dict[str, Any]) -> bool:
+    """`gate.fix_test` in agent/config.yaml: on or off (YAML reads a bare off as False)."""
+    value = (cfg.get("gate") or {}).get("fix_test", "off")
+    return value is True or str(value).strip().lower() == "on"
+
+
 def main(argv: list[str] | None = None) -> None:
     import uvicorn
+
+    from agent.config import load_config
 
     parser = argparse.ArgumentParser(prog="python -m agent.gate.approve_server")
     parser.add_argument("--runs", type=Path, default=Path("runs"), help="folder holding run dirs")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     args = parser.parse_args(argv)
+    fix_test_enabled = _fix_test_enabled(load_config())
     print(f"Approval page: http://127.0.0.1:{args.port}/  (runs: {args.runs.resolve()})")
     uvicorn.run(
-        create_app(args.runs, port=args.port), host="127.0.0.1", port=args.port, log_level="warning"
+        create_app(args.runs, port=args.port, fix_test_enabled=fix_test_enabled),
+        host="127.0.0.1",
+        port=args.port,
+        log_level="warning",
     )
 
 
