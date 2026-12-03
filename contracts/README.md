@@ -12,6 +12,17 @@ JSON Schemas (draft 2020-12) for the data passed between components, plus one re
 | `report.schema.json` | Anish (`postmortem/`, S4; extends ADD-08) → incident memory, approval page, eval | `runs/<incident_id>/report.json` (new, 0.1): the same data as `report.md`. Every fact carries the run-log `evidence_ids` it rests on, and passed the claim check (ids in this run's log, numbers in the cited payload) unless `generated_by` is `code_fallback`. Verdict box fields separate `outcome` from `provenance` (signatures). |
 | `guard.schema.json` | Abhinav (`guard/`) → Sid (safety gate), eval | SIE policy-guard verdict for one proposed write: opir scores per label, which deterministic rules fired, `decision` allow / block / ask_human, `threshold_version`, `reason` (`policy_match`, `guard_unavailable` when it failed closed). Carried in the run-log line's `extra.guard_verdict`; that line's `evidence_id` equals the verdict's. |
 
+## What changed in incident 1.1 (2026-12-02, additive)
+
+- `incident`: optional `metrics` array, one item per service with server-span traffic in `window`:
+  `{service, error_rate_peak, error_rate_peak_at, latency_p95_peak_ms, latency_p95_peak_at, step_s, source: "spanmetrics"}`.
+  `error_rate_peak` is a ratio 0–1 (not %), `latency_p95_peak_ms` is in ms, both the maximum over the
+  window of the queries in `docs/platform/metrics.md`; `*_at` is the UTC time the peak first occurred;
+  a peak and its time are null when there is no data (a service with traffic but no error spans has a
+  null error rate). Absent means not collected. The builder writes `"1.1"`; `"1.0"` and `"0.1"`
+  incidents stay valid. Evidence turns each item into `metric.error_rate` (`{peak, at}`) and
+  `metric.latency_p95` (`{peak_ms, at}`) facts.
+
 ## What changed in v1.0
 
 **Breaking (producers must write `"1.0"`):**
