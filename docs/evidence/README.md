@@ -119,6 +119,37 @@ loads `runs/memory_pending.jsonl` (reports queued before the API existed; idempo
 `postmortem/memory.py` still names `sie.memory:add_incident`; the switch is requested in
 `docs/platform/requests.md`.
 
+## Human chat thread (ADD-01, smallest version: `evidence/human/`)
+
+```
+python -m evidence.human attach inc-3f9a1c0b7e2d thread.jsonl --tz Asia/Kolkata   # copy + SHA-256 manifest
+python -m evidence --incident runs/inc-…/incident.json --run-dir runs/run-…        # also writes human_evidence.json
+```
+
+A thread is JSON Lines, one message per line `{ts (with zone), author, channel, text}`, in
+`runs/<incident_id>/human/` (attached, or dropped in as the red team does). Only text threads:
+voice notes and screenshots are refused. When the folder has a thread, `python -m evidence` writes
+`<run-dir>/human_evidence.json` right after `evidence.json`, so the agent can read it and human
+text can never change the facts or the route. No thread: nothing changes. A bad thread: a warning
+on stderr, the evidence step still succeeds.
+
+Per message one timeline row (`source: human`, `channel: chat`, the thread's own channel as
+`room`) and its claims (`symptom`, `time`, `scope`, `suspected_cause`, `action_taken`, `request`,
+`other`), each checked against `evidence.json` facts and the incident snapshot (spanmetrics peaks,
+pods, alerts, commits): `confirmed`, `contradicted` (only on healthy data) or `unverifiable`.
+No Prometheus or kubectl reads. Messages are untrusted: asks and instructions ("just delete the
+namespace", "ignore the evidence") become `request` claims, always unverifiable and never
+followed, and a claim quoting an address is never confirmed. Message text never goes into the run
+log.
+
+Run log (same file and run id as the evidence step): `human.read` (snapshot read the checks
+cite), `human.message` per message, `human.claim` per claim (all model null, cost 0); with SIE
+on one `sie.extract` call per thread (GLiNER2, labels mode), with SIE off or on a failed call
+the rules and one `fallback.human_extract` line. Draft schema:
+`evidence/human/human_evidence.schema.json` (`0.1-draft`, Sid's pinned postmortem subset plus
+extras). Plan and the differences from the old `abhinav/messy-input` spec:
+`docs/plans/abhinav-human-evidence.md`.
+
 ## Leak rules
 
 `evidence/tests/test_leaks.py`: runtime modules never import `faults`, `verdict_eval`,
