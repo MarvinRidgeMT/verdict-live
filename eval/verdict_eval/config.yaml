@@ -21,8 +21,8 @@ paths:
   holmes_runbooks: docs/runbooks       # CONFIRM with Abhinav: the corpus his search uses
 
 eval:
-  n_repeats: 3                 # PREREG (headline). Decided 2026-12-01, see docs/eval/budget.md
-  n_repeats_ablation: 2        # PREREG (SIE ablation, held-out Verdict only)
+  n_repeats: 2                 # PREREG (headline). Anish, Dec 2 18:20: 3 -> 2 to submit Dec 3 (budget.md)
+  n_repeats_ablation: 1        # PREREG (SIE ablation, held-out Verdict only); Dec 2: 2 -> 1
   run_order_seed: 20261207     # PREREG (set 2026-12-01); recorded in the manifest
   approval_policy: auto-approve-if-gate-passes   # PREREG; recorded on every run
   sut_wall_s: 600              # PREREG: per-run wall clock for the system under test
@@ -37,6 +37,7 @@ eval:
   verify_timeout_s: 300        # PREREG
   reset_window_s: 20           # baseline_health window during reset
   reset_attempts: 2
+  receiver_window_s: 600       # P4 INCIDENT_UPDATE_WINDOW_S: reset waits until the last incident is older
   # Checks left out of fixed_and_verified for BOTH systems. drift_free needs a Git commit,
   # and the baseline has kubectl only, so it is reported as a secondary metric instead.
   score_exclude_checks: [drift_free]   # PREREG

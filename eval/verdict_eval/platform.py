@@ -140,6 +140,9 @@ def normalize_verify(result: Any, exclude: tuple[str, ...]) -> VerifyOutcome:
     return VerifyOutcome(passed=passed, raw_pass=bool(raw), checks=checks, excluded=exclude)
 
 
+RECEIVER_WINDOW_MARGIN_S = 20.0
+
+
 def incident_start(path: Path) -> float:
     """Earliest alert start in an incident.json; +inf when it can't be read (the incident is
     then accepted rather than waited out, and the run is scored as usual)."""
@@ -374,8 +377,40 @@ class LivePlatform:
                 (),
             )
             if outcome.passed:
+                self.wait_receiver_window()
                 return True
         return False
+
+    def wait_receiver_window(self) -> float:
+        """Sleep until the newest incident is older than the receiver's update window. P4
+        files a new alert under an incident frozen < INCIDENT_UPDATE_WINDOW_S ago when the
+        Alertmanager group matches, so the next run (often the same variant, other system)
+        would get no incident of its own (machine A, Dec 2). Returns the seconds slept."""
+        log = repo_path(self.cfg, "incidents_log", self.root)
+        if not log.exists():
+            return 0.0
+        rows = [x for x in log.read_text().splitlines() if x.strip()]
+        if not rows:
+            return 0.0
+        path = Path(json.loads(rows[-1])["path"])
+        path = path if path.is_absolute() else self.root / path
+        try:
+            created = _compat.epoch_from_iso(json.loads(path.read_text())["created_at"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return 0.0
+        window = (
+            float(
+                os.environ.get(
+                    "INCIDENT_UPDATE_WINDOW_S", self.cfg["eval"].get("receiver_window_s", 600)
+                )
+            )
+            + RECEIVER_WINDOW_MARGIN_S
+        )
+        wait = window - (time.time() - created)
+        if wait > 0:
+            self.sleep(wait)
+            return wait
+        return 0.0
 
     def snapshot(self, run_id: str, out: Path) -> None:
         out.parent.mkdir(parents=True, exist_ok=True)
