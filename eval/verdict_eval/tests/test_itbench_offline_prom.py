@@ -155,3 +155,23 @@ def test_bad_string_and_bad_regex_are_clear_errors(prom):
 def test_unsupported_function_is_named(prom):
     with pytest.raises(ValueError, match="histogram_quantile"):
         prom.instant_query(f"histogram_quantile(0.9, {CALLS})")
+
+
+def test_too_many_series_asks_to_narrow(prom, monkeypatch):
+    import verdict_eval.itbench.offline_prom as op
+
+    monkeypatch.setattr(op, "MAX_SERIES", 1)
+    with pytest.raises(ValueError, match="narrow"):
+        prom.instant_query(CALLS)
+    monkeypatch.setattr(op, "MAX_SERIES", 100)
+    monkeypatch.setattr(op, "MAX_ROWS", 3)
+    with pytest.raises(ValueError, match="narrow"):
+        prom.instant_query(CALLS)
+
+
+@pytest.mark.parametrize(
+    "regex", ["(a+)+b", "(x*)*", "(?=x)y", "(a)\\\\1", "x" * 300]
+)  # fmt: skip
+def test_regexes_that_could_hang_or_that_re2_rejects_are_refused(prom, regex):
+    with pytest.raises(ValueError, match="regex"):
+        prom.instant_query(f'{CALLS}{{status_code=~"{regex}"}}')

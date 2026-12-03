@@ -125,6 +125,14 @@ class SnapshotKube:
             for r in current
         ]
 
+    def _container_count(self, namespace: str, pod: str) -> int:
+        try:
+            return len(
+                (self.get_object("Pod", pod, namespace).get("spec") or {}).get("containers") or []
+            )
+        except LookupError:
+            return 0
+
     def pod_logs(
         self,
         namespace: str,
@@ -141,14 +149,20 @@ class SnapshotKube:
             )
         end = self.snap.end.timestamp()
         start = end - since_s if since_s else float("-inf")
+        limit = int(tail) if tail is not None else -1  # SQLite: LIMIT -1 means no limit
         rows = self.snap.query(
             "SELECT ts, severity, body FROM logs WHERE namespace = ? AND pod = ? "
-            "AND ts > ? AND ts <= ? ORDER BY ts",
-            (namespace, pod, start, end),
-        )
-        if tail is not None:
-            rows = rows[-int(tail) :] if tail > 0 else []
+            "AND ts > ? AND ts <= ? ORDER BY ts DESC LIMIT ?",
+            (namespace, pod, start, end, limit),
+        )[::-1]
         text = "\n".join(f"{_iso(r['ts'])} {r['severity'] or '-'} {r['body']}" for r in rows)
+        if self._container_count(namespace, pod) > 1:
+            # The tool's header names one container, but OTel log records don't say which
+            # container wrote them.
+            text += (
+                "\n(offline snapshot: these are the lines of all containers of this pod; "
+                "the snapshot does not record which container wrote each line)"
+            )
         data = text.encode()
         if len(data) > limit_bytes:
             text = data[-limit_bytes:].decode("utf-8", errors="ignore")

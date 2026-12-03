@@ -50,7 +50,17 @@ class SnapshotJaeger:
             params = (*params, *ERROR_CODES, self._end)
         sql += " GROUP BY trace_id ORDER BY last DESC LIMIT ?"
         ids = [r["trace_id"] for r in self.snap.query(sql, (*params, max(1, int(limit))))]
-        return [self.trace(i) for i in ids]
+        if not ids:
+            return []
+        marks = ", ".join("?" * len(ids))
+        rows = self.snap.query(
+            f"SELECT * FROM spans WHERE trace_id IN ({marks}) AND ts <= ? ORDER BY ts",
+            (*ids, self._end),
+        )  # one query for every selected trace, not one per trace
+        by_trace: dict[str, list[Any]] = {i: [] for i in ids}
+        for r in rows:
+            by_trace[r["trace_id"]].append(r)
+        return [self._build(i, by_trace[i]) for i in ids if by_trace[i]]
 
     def trace(self, trace_id: str) -> dict[str, Any]:
         if not _TRACE_ID_RE.match(trace_id or ""):
@@ -61,6 +71,11 @@ class SnapshotJaeger:
         )
         if not rows:
             raise LookupError("not found")
+        return self._build(trace_id, rows)
+
+    @staticmethod
+    def _build(trace_id: str, rows: list[Any]) -> dict[str, Any]:
+        """Span rows (oldest first) -> one trace in Jaeger's legacy JSON shape."""
         processes: dict[str, dict[str, str]] = {}
         pid_of: dict[str, str] = {}
         spans = []

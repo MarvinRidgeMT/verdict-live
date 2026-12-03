@@ -139,6 +139,13 @@ def cmd_score(args: argparse.Namespace) -> int:
     return 0
 
 
+def _positive_int(text: str) -> int:
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return value
+
+
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p = argparse.ArgumentParser(prog="python -m verdict_eval.itbench", description=__doc__)
     p.add_argument("--snapshots", type=Path, default=DATA / REVISION / "snapshots")
@@ -160,7 +167,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     sc.add_argument("--scenarios", nargs="+", help="the stated task subset (default: all)")
     sc.add_argument("--repeats", type=int, default=3, help="expected repeats per task")
     sc.add_argument("--lenient", action="store_true")
-    sc.add_argument("--n-boot", type=int, default=10_000)
+    sc.add_argument("--n-boot", type=_positive_int, default=10_000)
     sc.add_argument("--seed", type=int, default=0)
     sc.set_defaults(fn=cmd_score)
     return p.parse_args(argv)

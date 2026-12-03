@@ -139,3 +139,11 @@ def test_kind_absent_from_the_last_round_is_gone(itbench_scenario, tmp_path):
         assert newest == pytest.approx(snap.end.timestamp(), abs=1)
         rows = snap.query("SELECT DISTINCT kind FROM objects")
         assert {r["kind"] for r in rows} >= {"Pod", "Deployment"}
+
+
+def test_logs_of_a_multi_container_pod_say_they_are_mixed(kube):
+    # OTel log records don't say which container wrote them; the tool names one container.
+    text = kube.pod_logs(NS, FE_POD, "main", 3600, 100, False, 2_000_000)
+    assert "all containers" in text.splitlines()[-1]
+    single = kube.pod_logs(NS, CART_POD, "main", 3600, 100, False, 2_000_000)
+    assert "all containers" not in single

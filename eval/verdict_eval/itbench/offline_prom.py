@@ -28,6 +28,13 @@ from mcp_read.prom import MAX_POINTS, guard_promql
 from verdict_eval.itbench.snapshot import Snapshot
 
 LOOKBACK_S = 300.0  # Prometheus' default lookback delta
+MAX_SERIES = 2000  # per selector; the formatter shows a handful anyway
+MAX_ROWS = 500_000  # raw samples read for one selector
+MAX_REGEX_LEN = 200
+# Python's backtracking `re` can hang on these; Prometheus uses RE2, which rejects lookaround
+# and backreferences and runs in linear time.
+_NOT_RE2 = re.compile(r"\(\?[=!<]|\(\?P=|\\[1-9]")
+_NESTED_QUANTIFIER = re.compile(r"\((?:[^()\\]|\\.)*[+*}]\)\s*[+*{]")
 AGGS = {"sum": sum, "avg": fmean, "min": min, "max": max, "count": len}
 FUNCS = ("rate", "increase")
 UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
@@ -164,10 +171,7 @@ class _Parser:
                 except ValueError as exc:
                     raise ValueError(f"bad string literal {raw}: {exc}") from None
                 if op in ("=~", "!~"):
-                    try:
-                        re.compile(value)
-                    except re.error as exc:
-                        raise ValueError(f"invalid regex {value!r} for {label}: {exc}") from None
+                    _check_regex(label, value)
                 matchers.append((label, op, value))
                 if self.peek() and self.peek()[1] == ",":
                     self.i += 1
@@ -179,6 +183,19 @@ class _Parser:
             range_s = float(dur[:-1]) * UNITS[dur[-1]]
             self.take("]")
         return Selector(name, tuple(matchers), range_s)
+
+
+def _check_regex(label: str, value: str) -> None:
+    if len(value) > MAX_REGEX_LEN:
+        raise ValueError(f"regex for {label} is longer than {MAX_REGEX_LEN} characters")
+    if _NOT_RE2.search(value):
+        raise ValueError(f"regex {value!r} uses lookaround or backreferences, which RE2 rejects")
+    if _NESTED_QUANTIFIER.search(value):
+        raise ValueError(f"regex {value!r} has a nested quantifier; simplify it")
+    try:
+        re.compile(value)
+    except re.error as exc:
+        raise ValueError(f"invalid regex {value!r} for {label}: {exc}") from None
 
 
 def _matches(labels: Labels, matchers: tuple[tuple[str, str, str], ...]) -> bool:
@@ -222,6 +239,15 @@ class SnapshotProm:
         self, sel: Selector, lo: float, hi: float
     ) -> list[tuple[Labels, list[float], list[float]]]:
         self._check_metric(sel.name)
+        n = self.snap.query(
+            "SELECT count(*) AS n FROM metrics WHERE metric_name = ? AND ts > ? AND ts <= ?",
+            (sel.name, lo, hi),
+        )[0]["n"]
+        if n > MAX_ROWS:
+            raise ValueError(
+                f"{sel.name} has {n} samples in that range (limit {MAX_ROWS}); narrow the query: "
+                "shorter range, or label matchers"
+            )
         rows = self.snap.query(
             "SELECT ts, value, labels FROM metrics WHERE metric_name = ? AND ts > ? AND ts <= ? "
             "ORDER BY ts",
@@ -239,7 +265,13 @@ class SnapshotProm:
             if entry[0]:
                 entry[1].append(r["ts"])
                 entry[2].append(r["value"])
-        return [s for s in series.values() if s[0]]
+        kept = [s for s in series.values() if s[0]]
+        if len(kept) > MAX_SERIES:
+            raise ValueError(
+                f"{sel.name} matches {len(kept)} series (limit {MAX_SERIES}); narrow the query "
+                "with label matchers"
+            )
+        return kept
 
     @staticmethod
     def _rate(samples: list[tuple[float, float]]) -> float | None:

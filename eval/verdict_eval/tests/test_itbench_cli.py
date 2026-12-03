@@ -112,3 +112,18 @@ def test_unknown_scenario_fails_cleanly(tmp_path, capsys):
     argv = ["--snapshots", str(tmp_path), "--cache", str(tmp_path / "c")]
     assert main([*argv, "incident", "--scenario", "Scenario-404", "--out", "x.json"]) == 2
     assert "Scenario-404" in capsys.readouterr().err
+
+
+def test_n_boot_must_be_positive(tmp_path):
+    with pytest.raises(SystemExit):
+        main(["score", "--outputs", str(tmp_path), "--n-boot", "0"])
+
+
+def test_aggregate_rejects_nonpositive_n_boot():
+    from verdict_eval.itbench.gt import GroundTruth, Group
+    from verdict_eval.itbench.scorer import aggregate, score_repeat
+
+    g = Group("a-1", "Deployment", "ns", ("a",), True)
+    gt = GroundTruth("Scenario-1", {"a-1": g}, (frozenset({"a-1"}),))
+    with pytest.raises(ValueError):
+        aggregate([score_repeat(gt, {}, 0)], n_boot=0)

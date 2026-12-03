@@ -38,7 +38,7 @@ def _obj(kind: str, name: str, **extra) -> dict:
     return {"apiVersion": "v1", "kind": kind, "metadata": meta, **extra}
 
 
-def _pod(name: str, rs: str, waiting: str | None, restarts: int) -> dict:
+def _pod(name: str, rs: str, waiting: str | None, restarts: int, sidecar: bool = False) -> dict:
     state = {"waiting": {"reason": waiting}} if waiting else {"running": {}}
     return _obj(
         "Pod",
@@ -48,7 +48,11 @@ def _pod(name: str, rs: str, waiting: str | None, restarts: int) -> dict:
             "ownerReferences": [{"kind": "ReplicaSet", "name": rs}],
             "labels": {"app": name.rsplit("-", 2)[0]},
         },
-        spec={"nodeName": "node-1", "containers": [{"name": "main", "image": "img:1"}]},
+        spec={
+            "nodeName": "node-1",
+            "containers": [{"name": "main", "image": "img:1"}]
+            + ([{"name": "sidecar", "image": "img:2"}] if sidecar else []),
+        },
         status={
             "phase": "Running",
             "containerStatuses": [
@@ -78,7 +82,7 @@ SYSTEM_PODS = [
      "namespace": "kube-system"}} for i in range(4)
 ]  # fmt: skip
 _STABLE = [
-    _pod(FE_POD, "frontend-5f6d", None, 0),
+    _pod(FE_POD, "frontend-5f6d", None, 0, sidecar=True),
     _obj(
         "ReplicaSet",
         "cart-7d4b9c",
