@@ -47,6 +47,9 @@ systems:
   verdict:
     command: [uv, run, python, -m, agent, --incident, "{incident}", --run-dir, "{run_dir}",
               --approval-policy, "{approval_policy}"]
+    # PREREG: always passed as $VERDICT_EVIDENCE_CMD (evidence_source.py); without it the agent
+    # falls back to the P11 mock. {python}/{incident}/{run_dir} are filled by agent/evidence.py.
+    evidence_command: "{python} -m evidence --incident {incident} --run-dir {run_dir}"
     kubeconfig_key: patcher_kubeconfig
     # Every account Verdict acts through. CONFIRM the shadow account's namespace with P3/P7.
     service_accounts: [system:serviceaccount:boutique:verdict-patcher,
