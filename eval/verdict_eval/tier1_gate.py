@@ -162,6 +162,7 @@ def run_variant(
     run_agent: Callable[[Path, Path, str], int] = agent_subprocess,
     timeout_s: float = 900,
     watch: Path | None = None,
+    recover: Callable[[str], Any] | None = None,
 ) -> GateRun:
     started = time.time()
     rec = inject(variant)
@@ -180,7 +181,13 @@ def run_variant(
     except Exception as exc:  # report the failed run, then always clear the fault
         error = f"{type(exc).__name__}: {exc}"
     finally:
-        clear(run_id)
+        try:
+            clear(run_id)
+        except Exception as exc:  # a slow clear must not lose the whole batch (machine A, Dec 2)
+            error = (error + "; " if error else "") + f"clear: {type(exc).__name__}: {exc}"
+            if recover is None:
+                raise
+            recover(run_id)  # one more clear; raises (stops the batch) if that fails too
     graph = DepGraph.load_pinned()
     s = summarize_runlog(lines)
     causes = tuple(
@@ -224,8 +231,18 @@ def save(results: list[GateRun], runs: Path, out: Path) -> Path:
             "causes": [{"cause_label": t["label"], "target": t.get("resource")} for t in r.truth],
         }
     path = out / "tier1-gate-labels.json"
+    if path.exists():  # saved after every run, so a crash keeps the runs already done
+        labels = {**json.loads(path.read_text()), **labels}
     path.write_text(json.dumps(labels, indent=1) + "\n")
     return path
+
+
+def _recover(run_id: str) -> None:
+    """After a failed clear (the record stays active): clear once more. The second clear
+    re-applies Git HEAD and waits for health again; slow restarts usually finish by then."""
+    import faults
+
+    faults.clear(run_id)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -278,11 +295,12 @@ def main(argv: list[str] | None = None) -> int:
                         run_agent=lambda i, d, r: agent_subprocess(
                             i, d, r, approval_policy=args.approval_policy
                         ),
+                        recover=_recover,
                     )
                 )
                 print(json.dumps({k: v for k, v in asdict(results[-1]).items() if k != "variant"}))
+                save(results[-1:], args.runs, args.out)
             last_end = time.time()
-    save(results, args.runs, args.out)
     return 0 if all(r.right for r in results) else 1
 
 
