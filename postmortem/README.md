@@ -43,7 +43,7 @@ The run folder `runs/<run_id>/` (verdict.json, evidence.json, runlog.jsonl), the
 
 ## Incident memory and the approval page
 
-- Memory (stub, labelled): `report.json` goes to `sie.memory:add_incident` (Abhinav's API, the only function this package imports). Until it exists it waits in `runs/memory_pending.jsonl`, one entry per incident.
+- Memory: `report.json` goes to `evidence.memory:add_incident` (Abhinav's API, the only function this package imports; it upserts by `incident_id`). If it is missing or fails, the report waits in `runs/memory_pending.jsonl`, one entry per incident; load the queue with `make evidence-memory-load`.
 - Approval page: link `postmortem.link_for(incident_id)` → `runs/<incident_id>/report.md`. The page isn't on any branch yet (request in `docs/platform/requests.md`).
 
 ## Golden tests

@@ -55,6 +55,7 @@ class Settings:
     repo_root: Path = REPO_ROOT
     reader_kubeconfig: Path = REPO_ROOT / ".secrets" / "reader.kubeconfig"
     jaeger_url: str = "http://localhost:16686"
+    prom_url: str = "http://localhost:9090"
     context: str = "kind-verdict"
     namespace: str = "boutique"
     webhook_token: str | None = None
@@ -77,6 +78,7 @@ class Settings:
                 env.get("VERDICT_READER_KUBECONFIG", REPO_ROOT / ".secrets" / "reader.kubeconfig")
             ),
             jaeger_url=env.get("VERDICT_JAEGER_URL", "http://localhost:16686"),
+            prom_url=env.get("VERDICT_PROM_URL", "http://localhost:9090"),
             context=env.get("VERDICT_CLUSTER_CONTEXT", "kind-verdict"),
             namespace=env.get("VERDICT_NAMESPACE", "boutique"),
             webhook_token=env.get("INCIDENT_WEBHOOK_TOKEN") or None,

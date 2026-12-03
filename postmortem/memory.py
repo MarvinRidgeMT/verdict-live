@@ -1,9 +1,9 @@
 """Hand report.json to incident memory so future incidents can find it.
 
-The memory API is Abhinav's (`sie.memory:add_incident`) and isn't on any branch yet, so this
-is a labelled stub: only that one allowlisted function is ever imported (no module named by an
-environment variable), and until it exists the document waits in
-`<runs root>/memory_pending.jsonl`, one entry per incident, to be loaded once it does.
+The memory API is Abhinav's `evidence.memory:add_incident` (upserts by incident_id). Only
+that one allowlisted function is ever imported (no module named by an environment variable).
+If it isn't installed, or it fails, the document waits in `<runs root>/memory_pending.jsonl`,
+one entry per incident, for `make evidence-memory-load`.
 Either way one run-log line (component report.memory) in the run's own run log records it.
 """
 
@@ -23,7 +23,7 @@ from postmortem.load import RunBundle
 from verdict_common.ids import new_id
 from verdict_common.runlog import append_runlog, args_digest
 
-API = "sie.memory:add_incident"  # the only memory function this package will import
+API = "evidence.memory:add_incident"  # the only memory function this package will import
 QUEUE_FILE = "memory_pending.jsonl"
 
 MemoryApi = Callable[[dict[str, Any]], Any]
@@ -112,6 +112,6 @@ def write_memory(doc: dict[str, Any], bundle: RunBundle, *, api: MemoryApi | Non
         _log(bundle, doc, "memory.api", False, f"{API} failed: {exc}", t0)
     queue = (bundle.runs_root or bundle.run_dir.parent) / QUEUE_FILE
     _queue(queue, doc)
-    why = "API failed" if installed else f"{API} not installed (stub until it exists)"
+    why = "API failed" if installed else f"{API} not installed"
     _log(bundle, doc, "memory.queued", True, f"queued in {queue.name} ({why})", t0)
     return "queued"
