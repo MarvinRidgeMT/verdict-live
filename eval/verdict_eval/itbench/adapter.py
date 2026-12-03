@@ -68,31 +68,39 @@ def build_itbench_incident(snap: Snapshot, incident_id: str) -> tuple[dict[str, 
     return incident, validate_incident(incident)
 
 
-def _entity_of(cause: str) -> str | None:
-    """``namespace/Kind/name`` or ``<label>@namespace/Kind/name`` -> the entity, else None."""
-    text = cause.rsplit("@", 1)[-1].strip()
-    parts = text.split("/")
-    return text if len(parts) == 3 and all(p.strip() for p in parts) else None
+def _target_entity(target: Any) -> str | None:
+    """A v1.0 ``object_ref`` (``{kind, name, namespace}``) -> ``namespace/Kind/name``."""
+    if not isinstance(target, dict):
+        return None
+    parts = [str(target.get(k) or "").strip() for k in ("namespace", "kind", "name")]
+    return "/".join(parts) if all(parts) else None
 
 
 def verdict_to_agent_output(verdict: dict[str, Any]) -> dict[str, Any]:
-    """Verdict's cause set -> ITBench entities (every cause is a contributing factor).
+    """Verdict's cause set (contract v1.0: ``cause_label`` + ``target``) -> ITBench entities.
 
-    Verdict's causes are labels such as ``resource.memory_limit_too_low``; ITBench scores
-    Kubernetes entities. A cause written with its entity maps; one without stays in the list
-    under its raw text (so the scorer counts it as a false positive) and in ``unmapped``."""
-    entities, unmapped = [], []
+    Every cause with a target is a contributing factor on that object; several causes on one
+    object are one entity. A cause without a target can't name an entity: it stays in the list
+    under its label (so the scorer counts it as a false positive) and in ``unmapped``. Note the
+    contract's ``object_ref`` kinds are Deployment, ConfigMap, Service and NetworkPolicy only,
+    while ITBench root causes include Pods, Namespaces and Chaos Mesh resources."""
+    entities: dict[str, dict[str, Any]] = {}
+    unmapped = []
     for item in verdict.get("cause_set") or []:
-        cause = str(item.get("cause", ""))
-        entity = _entity_of(cause)
+        label = str(item.get("cause_label", ""))
+        entity = _target_entity(item.get("target"))
         if entity is None:
-            unmapped.append(cause)
-        entities.append(
-            {
-                "name": entity or cause,
-                "contributing_factor": True,
-                "reasoning": f"Verdict cause {cause!r} (score {item.get('score')})",
-                "evidence": ", ".join(item.get("evidence_ids") or []),
-            }
-        )
-    return {"entities": entities, "unmapped": unmapped}
+            unmapped.append(label)
+        name = entity or label
+        why = f"Verdict cause {label!r} (score {item.get('score')})"
+        ids = [str(i) for i in item.get("evidence_ids") or []]
+        if name in entities:
+            entities[name]["reasoning"] += f"; {why}"
+            entities[name]["_ids"] += [i for i in ids if i not in entities[name]["_ids"]]
+            continue
+        entities[name] = {"name": name, "contributing_factor": True, "reasoning": why, "_ids": ids}
+    out = []
+    for e in entities.values():
+        ids = e.pop("_ids")
+        out.append({**e, "evidence": ", ".join(dict.fromkeys(ids))})
+    return {"entities": out, "unmapped": unmapped}

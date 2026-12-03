@@ -34,6 +34,7 @@ from typing import Any
 
 from verdict_common.runlog import GENESIS, chained_append, is_hex_hash, line_hash, utc_now_iso
 from verdict_common.signing import (
+    DOC_TYPE_FIELD,
     SIGNATURE_FIELD,
     SigningKeyError,
     canonical_json,
@@ -100,9 +101,12 @@ def _scan_chain(
 ) -> _Scan:
     """Walk the chain; stop at the first bad line. Returns every good line's hash."""
     shown = _display(path, base)
-    with path.open("rb") as fh:
-        fcntl.flock(fh, fcntl.LOCK_SH)  # never read a line that a writer is halfway through
-        raw = fh.read()
+    try:
+        with path.open("rb") as fh:
+            fcntl.flock(fh, fcntl.LOCK_SH)  # never read a line a writer is halfway through
+            raw = fh.read()
+    except OSError as exc:  # vanished or unreadable since it was listed: a finding, not a crash
+        return _Scan((), Finding(shown, None, f"unreadable ({exc.strerror or exc})"))
     rows = raw.split(b"\n")
     if rows and rows[-1] == b"":
         rows.pop()
@@ -162,12 +166,18 @@ def verify_document(
     shown = _display(target, base)
     try:
         doc = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except OSError as exc:
+        return Finding(shown, None, f"unreadable ({exc.strerror or exc})")
+    except ValueError:
         return Finding(shown, None, "not valid JSON")
     if not isinstance(doc, dict) or SIGNATURE_FIELD not in doc:
         return Finding(shown, None, "unsigned (not written by the platform): not verified")
     if not verify_sig(doc, key=key):
         return Finding(shown, None, "bad signature (edited, forged or another key)")
+    expected = target.name.removesuffix(".json")
+    if doc.get(DOC_TYPE_FIELD) != expected:
+        why = f"doc_type is {doc.get(DOC_TYPE_FIELD)!r}, expected {expected!r}"
+        return Finding(shown, None, f"{why} (another signed document under this name)")
     return None
 
 
@@ -243,10 +253,12 @@ def _read_index(
 
 
 def _check_seal(
-    log: Path, scan: _Scan, seal: dict[str, Any] | None, base: Path
+    log: Path, scan: _Scan, seal: dict[str, Any] | None, base: Path, require_sealed: bool
 ) -> tuple[Finding | None, str]:
     shown = _display(log, base)
     if seal is None:
+        if require_sealed:
+            return Finding(shown, None, "not sealed (required; index deleted or never sealed)"), ""
         return None, f"{shown}: not sealed (a cut-off tail would not be detected)"
     sealed = seal["lines"]
     if len(scan.hashes) < sealed:
@@ -287,9 +299,12 @@ def audit(
     run: str | None = None,
     key: bytes | None = None,
     expect_index_head: str | None = None,
+    require_sealed: bool = False,
 ) -> AuditReport:
+    """`require_sealed` (for finished runs): an unsealed log is a failure, not a note, so
+    deleting the seal index can't make cut or re-hashed logs pass."""
     runs = (runs or runs_dir()).resolve()
-    roots = _selected(runs, run) if runs.exists() else []
+    roots = _selected(runs, run) if runs.exists() or run is not None else []
     files = list(_walk(roots, runs))
     logs = [p for p in files if p.suffix == ".jsonl"]
     docs = [p for p in files if p.name in SIGNED_DOCUMENTS]
@@ -311,7 +326,7 @@ def audit(
         if index_finding:
             continue
         finding, note = _check_seal(
-            log, scan, seals.get(log.relative_to(runs).as_posix()), runs.parent
+            log, scan, seals.get(log.relative_to(runs).as_posix()), runs.parent, require_sealed
         )
         findings += [finding] if finding else []
         notes += [note] if note else []
@@ -351,6 +366,11 @@ def _parser() -> argparse.ArgumentParser:
         default=None,
         help="an index head published after an earlier run; it must still be in the index",
     )
+    check.add_argument(
+        "--require-sealed",
+        action="store_true",
+        help="fail on any run log that is not sealed (use once runs are finished)",
+    )
     seal = sub.add_parser("seal", help="record a run log's final hash in chain_index.jsonl")
     seal.add_argument("log", type=Path)
     seal.add_argument("--runs-dir", type=Path, default=None)
@@ -364,7 +384,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             entry = seal_runlog(args.log, runs=args.runs_dir)
             print(f"sealed {entry['run']}: {entry['lines']} lines, {entry['final_hash'][:16]}…")
             return 0
-        report = audit(runs=args.runs_dir, run=args.run, expect_index_head=args.expect_index_head)
+        report = audit(
+            runs=args.runs_dir,
+            run=args.run,
+            expect_index_head=args.expect_index_head,
+            require_sealed=args.require_sealed,
+        )
     except SigningKeyError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

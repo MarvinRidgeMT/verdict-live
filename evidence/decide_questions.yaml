@@ -3,6 +3,9 @@
 # templates, firing alerts). Questions never mention fault names or variants.
 # `act_if` says which answer pushes toward Tier 0 (act); the rule in evidence.decide combines
 # them with the cause-score margin. Tune wording with `make evidence-decide-test`.
+# q_dependency ("are services failing because a service they call is unreachable?") was taken
+# out 2026-12-02: it scored 0.34-0.48 on every probe state, and two rewordings vetoed a
+# noise-only state instead (docs/evidence/live-check.md). Retry once there is history.
 questions:
   q_single_known:
     type: noul
@@ -22,10 +25,4 @@ questions:
     instructions: >-
       Is this most likely harmless noise, with error-looking lines or a short alert but no
       failing pods, restarts or user-facing errors?
-    act_if: "no"
-  q_dependency:
-    type: noul
-    instructions: >-
-      Are services failing because a service they call is unreachable or slow, rather than
-      because of their own configuration?
     act_if: "no"

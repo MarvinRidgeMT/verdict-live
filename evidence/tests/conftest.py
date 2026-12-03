@@ -126,6 +126,12 @@ class FakeClient:
                         "score": 0.9,
                     }
                 )
+            if "symptom" in (labels or []):  # evidence.human claim labels: spans with offsets
+                for word in ("slow", "down", "crashing"):
+                    if word in it["text"]:
+                        at = it["text"].index(word)
+                        span = {"start": at, "end": at + len(word)}
+                        ents.append({"label": "symptom", "text": word, "score": 0.8, **span})
             out.append(
                 {
                     "entities": ents,

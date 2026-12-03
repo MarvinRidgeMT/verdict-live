@@ -10,8 +10,8 @@ NetworkPolicy cascade, a bad fix reverted, two faults at once), one blocked unsa
 one "not sure" case.
 
 Every number spoken sits in a number marker filled from `results/`, the same way as the README.
-Before recording, run
-`uv run python scripts/readme_numbers.py check --strict --readme docs/demo/storyboard.md`.
+Before recording, run `make readme-check` (it checks this file
+with `--no-failures-block`).
 
 **Live or recorded.** Each shot has a live command and, where one exists, a recorded run to
 replay. If a live take misbehaves, replay the recorded run and put "replay of run …" on screen.
