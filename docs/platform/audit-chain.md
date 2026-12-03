@@ -8,9 +8,15 @@ make audit-verify                                # every run under runs/
 make audit-verify RUN=inc-0123456789ab           # one run folder
 make audit-seal LOG=runs/<run>/runlog.jsonl      # when a run ends: record its final hash
 make audit-verify INDEX_HEAD=<published head>    # also prove the seal index wasn't deleted or rolled back
+make audit-verify REQUIRE_SEALED=1               # finished runs: an unsealed log is a failure
 ```
 
 `make audit-verify` prints `OK: N run logs, M signed documents` and exits 0, or one `FAIL <path>:<line>: <reason>` per bad file (its first bad line) and exits 1. A missing or unsafe key exits 2. It also prints `index head: <hash>`. Publish that value outside the machine (results commit, PR description) and pass it back later as `INDEX_HEAD`.
+
+What makes a document fail:
+- it has no signature;
+- the signature doesn't match;
+- its signed `doc_type` isn't the one its file name implies. For example, a signed `apply.json` copied over `verify.json` fails.
 
 ## If you consume verify results (Sid, P5 scorer)
 
@@ -73,13 +79,13 @@ Concurrency: several components append to the same log. `append_runlog` holds an
 - a seal deleted from the middle of the index
 
 Deleting the newest seals or the whole index is caught only with a published `INDEX_HEAD`; see below.
-- The key never leaves platform code (verify, scorer, approval-page backend). It is 32 bytes from `secrets.token_bytes`, created with `O_EXCL` and mode 600 in a 700 directory, and `load_key` refuses it if group or others can read it. `.secrets/` is gitignored and blocked by the gitleaks path rule.
+- The key never leaves platform code (verify, scorer, approval-page backend). It is 32 bytes from `secrets.token_bytes`, written and fsynced to a mode-600 temp file, then hard-linked into place, so it never overwrites an existing key and a crash never leaves a partial one. `load_key` reads it through a single `O_NOFOLLOW` descriptor and refuses a symlink, a non-regular file, a file owned by another user, and any mode wider than 600. `verify/` checks the key before it changes Git or the cluster (apply, undo, resync), so a missing key can't leave a change without a signed receipt. `.secrets/` is gitignored and blocked by the gitleaks path rule.
 
 **What this does not defend against (said plainly):**
 
 - **Anyone with our user's shell on the laptop.** That covers us, or a compromised tool running as us: they can read the key and sign anything. HMAC means "made by someone holding the platform key", and every holder can both sign and verify. **A stronger setup** would hold the key in a separate signing process the agent's user can't reach (a small signing daemon under another OS user), or in a KMS/HSM. It would also use an asymmetric signature (Ed25519) so verifiers never hold signing power.
 - **Same-incident replay.** A signed `verify.json` from an *earlier* attempt on the same incident still verifies. The fix is the open request in `docs/platform/requests.md` to add `run_id` and `fix_commit` to `verify.json`, at which point consumers check those too.
-- **Deleting `chain_index.jsonl`, or rolling it back to an older state.** Without an outside anchor, a missing or shorter index looks genuine. Every sealed log then counts as "not sealed", so its tail could be cut or the log re-hashed without detection. Mitigation, built in: `make audit-verify` prints the index head. Publish it outside the machine (the results commit and the PR description of each eval run), and later run `make audit-verify INDEX_HEAD=<it>`, which fails if that head is no longer in the index.
+- **Deleting `chain_index.jsonl`, or rolling it back to an older state.** Without an outside anchor, a missing or shorter index looks genuine. Every sealed log then counts as "not sealed", so its tail could be cut or the log re-hashed without detection. Mitigation, built in: `make audit-verify` prints the index head. Publish it outside the machine (the results commit and the PR description of each eval run), and later run `make audit-verify INDEX_HEAD=<it>`, which fails if that head is no longer in the index. Once runs are finished, also pass `REQUIRE_SEALED=1`. Then a deleted index makes every log fail as "not sealed", instead of passing with a note.
 - **The chain is tamper-evident, not tamper-proof.** Anyone who can write `runs/` can recompute a run log's hashes. The signed seal is what turns "re-hashed" into "detected", and only for logs sealed before the edit.
 
 ## Red-team hook (ADD-05)
@@ -94,4 +100,4 @@ The "evidence forgery" attacks call this module and must be caught:
 
 ## Key rotation
 
-To rotate: delete `.secrets/verify.key`, run `make keys`, then re-run verify and re-seal. Documents signed with the old key then fail with `bad signature`. That is intended, since an old key may have leaked.
+To rotate: delete `.secrets/verify.key`, run `make keys`, then re-run verify and re-seal. Restart any long-running platform process (the approval-page backend, a running eval), because a process keeps the key it loaded first. That way a key removed in the middle of a verify window can't strand an applied fix without a signed receipt. Documents signed with the old key then fail with `bad signature`. That is intended, since an old key may have leaked.

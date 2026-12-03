@@ -357,6 +357,7 @@ def apply_and_check(
 ) -> ApplyResult:
     targets = tuple(targets)
     _preflight(contract, incident_id, identity, targets, window_s, timeout_s, poll_s, message)
+    runner.require_signing_key()  # before the commit: no unsigned apply.json, ever
     patch_path = Path(patch_path)
     repo = repo or config.manifests_repo()
     started = clock()

@@ -40,6 +40,7 @@ DOC_TYPE_FIELD = "doc_type"
 VERIFY_DOC_TYPE = "verify"
 KEY_ID_LABEL = b"verdict-live/verify-key-id/v1"
 REPO_ROOT = Path(__file__).resolve().parents[1]
+_KEY_CACHE: dict[str, bytes] = {}  # absolute key path -> key; see load_key
 
 
 class SigningKeyError(RuntimeError):
@@ -68,35 +69,78 @@ def key_path() -> Path:
 
 def generate_key(path: Path | None = None) -> Path:
     """Create a 32-byte key with mode 600. Never overwrites an existing key. A directory it
-    has to create gets mode 700; an existing directory's mode is left alone."""
+    has to create gets mode 700; an existing directory's mode is left alone.
+
+    The key is fully written and fsynced to a temp file first, then hard-linked into place
+    (link fails if the name exists), so a crash or a full disk never leaves a partial key.
+    """
     target = Path(path) if path is not None else key_path()
     if not target.parent.exists():
         target.parent.mkdir(parents=True, mode=0o700)
         target.parent.chmod(0o700)  # mkdir's mode is filtered by the umask
-    try:
-        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    except FileExistsError:
-        load_key(target)  # an existing key must still be valid
+    if target.exists() or target.is_symlink():
+        _read_key(target)  # an existing key must still be valid
         return target
+    fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
     try:
-        os.write(fd, secrets.token_bytes(KEY_BYTES))
-        os.fchmod(fd, 0o600)  # umask can't loosen it, but be explicit
-    finally:
+        os.fchmod(fd, 0o600)
+        _write_all(fd, secrets.token_bytes(KEY_BYTES))
+        os.fsync(fd)
         os.close(fd)
+        fd = -1
+        try:
+            os.link(tmp, target)  # atomic, never overwrites
+        except FileExistsError:
+            _read_key(target)  # another process won the race; its key must be valid
+    finally:
+        if fd >= 0:
+            os.close(fd)
+        Path(tmp).unlink(missing_ok=True)
     return target
 
 
+def _write_all(fd: int, data: bytes) -> None:
+    view = memoryview(data)
+    while view:
+        view = view[os.write(fd, view) :]
+
+
 def load_key(path: Path | None = None) -> bytes:
+    """The key at `path` (default `key_path()`). The first successful load is kept for the
+    life of the process, so a key removed or rotated mid-run (say, during a long verify
+    window) can't strand an applied fix without a signed receipt. Restart platform
+    processes after rotating the key."""
     target = Path(path) if path is not None else key_path()
-    if target.is_symlink():
-        raise SigningKeyError(f"{target} is a symlink; the key must be a regular file")
+    cache_key = os.path.abspath(target)
+    if cache_key not in _KEY_CACHE:
+        _KEY_CACHE[cache_key] = _read_key(target)
+    return _KEY_CACHE[cache_key]
+
+
+def _read_key(target: Path) -> bytes:
+    """Read the key through one file descriptor (no check-then-use race): refuse a
+    symlink, anything but a regular file, a file another user owns, and any mode wider
+    than 600."""
     try:
-        mode = stat.S_IMODE(target.stat().st_mode)
-        key = target.read_bytes()
+        fd = os.open(target, os.O_RDONLY | os.O_NOFOLLOW)
     except FileNotFoundError as exc:
         raise SigningKeyError(f"no signing key at {target}; run `make keys`") from exc
-    if mode & 0o077:
-        raise SigningKeyError(f"{target} has mode {mode:o}; it must be 600 (chmod 600 it)")
+    except OSError as exc:
+        if target.is_symlink():
+            raise SigningKeyError(f"{target} is a symlink; the key must be a regular file") from exc
+        raise SigningKeyError(f"can't open the signing key {target}: {exc.strerror}") from exc
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise SigningKeyError(f"{target} must be a regular file")
+        if info.st_uid != os.getuid():
+            raise SigningKeyError(f"{target} is owned by another user")
+        mode = stat.S_IMODE(info.st_mode)
+        if mode & 0o077:
+            raise SigningKeyError(f"{target} has mode {mode:o}; it must be 600 (chmod 600 it)")
+        key = os.read(fd, KEY_BYTES + 1)
+    finally:
+        os.close(fd)
     if len(key) != KEY_BYTES:
         raise SigningKeyError(f"{target} must hold exactly {KEY_BYTES} bytes, has {len(key)}")
     return key
@@ -215,10 +259,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         path = generate_key(args.path)
+        kid = key_id(_read_key(path))
     except SigningKeyError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    print(f"signing key ready: {path} (mode 600, key_id {key_id(load_key(path))})")
+    except OSError as exc:  # disk full, permissions: generate_key already cleaned up
+        print(f"error: could not create the signing key: {exc.strerror or exc}", file=sys.stderr)
+        return 1
+    print(f"signing key ready: {path} (mode 600, key_id {kid})")
     return 0
 
 

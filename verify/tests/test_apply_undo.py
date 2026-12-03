@@ -1173,3 +1173,67 @@ def test_a_bad_adopted_fix_is_reverted_and_the_live_object_restored(repo, tmp_pa
     assert result.outcome == "reverted" and result.back_to_prefix_state is True
     assert normalized(live.objects[NETPOL]) == normalized(before)
     assert not (repo / NP_FILE).exists()  # the revert took the file back out of Git
+
+
+# --- ADD-06 Codex review: the signing key is checked before anything changes ----------
+
+
+@pytest.fixture
+def no_signing_key(monkeypatch, tmp_path):
+    monkeypatch.setenv("VERDICT_VERIFY_KEY", str(tmp_path / "absent.key"))
+
+
+def test_apply_without_signing_key_changes_nothing(repo, tmp_path, monkeypatch, no_signing_key):
+    from verdict_common.signing import SigningKeyError
+
+    stub_verify(monkeypatch, True)
+    live = synced_cluster(repo)
+    head = gitops.head(repo)
+    patch = make_patch(repo, RAISE_MEMORY, tmp_path)
+    with pytest.raises(SigningKeyError, match="make keys"):
+        go(repo, patch, live)
+    assert gitops.head(repo) == head and live.calls == []
+
+
+def test_undo_without_signing_key_changes_nothing(repo, no_signing_key):
+    from verdict_common.signing import SigningKeyError
+
+    sha = fix_commit(repo, INCIDENT)
+    live = synced_cluster(repo)
+    head = gitops.head(repo)
+    kw = dict(
+        repo=repo, env=env_for(repo, live), applier=live, settle_window_s=0, settle_timeout_s=0
+    )
+    with pytest.raises(SigningKeyError, match="make keys"):
+        undo_mod.undo(sha, INCIDENT, **kw)
+    assert gitops.head(repo) == head and live.calls == []
+
+
+def test_resync_without_signing_key_changes_nothing(repo, no_signing_key):
+    from verdict_common.signing import SigningKeyError
+
+    live = synced_cluster(repo)
+    with pytest.raises(SigningKeyError, match="make keys"):
+        undo_mod.resync(INCIDENT, repo=repo, env=env_for(repo, live), applier=live)
+    assert live.calls == []
+
+
+def test_key_removed_during_verify_still_signs_the_receipt(repo, tmp_path, monkeypatch):
+    """Codex round 2: the key is checked before the commit; if it disappears during the
+    verify window, the receipt is still signed with the key loaded at the start."""
+    from verdict_common.signing import generate_key, verify_sig
+
+    key = generate_key(tmp_path / "keys" / "verify.key")
+    monkeypatch.setenv("VERDICT_VERIFY_KEY", str(key))
+    real = stub_verify(monkeypatch, True)
+    fake_run = runner.run
+
+    def run_and_lose_key(*a, **kw):
+        key.unlink()
+        return fake_run(*a, **kw)
+
+    monkeypatch.setattr(runner, "run", run_and_lose_key)
+    result = go(repo, make_patch(repo, RAISE_MEMORY, tmp_path), synced_cluster(repo))
+    assert result.outcome == "verified" and real
+    doc = json.loads(Path(result.path).read_text())
+    assert verify_sig(doc)
