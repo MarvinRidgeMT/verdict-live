@@ -73,9 +73,14 @@ cluster_exists() { kind get clusters 2>/dev/null | grep -qx "$CLUSTER_NAME"; }
 # slot's lock checks `kubectl config current-context` == kind-verdict.
 require_slot_kubeconfig() {
   [[ "$CLUSTER_NAME" == verdict ]] && return 0
-  local kc="${KUBECONFIG:-}"
-  [[ -n "$kc" && "$kc" != *:* && "$kc" != "$HOME/.kube/config" ]] \
-    || die "slot '$CLUSTER_NAME' needs KUBECONFIG set to its own file (see .env.cluster; make cluster-slot), got '${kc:-<unset>}'"
+  local kc="${KUBECONFIG:-}" real global
+  [[ -n "$kc" && "$kc" != *:* && "$(basename "$kc")" == "kind-$CLUSTER_NAME.yaml" ]] \
+    || die "slot '$CLUSTER_NAME' needs KUBECONFIG=<dir>/kind-$CLUSTER_NAME.yaml, its own file (see .env.cluster; make cluster-slot), got '${kc:-<unset>}'"
+  # Resolve symlinks (the file itself may not exist yet; its directory does).
+  real="$(cd "$(dirname "$kc")" 2>/dev/null && pwd -P)/$(basename "$kc")"
+  [[ -L "$kc" ]] && real="$("$PY" -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$kc")"
+  global="$("$PY" -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$HOME/.kube/config")"
+  [[ "$real" != "$global" ]] || die "slot '$CLUSTER_NAME': KUBECONFIG resolves to ~/.kube/config; refusing"
 }
 
 # Python with the project's dependencies (PyYAML, jsonschema): the uv venv when present.

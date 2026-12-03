@@ -59,7 +59,7 @@ def plan_shards(
     exactly the unweighted one (no `weights` key)."""
     names = machine_names(machines)
     if weights is not None:
-        if len(weights) != machines or any(w <= 0 for w in weights):
+        if len(weights) != machines or not all(0 < w < float("inf") for w in weights):
             raise ValueError(f"need {machines} positive weights, got {weights}")
     speed = dict(zip(names, weights or [1.0] * machines, strict=True))
     rng = random.Random(seed)

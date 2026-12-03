@@ -10,7 +10,7 @@ import os
 import re
 from pathlib import Path
 
-from verdict_common.cluster import host_port, kube_context
+from verdict_common.cluster import DEFAULT_CLUSTER, cluster_name, host_port, kube_context
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -91,8 +91,38 @@ def kubeconfig_for(identity: str) -> Path:
 
 
 def audit_dir() -> Path:
-    """Where the kind API server writes its audit log on the host (P1's extraMount)."""
-    return _env_path("VERDICT_AUDIT_DIR", REPO_ROOT / "platform" / "audit")
+    """Where the kind API server writes its audit log on the host (P1's extraMount).
+
+    The default slot keeps REPO_ROOT/platform/audit. An extra cluster slot's log is in the
+    main checkout's platform/audit/<cluster>/ (scripts/lib.sh AUDIT_DIR), never shared."""
+    name = cluster_name()
+    if name == DEFAULT_CLUSTER:
+        return _env_path("VERDICT_AUDIT_DIR", REPO_ROOT / "platform" / "audit")
+    return _env_path("VERDICT_AUDIT_DIR", _main_checkout() / "platform" / "audit" / name)
+
+
+def _main_checkout() -> Path:
+    """The main checkout of this repo (the parent of the shared .git dir)."""
+    import subprocess
+
+    try:
+        out = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(REPO_ROOT),
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-common-dir",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return REPO_ROOT
+    return Path(out).parent if out else REPO_ROOT
 
 
 def manifests_repo() -> Path:

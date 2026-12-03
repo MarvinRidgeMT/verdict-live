@@ -12,7 +12,13 @@ import pytest
 from verdict_common import cluster as c
 
 REPO = Path(__file__).resolve().parents[2]
-SLOT_KEYS = ("VERDICT_CLUSTER", "VERDICT_PORT_OFFSET", "VERDICT_CLUSTER_LOCK", "KUBECONFIG")
+SLOT_KEYS = (
+    "VERDICT_CLUSTER",
+    "VERDICT_PORT_OFFSET",
+    "VERDICT_CLUSTER_LOCK",
+    "KUBECONFIG",
+    "INCIDENT_WEBHOOK_PORT",
+)
 DEFAULT_PORTS = {
     "frontend": 8080,
     "prometheus": 9090,
@@ -27,8 +33,11 @@ DEFAULT_PORTS = {
 
 @pytest.fixture
 def clean_env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
+    # setenv first so monkeypatch records each key's original state and restores it, even
+    # when load_slot_env() writes os.environ directly during the test.
     for key in SLOT_KEYS:
-        monkeypatch.delenv(key, raising=False)
+        monkeypatch.setenv(key, "x")
+        monkeypatch.delenv(key)
     return monkeypatch
 
 
@@ -77,7 +86,7 @@ def test_slot_offsets() -> None:
         c.slot_cluster_name(10)
 
 
-@pytest.mark.parametrize("name", ["other", "verdict-x", "verdictfoo", "verdict-10", "verdict-", ""])
+@pytest.mark.parametrize("name", ["other", "verdict-x", "verdictfoo", "verdict-10", "verdict-"])
 def test_bad_cluster_names_are_refused(clean_env: pytest.MonkeyPatch, name: str) -> None:
     clean_env.setenv("VERDICT_CLUSTER", name)
     with pytest.raises(ValueError):
@@ -265,3 +274,70 @@ def test_context_check_script_uses_slot_context(tmp_path: Path) -> None:
     assert default.returncode == 2
     assert "expected 'kind-verdict'" in default.stderr
     assert slot.returncode == 0, slot.stderr
+
+
+def test_empty_values_count_as_unset_like_the_shell(clean_env: pytest.MonkeyPatch) -> None:
+    clean_env.setenv("VERDICT_CLUSTER", "")
+    clean_env.setenv("VERDICT_PORT_OFFSET", "")
+    assert c.kube_context() == "kind-verdict"
+    assert c.host_port("prometheus") == 9090
+    shell = _shell_env({"VERDICT_CLUSTER": "", "VERDICT_PORT_OFFSET": ""})
+    assert shell["VERDICT_KUBE_CONTEXT"] == "kind-verdict"
+    assert shell["VERDICT_PORT_PROMETHEUS"] == "9090"
+
+
+def test_empty_env_value_is_filled_from_slot_file(
+    clean_env: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / ".env.cluster").write_text("VERDICT_CLUSTER=verdict-2\n")
+    clean_env.setenv("VERDICT_CLUSTER", "")
+    c.load_slot_env(tmp_path)
+    assert os.environ["VERDICT_CLUSTER"] == "verdict-2"
+
+
+@pytest.mark.parametrize(
+    ("cluster", "offset", "expected"), [(None, None, 9999), ("verdict-2", "100", 9195)]
+)
+def test_incident_port_override_only_in_default_slot(
+    clean_env: pytest.MonkeyPatch, cluster: str | None, offset: str | None, expected: int
+) -> None:
+    env = {"INCIDENT_WEBHOOK_PORT": "9999"}
+    clean_env.setenv("INCIDENT_WEBHOOK_PORT", "9999")
+    if cluster:
+        env |= {"VERDICT_CLUSTER": cluster, "VERDICT_PORT_OFFSET": offset}
+        clean_env.setenv("VERDICT_CLUSTER", cluster)
+        clean_env.setenv("VERDICT_PORT_OFFSET", offset)
+    assert c.host_port("incident") == expected
+    assert _shell_env(env)["INCIDENT_WEBHOOK_PORT"] == str(expected)
+
+
+def _require_kc(tmp_path: Path, kubeconfig: str | None) -> subprocess.CompletedProcess:
+    base = {k: v for k, v in os.environ.items() if k not in SLOT_KEYS}
+    env = {
+        **base,
+        "VERDICT_CLUSTER": "verdict-2",
+        "VERDICT_PORT_OFFSET": "100",
+        "HOME": str(tmp_path),
+    }
+    if kubeconfig is not None:
+        env["KUBECONFIG"] = kubeconfig
+    return subprocess.run(
+        ["bash", "-c", f'source "{REPO}/scripts/lib.sh"; require_slot_kubeconfig'],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_slot_kubeconfig_guard(tmp_path: Path) -> None:
+    kube = tmp_path / ".kube"
+    kube.mkdir()
+    (kube / "config").write_text("")
+    (kube / "kind-verdict-2.yaml").symlink_to(kube / "config")
+    assert _require_kc(tmp_path, None).returncode != 0
+    assert _require_kc(tmp_path, str(kube / "config")).returncode != 0
+    assert _require_kc(tmp_path, str(kube / "kind-verdict-3.yaml")).returncode != 0  # other slot
+    assert _require_kc(tmp_path, str(kube / "kind-verdict-2.yaml")).returncode != 0  # symlink
+    (kube / "kind-verdict-2.yaml").unlink()
+    ok = _require_kc(tmp_path, str(kube / "kind-verdict-2.yaml"))
+    assert ok.returncode == 0, ok.stderr

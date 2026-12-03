@@ -120,7 +120,7 @@ def load_slot_env(root: Path) -> dict[str, str]:
     loaded: dict[str, str] = {}
     for line in lines:
         key, sep, value = line.strip().partition("=")
-        if not sep or key not in SLOT_ENV_KEYS or key in os.environ:
+        if not sep or key not in SLOT_ENV_KEYS or os.environ.get(key):
             continue
         os.environ[key] = value.strip()
         loaded[key] = value.strip()
@@ -128,7 +128,7 @@ def load_slot_env(root: Path) -> dict[str, str]:
 
 
 def cluster_name() -> str:
-    name = os.environ.get(CLUSTER_ENV, DEFAULT_CLUSTER)
+    name = os.environ.get(CLUSTER_ENV) or DEFAULT_CLUSTER  # empty counts as unset, as in shell
     if not _CLUSTER_NAME_RE.fullmatch(name):
         raise ValueError(f"{CLUSTER_ENV} must be 'verdict' or 'verdict-<digit>', got {name!r}")
     return name
@@ -145,15 +145,28 @@ def context_allowed(context: str) -> bool:
 
 
 def port_offset() -> int:
-    raw = os.environ.get(PORT_OFFSET_ENV, "0")
+    raw = os.environ.get(PORT_OFFSET_ENV) or "0"
     if not raw.isdigit() or int(raw) > MAX_PORT_OFFSET:
         raise ValueError(f"{PORT_OFFSET_ENV} must be an integer 0..{MAX_PORT_OFFSET}, got {raw!r}")
     return int(raw)
 
 
+INCIDENT_PORT_ENV = "INCIDENT_WEBHOOK_PORT"
+
+
 def host_port(name: str) -> int:
-    """Host port for `name` (see BASE_HOST_PORTS) in this slot. KeyError if unknown."""
-    return dict(BASE_HOST_PORTS)[name] + port_offset()
+    """Host port for `name` (see BASE_HOST_PORTS) in this slot. KeyError if unknown.
+
+    INCIDENT_WEBHOOK_PORT still overrides the receiver port in the default slot (as before);
+    an extra slot ignores it, so an inherited value can never point a slot's Alertmanager at
+    another slot's receiver. scripts/cluster-env applies the same rule."""
+    port = dict(BASE_HOST_PORTS)[name] + port_offset()
+    override = os.environ.get(INCIDENT_PORT_ENV)
+    if name == "incident" and override and cluster_name() == DEFAULT_CLUSTER:
+        if not override.isdigit():
+            raise ValueError(f"{INCIDENT_PORT_ENV} must be a port number, got {override!r}")
+        return int(override)
+    return port
 
 
 def slot_url(url: str) -> str:

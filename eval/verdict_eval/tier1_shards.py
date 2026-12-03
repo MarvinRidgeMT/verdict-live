@@ -57,6 +57,8 @@ def link_runs(run_ids: list[str], runs_dirs: list[Path], dest: Path) -> list[str
     dest.mkdir(parents=True, exist_ok=True)
     missing = []
     for run in run_ids:
+        if not run.startswith(RUN_PREFIX) or "/" in run or run.startswith("."):
+            raise MergeConflict(f"refusing run id {run!r}: not a {RUN_PREFIX}<id> name")
         found = [d / run for d in runs_dirs if (d / run).is_dir()]
         if len(found) > 1:
             raise MergeConflict(f"{run} exists in more than one runs dir")
@@ -98,10 +100,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     label_files = [out / LABELS for _, out in args.slot if (out / LABELS).is_file()]
-    labels = merge_labels(label_files)
-    args.out.mkdir(parents=True, exist_ok=True)
+    try:
+        labels = merge_labels(label_files)
+        runs_dirs = [root / "runs" for root, _ in args.slot]
+        missing = link_runs(sorted(labels), runs_dirs, args.out / "runs")
+    except MergeConflict as exc:
+        print(f"merge refused: {exc}", file=sys.stderr)
+        return 1
     (args.out / LABELS).write_text(json.dumps(labels, indent=1, sort_keys=True) + "\n")
-    missing = link_runs(sorted(labels), [root / "runs" for root, _ in args.slot], args.out / "runs")
     print(f"{len(labels)} labelled runs from {len(label_files)} slots -> {args.out}")
     if missing:
         print(f"warning: {len(missing)} labelled runs have no run dir in any slot", file=sys.stderr)

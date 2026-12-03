@@ -58,3 +58,11 @@ def test_split_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert t.main(["split", "--shards", "2", "--out-dir", str(tmp_path)]) == 0
     assert (tmp_path / "shard-1.txt").read_text() == "v1\nv3\n"
     assert (tmp_path / "shard-2.txt").read_text() == "v2\n"
+
+
+def test_merge_refuses_odd_run_ids_and_reports_cleanly(tmp_path: Path) -> None:
+    root = tmp_path / "s"
+    (root / "out").mkdir(parents=True)
+    (root / "out" / t.LABELS).write_text(json.dumps({"../escape": {"split": "train"}}))
+    assert t.main(["merge", "--slot", f"{root}:out", "--out", str(tmp_path / "m")]) == 1
+    assert not (tmp_path / "escape").exists()

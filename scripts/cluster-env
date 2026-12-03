@@ -47,7 +47,11 @@ VERDICT_PORT_JAEGER=$(( 16686 + VERDICT_PORT_OFFSET ))
 VERDICT_PORT_OTLP_GRPC=$(( 4317 + VERDICT_PORT_OFFSET ))
 VERDICT_PORT_OTLP_HTTP=$(( 4318 + VERDICT_PORT_OFFSET ))
 VERDICT_PORT_APPROVAL=$(( 8787 + VERDICT_PORT_OFFSET ))
-: "${INCIDENT_WEBHOOK_PORT:=$(( 9095 + VERDICT_PORT_OFFSET ))}"  # incident receiver
+# Incident receiver. INCIDENT_WEBHOOK_PORT still overrides it in the default slot (as before);
+# an extra slot ignores an inherited value, so its Alertmanager can only reach its own receiver.
+if [[ "$VERDICT_CLUSTER" != verdict || -z "${INCIDENT_WEBHOOK_PORT:-}" ]]; then
+  INCIDENT_WEBHOOK_PORT=$(( 9095 + VERDICT_PORT_OFFSET ))
+fi
 export INCIDENT_WEBHOOK_PORT
 
 unset __ce_key __ce_value

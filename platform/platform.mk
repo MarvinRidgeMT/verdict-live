@@ -53,8 +53,8 @@ tools: ## Install pinned kind and helm into .tools/bin
 netpol-test: ## Check that NetworkPolicy is enforced
 	$(LOCK) scripts/netpol-test.sh
 
-echo-receiver: ## Run the placeholder alert webhook receiver on :9095
-	python3 scripts/echo-receiver.py
+echo-receiver: ## Run the placeholder alert webhook receiver on :9095 (+ the slot's port offset)
+	python3 scripts/echo-receiver.py --port $(shell scripts/cluster-env port incident)
 
 kubeconfigs: ## Apply RBAC; write .secrets/{reader,patcher,baseline,shadow}.kubeconfig (24h tokens)
 	$(LOCK) scripts/make-kubeconfigs.sh

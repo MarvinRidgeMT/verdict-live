@@ -211,3 +211,5 @@ def test_bad_weights_refused():
         plan_shards(opaque_variants(), 2, 1, CFG, "heldout", [1.0])
     with pytest.raises(ValueError):
         plan_shards(opaque_variants(), 2, 1, CFG, "heldout", [1.0, 0.0])
+    with pytest.raises(ValueError):
+        plan_shards(opaque_variants(), 2, 1, CFG, "heldout", [1.0, float("nan")])
