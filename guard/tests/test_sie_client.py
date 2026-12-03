@@ -58,7 +58,7 @@ def test_request_shape_and_scores(monkeypatch: pytest.MonkeyPatch) -> None:
     assert result.latency_ms >= 0
     (req,) = seen
     assert req["url"] == "http://127.0.0.1:8081/v1/extract/knowledgator/opir-edge-v1.0"
-    assert req["timeout"] == 2.5
+    assert req["timeout"] == pytest.approx(2.5, abs=0.1)  # the time left of the deadline
     assert req["allow_redirects"] is False
     assert req["headers"]["Accept"] == "application/json"
     assert "Authorization" not in req["headers"]
@@ -133,13 +133,13 @@ def test_repr_hides_key() -> None:
 def test_failures_raise_guard_unavailable(monkeypatch: pytest.MonkeyPatch, result: Any) -> None:
     _patch(monkeypatch, result)
     with pytest.raises(GuardUnavailable):
-        SieClassifier("http://localhost", MODEL).classify("t", LABELS, "i")
+        SieClassifier("http://localhost", MODEL, timeout_s=1.0).classify("t", LABELS, "i")
 
 
 def test_status_code_is_kept_for_callers(monkeypatch: pytest.MonkeyPatch) -> None:
     _patch(monkeypatch, _Resp(503, {}))
     with pytest.raises(GuardUnavailable) as info:
-        SieClassifier("http://localhost", MODEL).classify("t", LABELS, "i")
+        SieClassifier("http://localhost", MODEL, timeout_s=1.0).classify("t", LABELS, "i")
     assert info.value.status_code == 503
 
 

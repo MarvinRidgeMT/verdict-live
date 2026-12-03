@@ -1,7 +1,7 @@
 """check_call: score one proposed write with the SIE guard and decide allow / block / ask_human.
 
 A label matches when its deterministic rule fires (guard/rules.py, guard/diffcheck.py) or the
-opir score reaches its calibrated threshold. Any of BLOCK_LABELS matched: block. Only
+model's score reaches its calibrated threshold. Any of BLOCK_LABELS matched: block. Only
 out_of_scope matched: ask_human (guard/decision.py).
 
 Fail closed: if the rules crash, SIE can't answer, or thresholds are missing / stale / for
@@ -39,8 +39,8 @@ UNKNOWN_MODEL = "unknown"
 FALLBACK_EVIDENCE_ID = "ev-000000000000"
 COMPONENT = "sie.guard"
 TOOL = "sie.extract"
-# Local sie-server costs nothing per call; hosted SIE pricing isn't wired in yet.
-COST_USD = 0.0
+# cost_usd on the sie.guard line: the credits SIE reported for the call x $0.00001
+# (guard.sie_client.Classification.cost_usd); 0 when it reported none (SIE Local, or no call).
 
 
 class Classifier(Protocol):
@@ -160,14 +160,18 @@ def _log(
         model=verdict.model,
         tokens_in=result.tokens_in if result else 0,
         tokens_out=0,
-        cost_usd=COST_USD,
+        cost_usd=result.cost_usd if result else 0.0,
         latency_ms=result.latency_ms if result else 0.0,
         tool=TOOL,
         args_digest=args_digest(call.render()),
         ok=verdict.reason != GUARD_UNAVAILABLE,
         result_summary=_summary(verdict),
         evidence_id=verdict.evidence_id,
-        extra={"guard_verdict": verdict.to_dict()},
+        extra={
+            "guard_verdict": verdict.to_dict(),
+            "cost_basis": result.credits_basis if result else "none",
+            "sie_attempts": result.attempts if result else 0,
+        },
     )
 
 
