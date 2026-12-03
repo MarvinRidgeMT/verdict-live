@@ -37,6 +37,10 @@ from verdict_common.runlog import append_runlog, args_digest, utc_now_iso
 SCHEMA_VERSION = "1.0"
 PRODUCER_ON = "sie.evidence"
 PRODUCER_OFF = "evidence.rules"
+# Fact lines are not model calls: component `evidence`, model null, in both modes. Only
+# `sie.<job>` lines (evidence.sie) are SIE calls and `fallback.<stage>` lines (sie.log_fallback)
+# rules-only steps; the eval counts and prices by those prefixes (docs/eval/sut-contract.md).
+FACT_COMPONENT = "evidence"
 MAX_SIE_LINES = 24
 TOP_TEMPLATES = 8
 # GLiNER2 reads natural-language labels better than snake_case ones (live check: with
@@ -74,14 +78,13 @@ def merge_entities(
 
 
 class Recorder:
-    """Assigns evidence ids and writes one run-log line per fact."""
+    """Assigns evidence ids and writes one run-log line per fact (component `evidence`)."""
 
-    def __init__(self, runlog: Path | None, run_id: str, incident_id: str, component: str):
+    def __init__(self, runlog: Path | None, run_id: str, incident_id: str):
         self.runlog, self.run_id, self.incident_id = runlog, run_id, incident_id
-        self.component = component
         self.facts: list[dict[str, Any]] = []
 
-    def add(self, fact: dict[str, Any], tool: str, model: str | None = None) -> dict[str, Any]:
+    def add(self, fact: dict[str, Any], tool: str) -> dict[str, Any]:
         evidence_id = new_id("ev")
         fact = {"evidence_id": evidence_id, **fact}
         fact["text"] = clip(fact["text"], 500)
@@ -92,9 +95,9 @@ class Recorder:
                 self.runlog,
                 run_id=self.run_id,
                 incident_id=self.incident_id,
-                component=self.component,
+                component=FACT_COMPONENT,
                 tier="0",
-                model=model,
+                model=None,
                 tokens_in=0,
                 tokens_out=0,
                 cost_usd=0,
@@ -142,7 +145,16 @@ def build(
     st = config.settings()
     use_sie = st.sie_on and sie.available()
     runlog = run_dir / "runlog.jsonl" if write_runlog else None
-    rec = Recorder(runlog, run_id, iid, PRODUCER_ON if use_sie else PRODUCER_OFF)
+
+    def stage_on(job: str) -> bool:
+        return use_sie and st.job_enabled(job)
+
+    def why_off(job: str) -> str:
+        return (
+            f"job {job} off (VERDICT_SIE_OFF)" if use_sie else "SIE off (VERDICT_SIE=off or no key)"
+        )
+
+    rec = Recorder(runlog, run_id, iid)
     sie.set_run_context(str(runlog) if runlog else None, run_id, iid)
     notes: list[str] = []
     spent_before = sie.ledger_total() if use_sie else 0.0
@@ -206,7 +218,9 @@ def build(
     rule_lists: list[list[dict[str, Any]]] = [errors.extract(t) for _, t in picked]
     sie_lists: list[list[dict[str, Any]]] = [[] for _ in picked]
     entity_source = "rules"
-    if use_sie and picked and st.job_enabled("extract"):
+    if picked and not stage_on("extract"):
+        sie.log_fallback("extract", f"rule entities only: {why_off('extract')}")
+    if picked and stage_on("extract"):
         try:
             res = sie.extract("extract", [t for _, t in picked], labels=list(SIE_ENTITY_LABELS))
             sie_lists = [
@@ -223,6 +237,7 @@ def build(
             entity_source = "rules+sie"
         except sie.SieError as exc:
             notes.append(f"extract fell back to rules: {exc}"[:200])
+            sie.log_fallback("extract", f"rule entities only: {exc}")
     for (ptr, line), rule_ents, sie_ents in zip(picked, rule_lists, sie_lists, strict=True):
         ents = merge_entities(rule_ents, sie_ents)
         if not ents:
@@ -241,7 +256,6 @@ def build(
                 },
             },
             tool=f"{entity_source}.extract",
-            model=config.models()["extract"]["model"] if entity_source != "rules" else None,
         )
 
     # 4. target signals -> cause scores
@@ -276,41 +290,60 @@ def build(
 
     # 5. decide
     state = decide.state_text(rec.facts, tpl_rows)
-    dec = decide.decide(scores, state, use_sie and st.job_enabled("decide"))
+    dec = decide.decide(scores, state, stage_on("decide"))
     if dec["fallback"]:
         notes.append(f"decide fell back to rules: {dec['fallback']}"[:200])
+        sie.log_fallback("decide", f"rules-only route: {dec['fallback']}")
+    elif not stage_on("decide"):
+        sie.log_fallback("decide", f"rules-only route: {why_off('decide')}")
+    # Tier 0 routing reads class.decide by its target Deployment and `score`
+    # (agent/tier0/facts.py decide_score; contracts/examples/evidence.example.json).
+    parts = (dec["target"] or "").split("/")
+    subject = (
+        {"kind": parts[0], "namespace": parts[1], "name": parts[2]}
+        if len(parts) == 3 and all(parts)
+        else {"kind": "Incident", "name": iid, "namespace": None}
+    )
     rec.add(
         {
             "kind": "class.decide",
-            "subject": {"kind": "Incident", "name": iid, "namespace": None},
-            "text": f"Route: {dec['label']} ({dec['source']}): " + "; ".join(dec["why"]),
+            "subject": subject,
+            "text": f"Route: {dec['label']} ({dec['source']}, p={dec['score']:.2f}): "
+            + "; ".join(dec["why"]),
             "value": {"label": dec["label"], "answers": dec["answers"]},
+            "score": dec["score"],
         },
         tool="model.decide",
-        model=config.models()["decide"]["model"] if dec["source"] != "rules" else None,
     )
 
     # 6. classify (SIE zero-shot over cause descriptions; extra only, never used by the scores)
     sie_classify: list[dict[str, Any]] = []
-    if use_sie and st.job_enabled("classify"):
+    if not stage_on("classify"):
+        sie.log_fallback("classify", f"no zero-shot classification: {why_off('classify')}")
+    else:
         try:
             labels = [d for c, d in config.cause_descriptions().items() if c != "unknown"]
             res = sie.extract("classify", [state], labels=labels)
             sie_classify = (res[0].get("classifications") or [])[:5] if res else []
         except sie.SieError as exc:
             notes.append(f"classify skipped: {exc}"[:200])
+            sie.log_fallback("classify", f"no zero-shot classification: {exc}")
 
     # 7. runbooks, memory, groups
     query = " ".join(
         [f["text"] for f in rec.facts if not f["kind"].startswith(("class.", "change."))][:10]
         + [r["template"] for r in tpl_rows[:5]]
     )
-    hits = search.search(query, k=3, use_sie=use_sie and st.job_enabled("rerank"))
-    similar = memory.lookup(query, k=memory_k, use_sie=use_sie and st.job_enabled("embed"))
-    groups = grouping.summary(
-        [a for a in incident.get("alerts") or [] if a.get("status") == "firing"],
-        use_sie and st.job_enabled("embed"),
-    )
+    hits = search.search(query, k=3, use_sie=stage_on("rerank"))
+    if hits and not stage_on("rerank"):
+        sie.log_fallback("rerank", f"runbook search BM25 only: {why_off('rerank')}")
+    similar = memory.lookup(query, k=memory_k, use_sie=stage_on("embed"))
+    if similar and not stage_on("embed"):
+        sie.log_fallback("memory", f"similar incidents BM25 only: {why_off('embed')}")
+    firing = [a for a in incident.get("alerts") or [] if a.get("status") == "firing"]
+    groups = grouping.summary(firing, stage_on("embed"))
+    if firing and not stage_on("embed"):
+        sie.log_fallback("group", f"dependency-path rule only: {why_off('embed')}")
 
     spent = round(sie.ledger_total() - spent_before, 6) if use_sie else 0.0
     return {

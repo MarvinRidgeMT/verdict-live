@@ -120,7 +120,15 @@ def ask(state: str) -> dict[str, float]:
 
 
 def decide(scores: dict[str, float], state: str, use_sie: bool) -> dict[str, Any]:
+    """{label, score, target, source, answers, why, fallback}. `target` is the top cause's
+    `Kind/ns/name` (None without candidates); `score` is the confidence in `label`: act = the
+    top cause's p; escalate by a veto = that answer's P (the strongest veto); escalate by the
+    rule = 1 - top p (so Tier 0's own threshold still decides close calls); no candidates = 1."""
     label, why = rule_decision(scores)
+    top = max(scores.items(), key=lambda kv: kv[1], default=None)
+    target = target_of(top[0])[1] if top else None
+    score = top[1] if label == "act" else (1.0 - top[1] if top else 1.0)
+    vetoes: list[float] = []
     answers: dict[str, float] = {}
     source = "rules"
     fallback: str | None = None
@@ -146,10 +154,14 @@ def decide(scores: dict[str, float], state: str, use_sie: bool) -> dict[str, Any
             wants_yes = str(spec["act_if"]).lower() in ("yes", "true")
             bad = (1 - p) >= VETO_P if wants_yes else p >= VETO_P
             if bad:
-                label = "escalate"
+                vetoes.append(1 - p if wants_yes else p)
                 why.append(f"{q} vetoed act (P(yes)={p:.2f})")
+        if vetoes:
+            label, score = "escalate", max(vetoes)
     return {
         "label": label,
+        "score": round(min(1.0, max(0.0, score)), 6),
+        "target": target,
         "source": source,
         "answers": answers,
         "why": why,
