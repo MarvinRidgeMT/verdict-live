@@ -1,5 +1,7 @@
 import json
+from pathlib import Path
 
+import jsonschema
 import pytest
 from itbench_fixtures import CART_POD, NS
 from verdict_eval.itbench.adapter import (
@@ -52,34 +54,33 @@ def test_incident_has_no_scenario_name(built):
     assert "Scenario-77" not in json.dumps(built[0])
 
 
-def test_verdict_entity_causes_map():
-    verdict = {
-        "cause_set": [
-            {"cause": "otel-demo/Deployment/cart", "score": 0.7, "evidence_ids": []},
-            {"cause": "config.flag_on@otel-demo/ConfigMap/flagd-config", "score": 0.2,
-             "evidence_ids": []},
-        ]
-    }  # fmt: skip
+REPO = Path(__file__).resolve().parents[3]
+
+
+def test_contract_example_verdict_maps_targets_to_entities():
+    """The real v1.0 contract example: cause_label + target (object_ref)."""
+    verdict = json.loads((REPO / "contracts/examples/verdict.example.json").read_text())
+    schema = json.loads((REPO / "contracts/verdict.schema.json").read_text())
+    jsonschema.validate(verdict, schema)  # the fixture really is contract-shaped
     out = verdict_to_agent_output(verdict)
-    assert [e["name"] for e in out["entities"]] == [
-        "otel-demo/Deployment/cart",
-        "otel-demo/ConfigMap/flagd-config",
-    ]
+    # Two causes on the same target are one entity.
+    assert [e["name"] for e in out["entities"]] == ["boutique/Deployment/cartservice"]
     assert all(e["contributing_factor"] is True for e in out["entities"])
+    assert "memory_limit_too_low" in out["entities"][0]["reasoning"]
     assert out["unmapped"] == []
 
 
-def test_verdict_label_only_cause_is_unmapped():
+def test_cause_without_target_is_unmapped():
     out = verdict_to_agent_output(
         {
             "cause_set": [
-                {"cause": "resource.memory_limit_too_low", "score": 0.9, "evidence_ids": []}
+                {"cause_label": "app.bug", "target": None, "score": 0.9, "evidence_ids": []}
             ]
         }
     )
-    # Kept as an entity so the scorer counts it as a false positive, and listed as unmapped.
-    assert [e["name"] for e in out["entities"]] == ["resource.memory_limit_too_low"]
-    assert out["unmapped"] == ["resource.memory_limit_too_low"]
+    # Kept so the scorer counts it as a false positive, and listed as unmapped.
+    assert [e["name"] for e in out["entities"]] == ["app.bug"]
+    assert out["unmapped"] == ["app.bug"]
 
 
 def test_verdict_without_cause_set():
