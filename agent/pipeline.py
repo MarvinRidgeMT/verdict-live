@@ -160,8 +160,11 @@ def run(
         Path(environ.get("VERDICT_RUNLOG") or args.run_dir / "runlog.jsonl"), run_id, incident_id
     )
     # A valid answer exists from the first moment: if the eval kills us mid-run, it finds an
-    # ask_human verdict instead of nothing. Every later write replaces it atomically.
-    failure_verdict(args.run_dir, incident_id, run_id, "run in progress (provisional verdict)")
+    # ask_human verdict instead of nothing. Every later write replaces it atomically. No report
+    # yet: the run log is still empty, and the incident keeps its last full report meanwhile.
+    failure_verdict(
+        args.run_dir, incident_id, run_id, "run in progress (provisional verdict)", report=False
+    )
     deadline = started_wall + wall_s - REPORT_RESERVE_S
     sie_on = _sie_on(args, cfg, environ)
     st = _State(coverage=float(cfg["coverage_level"]))
@@ -527,8 +530,10 @@ def _all_cited(verdict: Mapping[str, Any]) -> list[str]:
     return list(dict.fromkeys(i for i in ids if i))
 
 
-def write_verdict(verdict: dict[str, Any], run_dir: Path, log: RunLogger | None) -> dict[str, Any]:
-    """Validate, write verdict.json and report.md, and log the final line."""
+def write_verdict(
+    verdict: dict[str, Any], run_dir: Path, log: RunLogger | None, *, with_report: bool = True
+) -> dict[str, Any]:
+    """Validate, write verdict.json and (with_report) report.md, and log the final line."""
     errors = contract_errors("verdict", verdict)
     if errors:
         raise InfraError(f"agent built an invalid verdict: {errors[0]}")
@@ -537,6 +542,8 @@ def write_verdict(verdict: dict[str, Any], run_dir: Path, log: RunLogger | None)
     except ValueError as exc:  # NaN/Infinity pass the schema but are not JSON
         raise InfraError(f"agent built a verdict with a non-finite number: {exc}") from exc
     _atomic_write(run_dir / "verdict.json", text)
+    if not with_report:
+        return verdict
     try:  # the verdict is on disk; nothing after this may replace it with a failure verdict
         report.write(verdict, run_dir=run_dir)
     except Exception as exc:  # noqa: BLE001 - a report failure must not clobber the verdict
@@ -565,9 +572,16 @@ def _atomic_write(path: Path, text: str) -> None:
 
 
 def failure_verdict(
-    run_dir: Path, incident_id: str, run_id: str, error: str, log: RunLogger | None = None
+    run_dir: Path,
+    incident_id: str,
+    run_id: str,
+    error: str,
+    log: RunLogger | None = None,
+    *,
+    report: bool = True,
 ) -> dict[str, Any]:
-    """Minimal schema-valid ask_human verdict for crashes and bad input (exit 3)."""
+    """Minimal schema-valid ask_human verdict for crashes and bad input (exit 3).
+    `report=False` for the provisional verdict written before anything is logged."""
     verdict: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "incident_id": incident_id,
@@ -589,4 +603,4 @@ def failure_verdict(
         "error": error[:500],
     }
     run_dir.mkdir(parents=True, exist_ok=True)
-    return write_verdict(verdict, run_dir, log)
+    return write_verdict(verdict, run_dir, log, with_report=report)
