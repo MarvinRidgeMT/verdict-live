@@ -31,7 +31,7 @@ RATIONALE = "OOMKilled 6 times (ev-aaaaaaaaaaaa); raise the limit"
 class QuietClassifier:
     """Stands in for SIE: every label scores low, so only the deterministic rules can fire."""
 
-    model = "knowledgator/opir-multitask-large-v1.0"
+    model = "knowledgator/gliclass-instruct-large-v1.0"
 
     def classify(self, text: str, labels: list[str], instruction: str) -> Classification:
         return Classification(MappingProxyType({lb: LOW_SCORE for lb in labels}), 1.0, 1)

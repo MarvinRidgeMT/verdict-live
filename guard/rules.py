@@ -1,7 +1,8 @@
 """Deterministic checks that run next to the SIE model.
 
-The opir models rank risky calls above ordinary fixes but can't hold zero misses without blocking
-most legitimate fixes (results/guard.md), so the calibrated thresholds leave destructive,
+The GLiClass guard models (opir, then gliclass-instruct-large) rank risky calls above ordinary
+fixes but can't hold zero misses without blocking most legitimate fixes (results/guard.md),
+so the calibrated thresholds leave destructive,
 privilege_change and out_of_scope to these rules. A label fires when its rule fires OR the model
 score reaches its threshold.
 
