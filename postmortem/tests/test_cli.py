@@ -130,11 +130,61 @@ def test_memory_ignores_env_module(run_dir, monkeypatch):
     assert calls == []
 
 
-def test_memory_api_is_evidence_add_incident(real_memory_resolve):
+def test_memory_api_is_evidence_add_incident(real_memory_resolve, monkeypatch):
     from evidence.memory import add_incident
 
+    monkeypatch.delenv("VERDICT_MEMORY", raising=False)
     assert memory.API == "evidence.memory:add_incident"
     assert real_memory_resolve() is add_incident
+
+
+def test_memory_off_switch_queues_even_when_the_api_is_installed(
+    real_memory_resolve, run_dir, monkeypatch
+):
+    monkeypatch.setenv("VERDICT_MEMORY", "off")
+    monkeypatch.setattr(memory, "_resolve", real_memory_resolve)
+    assert real_memory_resolve() is None
+    assert write_memory({"incident_id": "inc-3f9a1c0b7e2d"}, load_run(run_dir)) == "queued"
+    assert "VERDICT_MEMORY=off" in _runlog(run_dir)[-1]["result_summary"]
+
+
+def test_a_run_outside_the_runs_dir_queues_even_with_the_api(run_dir, monkeypatch, tmp_path):
+    """The store sits beside the repo's runs dir; a run in some other folder must not reach it."""
+    seen = []
+    monkeypatch.setattr(memory, "_resolve", lambda: seen.append)
+    monkeypatch.setenv("VERDICT_RUNS_DIR", str(tmp_path / "elsewhere"))
+    assert write_memory({"incident_id": "inc-3f9a1c0b7e2d"}, load_run(run_dir)) == "queued"
+    assert seen == []
+    assert "outside the runs dir" in _runlog(run_dir)[-1]["result_summary"]
+
+
+def test_env_stripped_subprocess_with_a_temp_run_never_calls_the_api(run_dir):
+    """Like agent/tests/test_cli_e2e.py: `python -m agent` without any VERDICT_* variable, on a
+    run under a temp runs/ folder, must queue there instead of storing fixture incidents."""
+    code = (
+        "import sys; from pathlib import Path\n"
+        "from postmortem.load import load_run; from postmortem.memory import write_memory\n"
+        "r = Path(sys.argv[1]); b = load_run(r, runs_root=r.parent)\n"
+        "print(write_memory({'incident_id': 'inc-3f9a1c0b7e2d'}, b))\n"
+    )
+    env = {k: v for k, v in __import__("os").environ.items() if not k.startswith("VERDICT_")}
+    done = subprocess.run(
+        [sys.executable, "-c", code, str(run_dir)],
+        cwd=REPO,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "queued"
+
+
+def test_the_test_session_turns_memory_off():
+    """The root conftest sets it, so subprocesses (python -m agent) never write the real store."""
+    import os
+
+    assert os.environ.get("VERDICT_MEMORY") == "off"
 
 
 def test_memory_uses_the_allowlisted_api_when_installed(run_dir, monkeypatch):

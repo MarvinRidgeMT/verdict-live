@@ -27,6 +27,7 @@ def runs_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     from postmortem import load
 
     monkeypatch.setattr(load, "RUNS_ROOT", tmp_path)
+    monkeypatch.setenv("VERDICT_RUNS_DIR", str(tmp_path))  # the runs dir memory accepts
     monkeypatch.delenv("VERDICT_RUN_ID", raising=False)
     return tmp_path
 
