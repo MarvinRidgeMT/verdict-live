@@ -24,11 +24,15 @@ cd ~/verdict-live/.claude/worktrees/cluster-2 && git fetch -q origin && git merg
 
 Slot 1's batch (`tier1_gate --out results/tier1-train --cooldown 240 < results/t1-train-rest.txt`) takes the lock once per variant and saves labels after each. Stop it only **between** variants (lock file empty = cooldown), then split what is left three ways.
 
-1. Stop slot 1's batch in its cooldown (waits for the current variant to finish and save):
+1. Stop slot 1's batch in its cooldown (waits for the current variant to finish and save). Match the
+   slot's own venv path: every slot runs the same `tier1_gate` arguments, so a pattern without the
+   path would also interrupt the other slots, possibly mid-variant while they hold their own lock.
 
    ```bash
-   until [ ! -s /tmp/verdict-cluster.lock ]; do sleep 5; done; pkill -INT -f 'verdict_eval.tier1_gate --out results/tier1-train'
+   until [ ! -s /tmp/verdict-cluster.lock ]; do sleep 5; done; pkill -INT -f "$HOME/verdict-live/.claude/worktrees/live-gate-main/.venv/bin/python -m verdict_eval.tier1_gate"
    ```
+
+   To stop slot *n* later, wait on `/tmp/verdict-cluster-verdict-<n>.lock` and match `.claude/worktrees/cluster-<n>/.venv/bin/python`.
 
 2. Write the remaining variants to a file (prints only a count):
 
