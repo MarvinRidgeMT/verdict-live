@@ -187,6 +187,34 @@ def test_heldout_shard_run_pins_n_and_systems():
     assert _pinned_design(plan, ["baseline"], 3)
 
 
+def test_unweighted_plan_is_unchanged_by_unit_weights_except_the_key():
+    vs = opaque_variants()
+    plain = plan_shards(vs, 3, 20261207, CFG, "heldout")
+    unit = plan_shards(vs, 3, 20261207, CFG, "heldout", weights=[1.0, 1.0, 1.0])
+    assert "weights" not in plain
+    assert {k: v for k, v in unit.items() if k != "weights"} == plain
+
+
+def test_slower_machine_gets_less_load():
+    vs = opaque_variants(per_family=6)
+    plan = plan_shards(vs, 2, 20261207, CFG, "heldout", weights=[1.0, 0.5])
+    by_id = {v.id: v for v in vs}
+    load = {
+        m: sum(variant_seconds(CFG, by_id[i]) for i in ids) for m, ids in plan["assignment"].items()
+    }
+    assert load["B"] < load["A"]
+    assert plan["weights"] == {"A": 1.0, "B": 0.5}
+
+
+def test_bad_weights_refused():
+    with pytest.raises(ValueError):
+        plan_shards(opaque_variants(), 2, 1, CFG, "heldout", weights=[1.0])
+    with pytest.raises(ValueError):
+        plan_shards(opaque_variants(), 2, 1, CFG, "heldout", weights=[1.0, 0.0])
+    with pytest.raises(ValueError):
+        plan_shards(opaque_variants(), 2, 1, CFG, "heldout", weights=[1.0, float("nan")])
+
+
 def test_by_family_keeps_each_family_on_one_machine(tmp_path):
     vs = opaque_variants()
     plan = plan_shards(vs, 3, 20261207, CFG, "heldout", whole_families=True)

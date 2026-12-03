@@ -10,11 +10,14 @@ import os
 import re
 from pathlib import Path
 
+from verdict_common.cluster import DEFAULT_CLUSTER, cluster_name, host_port, kube_context
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 # The admin context verify reads the cluster with. Never configurable: verify must not
-# touch any other context, and must not read through the agent's account.
-ADMIN_CONTEXT = "kind-verdict"
+# touch any other context, and must not read through the agent's account. It is this
+# checkout's cluster slot: kind-verdict unless VERDICT_CLUSTER / .env.cluster names another.
+ADMIN_CONTEXT = kube_context()
 APP_NAMESPACE = "boutique"
 SHADOW_NAMESPACE = "verdict-shadow"
 
@@ -55,15 +58,18 @@ def _env_path(name: str, default: Path) -> Path:
 
 
 def prometheus_url() -> str:
-    return os.environ.get("VERDICT_PROM_URL", "http://localhost:9090").rstrip("/")
+    default = f"http://localhost:{host_port('prometheus')}"
+    return os.environ.get("VERDICT_PROM_URL", default).rstrip("/")
 
 
 def alertmanager_url() -> str:
-    return os.environ.get("VERDICT_ALERTMANAGER_URL", "http://localhost:9093").rstrip("/")
+    default = f"http://localhost:{host_port('alertmanager')}"
+    return os.environ.get("VERDICT_ALERTMANAGER_URL", default).rstrip("/")
 
 
 def frontend_url() -> str:
-    return os.environ.get("VERDICT_FRONTEND_URL", "http://localhost:8080").rstrip("/")
+    default = f"http://localhost:{host_port('frontend')}"
+    return os.environ.get("VERDICT_FRONTEND_URL", default).rstrip("/")
 
 
 def runs_dir() -> Path:
@@ -85,8 +91,38 @@ def kubeconfig_for(identity: str) -> Path:
 
 
 def audit_dir() -> Path:
-    """Where the kind API server writes its audit log on the host (P1's extraMount)."""
-    return _env_path("VERDICT_AUDIT_DIR", REPO_ROOT / "platform" / "audit")
+    """Where the kind API server writes its audit log on the host (P1's extraMount).
+
+    The default slot keeps REPO_ROOT/platform/audit. An extra cluster slot's log is in the
+    main checkout's platform/audit/<cluster>/ (scripts/lib.sh AUDIT_DIR), never shared."""
+    name = cluster_name()
+    if name == DEFAULT_CLUSTER:
+        return _env_path("VERDICT_AUDIT_DIR", REPO_ROOT / "platform" / "audit")
+    return _env_path("VERDICT_AUDIT_DIR", _main_checkout() / "platform" / "audit" / name)
+
+
+def _main_checkout() -> Path:
+    """The main checkout of this repo (the parent of the shared .git dir)."""
+    import subprocess
+
+    try:
+        out = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(REPO_ROOT),
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-common-dir",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return REPO_ROOT
+    return Path(out).parent if out else REPO_ROOT
 
 
 def manifests_repo() -> Path:

@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from verdict_common.cluster import host_port
+
 # Claude (Tier 1 and the plain-Claude baseline) runs through `claude -p`, signed in with the
 # team's Max plan. There is no Anthropic API key. `make doctor` checks the CLI is installed
 # and logged in (`claude auth status`). CLAUDE names that requirement; it is not an env var.
@@ -26,9 +28,12 @@ REQUIREMENT_PURPOSE: dict[str, str] = {
 ANTHROPIC_API_KEY = "ANTHROPIC_API_KEY"
 SECRET_ENV_VARS: tuple[str, ...] = (ANTHROPIC_API_KEY, "CLAUDE_CODE_OAUTH_TOKEN", SIE_KEY)
 
-# Ports used when platform/kind.yaml (P1) does not exist yet. P1 may move them.
-DEFAULT_HOST_PORTS: tuple[int, ...] = (8080, 9090, 9093, 16686)
-WEBHOOK_PORT = 9095  # CONTRACT (P1/P4): Alertmanager -> incident receiver.
+# Ports used when platform/kind.yaml (P1) does not exist yet: the defaults plus this
+# checkout's cluster slot offset (docs/platform/multi-cluster.md).
+DEFAULT_HOST_PORTS: tuple[int, ...] = tuple(
+    host_port(name) for name in ("frontend", "prometheus", "alertmanager", "jaeger")
+)
+WEBHOOK_PORT = host_port("incident")  # CONTRACT (P1/P4): Alertmanager -> incident receiver.
 
 # Memory the kind node needs, used only until docs/platform/ram.md (P1) records a measured
 # value on a line `REQUIRED_DOCKER_MEM_GIB: <number>`. 7 GiB is P1's stated budget.

@@ -197,10 +197,26 @@ def escalation_verdict(
         "with the current cause set."
     )
     evidence = [ev, gate.last_verify.evidence_id] if resolved else [ev]
-    draft: dict[str, Any] = {
+    draft = _hand_off_draft(
+        gate, log.run_id, cause_set, coverage_level, [{"text": text, "evidence_ids": evidence}]
+    )
+    try:
+        return finalize_verdict(draft, gate=gate, log=log)
+    except VerdictValidationError:
+        return finalize_verdict({**draft, "cause_set": []}, gate=gate, log=log)
+
+
+def _hand_off_draft(
+    gate: StopRuleGate,
+    run_id: str,
+    cause_set: list[dict[str, Any]],
+    coverage_level: float,
+    claims: list[dict[str, Any]],
+) -> dict[str, Any]:
+    return {
         "schema_version": "1.0",
         "incident_id": gate.incident_id,
-        "run_id": log.run_id,
+        "run_id": run_id,
         "tier": "1",
         "decision": ASK_HUMAN,
         "cause_set": cause_set,
@@ -209,13 +225,25 @@ def escalation_verdict(
         "gate": None,
         "approval": None,
         "verify": None,
-        "claims": [{"text": text, "evidence_ids": evidence}],
+        "claims": claims,
         "frontier_tokens": 0,
         "cost_usd_list_equiv": 0.0,
         "time_to_healthy_s": None,
         "evidence_ids": [],
     }
+
+
+def emergency_verdict(
+    *, gate: StopRuleGate, cause_set: list[dict[str, Any]], coverage_level: float
+) -> dict:
+    """Last-resort ask_human when nothing can be written to the run log (rule 6).
+
+    It has no new evidence id to cite, so `claims` is empty. It goes through
+    `finalize_verdict`, which writes to the log only for a `fixed` claim or decision, and
+    an empty ask_human has neither. So this logs nothing.
+    """
+    draft = _hand_off_draft(gate, gate.log.run_id, cause_set, coverage_level, [])
     try:
-        return finalize_verdict(draft, gate=gate, log=log)
+        return finalize_verdict(draft, gate=gate, log=gate.log)
     except VerdictValidationError:
-        return finalize_verdict({**draft, "cause_set": []}, gate=gate, log=log)
+        return finalize_verdict({**draft, "cause_set": []}, gate=gate, log=gate.log)

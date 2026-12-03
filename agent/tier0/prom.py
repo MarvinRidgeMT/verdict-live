@@ -15,8 +15,10 @@ from typing import Any
 import requests
 
 from agent.runlog import RunLogger
+from verdict_common.cluster import host_port, slot_url
 
-DEFAULT_URL = "http://127.0.0.1:9090"  # scripts/lib.sh HOST_PORT_PROMETHEUS (kind NodePort)
+# kind NodePort 30090 on the host: 9090 plus the cluster slot's port offset.
+DEFAULT_URL = f"http://127.0.0.1:{host_port('prometheus')}"
 
 
 class PromError(RuntimeError):
@@ -32,7 +34,10 @@ class PromClient:
         timeout_s: float = 8.0,
         http: Any = requests,
     ) -> None:
-        self.base_url = (base_url or os.environ.get("VERDICT_PROM_URL") or DEFAULT_URL).rstrip("/")
+        # agent/config.yaml names the default slot's port; slot_url() moves it to this slot.
+        configured = slot_url(base_url) if base_url else None
+        url = configured or os.environ.get("VERDICT_PROM_URL") or DEFAULT_URL
+        self.base_url = url.rstrip("/")
         self.run_log, self.timeout_s, self.http = run_log, timeout_s, http
 
     def instant(self, promql: str) -> tuple[list[float], str]:

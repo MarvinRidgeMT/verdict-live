@@ -6,7 +6,7 @@ SNAPSHOT_OUT ?= runs/_snapshots/latest.json
 
 # The delete removes the old cluster-wide read binding (now a RoleBinding in boutique).
 rbac: ## Apply the RBAC accounts and roles in platform/manifests/rbac
-	$(LOCK) sh -c 'kubectl --context kind-verdict apply --server-side --field-manager verdict-sync -k platform/manifests/rbac && kubectl --context kind-verdict delete clusterrolebinding verdict-read --ignore-not-found'
+	$(LOCK) sh -c 'kubectl --context $(CLUSTER_CONTEXT) apply --server-side --field-manager verdict-sync -k platform/manifests/rbac && kubectl --context $(CLUSTER_CONTEXT) delete clusterrolebinding verdict-read --ignore-not-found'
 
 verify-contracts: ## List verify contracts and their checks
 	$(UV) run python -m verify contracts

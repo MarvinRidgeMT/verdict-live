@@ -9,7 +9,7 @@ In Incident-Arena (Oct 2026), the largest failure class was agents declaring "do
 | 3 | Wait for recovery before declaring | `loop.run_tier1`: runs verify itself after a write, before accepting a declaration; writes blocked meanwhile. If verify is down, only an `ask_human` declaration is accepted | `one_change_per_verify_cycle` |
 | 4 | One change at a time | `gate.StopRuleGate.check`: one write per verify cycle | `one_change_per_verify_cycle` |
 | 5 | A clock in the prompt | `clock.render_turn_header` in every turn, plus `WRAP UP` at 80% of time or turns; gate refuses new changes then | `wrap_up_no_new_change` |
-| 6 | Never-declare guard | `verdict_guard.escalation_verdict` (called by the loop): `decision: ask_human` with the last cause set when the budget runs out, the model call fails, or the loop itself errors | `budget_exhausted_no_decision`, `model_error_no_decision`, `loop_error_no_decision` |
+| 6 | Never-declare guard | `verdict_guard.escalation_verdict` (called by the loop): `decision: ask_human` with the last cause set when the budget runs out, the model call fails, or the loop itself errors. If even the run log can't be written, `emergency_verdict` returns ask_human with no claims | `budget_exhausted_no_decision`, `model_error_no_decision`, `loop_error_no_decision` |
 | 7 | Log every refusal | `gatelog.GateLog.refusal`: one validated run-log line each, `ok: false`, `extra: {reason, rule}` | (all of the above) |
 
 The reason strings are a contract for the eval scorer and the red-team table. Add new ones; never rename existing ones.
@@ -62,7 +62,7 @@ verdict = run_tier1(
 Option B: keep your own loop and call the pieces:
 1. At the start of each turn, put `render_turn_header(clock.snapshot(gate.last_verify), gate.state)` at the top of the user message. If `snapshot.exhausted` (or the model call fails), return `escalation_verdict(gate=..., log=..., reason=Reason.BUDGET_EXHAUSTED_NO_DECISION, cause_set=..., coverage_level=..., detail=...)`.
 2. Pass every tool call through `gate.check(name, args, wrap_up=snap.wrap_up)`. On a refusal, return `decision.as_tool_result()` to the model instead of running the tool. After a write runs, call `gate.record_write()`.
-3. If `gate.state == "awaiting_verify"`, run verify (blocking) before the next model turn and before any declaration, then call `gate.record_verify(VerifyRecord.from_result(..., not_before=gate.last_write_at))`. An invalid result leaves the gate unchanged. Re-check `wrap_up` and the time budget per tool call, not once per turn, and cap tool calls per turn.
+3. If `gate.state == "awaiting_verify"`, run verify (blocking) before the next model turn and before any declaration, then pass the **raw** result to `gate.record_verify(result, evidence_id=<its run-log id>)`. The gate classifies it itself: it never accepts a pre-built outcome, and it acts only while a write awaits verify. Resolved is final, and an invalid result leaves the gate unchanged. Run that verify in a `finally` after any write, so an exception can't skip it. Re-check `wrap_up` and the time budget per tool call, not once per turn, and cap tool calls per turn.
 
 The loop never interrupts a running call. Your `Model` adapter, tools and `verify_fn` must enforce their own timeouts: the API client timeout, and the verify contract's window.
 4. Build `verdict.json` only through `finalize_verdict(draft, gate=gate, log=log)`.

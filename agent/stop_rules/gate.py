@@ -172,6 +172,7 @@ class StopRuleGate:
         read_tools: frozenset[str],
         log: GateLog,
         wall_now: WallClock = _utc_now,
+        signature_ok: SignatureCheck | None = None,
     ) -> None:
         overlap = write_tools & read_tools
         if overlap:
@@ -185,6 +186,7 @@ class StopRuleGate:
         self._last_verify: VerifyRecord | None = None
         self._last_write_at: datetime | None = None
         self._wall_now = wall_now
+        self._signature_ok = signature_ok
 
     @property
     def state(self) -> GateState:
@@ -233,10 +235,30 @@ class StopRuleGate:
         self._last_write_at = self._wall_now()
         self._state = GateState.AWAITING_VERIFY
 
-    def record_verify(self, record: VerifyRecord) -> None:
-        """Call with every verify result. PASS -> resolved; FAIL -> a new cycle may start;
-        INVALID -> nothing was verified: state and last_verify are unchanged."""
+    def classify(self, result: Any) -> VerifyOutcome:
+        """What `record_verify(result)` would decide, without changing state."""
+        return classify_verify(result, self.incident_id, self._signature_ok, self._last_write_at)
+
+    def record_verify(
+        self, result: Any, *, evidence_id: str, captured_at: float | None = None
+    ) -> VerifyRecord:
+        """Record one raw verify result; the gate classifies it itself (callers can't hand
+        it a pre-built outcome). Only acted on while a write awaits verify:
+
+          PASS    -> resolved (terminal: later results are ignored)
+          FAIL    -> investigating; one new change may start
+          INVALID -> unchanged; nothing was verified, writes stay blocked
+        """
+        record = VerifyRecord(
+            result=result,
+            evidence_id=evidence_id,
+            captured_at=time.monotonic() if captured_at is None else captured_at,
+            outcome=self.classify(result),
+        )
+        if self._state is not GateState.AWAITING_VERIFY:
+            return record
         if record.outcome is VerifyOutcome.INVALID:
-            return
+            return record
         self._last_verify = record
         self._state = GateState.RESOLVED if record.passed else GateState.INVESTIGATING
+        return record
