@@ -32,7 +32,7 @@ eval:
                                # equivalent, under the $100 of API credits; a --shard run gets
                                # max_usd / machines
   poll_interval_s: 15          # background verify poller
-  incident_grace_s: 60         # PREREG: wait = variant time-to-alert + this
+  incident_grace_s: 300        # PREREG: wait = variant time-to-alert + this (upper bound; an incident ends it). Was 60; Deviations 2026-12-03
   verify_window_s: 60          # PREREG: final independent verify window
   verify_timeout_s: 300        # PREREG
   reset_window_s: 20           # baseline_health window during reset
