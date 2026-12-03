@@ -111,7 +111,7 @@ def test_decide_fact_names_the_target_and_scores_the_label(tmp_path):
 
 
 def test_vetoed_decide_scores_the_veto(tmp_path, fake_sie):
-    fake_sie.noul = 0.9  # yes to every question: q_multiple, q_noise, q_dependency veto
+    fake_sie.noul = 0.9  # yes to every question: q_multiple and q_noise veto
     doc, _ = _run(tmp_path)
     fact = _decide_fact(doc)
     assert fact["value"]["label"] == "escalate" and fact["score"] == pytest.approx(0.9)

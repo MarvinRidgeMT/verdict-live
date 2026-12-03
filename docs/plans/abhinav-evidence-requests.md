@@ -46,6 +46,8 @@ Leave row 87's human part open with that note; file one request to Anish (cc Sid
 spec, who writes `human/thread.jsonl` / `transcript.json` and when, and confirmation that
 `human_evidence.json` is written before the agent runs, next to evidence.json.
 
+Answered by Anish (2026-12-02): the spec is `claude/add-prompts/01-messy-input-lane.md` (path as Anish gave it; not on any branch visible here yet); a person drops the files into `runs/<incident>/human/` via a future `python -m evidence.human attach <incident> <files…>` (plus `manifest.json` with SHA-256s, in `evidence/`). ADD-01 is **on hold**: not built.
+
 ## Task 3: close requests addressed to Abhinav
 
 - P8 `SIE_API_KEY`; P11 commands (`integration/config.yaml` real cmd + run on the example);
