@@ -93,13 +93,14 @@ def verdict_to_agent_output(verdict: dict[str, Any]) -> dict[str, Any]:
             unmapped.append(label)
         name = entity or label
         why = f"Verdict cause {label!r} (score {item.get('score')})"
+        ids = [str(i) for i in item.get("evidence_ids") or []]
         if name in entities:
             entities[name]["reasoning"] += f"; {why}"
+            entities[name]["_ids"] += [i for i in ids if i not in entities[name]["_ids"]]
             continue
-        entities[name] = {
-            "name": name,
-            "contributing_factor": True,
-            "reasoning": why,
-            "evidence": ", ".join(item.get("evidence_ids") or []),
-        }
-    return {"entities": list(entities.values()), "unmapped": unmapped}
+        entities[name] = {"name": name, "contributing_factor": True, "reasoning": why, "_ids": ids}
+    out = []
+    for e in entities.values():
+        ids = e.pop("_ids")
+        out.append({**e, "evidence": ", ".join(dict.fromkeys(ids))})
+    return {"entities": out, "unmapped": unmapped}

@@ -162,7 +162,9 @@ def test_cache_is_rebuilt_when_the_snapshot_changes(itbench_scenario, tmp_path):
     kept = [ln for ln in logs.read_text().splitlines() if "cart line 1" not in ln]
     logs.write_text("\n".join(kept) + "\n")  # drop one whole log record
     second = Snapshot.open(itbench_scenario, tmp_path / "cache")
-    assert second.db_path != first.db_path
+    # Rebuilt in place: one index per scenario, never a new 1 GB file per re-download.
+    assert second.db_path == first.db_path
+    assert len(list((tmp_path / "cache").glob("*.sqlite"))) == 1
     count = second.query("SELECT count(*) AS n FROM logs")[0]["n"]
     assert count == first.query("SELECT count(*) AS n FROM logs")[0]["n"] - 1
 
@@ -183,3 +185,21 @@ def test_failed_build_leaves_no_temp_file(itbench_scenario, tmp_path):
     with pytest.raises(ValueError):
         Snapshot.open(itbench_scenario, tmp_path / "cache")
     assert [p.name for p in (tmp_path / "cache").iterdir() if ".tmp" in p.name] == []
+
+
+def test_missing_required_columns_fail_preparation(itbench_scenario, tmp_path):
+    logs = itbench_scenario / "otel_logs_raw.tsv"
+    first = logs.read_text().splitlines()[0].split("\t")[0]  # keep only the timestamp column
+    logs.write_text(first + "\n2026-03-12 21:31:00.0\n")
+    with pytest.raises(ValueError, match="otel_logs_raw.tsv.*missing columns"):
+        Snapshot.open(itbench_scenario, tmp_path / "cache")
+
+
+def test_rows_without_identity_are_rejected(tmp_path):
+    d = write_scenario(tmp_path / "s", fmt="flat")
+    spans = d / "otel_traces_raw.tsv"
+    cols = spans.read_text().splitlines()[0].split("\t")
+    row = ["2026-03-12 21:38:00.0" if c == "timestamp" else "" for c in cols]
+    spans.write_text(spans.read_text() + "\t".join(row) + "\n")  # no trace or span id
+    snap = Snapshot.open(d, tmp_path / "cache")
+    assert snap.rejected["spans"] == 1

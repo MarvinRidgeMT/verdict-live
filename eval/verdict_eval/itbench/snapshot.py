@@ -109,7 +109,7 @@ def _inputs(root: Path) -> dict[str, Any]:
 
 def _fingerprint(root: Path, inputs: dict[str, Any]) -> str:
     """Index version, folder, and every input's name, size and mtime: a re-downloaded or edited
-    snapshot gets a new cache entry instead of being served stale evidence."""
+    snapshot is re-indexed instead of being served stale evidence."""
     files = [*inputs["tsv"].values(), *inputs["metrics"], *(p for _, p in inputs["alerts"])]
     h = hashlib.sha256(f"{INDEX_VERSION}:{root}".encode())
     for p in sorted(files):
@@ -141,6 +141,9 @@ def _load_table(db: sqlite3.Connection, table: str, path: Path) -> int:
     db.execute(f"CREATE TABLE {table} ({', '.join(cols)})")
     rows = _rows(path)
     header = next(rows, [])
+    missing = nz.missing_columns(table, header)
+    if missing:
+        raise ValueError(f"{path.name}: missing columns {', '.join(missing)}")
     norm = nz.NORMALIZERS[table](header)
     marks = ", ".join("?" * len(cols))
     rejected = 0
@@ -151,7 +154,7 @@ def _load_table(db: sqlite3.Connection, table: str, path: Path) -> int:
             if not r:
                 continue
             n = norm(r)
-            if n is None or n[0] is None:
+            if n is None or n[0] is None or not nz.has_identity(table, n):
                 rejected += 1
                 continue
             yield n
@@ -169,7 +172,10 @@ def _load_metrics(db: sqlite3.Connection, files: list[Path]) -> int:
     def records(path: Path) -> Iterator[tuple[Any, ...]]:
         nonlocal rejected
         rows = _rows(path)
-        names = next(rows, [])[3:]
+        header = next(rows, [])
+        if header[:3] != ["metric_name", "timestamp", "value"]:
+            raise ValueError(f"{path.name}: expected columns metric_name, timestamp, value first")
+        names = header[3:]
         for r in rows:
             if not r:
                 continue
@@ -178,7 +184,7 @@ def _load_metrics(db: sqlite3.Connection, files: list[Path]) -> int:
                 value = float(r[2]) if ts is not None else None
             except ValueError:
                 value = None
-            if value is None:
+            if value is None or not r[0]:
                 rejected += 1
                 continue
             labels = nz.metric_labels(names, r[3:])
@@ -263,11 +269,30 @@ def _fill(tmp: Path, inputs: dict[str, Any], alert_files: list[tuple[datetime, P
             "HAVING count(DISTINCT value) > 1)"
         )
         db.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
-        meta = {**_window(db, alert_files), "rejected": json.dumps(rejected)}
+        meta = {
+            **_window(db, alert_files),
+            "rejected": json.dumps(rejected),
+            "fingerprint": inputs["fingerprint"],
+        }
         db.executemany("INSERT INTO meta VALUES (?, ?)", list(meta.items()))
         db.commit()
     finally:
         db.close()
+
+
+def _cached_fingerprint(db_path: Path) -> str | None:
+    """The input fingerprint an existing index was built from (None: absent or unreadable)."""
+    if not db_path.is_file():
+        return None
+    try:
+        db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        try:
+            row = db.execute("SELECT value FROM meta WHERE key = 'fingerprint'").fetchone()
+        finally:
+            db.close()
+    except sqlite3.Error:
+        return None
+    return row[0] if row else None
 
 
 @dataclass
@@ -288,17 +313,18 @@ class Snapshot:
         scenario_dir = Path(scenario_dir).resolve()
         _refuse_ground_truth(scenario_dir)
         inputs = _inputs(scenario_dir)
-        key = _fingerprint(scenario_dir, inputs)
+        inputs["fingerprint"] = _fingerprint(scenario_dir, inputs)
+        key = hashlib.sha256(str(scenario_dir).encode()).hexdigest()[:16]  # one file per scenario
         cache_dir = Path(cache_dir)
         cache_dir.mkdir(parents=True, exist_ok=True)
         db_path = cache_dir / f"{key}.sqlite"
         if db_path.is_symlink():
             raise PermissionError(f"refusing symlinked cache file {db_path}")
-        if not db_path.is_file():
+        if _cached_fingerprint(db_path) != inputs["fingerprint"]:
             with (cache_dir / f"{key}.lock").open("w") as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX)  # one builder per cache entry
-                if not db_path.is_file():
-                    _build(inputs, db_path)
+                fcntl.flock(lock, fcntl.LOCK_EX)  # one builder per scenario
+                if _cached_fingerprint(db_path) != inputs["fingerprint"]:
+                    _build(inputs, db_path)  # atomically replaces a stale index
         db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, check_same_thread=False)
         db.row_factory = sqlite3.Row
         meta = dict(db.execute("SELECT key, value FROM meta").fetchall())

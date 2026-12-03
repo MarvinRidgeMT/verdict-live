@@ -125,6 +125,16 @@ class SnapshotKube:
             for r in current
         ]
 
+    def log_note(self, namespace: str, pod: str) -> str | None:
+        """For verdict-read's ``get_logs`` (``Backends.extra["log_note"]``): its header names
+        one container, but OTel log records don't say which container wrote them."""
+        if self._container_count(namespace, pod) <= 1:
+            return None
+        return (
+            "(offline snapshot: these are the lines of all containers of this pod; "
+            "the snapshot does not record which container wrote each line)"
+        )
+
     def _container_count(self, namespace: str, pod: str) -> int:
         try:
             return len(
@@ -156,13 +166,6 @@ class SnapshotKube:
             (namespace, pod, start, end, limit),
         )[::-1]
         text = "\n".join(f"{_iso(r['ts'])} {r['severity'] or '-'} {r['body']}" for r in rows)
-        if self._container_count(namespace, pod) > 1:
-            # The tool's header names one container, but OTel log records don't say which
-            # container wrote them.
-            text += (
-                "\n(offline snapshot: these are the lines of all containers of this pod; "
-                "the snapshot does not record which container wrote each line)"
-            )
         data = text.encode()
         if len(data) > limit_bytes:
             text = data[-limit_bytes:].decode("utf-8", errors="ignore")

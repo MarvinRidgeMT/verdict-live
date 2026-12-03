@@ -85,3 +85,21 @@ def test_cause_without_target_is_unmapped():
 
 def test_verdict_without_cause_set():
     assert verdict_to_agent_output({}) == {"entities": [], "unmapped": []}
+
+
+def test_merged_causes_keep_every_evidence_id():
+    target = {"kind": "Deployment", "name": "cart", "namespace": "otel-demo"}
+    out = verdict_to_agent_output(
+        {
+            "cause_set": [
+                {"cause_label": "a", "target": target, "score": 0.6, "evidence_ids": ["ev-1"]},
+                {
+                    "cause_label": "b",
+                    "target": target,
+                    "score": 0.3,
+                    "evidence_ids": ["ev-2", "ev-1"],
+                },
+            ]
+        }
+    )
+    assert out["entities"][0]["evidence"] == "ev-1, ev-2"

@@ -31,6 +31,38 @@ COLUMNS = {
 }  # fmt: skip
 
 
+# Columns each format must have, per table; a file without them fails preparation.
+REQUIRED = {
+    "objects": {"flat": ("timestamp", "body", "object_kind", "object_name"),
+                "otel": ("Timestamp", "Body")},
+    "events": {"flat": ("timestamp", "reason", "message", "object_kind", "object_name"),
+               "otel": ("Timestamp", "Body")},
+    "logs": {"flat": ("timestamp", "body", "k8s_namespace", "k8s_pod_name"),
+             "otel": ("Timestamp", "Body", "ResourceAttributes")},
+    "spans": {"flat": ("timestamp", "trace_id", "span_id", "parent_span_id", "span_name",
+                       "service_name", "duration", "status_code"),
+              "otel": ("Timestamp", "TraceId", "SpanId", "ParentSpanId", "SpanName",
+                       "ServiceName", "Duration", "StatusCode")},
+}  # fmt: skip
+# Canonical fields a row must not leave empty (else it is rejected and counted).
+IDENTITY = {
+    "objects": ("kind", "name"),
+    "events": ("reason",),
+    "logs": (),
+    "spans": ("trace_id", "span_id"),
+}
+
+
+def missing_columns(table: str, header: list[str]) -> list[str]:
+    fmt = "otel" if "Timestamp" in header else "flat"
+    return [c for c in REQUIRED[table][fmt] if c not in header]
+
+
+def has_identity(table: str, row: Row) -> bool:
+    cols = COLUMNS[table]
+    return all(row[cols.index(c)] not in (None, "") for c in IDENTITY[table])
+
+
 def parse_ts(text: str | None) -> float | None:
     """``2026-03-12 21:29:18.963876394`` (UTC, nanoseconds) -> epoch seconds."""
     if not text:

@@ -19,6 +19,8 @@ import difflib
 import json
 import math
 import re
+import re._constants as _c  # stdlib regex internals (3.11+), used only to vet patterns
+import re._parser as _sre_parser
 from collections import defaultdict
 from dataclasses import dataclass
 from statistics import fmean
@@ -31,10 +33,13 @@ LOOKBACK_S = 300.0  # Prometheus' default lookback delta
 MAX_SERIES = 2000  # per selector; the formatter shows a handful anyway
 MAX_ROWS = 500_000  # raw samples read for one selector
 MAX_REGEX_LEN = 200
-# Python's backtracking `re` can hang on these; Prometheus uses RE2, which rejects lookaround
-# and backreferences and runs in linear time.
-_NOT_RE2 = re.compile(r"\(\?[=!<]|\(\?P=|\\[1-9]")
-_NESTED_QUANTIFIER = re.compile(r"\((?:[^()\\]|\\.)*[+*}]\)\s*[+*{]")
+# Python's `re` backtracks, so a model-written regex like (a|aa)+$ could hang the server;
+# Prometheus uses RE2 (linear time, no lookaround or backreferences). Allowed here: literals,
+# classes, `.`, anchors, groups and alternation, with quantifiers only on a single character
+# or class. Checked on the parse tree of the stdlib's own regex parser.
+_ATOMS = {_c.LITERAL, _c.NOT_LITERAL, _c.IN, _c.ANY, _c.CATEGORY}
+_REPEATS = {_c.MAX_REPEAT, _c.MIN_REPEAT, _c.POSSESSIVE_REPEAT}
+_NOT_RE2 = {_c.ASSERT, _c.ASSERT_NOT, _c.GROUPREF, _c.GROUPREF_EXISTS}
 AGGS = {"sum": sum, "avg": fmean, "min": min, "max": max, "count": len}
 FUNCS = ("rate", "increase")
 UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
@@ -188,14 +193,34 @@ class _Parser:
 def _check_regex(label: str, value: str) -> None:
     if len(value) > MAX_REGEX_LEN:
         raise ValueError(f"regex for {label} is longer than {MAX_REGEX_LEN} characters")
-    if _NOT_RE2.search(value):
-        raise ValueError(f"regex {value!r} uses lookaround or backreferences, which RE2 rejects")
-    if _NESTED_QUANTIFIER.search(value):
-        raise ValueError(f"regex {value!r} has a nested quantifier; simplify it")
     try:
-        re.compile(value)
+        tree = _sre_parser.parse(value)
     except re.error as exc:
         raise ValueError(f"invalid regex {value!r} for {label}: {exc}") from None
+    problem = _unsafe(tree)
+    if problem:
+        raise ValueError(f"regex {value!r} for {label} {problem}; simplify it")
+
+
+def _unsafe(tree: Any) -> str | None:
+    """Why a parsed pattern is refused, or None when it is safe (see the allowlist above)."""
+    for op, arg in tree:
+        if op in _NOT_RE2:
+            return "uses lookaround or backreferences, which RE2 rejects"
+        if op in _REPEATS:
+            body = list(arg[2])
+            if len(body) != 1 or body[0][0] not in _ATOMS:
+                return "puts a quantifier on a group (it could backtrack exponentially)"
+        elif op == _c.SUBPATTERN:
+            if (why := _unsafe(arg[3])) is not None:
+                return why
+        elif op == _c.BRANCH:
+            for alt in arg[1]:
+                if (why := _unsafe(alt)) is not None:
+                    return why
+        elif op == _c.ATOMIC_GROUP and (why := _unsafe(arg)) is not None:
+            return why
+    return None
 
 
 def _matches(labels: Labels, matchers: tuple[tuple[str, str, str], ...]) -> bool:
@@ -239,19 +264,22 @@ class SnapshotProm:
         self, sel: Selector, lo: float, hi: float
     ) -> list[tuple[Labels, list[float], list[float]]]:
         self._check_metric(sel.name)
-        n = self.snap.query(
-            "SELECT count(*) AS n FROM metrics WHERE metric_name = ? AND ts > ? AND ts <= ?",
-            (sel.name, lo, hi),
-        )[0]["n"]
-        if n > MAX_ROWS:
+        # Exact, non-empty label matches are applied in SQL, so they really narrow the scan
+        # (the row cap counts only samples that can match).
+        where = "metric_name = ? AND ts > ? AND ts <= ?"
+        params: list[Any] = [sel.name, lo, hi]
+        for label, op, value in sel.matchers:
+            if op == "=" and value and label != "__name__":
+                where += " AND json_extract(labels, ?) = ?"
+                params += [f'$."{label}"', value]
+        n = self.snap.query(f"SELECT count(*) AS n FROM metrics WHERE {where}", tuple(params))
+        if n[0]["n"] > MAX_ROWS:
             raise ValueError(
-                f"{sel.name} has {n} samples in that range (limit {MAX_ROWS}); narrow the query: "
-                "shorter range, or label matchers"
+                f"{sel.name} has {n[0]['n']} matching samples in that range (limit {MAX_ROWS}); "
+                'narrow the query: a shorter range, or exact label matches (label="value")'
             )
         rows = self.snap.query(
-            "SELECT ts, value, labels FROM metrics WHERE metric_name = ? AND ts > ? AND ts <= ? "
-            "ORDER BY ts",
-            (sel.name, lo, hi),
+            f"SELECT ts, value, labels FROM metrics WHERE {where} ORDER BY ts", tuple(params)
         )
         series: dict[str, tuple[Labels, list[float], list[float]]] = {}
         for r in rows:
