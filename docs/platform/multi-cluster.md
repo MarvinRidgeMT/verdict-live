@@ -57,7 +57,34 @@ This lasts until Docker Desktop restarts.
 
 ## Measured on machine A
 
-MEASUREMENTS
+Machine A: Apple M5 Pro, 18 CPUs, 48 GB RAM, macOS 26.5; Docker Desktop 29.7.2 with 18 CPUs and 23.4 GiB. Slot 1 had been running the Tier 1 train batch all day; slots 2 and 3 were created at 19:24 and 19:29 while it ran.
+
+**Bring-up** (`make cluster-slot`, all green): slot 2 in 261 s, slot 3 in 174 s (`make cluster-up` part). The global kube context stayed `kind-verdict` throughout (checked before and after each create).
+
+**RAM and CPU per cluster**, `docker stats`, 10 samples over ~60 s at 19:32 (all three up, slot 1's batch running, slots 2–3 idle):
+
+| Node container | CPU mean (max) | RAM mean |
+|---|---|---|
+| `verdict-control-plane` (slot 1, up since the morning) | 17.4% (23.4%) | 4.58 GiB |
+| `verdict-2-control-plane` (fresh) | 20.0% (30.0%) | 2.87 GiB |
+| `verdict-3-control-plane` (fresh) | 19.9% (28.5%) | 2.56 GiB |
+| **Total** | **57% of 1800%** | **10.0 GiB of 23.4 GiB (13.4 GiB free)** |
+
+Right after the concurrent practice incidents (19:40): 4.45 / 3.01 / 2.80 GiB. CPU is never the limit (~3% of the machine). The VM reports 13.9 GiB available (`free -m` in a node).
+
+**No 4th slot.** Free Docker memory today (13.4 GiB) is above the 6 GiB rule, but a slot grows: slot 1 sits at ~4.6 GiB after a day of runs (Prometheus TSDB, logs) against ~2.7 GiB fresh. Four slots at that steady state need ~18.3 GiB, leaving ~5.1 GiB: under 6 GiB. Re-measure with `docker stats` after a night of runs before adding one.
+
+**Practice incident on slots 2 and 3 at the same time, while slot 1 ran its batch** (`make e2e AGENT=real FAULT=oom-cart-fast` started together at 19:35:25; at 19:35:28 all three locks were held: slot 1's by a Tier 1 variant, slots 2–3's by the two e2e runs). Times are local (EST):
+
+| Run | Where | Inject | Inject → incident built (alert fired + 30 s settle) |
+|---|---|---|---|
+| 6 runs, 15:05–15:59 | slot 1 alone (earlier today, `live-gate-main/results/e2e/`) | 8.9–28.0 s | 150.4, 150.4, 152.4, 152.6, 170.7 s (median 152.4 s); one 300 s timeout was the earlier run's alert tail (requests.md, Dec 2) |
+| `run-5365fbce4564` | slot 2, concurrent | 21.7 s | **180.4 s** |
+| `run-27ffe204477e` | slot 3, concurrent | 5.4 s | **154.4 s** |
+
+Each slot's alert reached only its own receiver (incidents `inc-62ab8b514b8a` in slot 2's `runs/`, `inc-be1dc56d938a` in slot 3's; slot 1's receiver saw neither). Evidence ran (SIE on, 7 and 8 facts). The fault timing shift is at most +28 s over the single-cluster median (+10 s over its slowest run), against the variant's `timeout_s: 600` and the e2e deadline of 300 s, so **no fault's timing moves enough to miss its timeout; families do not need to stay on one slot** (one sample per slot; recheck with the Tier 1 batch's per-run times once slots 2–3 run variants).
+
+Both runs then stopped at the agent, exactly as slot 1's own `AGENT=real` runs did at 15:23 and 15:33 today: Tier 1's `claude -p` call fails as `infra` (exit 3). The pre-registered route is `api`, and `make e2e` passes the agent no `ANTHROPIC_*` variables (`integration/e2e.py` `COMPONENT_ENV_KEYS`), so this is independent of slots. Inject, alert, incident, evidence, clear and status-after all passed on both slots.
 
 ## Tier 1 train batch across slots
 
