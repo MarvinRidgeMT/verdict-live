@@ -31,3 +31,8 @@ data/itbench/
 # Cluster slots (scripts/cluster-slot.sh): per-worktree slot settings, per-slot audit logs
 .env.cluster
 platform/audit/verdict-*/
+
+# Claude Code local state (session worktrees, cluster-slot worktrees, logs)
+.claude/worktrees/
+.claude/automerge.log
+.claude/settings.local.json
