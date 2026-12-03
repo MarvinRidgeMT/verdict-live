@@ -12,10 +12,21 @@ from integration.config import load_config
 from integration.e2e import E2EOptions, run_e2e
 from integration.report import render_report
 from integration.steps import run_command
+from verify import http as verify_http
 
 REPO = Path(__file__).resolve().parents[2]
 FIXTURE = REPO / "docs" / "examples" / "oom-train"
 PY = sys.executable
+
+
+class _QuietPrometheus:
+    """No boutique alert pending or firing."""
+
+    def __init__(self, base_url: str | None = None) -> None:
+        self.base_url = base_url
+
+    def vector(self, query: str, label: str = "service_name") -> dict[str, float]:
+        return {}
 
 
 def _script(path: Path, body: str) -> list[str]:
@@ -32,6 +43,9 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
     monkeypatch.setenv("VERDICT_MANIFESTS_ROOT", str(root / "platform" / "manifests"))
     for var in ("VERDICT_AGENT_CMD", "VERDICT_EVIDENCE_CMD", "VERDICT_VERIFY_APPLY_CMD"):
         monkeypatch.delenv(var, raising=False)
+    # The pre-inject quiet check (_wait_quiet) asks Prometheus for boutique alerts. Fixture
+    # runs must not depend on the cluster on this machine, so it always sees a quiet one.
+    monkeypatch.setattr(verify_http, "Prometheus", _QuietPrometheus)
     cfg = load_config()
     comps = cfg["components"]
     incidents_log = root / "runs" / "incidents.jsonl"
@@ -823,3 +837,39 @@ def test_agent_exit_2_without_ask_human_fails_naming_the_decision(world: dict) -
 def test_agent_infra_exit_3_is_a_failure(world: dict) -> None:
     _agent_exits(world, 3)
     assert _step(_run(world), "agent").status == "fail"
+
+
+def test_fixture_runs_ignore_alerts_firing_on_the_machines_cluster(world: dict, monkeypatch):
+    # A Prometheus answering "boutique alerts firing", as the live one does while another
+    # session's fault is in: fixture runs must still pass (6 tests failed this way).
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    body = json.dumps(
+        {
+            "status": "success",
+            "data": {
+                "resultType": "vector",
+                "result": [{"metric": {"alertname": "HighErrorRate"}, "value": [0, "1"]}],
+            },
+        }
+    ).encode()
+
+    class Loud(BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802 - http.server's name
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Loud)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        monkeypatch.setenv("VERDICT_PROM_URL", f"http://127.0.0.1:{server.server_port}")
+        monkeypatch.setenv("VERDICT_E2E_QUIET_S", "0")
+        assert _step(_run(world), "status").status == "ok"
+    finally:
+        server.shutdown()
