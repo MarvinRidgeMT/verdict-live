@@ -244,6 +244,25 @@ def test_write_failure_leaves_no_temp_file(key: bytes, tmp_path: Path) -> None:
     assert not out.exists() or list(out.iterdir()) == []
 
 
+def test_key_must_be_a_regular_file(tmp_path: Path) -> None:
+    folder = tmp_path / "verify.key"
+    folder.mkdir(mode=0o700)
+    with pytest.raises(SigningKeyError, match="regular file"):
+        load_key(folder)
+
+
+def test_keygen_failure_leaves_no_partial_key(tmp_path: Path, monkeypatch) -> None:
+    path = tmp_path / "verify.key"
+
+    def boom(fd: int) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "fsync", boom)
+    with pytest.raises(OSError, match="disk full"):
+        generate_key(path)
+    assert not path.exists()
+
+
 def test_loose_mode_rejected(tmp_path: Path) -> None:
     path = generate_key(tmp_path / "verify.key")
     path.chmod(0o644)

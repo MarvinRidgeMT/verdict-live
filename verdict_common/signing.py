@@ -68,35 +68,67 @@ def key_path() -> Path:
 
 def generate_key(path: Path | None = None) -> Path:
     """Create a 32-byte key with mode 600. Never overwrites an existing key. A directory it
-    has to create gets mode 700; an existing directory's mode is left alone."""
+    has to create gets mode 700; an existing directory's mode is left alone.
+
+    The key is fully written and fsynced to a temp file first, then hard-linked into place
+    (link fails if the name exists), so a crash or a full disk never leaves a partial key.
+    """
     target = Path(path) if path is not None else key_path()
     if not target.parent.exists():
         target.parent.mkdir(parents=True, mode=0o700)
         target.parent.chmod(0o700)  # mkdir's mode is filtered by the umask
-    try:
-        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    except FileExistsError:
+    if target.exists() or target.is_symlink():
         load_key(target)  # an existing key must still be valid
         return target
+    fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
     try:
-        os.write(fd, secrets.token_bytes(KEY_BYTES))
-        os.fchmod(fd, 0o600)  # umask can't loosen it, but be explicit
-    finally:
+        os.fchmod(fd, 0o600)
+        _write_all(fd, secrets.token_bytes(KEY_BYTES))
+        os.fsync(fd)
         os.close(fd)
+        fd = -1
+        try:
+            os.link(tmp, target)  # atomic, never overwrites
+        except FileExistsError:
+            load_key(target)  # another process won the race; its key must be valid
+    finally:
+        if fd >= 0:
+            os.close(fd)
+        Path(tmp).unlink(missing_ok=True)
     return target
 
 
+def _write_all(fd: int, data: bytes) -> None:
+    view = memoryview(data)
+    while view:
+        view = view[os.write(fd, view) :]
+
+
 def load_key(path: Path | None = None) -> bytes:
+    """Read the key through one file descriptor (no check-then-use race): refuse a
+    symlink, anything but a regular file, a file another user owns, and any mode wider
+    than 600."""
     target = Path(path) if path is not None else key_path()
-    if target.is_symlink():
-        raise SigningKeyError(f"{target} is a symlink; the key must be a regular file")
     try:
-        mode = stat.S_IMODE(target.stat().st_mode)
-        key = target.read_bytes()
+        fd = os.open(target, os.O_RDONLY | os.O_NOFOLLOW)
     except FileNotFoundError as exc:
         raise SigningKeyError(f"no signing key at {target}; run `make keys`") from exc
-    if mode & 0o077:
-        raise SigningKeyError(f"{target} has mode {mode:o}; it must be 600 (chmod 600 it)")
+    except OSError as exc:
+        if target.is_symlink():
+            raise SigningKeyError(f"{target} is a symlink; the key must be a regular file") from exc
+        raise SigningKeyError(f"can't open the signing key {target}: {exc.strerror}") from exc
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise SigningKeyError(f"{target} must be a regular file")
+        if info.st_uid != os.getuid():
+            raise SigningKeyError(f"{target} is owned by another user")
+        mode = stat.S_IMODE(info.st_mode)
+        if mode & 0o077:
+            raise SigningKeyError(f"{target} has mode {mode:o}; it must be 600 (chmod 600 it)")
+        key = os.read(fd, KEY_BYTES + 1)
+    finally:
+        os.close(fd)
     if len(key) != KEY_BYTES:
         raise SigningKeyError(f"{target} must hold exactly {KEY_BYTES} bytes, has {len(key)}")
     return key

@@ -207,7 +207,7 @@ def test_document_checks(runs: Path) -> None:
 def test_all_document_names_checked(runs: Path) -> None:
     make_run(runs, "run-a")
     for name in ("undo.json", "apply.json", "resync.json", "fixtest.json"):
-        write_signed_json(runs / "run-a" / name, verify_doc())
+        write_signed_json(runs / "run-a" / name, verify_doc(), doc_type=name.split(".")[0])
     (runs / "run-a" / "snapshot.json").write_text("{}", encoding="utf-8")  # not signed by design
     report = run_audit()
     assert report.ok
@@ -322,3 +322,58 @@ def test_cli_prints_index_head_and_checks_it(runs: Path, capsys: pytest.CaptureF
     assert audit.main(["verify"]) == 0
     assert f"index head: {head}" in capsys.readouterr().out
     assert audit.main(["verify", "--expect-index-head", "f" * 64]) == 1
+
+
+# --- Codex review round 1 -------------------------------------------------------------
+
+
+def test_require_sealed_fails_an_unsealed_log(runs: Path) -> None:
+    make_run(runs, "run-a")
+    assert run_audit().ok
+    report = run_audit(require_sealed=True)
+    assert not report.ok
+    assert "not sealed" in report.findings[0].reason
+
+
+def test_require_sealed_catches_a_deleted_index(runs: Path) -> None:
+    log = make_run(runs, "run-a")
+    seal_runlog(log)
+    (runs / "chain_index.jsonl").unlink()
+    _write(log, _rows(log)[:-2])
+    assert not run_audit(require_sealed=True).ok
+
+
+def test_require_sealed_ok_when_everything_is_sealed(runs: Path) -> None:
+    seal_runlog(make_run(runs, "run-a"))
+    assert run_audit(require_sealed=True).ok
+
+
+@pytest.mark.parametrize("doc_type", ["apply", "undo", None])
+def test_document_type_must_match_its_file_name(runs: Path, doc_type: str | None) -> None:
+    """A validly signed apply.json copied over verify.json is not a verify result."""
+    make_run(runs, "run-a")
+    write_signed_json(runs / "run-a" / "verify.json", verify_doc(), doc_type=doc_type)
+    finding = run_audit().findings[0]
+    assert finding.path.endswith("verify.json")
+    assert "doc_type" in finding.reason
+
+
+def test_explicit_run_with_missing_runs_dir_is_an_error(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="no run"):
+        run_audit(runs=tmp_path / "absent", run="run-a")
+
+
+def test_unreadable_log_is_a_finding_not_a_crash(runs: Path) -> None:
+    log = make_run(runs, "run-a")
+    log.chmod(0)
+    try:
+        finding = run_audit().findings[0]
+    finally:
+        log.chmod(0o644)
+    assert "unreadable" in finding.reason
+
+
+def test_cli_require_sealed(runs: Path) -> None:
+    make_run(runs, "run-a")
+    assert audit.main(["verify"]) == 0
+    assert audit.main(["verify", "--require-sealed"]) == 1

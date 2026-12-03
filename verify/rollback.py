@@ -29,7 +29,7 @@ from verify.applier import Applier, KubectlApplier
 from verify.checks import metrics_config
 from verify.kube import KubeError, get_object
 from verify.locking import held_cluster_lock
-from verify.runner import ClusterEnv, iso_ms, utc_now, write_signed
+from verify.runner import ClusterEnv, iso_ms, require_signing_key, utc_now, write_signed
 from verify.smp import restrict
 from verify.state import (
     already_at,
@@ -169,6 +169,7 @@ def undo(
     out: Path | None = None,
 ) -> UndoResult:
     config.check_incident_id(incident_id)
+    require_signing_key()  # before any Git or cluster change: the receipt must be signable
     repo = repo or config.manifests_repo()
     started = clock()
     sha = gitops.resolve_commit(repo, commit)
@@ -356,6 +357,7 @@ def resync(
     verify: the given contract, or drift-free on the re-applied objects. A target that is
     not in Git (a live-only object) is an error, never silently skipped."""
     config.check_incident_id(incident_id)
+    require_signing_key()  # before any Git or cluster change: the receipt must be signable
     repo = repo or config.manifests_repo()
     started = clock()
     env = env or ClusterEnv.live(repo)

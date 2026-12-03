@@ -172,6 +172,8 @@ def run(
     """Pass only when every check holds continuously for `window_s` (and every `end`
     check holds at the end of it); fail if `timeout_s` passes first."""
     _validate_args(incident_id, window_s, timeout_s, poll_s)
+    if out is not False:
+        require_signing_key()  # fail now, not after a 10-minute poll
     spec = get_contract(contract)
     for t in targets:
         parse_target(t)  # fail fast on a malformed target, before touching the cluster
@@ -318,6 +320,14 @@ def _timeout_reason(last, held: float, window_s: float, timeout_s: float) -> str
 
 def write_result(result: VerifyResult, path: Path) -> None:
     write_signed(result.to_json(), path, VERIFY_SCHEMA)
+
+
+def require_signing_key() -> None:
+    """Raise SigningKeyError ("run `make keys`") before anything changes, so a missing or
+    unsafe key can never leave Git or the cluster changed without a signed receipt."""
+    from verdict_common.signing import load_key
+
+    load_key()
 
 
 def write_signed(doc: dict[str, Any], path: Path, schema: Path) -> dict[str, Any]:
