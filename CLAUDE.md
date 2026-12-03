@@ -1,6 +1,6 @@
 # Verdict Live: instructions for Claude Code sessions
 
-Team: **Anish** (platform and proof, plus the agent, safety gate, approval page and the README/submission story, which were Sid's until Dec 2), **Abhinav** (evidence and models), **Sid** (runs the eval machines). Deadline: Dec 7. Each owner keeps a section below; append yours, don't rewrite someone else's.
+Team: **Anish** (platform and proof, plus the agent, safety gate, approval page and the README/submission story, which were Sid's until Dec 2), **Abhinav** (evidence and models), **Sid** (runs eval machines B and C). Deadline: Dec 7. Each owner keeps a section below; append yours, don't rewrite someone else's.
 
 ## Token budget (every session)
 
@@ -34,7 +34,7 @@ Verdict Live is an on-call (SRE) agent for Kubernetes. Alerts come in, it reads 
 
 Bump `schema_version` on any breaking change and tell the team.
 
-**Layout (Anish's directories):** `platform/` (no `__init__.py`: it would shadow stdlib `platform`), `faults/`, `verify/`, `incident/`, `mcp_read/`, `eval/` (package `verdict_eval`), `contracts/`, `scripts/`, `docs/platform/`, `verdict_common/`, and since Dec 2 also `agent/` (incl. `agent/gate/`), the approval page and the README. Abhinav owns `evidence/` and `guard/`. Sid runs the eval machines (A/B/C) and reports machine results in `docs/platform/requests.md`. Python 3.12 via uv (`uv sync`); packages are listed in `pyproject.toml`. Platform make targets live in `platform/platform.mk`.
+**Layout (Anish's directories):** `platform/` (no `__init__.py`: it would shadow stdlib `platform`), `faults/`, `verify/`, `incident/`, `mcp_read/`, `eval/` (package `verdict_eval`), `contracts/`, `scripts/`, `docs/platform/`, `verdict_common/`, and since Dec 2 also `agent/` (incl. the safety gate and the approval page, `agent/gate/approve_server.py`) and the README. Abhinav owns `evidence/` and `guard/`. Sid runs eval machines B and C (machine A is Anish's Mac; see `eval/verdict_eval/PREREGISTRATION.md` §7) and reports machine results in `docs/platform/requests.md`. Python 3.12 via uv (`uv sync`); packages are listed in `pyproject.toml`. Platform make targets live in `platform/platform.mk`.
 
 **Shared helpers:**
 - `verdict_common.cluster`: `assert_kind_context()`, `cluster_lock()`.
