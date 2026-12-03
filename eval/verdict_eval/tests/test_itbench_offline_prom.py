@@ -172,7 +172,8 @@ def test_too_many_series_asks_to_narrow(prom, monkeypatch):
 @pytest.mark.parametrize(
     "regex",
     ["(a+)+b", "(x*)*", "(?=x)y", "(a)\\\\1", "x" * 300, "(a|aa)+$", "(a?)+$", "(ab)*",
-     "a+a+a+a+a+a+a+a+a+b", ".+" * 10 + "X", ".*a.*b.*c"],
+     "a+a+a+a+a+a+a+a+a+b", ".+" * 10 + "X", ".*a.*b.*c",
+     "a?" * 24 + "a" * 24 + "b", "(a|aa)" * 26 + "b", "(ab|cd)(ef|gh)(ij|kl)"],
 )  # fmt: skip
 def test_regexes_that_could_hang_or_that_re2_rejects_are_refused(prom, regex):
     with pytest.raises(ValueError, match="regex"):

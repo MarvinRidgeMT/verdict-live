@@ -33,9 +33,10 @@ LOOKBACK_S = 300.0  # Prometheus' default lookback delta
 MAX_SERIES = 2000  # per selector; the formatter shows a handful anyway
 MAX_ROWS = 500_000  # raw samples read for one selector
 MAX_REGEX_LEN = 200
-# Each repeated part multiplies the backtracking work by up to the value's length; capping the
-# pattern at 2 keeps the worst case quadratic in a (short) label value. ".*ERR.*" is 2.
-MAX_REGEX_REPEATS = 2
+# Every choice point (a quantifier whose min and max differ, including `?`, or an alternation)
+# can multiply the backtracking work; capping a pattern at 2 keeps the worst case polynomial
+# (at most quadratic) in a short label value. ".*ERR.*" and "x_(ERROR|UNSET)" are fine.
+MAX_REGEX_CHOICES = 2
 # Python's `re` backtracks, so a model-written regex like (a|aa)+$ could hang the server;
 # Prometheus uses RE2 (linear time, no lookaround or backreferences). Allowed here: literals,
 # classes, `.`, anchors, groups and alternation, with quantifiers only on a single character
@@ -201,24 +202,28 @@ def _check_regex(label: str, value: str) -> None:
     except re.error as exc:
         raise ValueError(f"invalid regex {value!r} for {label}: {exc}") from None
     problem = _unsafe(tree)
-    if problem is None and _repeats(tree) > MAX_REGEX_REPEATS:
-        problem = f"has more than {MAX_REGEX_REPEATS} repeated parts (it could backtrack)"
+    if problem is None and _choices(tree) > MAX_REGEX_CHOICES:
+        problem = (
+            f"has more than {MAX_REGEX_CHOICES} choice points (quantifiers or alternations); "
+            "it could backtrack"
+        )
     if problem:
         raise ValueError(f"regex {value!r} for {label} {problem}; simplify it")
 
 
-def _repeats(tree: Any) -> int:
-    """How many parts of a parsed pattern can repeat more than once (+, *, {2,}, ...)."""
+def _choices(tree: Any) -> int:
+    """Backtracking choice points in a parsed pattern: quantifiers whose min and max differ
+    (?, *, +, {m,n}) and alternations, counted everywhere in the tree."""
     total = 0
     for op, arg in tree:
         if op in _REPEATS:
-            total += (arg[1] > 1) + _repeats(arg[2])
+            total += (arg[0] != arg[1]) + _choices(arg[2])
         elif op == _c.SUBPATTERN:
-            total += _repeats(arg[3])
+            total += _choices(arg[3])
         elif op == _c.BRANCH:
-            total += sum(_repeats(alt) for alt in arg[1])
+            total += 1 + sum(_choices(alt) for alt in arg[1])
         elif op == _c.ATOMIC_GROUP:
-            total += _repeats(arg)
+            total += _choices(arg)
     return total
 
 
