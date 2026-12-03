@@ -9,7 +9,9 @@ C = ("injected_latency", "Deployment/boutique/b")
 D = ("cpu_limit_too_low", "Deployment/boutique/d")
 
 
-def test_stub_threshold_and_cap():
+def test_stub_threshold_and_cap(monkeypatch):
+    # the stub path, whether or not a frozen conformal.json ships
+    monkeypatch.setattr("agent.tier1.conformal._real_step", lambda: None)
     out = conformal_set({A: 0.5, B: 0.31, C: 0.30, D: 0.4}, 0.9, 0.30)
     assert out.stub is True and out.calibrated is False
     assert out.members == (A, D, B)  # by probability, at most 3

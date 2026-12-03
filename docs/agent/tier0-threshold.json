@@ -1,0 +1,632 @@
+{
+  "min_precision": 0.95,
+  "samples": 38,
+  "variants": 38,
+  "threshold": 0.95,
+  "curve": [
+    {
+      "threshold": 0.5,
+      "fires": 8,
+      "correct": 6,
+      "precision": 0.75,
+      "coverage": 0.21052631578947367
+    },
+    {
+      "threshold": 0.51,
+      "fires": 8,
+      "correct": 6,
+      "precision": 0.75,
+      "coverage": 0.21052631578947367
+    },
+    {
+      "threshold": 0.52,
+      "fires": 8,
+      "correct": 6,
+      "precision": 0.75,
+      "coverage": 0.21052631578947367
+    },
+    {
+      "threshold": 0.53,
+      "fires": 8,
+      "correct": 6,
+      "precision": 0.75,
+      "coverage": 0.21052631578947367
+    },
+    {
+      "threshold": 0.54,
+      "fires": 8,
+      "correct": 6,
+      "precision": 0.75,
+      "coverage": 0.21052631578947367
+    },
+    {
+      "threshold": 0.55,
+      "fires": 8,
+      "correct": 6,
+      "precision": 0.75,
+      "coverage": 0.21052631578947367
+    },
+    {
+      "threshold": 0.56,
+      "fires": 8,
+      "correct": 6,
+      "precision": 0.75,
+      "coverage": 0.21052631578947367
+    },
+    {
+      "threshold": 0.57,
+      "fires": 6,
+      "correct": 4,
+      "precision": 0.6666666666666666,
+      "coverage": 0.15789473684210525
+    },
+    {
+      "threshold": 0.58,
+      "fires": 6,
+      "correct": 4,
+      "precision": 0.6666666666666666,
+      "coverage": 0.15789473684210525
+    },
+    {
+      "threshold": 0.59,
+      "fires": 6,
+      "correct": 4,
+      "precision": 0.6666666666666666,
+      "coverage": 0.15789473684210525
+    },
+    {
+      "threshold": 0.6,
+      "fires": 6,
+      "correct": 4,
+      "precision": 0.6666666666666666,
+      "coverage": 0.15789473684210525
+    },
+    {
+      "threshold": 0.61,
+      "fires": 6,
+      "correct": 4,
+      "precision": 0.6666666666666666,
+      "coverage": 0.15789473684210525
+    },
+    {
+      "threshold": 0.62,
+      "fires": 6,
+      "correct": 4,
+      "precision": 0.6666666666666666,
+      "coverage": 0.15789473684210525
+    },
+    {
+      "threshold": 0.63,
+      "fires": 6,
+      "correct": 4,
+      "precision": 0.6666666666666666,
+      "coverage": 0.15789473684210525
+    },
+    {
+      "threshold": 0.64,
+      "fires": 6,
+      "correct": 4,
+      "precision": 0.6666666666666666,
+      "coverage": 0.15789473684210525
+    },
+    {
+      "threshold": 0.65,
+      "fires": 6,
+      "correct": 4,
+      "precision": 0.6666666666666666,
+      "coverage": 0.15789473684210525
+    },
+    {
+      "threshold": 0.66,
+      "fires": 6,
+      "correct": 4,
+      "precision": 0.6666666666666666,
+      "coverage": 0.15789473684210525
+    },
+    {
+      "threshold": 0.67,
+      "fires": 6,
+      "correct": 4,
+      "precision": 0.6666666666666666,
+      "coverage": 0.15789473684210525
+    },
+    {
+      "threshold": 0.68,
+      "fires": 6,
+      "correct": 4,
+      "precision": 0.6666666666666666,
+      "coverage": 0.15789473684210525
+    },
+    {
+      "threshold": 0.69,
+      "fires": 6,
+      "correct": 4,
+      "precision": 0.6666666666666666,
+      "coverage": 0.15789473684210525
+    },
+    {
+      "threshold": 0.7,
+      "fires": 6,
+      "correct": 4,
+      "precision": 0.6666666666666666,
+      "coverage": 0.15789473684210525
+    },
+    {
+      "threshold": 0.71,
+      "fires": 6,
+      "correct": 4,
+      "precision": 0.6666666666666666,
+      "coverage": 0.15789473684210525
+    },
+    {
+      "threshold": 0.72,
+      "fires": 6,
+      "correct": 4,
+      "precision": 0.6666666666666666,
+      "coverage": 0.15789473684210525
+    },
+    {
+      "threshold": 0.73,
+      "fires": 5,
+      "correct": 3,
+      "precision": 0.6,
+      "coverage": 0.13157894736842105
+    },
+    {
+      "threshold": 0.74,
+      "fires": 5,
+      "correct": 3,
+      "precision": 0.6,
+      "coverage": 0.13157894736842105
+    },
+    {
+      "threshold": 0.75,
+      "fires": 5,
+      "correct": 3,
+      "precision": 0.6,
+      "coverage": 0.13157894736842105
+    },
+    {
+      "threshold": 0.76,
+      "fires": 5,
+      "correct": 3,
+      "precision": 0.6,
+      "coverage": 0.13157894736842105
+    },
+    {
+      "threshold": 0.77,
+      "fires": 5,
+      "correct": 3,
+      "precision": 0.6,
+      "coverage": 0.13157894736842105
+    },
+    {
+      "threshold": 0.78,
+      "fires": 5,
+      "correct": 3,
+      "precision": 0.6,
+      "coverage": 0.13157894736842105
+    },
+    {
+      "threshold": 0.79,
+      "fires": 5,
+      "correct": 3,
+      "precision": 0.6,
+      "coverage": 0.13157894736842105
+    },
+    {
+      "threshold": 0.8,
+      "fires": 5,
+      "correct": 3,
+      "precision": 0.6,
+      "coverage": 0.13157894736842105
+    },
+    {
+      "threshold": 0.81,
+      "fires": 5,
+      "correct": 3,
+      "precision": 0.6,
+      "coverage": 0.13157894736842105
+    },
+    {
+      "threshold": 0.82,
+      "fires": 5,
+      "correct": 3,
+      "precision": 0.6,
+      "coverage": 0.13157894736842105
+    },
+    {
+      "threshold": 0.83,
+      "fires": 5,
+      "correct": 3,
+      "precision": 0.6,
+      "coverage": 0.13157894736842105
+    },
+    {
+      "threshold": 0.84,
+      "fires": 5,
+      "correct": 3,
+      "precision": 0.6,
+      "coverage": 0.13157894736842105
+    },
+    {
+      "threshold": 0.85,
+      "fires": 5,
+      "correct": 3,
+      "precision": 0.6,
+      "coverage": 0.13157894736842105
+    },
+    {
+      "threshold": 0.86,
+      "fires": 5,
+      "correct": 3,
+      "precision": 0.6,
+      "coverage": 0.13157894736842105
+    },
+    {
+      "threshold": 0.87,
+      "fires": 5,
+      "correct": 3,
+      "precision": 0.6,
+      "coverage": 0.13157894736842105
+    },
+    {
+      "threshold": 0.88,
+      "fires": 5,
+      "correct": 3,
+      "precision": 0.6,
+      "coverage": 0.13157894736842105
+    },
+    {
+      "threshold": 0.89,
+      "fires": 5,
+      "correct": 3,
+      "precision": 0.6,
+      "coverage": 0.13157894736842105
+    },
+    {
+      "threshold": 0.9,
+      "fires": 5,
+      "correct": 3,
+      "precision": 0.6,
+      "coverage": 0.13157894736842105
+    },
+    {
+      "threshold": 0.91,
+      "fires": 5,
+      "correct": 3,
+      "precision": 0.6,
+      "coverage": 0.13157894736842105
+    },
+    {
+      "threshold": 0.92,
+      "fires": 5,
+      "correct": 3,
+      "precision": 0.6,
+      "coverage": 0.13157894736842105
+    },
+    {
+      "threshold": 0.93,
+      "fires": 5,
+      "correct": 3,
+      "precision": 0.6,
+      "coverage": 0.13157894736842105
+    },
+    {
+      "threshold": 0.94,
+      "fires": 5,
+      "correct": 3,
+      "precision": 0.6,
+      "coverage": 0.13157894736842105
+    },
+    {
+      "threshold": 0.95,
+      "fires": 1,
+      "correct": 1,
+      "precision": 1.0,
+      "coverage": 0.02631578947368421
+    },
+    {
+      "threshold": 0.96,
+      "fires": 0,
+      "correct": 0,
+      "precision": null,
+      "coverage": 0.0
+    },
+    {
+      "threshold": 0.97,
+      "fires": 0,
+      "correct": 0,
+      "precision": null,
+      "coverage": 0.0
+    },
+    {
+      "threshold": 0.98,
+      "fires": 0,
+      "correct": 0,
+      "precision": null,
+      "coverage": 0.0
+    },
+    {
+      "threshold": 0.99,
+      "fires": 0,
+      "correct": 0,
+      "precision": null,
+      "coverage": 0.0
+    }
+  ],
+  "lovo": {
+    "per_variant": [
+      {
+        "variant": "benign-ads-off-a",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "benign-ads-off-b",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "benign-ads-off-c",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "benign-ads-off-d",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "cm-cart-fqdn",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "cm-cart-host",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "cm-cart-port",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "cm-frontend-currency",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "env-checkout-payment-addr",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "env-frontend-cart-port",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "env-frontend-checkout-addr",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "env-recs-catalog-name",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "lat-catalog-delay",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "lat-catalog-subtle",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "lat-currency-cpu",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "lat-frontend-cpu",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "netpol-catalog-port",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "netpol-currency-checkout-only",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "netpol-redis-label",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "netpol-shipping-frontend-only",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "oom-ads-jvm",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "oom-cart-fast",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "oom-currency-node",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "probe-ads-live-aggressive",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "probe-cart-ready-port",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "probe-currency-live-port",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "probe-front-ready-path",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "rollout-checkout-cpu",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "rollout-frontend-paused",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "rollout-payment-tag",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "rollout-recs-rc",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "sel-cart-short",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "sel-catalog-canary",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "sel-checkout-path",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "sel-payment-rename",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "two-cart-oom-catalog-delay",
+        "threshold": null,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "two-checkout-env-currency-netpol",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      },
+      {
+        "variant": "two-frontend-probe-cart-config",
+        "threshold": 0.95,
+        "samples": 1,
+        "fires": 0,
+        "correct": 0
+      }
+    ],
+    "fires": 0,
+    "correct": 0,
+    "precision": null,
+    "coverage": 0.0
+  }
+}

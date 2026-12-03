@@ -1,0 +1,14 @@
+{
+ "alpha": 0.3,
+ "created_at": "2026-12-03T03:27:48Z",
+ "data_digest": "2cabb95e4993f7ad061a019acd75ff251ebc8fc2bf46fc6309ecd62f24f30c88",
+ "max_set": 3,
+ "method": "lac",
+ "n": 38,
+ "notes": {
+  "runs": "/Users/anishmeruva/verdict-live/.claude/worktrees/live-gate-main/results/tier1-real-merged/runs",
+  "variants": 38
+ },
+ "q_hat": 0.678478,
+ "score_source": "tier1"
+}
