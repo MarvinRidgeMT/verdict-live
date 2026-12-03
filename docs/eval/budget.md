@@ -125,3 +125,81 @@ Repeat it if Anthropic changes the limits before Dec 7. If the eval would be `th
 
 - **Terms:** the docs say `claude setup-token` is for "CI pipelines and scripts" on a subscription. They also say third-party products built on the Agent SDK may not offer claude.ai login. We run Claude Code itself, for our own eval, not a product, but that is our reading, not a ruling. If in doubt, ask Anthropic or use the API fallback.
 - **Smoke test:** the stream-json shape was checked only for a not-signed-in error, on 2.1.331. Do one signed-in run before the first real one: the `system/init` event in `claude_init.json` should show `apiKeySource: "none"`, the tools `Bash`, `StructuredOutput` and `mcp__verdict-read__*`, and verdict-read `connected`.
+
+## Five shards, measured per-run time (2026-12-02 night, Dec 3 submission)
+
+Decided by Anish on Dec 2 18:20: headline **N=2**, SIE ablation **N=1**, each family on one machine. This section replaces the two-machine table above for planning.
+
+### Per-run time (measured, not the `budget` model)
+
+| source | what was measured | seconds |
+|---|---|---|
+| machine C practice incident (`make e2e FAULT=oom-ads-jvm`, `docs/eval/machines/machine-c-sid-mac.md`) | inject 23 + incident 203 + agent slot 273 + verify 124 + clear 50 | **676** |
+| quiet gap before the next inject (`eval.receiver_window_s` 600 + 20 s margin, counted from the previous incident; machine C saw a missed incident when it started 23 s after a clear) | about | **300** |
+| Tier 1 train batch, machine A, 7 runs (`python -m verdict_eval.tier1_timing`) | Tier 1 itself: 8–39 s, median 25 s; the gate's whole round trip (inject → incident → agent → clear) 212–517 s | — |
+
+**The ~260–290 s per Tier 1 run is not Claude time.** It is `tier1_gate`'s `seconds`, measured from inject to cleared. Claude's part of it was 8–39 s, which fits inside the practice run's 273 s agent slot, so adding it again counts it twice. Planning value: **976 s per run** (676 + 300) on a speed-1.0 machine. Pessimistic: **1251 s** (976 + 275, the double count kept as a margin, covering a baseline that uses most of its 600 s). Floor: the receiver window alone forces about 620 s + inject-to-incident (140–265 s measured) ≈ 790–890 s between injects.
+
+The rollout family is slower: a `requests` (unschedulable) variant alerts only after `progressDeadlineSeconds` 600 s + `for: 3m` ≈ 780 s, not ~200 s (`docs/platform/requests.md`, Dec 2). It adds about 580 s per run. Typical = 1 of its 3 held-out variants is like that (train has 1 of 4); pessimistic = all 3.
+
+The `budget` command and `plan-shards`' `expected_hours` still use `config.yaml` `timing` guesses (about 640–730 s per run, no quiet gap), so they read about 30% low. The table below uses the measured values.
+
+### Weights (relative speed per machine)
+
+| machine | what it is | weight | basis |
+|---|---|---|---|
+| a1, a2, a3 | three kind cluster slots on Anish's Mac (`anish/multi-cluster`, `docs/platform/multi-cluster.md`) | 0.85 each | **assumed**: runs are timer-bound, not CPU-bound, but three clusters share one Docker VM. Not measured yet (the multi-cluster doc's "Measured on machine A" is still empty). |
+| b | Sid's PC | 0.85 | **assumed**: no manifest or practice run yet (no `docs/eval/machines/machine-b-*.md`) |
+| c | Sid's Mac (M4 Pro, 6 CPU / 12 GB to Docker) | 1.0 | measured: 676 s practice run is the reference |
+
+Replace the assumed weights with `676 / measured practice seconds` once each machine has run `make e2e FAULT=oom-ads-jvm` (on machine A: with the other two slots busy). Weights only change `expected_hours` and this estimate. The assignment comes from the family map.
+
+### Family → machine (`eval/shards/family-map-5.json`)
+
+Rule: every family stays on one machine. Timing-sensitive families run on machine A's slots, where they were developed and their alert timing was measured. These are rollout (the 780 s alert), benign noise (`DependencyErrorRate` at a 5% threshold never fired on machine C at 200m CPU), and the families whose symptom is a rate or latency threshold. Machines b and c get the families whose alert follows directly from a pod or endpoint state (OOMKilled, CrashLoopBackOff, NotReady, no endpoints).
+
+| machine | families | why there | runs (N=2 + abl 1) | typical h | pessimistic h |
+|---|---|---|---|---|---|
+| a1 | stuck_rollout, netpol_cascade | rollout's ~780 s alert was measured on A; netpol is a `HighErrorRate` threshold | 30 | 10.5 | 15.1 |
+| a2 | benign_noise, configmap_typo | both depend on `DependencyErrorRate` | 30 | 9.6 | 12.3 |
+| a3 | latency, two_faults | latency is a p95 threshold, some variants by CPU throttling; two-fault includes a latency fault | 30 | 9.6 | 12.3 |
+| b | wrong_selector, crashloop_env | fastest, state-based alerts (80–100 s); unmeasured machine gets the most robust families | 30 | 9.6 | 12.3 |
+| c | oom, bad_probe | oom is the family machine C's practice run passed; probes are state-based | 30 | 8.1 | 10.4 |
+
+Command, on machine A with the held-out files present (it reads them to learn each variant's family; the plan it writes holds opaque ids only):
+
+```bash
+uv run python -m verdict_eval plan-shards --split heldout --family-map eval/shards/family-map-5.json --seed 20261207 --out eval/shards/heldout-5.json
+```
+
+Disclosure: the committed map plus the committed plan tell a reader which three opaque held-out ids belong to which pair of families. Neither system can read the repo (Verdict reads only `faults/causes.yaml`, and the baseline has kubectl only), and the family is evident from the alert at run time anyway. The held-out specs and ground truth stay private until Dec 6.
+
+### Wall-clock (all 30 held-out variants, both systems for the headline)
+
+Hours. "Max shard" is when the last machine finishes, starting all five together. "1 machine" is the same work on one speed-1.0 cluster.
+
+| plan | runs | typical: max shard | typical: 1 machine | pessimistic: max shard | pessimistic: 1 machine |
+|---|---|---|---|---|---|
+| headline N=2 (Verdict + baseline) | 120 | 8.4 | 33.2 | 12.1 | 43.6 |
+| headline N=3 (Verdict + baseline) | 180 | 12.6 | 49.8 | 18.1 | 65.5 |
+| ablation N=1 (Verdict, SIE off) | 30 | 2.1 | 8.3 | 3.0 | 10.9 |
+| **N=2 + ablation N=1 (pre-registered)** | **150** | **10.5** | 41.5 | **15.1** | 54.5 |
+| N=3 + ablation N=1 | 210 | 14.7 | 58.1 | 21.2 | 76.4 |
+
+a1 is always the last to finish because it holds the rollout family. Starting at 10:00 on Dec 3, the pre-registered plan finishes at about 20:30 (typical) or 01:00 on Dec 4 (pessimistic). N=3 doesn't fit a Dec 3 finish.
+
+### Cost and `max_usd` per shard
+
+Expected list price per run from `config.yaml` `expected_tokens` at Sonnet 5.5 prices: Verdict $0.18, Verdict SIE off $0.20, baseline $0.29. Measured Tier 1 on the train batch was lower: $0.03–0.10, median $0.08 (mock evidence, no apply). Pre-registered plan: **about $34** in total (N=3 + abl 1: about $48), about $6.80 per shard, all five shards being the same size (30 runs).
+
+`max_usd` $90 is split evenly: **$18 per shard** (`max_usd / 5`, what `run --shard` does). That is about 2.6× each shard's expected spend and about 1.8× at N=3. Even split is right because every shard has the same run count and the same system mix. If one machine takes over a dead machine's shard (`two-machines.md` §7), that shard runs in its own results folder with its own $18, so the total cap stays $90.
+
+### Tier 1 budget (from the train batch so far)
+
+`python -m verdict_eval.tier1_timing --runs <runs>` on the 7 finished Tier 1 train runs (machine A, Dec 2, `deny-all`, mock evidence):
+
+- In the eval, Tier 1's clock budget is not 420 s. The pipeline gives Tier 1 `min(budget.tier1_seconds, 600 − 20 − apply wall_s 330 − evidence)` ≈ **240 s**, so wrap-up starts at **192 s**.
+- Time to answer: 8.4 / 25.4 / 39.4 s (min / median / max), at most 16% of 240 s. List price at most $0.10, 7% of $1.50.
+- **Wrap-up fired in 0 of 7 runs**, so there is no time-to-wrap-up to report yet.
+
+Proposal (not applied; `agent/config.yaml` is unchanged): set `budget.tier1_seconds` to **240**, the budget the eval actually gives Tier 1, so the clock line in the prompt and the config agree. Keep `tier1_list_usd` at **1.50** for parity with the baseline's `list_usd_cap`. Neither changes wall-clock time, because Tier 1 is not the bottleneck; the quiet gap is. Re-check on the full overnight batch before the pre-registration commit. If the 90th-percentile time to answer is over about 150 s, or wrap-up fires in more than 10% of runs, keep 420. A smaller `apply.wall_s` would be the lever for more Tier 1 time, not `tier1_seconds`.
