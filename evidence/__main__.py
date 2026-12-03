@@ -54,7 +54,10 @@ def main(argv: list[str] | None = None) -> int:
 def _human_step(args: argparse.Namespace, doc: dict) -> None:
     """ADD-01: if the incident has a chat thread, write human_evidence.json next to
     evidence.json. Runs after evidence.json, so human text can't change it; any failure here is
-    a warning, never a failed evidence step."""
+    a warning, never a failed evidence step. Skipped with --no-runlog: its ids must be run-log
+    lines."""
+    if args.no_runlog:
+        return
     try:
         from evidence.human import pipeline as human
 

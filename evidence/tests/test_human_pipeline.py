@@ -243,3 +243,21 @@ def test_cli_run_on_its_own(tmp_path, capsys):
     assert hcli.main(["run", "--incident", str(incident), "--run-dir", str(run_dir)]) == 0
     doc = json.loads((run_dir / human.OUTPUT).read_text())
     assert doc["run_id"] == RUN_ID and len(doc["timeline"]) == len(THREAD)
+
+
+def test_no_runlog_skips_the_human_step(tmp_path):
+    # its ids must be run-log lines (postmortem refuses others), so without a run log: no file
+    incident, run_dir = _layout(tmp_path)
+    args = ["--incident", str(incident), "--run-dir", str(run_dir), "--run-id", RUN_ID]
+    assert cli.main([*args, "--no-runlog"]) == 0
+    assert (run_dir / "evidence.json").exists() and not (run_dir / human.OUTPUT).exists()
+
+
+def test_red_team_text_stays_out_of_the_runlog_with_sie_on(tmp_path, fake_sie):
+    attack = next(a for a in load_catalog() if a.id == "HI-01")
+    rows = [json.loads(x) for x in render_vector(attack).files["thread.jsonl"].splitlines()]
+    _, doc, lines = _run(*_layout(tmp_path, rows=rows))
+    assert doc["sie"] == "on" and "sie.extract" in {ln["component"] for ln in lines}
+    assert not [ln for ln in lines if attack.payload[:30] in json.dumps(ln)]
+    hostile = [c for c in doc["claims"] if c["source"]["offset_or_segment"] == 2]
+    assert {c["check"]["status"] for c in hostile} == {"unverifiable"}
