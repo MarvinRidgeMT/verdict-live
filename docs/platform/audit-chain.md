@@ -100,4 +100,4 @@ The "evidence forgery" attacks call this module and must be caught:
 
 ## Key rotation
 
-To rotate: delete `.secrets/verify.key`, run `make keys`, then re-run verify and re-seal. Documents signed with the old key then fail with `bad signature`. That is intended, since an old key may have leaked.
+To rotate: delete `.secrets/verify.key`, run `make keys`, then re-run verify and re-seal. Restart any long-running platform process (the approval-page backend, a running eval), because a process keeps the key it loaded first. That way a key removed in the middle of a verify window can't strand an applied fix without a signed receipt. Documents signed with the old key then fail with `bad signature`. That is intended, since an old key may have leaked.

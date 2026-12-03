@@ -1216,3 +1216,24 @@ def test_resync_without_signing_key_changes_nothing(repo, no_signing_key):
     with pytest.raises(SigningKeyError, match="make keys"):
         undo_mod.resync(INCIDENT, repo=repo, env=env_for(repo, live), applier=live)
     assert live.calls == []
+
+
+def test_key_removed_during_verify_still_signs_the_receipt(repo, tmp_path, monkeypatch):
+    """Codex round 2: the key is checked before the commit; if it disappears during the
+    verify window, the receipt is still signed with the key loaded at the start."""
+    from verdict_common.signing import generate_key, verify_sig
+
+    key = generate_key(tmp_path / "keys" / "verify.key")
+    monkeypatch.setenv("VERDICT_VERIFY_KEY", str(key))
+    real = stub_verify(monkeypatch, True)
+    fake_run = runner.run
+
+    def run_and_lose_key(*a, **kw):
+        key.unlink()
+        return fake_run(*a, **kw)
+
+    monkeypatch.setattr(runner, "run", run_and_lose_key)
+    result = go(repo, make_patch(repo, RAISE_MEMORY, tmp_path), synced_cluster(repo))
+    assert result.outcome == "verified" and real
+    doc = json.loads(Path(result.path).read_text())
+    assert verify_sig(doc)
