@@ -55,7 +55,8 @@ def _embeddings(alerts: list[dict[str, Any]], use_sie: bool) -> list[list[float]
             r.get("dense") or []
             for r in sie.encode("embed", [text(a) for a in alerts], output_types=["dense"])
         ]
-    except sie.SieError:
+    except sie.SieError as exc:
+        sie.log_fallback("group", f"alert embeddings failed, dependency-path rule only: {exc}")
         return None
 
 
