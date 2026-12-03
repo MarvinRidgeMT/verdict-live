@@ -29,10 +29,7 @@ sie: on
 approval_policy_default: interactive
 # S3 gate. Interactive runs without a terminal wait this long for the approval page
 # (python -m agent.gate.approve_server), then leave the fix pending.
-# fix_test: P7 fix-test copies were cut from this version. With it off the approval page labels
-# the skipped fix test "Not in this version" instead of warning on every proposal. It changes
-# no gate decision: a fix test that ran and failed (fixtest.json) still blocks.
-gate: {approval_wait_s: 600, fix_test: "off"}
+gate: {approval_wait_s: 600}
 retry: {max_attempts: 4, backoff_s: [5, 20, 60]}
 
 # How Claude is called: always Claude Code headless (`claude -p`); the route decides which

@@ -29,9 +29,8 @@ Without a cluster:
 ```bash
 make test             # unit tests, about 10 minutes; never touches a cluster
 make results-check    # rebuild every results table from results/raw/ (published with the final results)
-make demo-approval-png                                         # approval page from a fixture run (needs Chrome)
-uv run python scripts/approval_screenshot.py --keep runs/fixture
-uv run python -m agent.gate.approve_server --runs runs/fixture # then open http://127.0.0.1:8787/
+uv run python scripts/approval_screenshot.py --fixture-only runs/fixture   # a sample proposal
+uv run python -m agent.gate.approve_server --runs runs/fixture             # open http://127.0.0.1:8787/
 ```
 
 With a cluster (Docker with about 8 GB of RAM, `kind`, `helm`, a `claude` login; `SIE_API_KEY` for the scenarios that use the small models):

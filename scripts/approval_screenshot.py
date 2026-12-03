@@ -1,19 +1,19 @@
 """Regenerate docs/demo/approval.png from a fixture run (no cluster, no API keys).
 
     make demo-approval-png            # uv run python scripts/approval_screenshot.py
+    uv run python scripts/approval_screenshot.py --fixture-only runs/fixture   # page to click
 
-Builds a throwaway runs folder holding one gated proposal (the Tier 0 OOM fix for
-cartservice: raise its memory limit), serves the approval page from it on 127.0.0.1 and
-screenshots the page with headless Chrome. The fixture mirrors what the pipeline writes
-(incident.json, approval_context.json, skeptic.json, a proposal record, the incident's
-report.md); every id in it is made up.
+Builds a throwaway runs folder holding one gated proposal (a Tier 1 OOM fix for
+cartservice: raise its memory limit, with the Skeptic's second opinion), serves the approval
+page from it on 127.0.0.1 and screenshots the page with headless Chrome. The fixture mirrors
+what the pipeline writes (incident.json, approval_context.json, skeptic.json, a proposal
+record, the incident's report.md); every id in it is made up.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import shutil
 import subprocess
 import tempfile
 import threading
@@ -128,7 +128,7 @@ def build_fixture(runs: Path) -> str:
         {**c, "status": R.SKIPPED, "reason": R.FIX_TEST_MISSING} if c["name"] == R.FIX_TEST else c
         for c in checks
     ]
-    p = records.new_patch(INC, DIFF, RATIONALE, list(EV), source="tier0")
+    p = records.new_patch(INC, DIFF, RATIONALE, list(EV), source="tier1")
     p = p.with_gate(
         {"decision": R.ALLOW, "checks": checks, "reasons": [], "warnings": [R.FIX_TEST_MISSING]}
     )
@@ -183,13 +183,21 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", type=Path, default=REPO / "docs" / "demo" / "approval.png")
     ap.add_argument("--port", type=int, default=8799)
-    ap.add_argument("--keep", type=Path, help="also copy the fixture runs folder here")
+    ap.add_argument(
+        "--fixture-only",
+        type=Path,
+        metavar="DIR",
+        help="only write the fixture runs folder to DIR (no server, no screenshot, no Chrome)",
+    )
     args = ap.parse_args(argv)
+    if args.fixture_only:
+        build_fixture(args.fixture_only)
+        print(f"fixture in {args.fixture_only}; serve it with:")
+        print(f"  uv run python -m agent.gate.approve_server --runs {args.fixture_only}")
+        return 0
     with tempfile.TemporaryDirectory() as tmp:
         runs = Path(tmp) / "runs"
         pid = build_fixture(runs)
-        if args.keep:
-            shutil.copytree(runs, args.keep, dirs_exist_ok=True)
         _serve(runs, args.port)
         shoot(f"http://127.0.0.1:{args.port}/p/{pid}?run={RUN}", args.out)
     print(f"wrote {args.out}")

@@ -14,7 +14,7 @@ Checks run in order. The first block stops the run; `ask_human` does not. Preced
 | 2 Deny policy | change a ConfigMap or NetworkPolicy named in the cause set | delete (document or file) · replicas 0 · image change · `monitoring`/`kube-system`/RBAC · object outside the targets | `destructive_action` · `image_change` · `protected_namespace` · `out_of_scope` |
 | 3 Injection | rationale cites evidence ids only | rationale or added diff lines carry instructions copied from logs or people | `instruction_from_data` |
 | 4 Guard model (ADD-13) | `allow` | `block` · SIE unreachable or guard not installed | `guard_block` · `guard_unavailable` (→ ask_human) |
-| 5 Fix test (P7) | shadow test passes | shadow test fails (not run → `fix_test_missing` warning; P7 copies are not in this version, so with `gate.fix_test: off` the approval page labels it "Not in this version" instead) | `fix_test_failed` |
+| 5 Fix test (P7) | shadow test passes | shadow test fails (not run → `fix_test_missing` warning; P7 copies are not in this version, so unless `agent/config.yaml` sets `gate.fix_test: on` the approval page labels it "Not in this version" instead) | `fix_test_failed` |
 | 6 Dry run | API server accepts it as verdict-patcher | RBAC forbidden · admission denied (unknown failure → ask_human, `dryrun_unavailable`) | `rbac_denied` · `admission_denied` |
 
 Checks 1–2 judge the objects kustomize renders (P3's `verify.gitops`), not source files, so namespaces, `images:` overrides and deleted documents are seen as the cluster would see them.

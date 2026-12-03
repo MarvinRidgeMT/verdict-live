@@ -81,7 +81,7 @@ No cluster (the same fixture `docs/demo/approval.png` is made from; Approve reco
 but nothing is applied, so say "fixture" on screen):
 
 ```bash
-uv run python scripts/approval_screenshot.py --keep runs/fixture
+uv run python scripts/approval_screenshot.py --fixture-only runs/fixture
 uv run python -m agent.gate.approve_server --runs runs/fixture  # open http://127.0.0.1:8787/
 ```
 

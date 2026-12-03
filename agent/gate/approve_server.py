@@ -16,9 +16,10 @@ Hardening (the page is reachable from any browser tab on this machine):
 - a gate `block` shows no Approve button and is refused again on POST;
 - the incident report is served as escaped plain text, never rendered as Markdown or HTML.
 
-Fix-test copies (P7) are not part of this version (`gate.fix_test: off` in agent/config.yaml).
-While they are off, a fix test that simply didn't run is labelled that way instead of as a
-warning; a fix test that did run and failed still blocks, exactly as before.
+Fix-test copies (P7) are not part of this version: the page treats them as off unless
+agent/config.yaml sets `gate.fix_test: on` (the key is absent today). While they are off, a fix
+test that simply didn't run is labelled that way instead of as a warning; a fix test that did
+run and failed still blocks, exactly as before.
 
 Limits: anyone who can open a page on this machine (any local process or user that can reach
 127.0.0.1:8787) can fetch a form token and decide as this server's OS user. Run it on a
