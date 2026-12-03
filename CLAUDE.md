@@ -2,6 +2,16 @@
 
 Team: **Anish** (platform and proof), **Abhinav** (evidence and models), **Sid** (agent, safety gate, approval page, README, submission). Deadline: Dec 7. Each owner keeps a section below; append yours, don't rewrite someone else's.
 
+## Token budget (every session)
+
+Usage is shared and limited; keep each session cheap:
+- Run targeted tests (`uv run pytest <path> -q`); run the full suite once, right before opening the PR.
+- Never print long output into the conversation: pipe through `| tail -40`; read logs with `tail -n 50` or `grep`, never whole files.
+- Read only the files and line ranges you need; don't re-read files you already have.
+- Docs, small fixes and merges: no subagents, no multi-stage review loops. Keep subagent-driven development and Codex review for cluster, gate, eval or agent-core changes.
+- When a task is done or context passes ~60%, write `docs/handoffs/<branch>-<date>.md` and stop; a fresh session continues from it.
+- After opening a PR, run `gh pr merge --auto --merge <number>` so it merges itself once `fast-ci` is green.
+
 ## Platform (Anish)
 
 Verdict Live is an on-call (SRE) agent for Kubernetes. Alerts come in, it reads the evidence, then either fixes known failures with code and small models (Tier 0, zero frontier-model tokens) or escalates hard cases to Claude (Tier 1), which returns a *set* of possible causes with a statistical coverage guarantee. Every fix is a Git commit, passes a safety gate, gets human approval, is verified by independent health checks, and is reverted automatically if verification fails. We prove it works with a pre-registered, held-out head-to-head against plain Claude + kubectl.

@@ -22,11 +22,11 @@ def test_rules_only_output_is_valid_and_logged(tmp_path, evidence_validator):
     assert doc["sie"] == "off" and doc["producer"] == "evidence.rules"
     ids = [f["evidence_id"] for f in doc["facts"]]
     assert len(ids) == len(set(ids))
-    logged = [
-        json.loads(x)["evidence_id"]
-        for x in (tmp_path / "run" / "runlog.jsonl").read_text().splitlines()
-    ]
-    assert logged == ids
+    lines = [json.loads(x) for x in (tmp_path / "run" / "runlog.jsonl").read_text().splitlines()]
+    assert [ln["evidence_id"] for ln in lines if ln["component"] == "evidence"] == ids
+    assert all(
+        ln["component"].startswith("fallback.") for ln in lines if ln["evidence_id"] not in ids
+    )
 
 
 def test_oom_example_routes_to_tier0(tmp_path):

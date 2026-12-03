@@ -652,6 +652,9 @@ def _restart_targets(platform: Any, rec: Any) -> list[str]:
         if platform.kube.get(target) is None:
             continue
         platform.kube.rollout_restart(target)
+        # `rollout restart` leaves restartedAt owned by kubectl-rollout, which the next make
+        # sync reports as drift and refuses (machine A, Dec 2). Hand the fields back to Git.
+        platform.kube.drop_foreign_owners(target)
         done.append(target.ref)
     return done
 

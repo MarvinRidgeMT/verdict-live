@@ -558,4 +558,7 @@ def test_clear_still_fails_when_a_restart_does_not_help(platform, runs_dir):
     platform.healthy = False
     with pytest.raises(InjectionError, match="not healthy"):
         clear(rec.run_id, platform=platform, runs_dir=runs_dir, health_timeout_s=0)
-    assert ("restart", "Deployment/boutique/cartservice") in platform.kube.calls
+    calls = platform.kube.calls
+    assert ("restart", "Deployment/boutique/cartservice") in calls
+    i = calls.index(("restart", "Deployment/boutique/cartservice"))
+    assert any(c[0] == "drop_foreign_owners" for c in calls[i + 1 :]), calls[i:]

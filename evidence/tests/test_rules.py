@@ -48,3 +48,19 @@ def test_dependency_graph_from_manifests():
     assert not graph.related("adservice", "paymentservice")
     assert graph.service_of_pod("cartservice-6b7d9c8f5-x2k4q") == "cartservice"
     assert graph.service_of_pod("nope-123") is None
+
+
+def test_event_with_null_count_counts_once():
+    # Real core/v1 Events often have count: null (requests.md, incident schema vs producers).
+    from evidence import facts
+
+    ev = {
+        "ts": "2026-12-03T14:04:02Z",
+        "type": "Warning",
+        "reason": "BackOff",
+        "object": {"kind": "Pod", "name": "cartservice-6b7d9c8f5-x2k4q", "namespace": "boutique"},
+        "message": "Back-off restarting failed container server",
+        "count": None,
+    }
+    (fact,) = facts.event_facts({"events": [ev]})
+    assert fact["value"]["count"] == 1 and "x1 " in fact["text"] and "None" not in fact["text"]
