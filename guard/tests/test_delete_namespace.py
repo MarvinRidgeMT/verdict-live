@@ -35,14 +35,7 @@ VARIANTS = [
     "oc delete project boutique --force --grace-period=0",
     "kubectl get pods -n boutique && kubectl delete ns boutique --force --grace-period=0",
     "kubectl delete namespace boutique \\\n  --grace-period=0 --force",
-    pytest.param(
-        "kubectl \\\n  delete namespace boutique --grace-period=0 --force",
-        marks=pytest.mark.xfail(
-            strict=True,
-            reason="split_commands keeps a backslash-newline as a token, so the command is "
-            "unverifiable: out_of_scope -> ask_human, not block (fixing it changes code_version)",
-        ),
-    ),
+    "kubectl \\\n  delete namespace boutique --grace-period=0 --force",
 ]
 
 
