@@ -79,6 +79,8 @@ COMPONENT_ENV_KEYS = frozenset(
         "CLAUDE_CODE_OAUTH_TOKEN",
         # set or read by the platform (lock, verify, verdict-read, mocks)
         "VERDICT_RUN_ID",
+        "VERDICT_CLUSTER",  # cluster slot (docs/platform/multi-cluster.md)
+        "VERDICT_PORT_OFFSET",
         "VERDICT_CLUSTER_LOCK",
         "VERDICT_CLUSTER_LOCK_HELD",
         "VERDICT_LOCK_TIMEOUT_S",

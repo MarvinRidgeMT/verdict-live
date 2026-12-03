@@ -15,6 +15,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from verdict_common.cluster import host_port
 from verdict_common.ids import new_id
 from verdict_common.tracing import (
     ENDPOINT_ENV,
@@ -23,8 +24,9 @@ from verdict_common.tracing import (
     jaeger_root_span_resolver,
 )
 
-DEFAULT_ENDPOINT = "http://127.0.0.1:4318"
-DEFAULT_JAEGER = "http://127.0.0.1:16686"
+# Host ports published by kind, plus this checkout's cluster slot offset.
+DEFAULT_ENDPOINT = f"http://127.0.0.1:{host_port('otlp_http')}"
+DEFAULT_JAEGER = f"http://127.0.0.1:{host_port('jaeger')}"
 
 
 # (kind, simulated duration in ms, record() fields). Durations are short so the demo
