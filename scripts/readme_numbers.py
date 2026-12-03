@@ -24,15 +24,21 @@ The published failures list is a block, regenerated from summary.json's held-out
 
 `check` exits 1 if any marked value differs from what its source gives. `--strict` (for the
 final README) also fails on any `TBD`, on any summary.json source outside `splits.heldout.`,
-when there are no markers or no failures block, and unless summary.json's headline split is
-held-out.
-Exit 2 is a usage error. Stdlib only.
+on any source file other than STRICT_FILES (compared after resolving the path, so
+`./summary.json` is still summary.json), when there are no markers or no failures block, and
+unless summary.json's headline split is held-out. `--no-failures-block` drops only the
+failures-block requirement, for documents that quote numbers but list no failures (the demo
+storyboard).
+Values that cannot be real are refused in every mode: NaN or infinity, an interval with
+lo > hi, a rate (`pct`, `pct_ci`) outside 0..1 or a rate difference (`diff_ci`) outside -1..1.
+Exit 1 also covers an unreadable or unwritable file; exit 2 is a usage error. Stdlib only.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -43,11 +49,15 @@ FAILURES_RE = re.compile(r"<!--block:failures-->\n(.*?)\n<!--/block-->", re.DOTA
 OPEN_TAGS = ("<!--n:", "<!--block:")
 PLACEHOLDER = "TBD"
 DEFAULT_FILE = "summary.json"
+# The only files a strict document may quote, as paths relative to results/.
+STRICT_FILES = (DEFAULT_FILE, "redteam.json", "demo.json")
 HEADLINE_SPLIT = "heldout"
 HEADLINE_PREFIX = f"splits.{HEADLINE_SPLIT}."
 FAILURES_SOURCE = f"{HEADLINE_PREFIX}failures"
 FAILURE_SYSTEM = "verdict"
 NO_FAILURES = "None: Verdict had no held-out miss."
+RUN_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
+UNSAFE_TEXT = ("\n", "\r", "`", "[", "]")
 
 
 class NumberError(ValueError):
@@ -62,19 +72,39 @@ def _field(value: Any, name: str) -> float:
         raise NumberError(f"needs an estimate with {name!r}, got a plain value")
     if value is None or isinstance(value, bool) or not isinstance(value, (int, float)):
         raise NumberError(f"{name} is {value!r}, not a number")
+    if not math.isfinite(value):
+        raise NumberError(f"{name} is {value!r}, not a finite number")
     return float(value)
 
 
+def _interval(v: Any) -> tuple[float, float, float]:
+    """(mean, lo, hi) of an estimate; refuses a reversed interval."""
+    mean, lo, hi = _field(v, "mean"), _field(v, "lo"), _field(v, "hi")
+    if lo > hi:
+        raise NumberError(f"interval is reversed (lo {lo!r} > hi {hi!r})")
+    return mean, lo, hi
+
+
+def _bounded(xs: tuple[float, ...], low: float, high: float) -> tuple[float, ...]:
+    for x in xs:
+        if not low <= x <= high:
+            raise NumberError(f"{x!r} is outside {low:g}..{high:g}, not a rate")
+    return xs
+
+
 def _pct(v: Any) -> str:
-    return f"{_field(v, 'mean'):.0%}"
+    (x,) = _bounded((_field(v, "mean"),), 0.0, 1.0)
+    return f"{x:.0%}"
 
 
 def _pct_ci(v: Any) -> str:
-    return f"{_field(v, 'mean'):.0%} [{_field(v, 'lo'):.0%}, {_field(v, 'hi'):.0%}]"
+    mean, lo, hi = _bounded(_interval(v), 0.0, 1.0)
+    return f"{mean:.0%} [{lo:.0%}, {hi:.0%}]"
 
 
 def _diff_ci(v: Any) -> str:
-    return f"{_field(v, 'mean'):+.0%} [{_field(v, 'lo'):+.0%}, {_field(v, 'hi'):+.0%}]"
+    mean, lo, hi = _bounded(_interval(v), -1.0, 1.0)
+    return f"{mean:+.0%} [{lo:+.0%}, {hi:+.0%}]"
 
 
 def _num(v: Any) -> str:
@@ -82,7 +112,8 @@ def _num(v: Any) -> str:
 
 
 def _num_ci(v: Any) -> str:
-    return f"{_field(v, 'mean'):.3g} [{_field(v, 'lo'):.3g}, {_field(v, 'hi'):.3g}]"
+    mean, lo, hi = _interval(v)
+    return f"{mean:.3g} [{lo:.3g}, {hi:.3g}]"
 
 
 def _usd(v: Any) -> str:
@@ -95,12 +126,13 @@ def _signed_usd(x: float) -> str:
 
 
 def _diff_usd(v: Any) -> str:
-    lo, hi = _signed_usd(_field(v, "lo")), _signed_usd(_field(v, "hi"))
-    return f"{_signed_usd(_field(v, 'mean'))} [{lo}, {hi}]"
+    mean, lo, hi = _interval(v)
+    return f"{_signed_usd(mean)} [{_signed_usd(lo)}, {_signed_usd(hi)}]"
 
 
 def _diff_num(v: Any) -> str:
-    return f"{_field(v, 'mean'):+.3g} [{_field(v, 'lo'):+.3g}, {_field(v, 'hi'):+.3g}]"
+    mean, lo, hi = _interval(v)
+    return f"{mean:+.3g} [{lo:+.3g}, {hi:+.3g}]"
 
 
 def _thousands(v: Any) -> str:
@@ -151,14 +183,20 @@ def _load_json(path: Path, cache: dict[Path, Any]) -> Any:
     return cache[path]
 
 
-def resolve(source: str, results_dir: Path, cache: dict[Path, Any] | None = None) -> Any:
-    """The value at `source` (PATH in summary.json, or FILE#PATH) under `results_dir`."""
-    cache = {} if cache is None else cache
+def _locate(source: str, results_dir: Path) -> tuple[str, Path, str]:
+    """(file relative to results_dir, resolved file, path inside it) for `source`."""
     file_part, _, path = source.rpartition("#")
     root = Path(results_dir).resolve()
     file = (root / (file_part or DEFAULT_FILE)).resolve()
     if not file.is_relative_to(root):
         raise NumberError(f"{source}: file is outside {results_dir}")
+    return file.relative_to(root).as_posix(), file, path
+
+
+def resolve(source: str, results_dir: Path, cache: dict[Path, Any] | None = None) -> Any:
+    """The value at `source` (PATH in summary.json, or FILE#PATH) under `results_dir`."""
+    cache = {} if cache is None else cache
+    _, file, path = _locate(source, results_dir)
     node = _load_json(file, cache)
     for key in path.split("."):
         if not isinstance(node, dict) or key not in node:
@@ -167,17 +205,33 @@ def resolve(source: str, results_dir: Path, cache: dict[Path, Any] | None = None
     return node
 
 
+def _plain(value: Any, name: str) -> str:
+    """`value` as text that cannot break the Markdown line it is put on."""
+    if not isinstance(value, str) or any(c in value for c in UNSAFE_TEXT):
+        raise NumberError(f"{FAILURES_SOURCE}: {name} {value!r} is not plain text")
+    return value
+
+
+def _failure_line(f: dict[str, Any]) -> str:
+    run_id = f["run_id"]
+    if not isinstance(run_id, str) or not RUN_ID_RE.fullmatch(run_id):
+        raise NumberError(f"{FAILURES_SOURCE}: run_id {run_id!r} is not an opaque id")
+    why = f["why"]
+    if not isinstance(why, list):
+        raise NumberError(f"{FAILURES_SOURCE}: why is {type(why).__name__}, not a list")
+    # The link is derived from the run id (as report.py makes it), never taken from the row.
+    return (
+        f"- [{run_id}](results/runs/{run_id}/) on `{_plain(f['variant_id'], 'variant_id')}` "
+        f"({_plain(f['family'], 'family')}): {', '.join(_plain(w, 'why') for w in why)}"
+    )
+
+
 def render_failures(failures: Any) -> str:
     """The published list of Verdict's held-out misses, one linked line per run."""
     if not isinstance(failures, list):
         raise NumberError(f"{FAILURES_SOURCE} is {type(failures).__name__}, not a list")
     try:
-        lines = [
-            f"- [{f['run_id']}](results/{f['link']}) on `{f['variant_id']}` "
-            f"({f['family']}): {', '.join(f['why'])}"
-            for f in failures
-            if f.get("system") == FAILURE_SYSTEM
-        ]
+        lines = [_failure_line(f) for f in failures if f.get("system") == FAILURE_SYSTEM]
     except (KeyError, TypeError, AttributeError) as exc:
         raise NumberError(f"{FAILURES_SOURCE}: malformed row ({exc!r})") from exc
     return "\n".join(lines) if lines else NO_FAILURES
@@ -206,10 +260,14 @@ def fill(text: str, results_dir: Path) -> str:
     return text
 
 
-def _summary_path(source: str) -> str | None:
-    """The path inside summary.json if `source` points there, else None."""
-    file_part, _, path = source.rpartition("#")
-    return path if file_part in ("", DEFAULT_FILE) else None
+def _strict_source_problem(source: str, results_dir: Path) -> str | None:
+    """Why a strict document may not quote `source`, judged on the resolved file."""
+    rel, _, path = _locate(source, results_dir)
+    if rel not in STRICT_FILES:
+        return f"{rel} is not one of {', '.join(STRICT_FILES)}"
+    if rel == DEFAULT_FILE and not path.startswith(HEADLINE_PREFIX):
+        return f"headline numbers must come from {HEADLINE_PREFIX}*"
+    return None
 
 
 def _line_of(text: str, pos: int) -> int:
@@ -250,8 +308,11 @@ def _check_failures(
     return problems
 
 
-def check(text: str, results_dir: Path, strict: bool) -> list[str]:
-    """Problems with the README's numbers; an empty list means every marker matches."""
+def check(text: str, results_dir: Path, strict: bool, require_failures: bool = True) -> list[str]:
+    """Problems with the README's numbers; an empty list means every marker matches.
+
+    `require_failures=False` drops only strict mode's failures-block requirement.
+    """
     problems: list[str] = []
     cache: dict[Path, Any] = {}
     covered: set[int] = set()
@@ -272,12 +333,8 @@ def check(text: str, results_dir: Path, strict: bool) -> list[str]:
             continue
         if value != expected:
             problems.append(f"{where}: README says {value!r}, results give {expected!r}")
-        if (
-            strict
-            and _summary_path(source) is not None
-            and not _summary_path(source).startswith(HEADLINE_PREFIX)
-        ):
-            problems.append(f"{where}: headline numbers must come from {HEADLINE_PREFIX}*")
+        if strict and (bad := _strict_source_problem(source, results_dir)):
+            problems.append(f"{where}: {bad}")
     problems += _check_failures(text, results_dir, cache, strict, covered)
     for tag in OPEN_TAGS:
         for m in re.finditer(re.escape(tag), text):
@@ -287,7 +344,7 @@ def check(text: str, results_dir: Path, strict: bool) -> list[str]:
     if strict:
         if not covered - {m.start() for m in FAILURES_RE.finditer(text)}:
             problems.append("no number markers: every measured number must be marked")
-        if not FAILURES_RE.search(text):
+        if require_failures and not FAILURES_RE.search(text):
             problems.append("no failures block: the published failures list is required")
         outside = FAILURES_RE.sub("", MARKER_RE.sub("", text))
         if PLACEHOLDER in outside:
@@ -304,18 +361,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--readme", type=Path, default=Path("README.md"))
     parser.add_argument("--results", type=Path, default=Path("results"))
     parser.add_argument("--strict", action="store_true", help="final README: no TBD, held-out")
+    parser.add_argument(
+        "--no-failures-block",
+        action="store_true",
+        help="with --strict: the document lists no failures (demo storyboard)",
+    )
     args = parser.parse_args(argv)
-    text = args.readme.read_text()
-    if args.command == "fill":
-        try:
+    try:
+        text = args.readme.read_text()
+        if args.command == "fill":
             new = fill(text, args.results)
-        except NumberError as exc:
-            print(f"readme_numbers: {exc}", file=sys.stderr)
-            return 1
-        if new != text:
-            args.readme.write_text(new)
-        return 0
-    problems = check(text, args.results, strict=args.strict)
+            if new != text:
+                args.readme.write_text(new)
+            return 0
+    except (NumberError, OSError, UnicodeError) as exc:
+        print(f"readme_numbers: {exc}", file=sys.stderr)
+        return 1
+    problems = check(
+        text, args.results, strict=args.strict, require_failures=not args.no_failures_block
+    )
     for p in problems:
         print(f"readme_numbers: {p}", file=sys.stderr)
     return 1 if problems else 0

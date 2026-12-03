@@ -4,7 +4,7 @@
 SYS_PY ?= python3
 DEMO := $(SYS_PY) -m verdict_demo
 
-.PHONY: doctor demo demo-down demo-approval-png results results-check eval-full scrub-check scrub
+.PHONY: doctor demo demo-down demo-approval-png results results-check readme-fill readme-check eval-full scrub-check scrub
 
 doctor: ## Check tools, Docker memory, ports, API keys and disk; print how to fix anything missing
 	@$(DEMO) doctor
@@ -23,6 +23,16 @@ results: ## Rebuild every table and figure from results/raw/ offline (no cluster
 
 results-check: ## Like `results`, then fail unless the rebuilt tables match the committed ones
 	@$(DEMO) results --check
+
+README_NUMBERS := $(SYS_PY) scripts/readme_numbers.py
+
+readme-fill: ## Write every marked number in README.md and the demo storyboard from results/
+	@$(README_NUMBERS) fill
+	@$(README_NUMBERS) fill --readme docs/demo/storyboard.md
+
+readme-check: ## Final check: README and storyboard numbers match results/, held-out only, no TBD
+	@$(README_NUMBERS) check --strict
+	@$(README_NUMBERS) check --strict --no-failures-block --readme docs/demo/storyboard.md
 
 eval-full: ## Rerun the pre-registered held-out eval (prints time/cost estimate and asks; YES=1 skips the question)
 	@$(DEMO) eval-full --yes "$(YES)"

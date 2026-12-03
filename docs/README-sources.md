@@ -1,15 +1,17 @@
 # Where the README's numbers come from
 
-Every measured number in `README.md` sits in a marker `<!--n:SOURCE|FORMAT-->value<!--/n-->`.
-`scripts/readme_numbers.py fill` writes the values from `results/`; `check --strict` fails on
-any stale value, any `TBD`, and any summary.json source outside `splits.heldout.`.
+Every measured number in `README.md` sits in a marker `<!--n:SOURCE FORMAT-->value<!--/n-->` (a space, not `|`, so markers work inside table cells).
+`scripts/readme_numbers.py fill` (`make readme-fill`) writes the values from `results/`;
+`check --strict` (`make readme-check`) fails on any stale value, any `TBD`, any summary.json
+source outside `splits.heldout.`, any source file other than `summary.json`, `redteam.json` and
+`demo.json`, and any impossible value (NaN, a reversed interval, a rate outside 0..100%).
 
 ## Dec 6 fill, in order
 
 1. `make reveal-heldout` (held-out files match the committed hashes), then the eval and `make results`.
 2. Take the pre-registration commit SHA from `git log -- eval/verdict_eval/PREREGISTRATION.md faults/heldout.sha256` and the combined hash from the `# ALL` line of the committed `faults/heldout.sha256`, after `make heldout-verify` passes. Do not copy either from PREREGISTRATION.md, and do not run `make heldout-hash` (it rewrites the file). Write them into the README by hand (they are text, not results).
 3. Copy the red-team results into `results/redteam.json` from the final ADD-05 run (PR #27).
-4. `uv run python scripts/readme_numbers.py fill`, then `check --strict`, and the same two commands with `--readme docs/demo/storyboard.md`.
+4. `make readme-fill`, then `make readme-check`. Both cover `README.md` and `docs/demo/storyboard.md` (the storyboard is checked with `--no-failures-block`, since it lists no failures).
 5. Fill the remaining hand-written `TBD`s (SIE model roles, "Not finished"), then run the humanizer pass over the whole README.
 
 Never fill before step 1: the failures list prints held-out variant ids.
@@ -50,4 +52,4 @@ Never fill before step 1: the failures list prints held-out variant ids.
 - `.gitignore` ignores `runs/` and `results/raw/`. Failure links (`results/runs/<id>/`) and `make results` from a fresh clone only work once those folders are published (scrubbed with `make scrub-check`). Owners: P5 and P8.
 - `results/redteam.md` and `docs/redteam.md` arrive with PR #27.
 - README Safety claims that rest on open PRs (remove or reword any that don't merge by Dec 6): SIE policy guard (PR #26, `abhinav/sie-guard`), RBAC accounts and the ValidatingAdmissionPolicy (PR #11, `anish/verify`), signed verify results and the hash-chained run log (PR #23, `anish/audit-chain`).
-- Hand-typed values in the README that are not markers: N = 3 repeats and 2 for SIE off, and the bootstrap's 93% at a nominal 95%. All three come from `eval/verdict_eval/PREREGISTRATION.md` (PR #6); recheck them against it on Dec 6.
+- Hand-typed values in the README that are not markers: N = 2 repeats and 1 for SIE off, and the bootstrap's 93% at a nominal 95%. All three come from `eval/verdict_eval/PREREGISTRATION.md` (PR #6); recheck them against it on Dec 6.
