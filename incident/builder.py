@@ -13,7 +13,7 @@ import logging
 import re
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import lru_cache
 from typing import Any
@@ -26,6 +26,7 @@ from mcp_read.jaeger import JaegerClient, is_telemetry_noise, trace_summary
 from mcp_read.kube import KubeReader
 from mcp_read.paths import CONTRACTS_DIR
 from mcp_read.timeutil import iso, parse_ts
+from verdict_common.cluster import kube_context
 
 log = logging.getLogger("incident")
 
@@ -60,7 +61,7 @@ class Sources:
     kube: KubeReader | None
     jaeger: JaegerClient | None
     git: GitReader | None
-    context: str = "kind-verdict"
+    context: str = field(default_factory=kube_context)  # kind-verdict, or this slot's
     default_namespace: str = "boutique"
 
 

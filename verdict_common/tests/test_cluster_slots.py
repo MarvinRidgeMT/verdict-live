@@ -96,6 +96,22 @@ def test_unknown_port_name_is_an_error() -> None:
         c.host_port("nope")
 
 
+def test_slot_url_is_identity_by_default(clean_env: pytest.MonkeyPatch) -> None:
+    for url in ("http://127.0.0.1:9090", "http://localhost:9095/incidents", "http://x:9090"):
+        assert c.slot_url(url) == url
+
+
+def test_slot_url_shifts_loopback_base_ports(clean_env: pytest.MonkeyPatch) -> None:
+    clean_env.setenv("VERDICT_PORT_OFFSET", "200")
+    assert c.slot_url("http://127.0.0.1:9090") == "http://127.0.0.1:9290"
+    assert (
+        c.slot_url("http://localhost:9095/incidents?x=1") == "http://localhost:9295/incidents?x=1"
+    )
+    assert c.slot_url("http://example.com:9090/") == "http://example.com:9090/"  # not loopback
+    assert c.slot_url("http://127.0.0.1:5000/") == "http://127.0.0.1:5000/"  # not a base port
+    assert c.slot_url("http://127.0.0.1/") == "http://127.0.0.1/"
+
+
 # --- context allowlist -----------------------------------------------------------------
 
 
@@ -106,7 +122,15 @@ def test_allowlist_accepts(ctx: str) -> None:
 
 @pytest.mark.parametrize(
     "ctx",
-    ["kind-other", "kind-verdict-x", "kind-verdictfoo", "kind-verdict-10", "verdict", "", "kind-verdict-2 "],
+    [
+        "kind-other",
+        "kind-verdict-x",
+        "kind-verdictfoo",
+        "kind-verdict-10",
+        "verdict",
+        "",
+        "kind-verdict-2 ",
+    ],
 )
 def test_allowlist_rejects(ctx: str) -> None:
     assert not c.context_allowed(ctx)
@@ -152,19 +176,26 @@ SHELL_KEYS = {
 def _shell_env(env: dict[str, str], cwd: Path = REPO) -> dict[str, str]:
     script = (
         f'source "{REPO}/scripts/cluster-env" && '
-        'echo "VERDICT_CLUSTER=$VERDICT_CLUSTER"; echo "VERDICT_KUBE_CONTEXT=$VERDICT_KUBE_CONTEXT"; '
+        'echo "VERDICT_CLUSTER=$VERDICT_CLUSTER"; '
+        'echo "VERDICT_KUBE_CONTEXT=$VERDICT_KUBE_CONTEXT"; '
         'echo "VERDICT_CLUSTER_LOCK=$VERDICT_CLUSTER_LOCK"; '
         + "".join(f'echo "{k}=${k}"; ' for k in SHELL_KEYS.values())
     )
     base = {k: v for k, v in os.environ.items() if k not in SLOT_KEYS}
     out = subprocess.run(
-        ["bash", "-c", script], env={**base, **env}, cwd=cwd, capture_output=True, text=True,
+        ["bash", "-c", script],
+        env={**base, **env},
+        cwd=cwd,
+        capture_output=True,
+        text=True,
         check=True,
     ).stdout
     return dict(line.split("=", 1) for line in out.splitlines())
 
 
-@pytest.mark.parametrize(("cluster", "offset"), [(None, None), ("verdict-2", "100"), ("verdict-3", "200")])
+@pytest.mark.parametrize(
+    ("cluster", "offset"), [(None, None), ("verdict-2", "100"), ("verdict-3", "200")]
+)
 def test_shell_mapping_matches_python(
     clean_env: pytest.MonkeyPatch, cluster: str | None, offset: str | None
 ) -> None:
@@ -185,7 +216,9 @@ def test_shell_refuses_bad_cluster_name() -> None:
     base = {k: v for k, v in os.environ.items() if k not in SLOT_KEYS}
     result = subprocess.run(
         ["bash", "-c", f'source "{REPO}/scripts/cluster-env"'],
-        env={**base, "VERDICT_CLUSTER": "verdictfoo"}, capture_output=True, text=True,
+        env={**base, "VERDICT_CLUSTER": "verdictfoo"},
+        capture_output=True,
+        text=True,
     )
     assert result.returncode != 0
     assert "verdictfoo" in result.stderr
@@ -193,14 +226,24 @@ def test_shell_refuses_bad_cluster_name() -> None:
 
 def test_shell_reads_slot_env_file(tmp_path: Path) -> None:
     (tmp_path / "scripts").mkdir()
-    (tmp_path / "scripts" / "cluster-env").write_text((REPO / "scripts" / "cluster-env").read_text())
+    (tmp_path / "scripts" / "cluster-env").write_text(
+        (REPO / "scripts" / "cluster-env").read_text()
+    )
     (tmp_path / ".env.cluster").write_text(
         "VERDICT_CLUSTER=verdict-3\nVERDICT_PORT_OFFSET=200\nKUBECONFIG=/k/kind-verdict-3.yaml\n"
     )
     base = {k: v for k, v in os.environ.items() if k not in SLOT_KEYS}
     out = subprocess.run(
-        ["bash", "-c", f'source "{tmp_path}/scripts/cluster-env"; echo $VERDICT_KUBE_CONTEXT $KUBECONFIG $INCIDENT_WEBHOOK_PORT'],
-        env=base, capture_output=True, text=True, check=True,
+        [
+            "bash",
+            "-c",
+            f'source "{tmp_path}/scripts/cluster-env"; '
+            "echo $VERDICT_KUBE_CONTEXT $KUBECONFIG $INCIDENT_WEBHOOK_PORT",
+        ],
+        env=base,
+        capture_output=True,
+        text=True,
+        check=True,
     ).stdout.split()
     assert out == ["kind-verdict-3", "/k/kind-verdict-3.yaml", "9295"]
 

@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from mcp_read.paths import REPO_ROOT, runs_dir
+from verdict_common.cluster import host_port, kube_context
 
 log = logging.getLogger("incident")
 
@@ -54,8 +55,8 @@ class Settings:
     runs_dir: Path = field(default_factory=runs_dir)
     repo_root: Path = REPO_ROOT
     reader_kubeconfig: Path = REPO_ROOT / ".secrets" / "reader.kubeconfig"
-    jaeger_url: str = "http://localhost:16686"
-    context: str = "kind-verdict"
+    jaeger_url: str = field(default_factory=lambda: f"http://localhost:{host_port('jaeger')}")
+    context: str = field(default_factory=kube_context)  # kind-verdict, or this slot's
     namespace: str = "boutique"
     webhook_token: str | None = None
     max_alerts: int = 200
@@ -76,8 +77,8 @@ class Settings:
             reader_kubeconfig=Path(
                 env.get("VERDICT_READER_KUBECONFIG", REPO_ROOT / ".secrets" / "reader.kubeconfig")
             ),
-            jaeger_url=env.get("VERDICT_JAEGER_URL", "http://localhost:16686"),
-            context=env.get("VERDICT_CLUSTER_CONTEXT", "kind-verdict"),
+            jaeger_url=env.get("VERDICT_JAEGER_URL", f"http://localhost:{host_port('jaeger')}"),
+            context=env.get("VERDICT_CLUSTER_CONTEXT", kube_context()),
             namespace=env.get("VERDICT_NAMESPACE", "boutique"),
             webhook_token=env.get("INCIDENT_WEBHOOK_TOKEN") or None,
         )

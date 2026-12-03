@@ -39,15 +39,29 @@ def variant_seconds(cfg: dict[str, Any], v: Variant) -> float:
 
 
 def plan_shards(
-    variants: list[Variant], machines: int, seed: int, cfg: dict[str, Any], split: str
+    variants: list[Variant],
+    machines: int,
+    seed: int,
+    cfg: dict[str, Any],
+    split: str,
+    weights: list[float] | None = None,
 ) -> dict[str, Any]:
     """Assign variants to machines, deterministically from `seed`.
 
     Families are visited in a seeded order. Within a family (variants in a seeded order),
     each variant goes to the machine holding the fewest variants of that family so far, ties
     to the machine with the least expected load: no family sits wholly on one machine when it
-    has two or more variants, and total load stays within about one variant of balanced."""
+    has two or more variants, and total load stays within about one variant of balanced.
+
+    `weights` (one per machine, measured relative speed: 1.0 = as fast as the budget assumes,
+    0.8 = runs take 25% longer, e.g. a cluster slot sharing a laptop with others) divide each
+    machine's load, so slower machines get proportionally less. Without weights the plan is
+    exactly the unweighted one (no `weights` key)."""
     names = machine_names(machines)
+    if weights is not None:
+        if len(weights) != machines or any(w <= 0 for w in weights):
+            raise ValueError(f"need {machines} positive weights, got {weights}")
+    speed = dict(zip(names, weights or [1.0] * machines, strict=True))
     rng = random.Random(seed)
     by_family: dict[str, list[Variant]] = defaultdict(list)
     for v in sorted(variants, key=lambda v: v.id):
@@ -61,11 +75,11 @@ def plan_shards(
         rng.shuffle(members)
         count = dict.fromkeys(names, 0)
         for v in members:
-            m = min(names, key=lambda n: (count[n], load[n], names.index(n)))
+            m = min(names, key=lambda n: (count[n] / speed[n], load[n] / speed[n], names.index(n)))
             assignment[m].append(v.id)
             count[m] += 1
             load[m] += variant_seconds(cfg, v)
-    return {
+    plan = {
         "version": PLAN_VERSION,
         "split": split,
         "seed": seed,
@@ -73,8 +87,11 @@ def plan_shards(
         "n_repeats_ablation": int(cfg["eval"]["n_repeats_ablation"]),
         "machines": names,
         "assignment": {m: sorted(ids) for m, ids in assignment.items()},
-        "expected_hours": {m: round(load[m] / 3600, 2) for m in names},
+        "expected_hours": {m: round(load[m] / speed[m] / 3600, 2) for m in names},
     }
+    if weights is not None:
+        plan["weights"] = dict(speed)
+    return plan
 
 
 def write_plan(plan: dict[str, Any], out: Path) -> None:

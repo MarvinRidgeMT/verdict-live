@@ -20,6 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from verdict_common.cluster import cluster_name, kube_context
 from verdict_eval.claude_route import route_settings
 from verdict_eval.config import DEFAULT_CONFIG, PACKAGE_DIR, REPO_ROOT, tier1_settings
 
@@ -27,8 +28,8 @@ LOCK_FILE = PACKAGE_DIR / "prereg.lock.json"
 PREREG_FILE = PACKAGE_DIR / "PREREGISTRATION.md"
 PROMPT_FILE = PACKAGE_DIR / "baseline" / "PROMPT.md"
 HELDOUT_HASHES = REPO_ROOT / "faults" / "heldout.sha256"
-KIND_NODE = "verdict-control-plane"
-KUBE_CONTEXT = "kind-verdict"
+KIND_NODE = f"{cluster_name()}-control-plane"  # this checkout's cluster slot
+KUBE_CONTEXT = kube_context()
 FIXTURE = "fixture"
 TOOL_COMMANDS = {
     "kind": ["kind", "version"],

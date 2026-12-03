@@ -34,7 +34,7 @@
       "additionalProperties": false,
       "required": ["context", "manifests_head"],
       "properties": {
-        "context": { "type": "string", "const": "kind-verdict" },
+        "context": { "type": "string", "pattern": "^kind-verdict(-[0-9])?$" },
         "manifests_head": { "$ref": "#/$defs/sha" }
       }
     }

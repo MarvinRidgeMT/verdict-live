@@ -14,8 +14,10 @@ from collections.abc import Callable
 from typing import Any
 
 from agent.runlog import RunLogger
+from verdict_common.cluster import kube_context
 
-ALLOWED_CONTEXTS = frozenset({"kind-verdict", "verdict-reader", "verdict-patcher"})
+# The admin context is this checkout's cluster slot only (kind-verdict by default).
+ALLOWED_CONTEXTS = frozenset({kube_context(), "verdict-reader", "verdict-patcher"})
 KINDS = frozenset({"Deployment", "Service", "Pod", "Endpoints"})
 DNS_LABEL = re.compile(r"^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$")
 Runner = Callable[[list[str]], str]

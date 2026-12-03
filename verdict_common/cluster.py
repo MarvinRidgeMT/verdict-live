@@ -156,6 +156,27 @@ def host_port(name: str) -> int:
     return dict(BASE_HOST_PORTS)[name] + port_offset()
 
 
+def slot_url(url: str) -> str:
+    """Shift a configured loopback URL on one of the base host ports into this slot.
+
+    Config files (agent/config.yaml, integration/config.yaml) name the default slot's
+    ports; this keeps them unchanged and still reaches the right slot. Any other URL, and
+    every URL in the default slot, comes back as is.
+    """
+    from urllib.parse import urlsplit, urlunsplit
+
+    offset = port_offset()
+    if not offset:
+        return url
+    parts = urlsplit(url)
+    if parts.hostname not in ("127.0.0.1", "localhost") or parts.port is None:
+        return url
+    if parts.port not in dict(BASE_HOST_PORTS).values():
+        return url
+    netloc = f"{parts.hostname}:{parts.port + offset}"
+    return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+
+
 def slot_cluster_name(slot: int) -> str:
     if not 1 <= slot <= 9:
         raise ValueError(f"slot must be 1..9, got {slot}")

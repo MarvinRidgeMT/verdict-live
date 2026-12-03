@@ -21,6 +21,7 @@ from typing import Any, Protocol
 
 import yaml
 
+from verdict_common.cluster import kube_context
 from verdict_eval import _compat
 from verdict_eval.config import REPO_ROOT, repo_path
 from verdict_eval.models import GroundTruth, Variant, VerifyOutcome
@@ -474,7 +475,7 @@ class LivePlatform:
                 [
                     "kubectl",
                     "--context",
-                    "kind-verdict",
+                    kube_context(),
                     "-n",
                     ns,
                     "get",
@@ -496,7 +497,7 @@ class LivePlatform:
             [
                 "kubectl",
                 "--context",
-                "kind-verdict",
+                kube_context(),
                 "-n",
                 namespace,
                 "get",

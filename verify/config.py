@@ -10,11 +10,14 @@ import os
 import re
 from pathlib import Path
 
+from verdict_common.cluster import host_port, kube_context
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 # The admin context verify reads the cluster with. Never configurable: verify must not
-# touch any other context, and must not read through the agent's account.
-ADMIN_CONTEXT = "kind-verdict"
+# touch any other context, and must not read through the agent's account. It is this
+# checkout's cluster slot: kind-verdict unless VERDICT_CLUSTER / .env.cluster names another.
+ADMIN_CONTEXT = kube_context()
 APP_NAMESPACE = "boutique"
 SHADOW_NAMESPACE = "verdict-shadow"
 
@@ -55,15 +58,18 @@ def _env_path(name: str, default: Path) -> Path:
 
 
 def prometheus_url() -> str:
-    return os.environ.get("VERDICT_PROM_URL", "http://localhost:9090").rstrip("/")
+    default = f"http://localhost:{host_port('prometheus')}"
+    return os.environ.get("VERDICT_PROM_URL", default).rstrip("/")
 
 
 def alertmanager_url() -> str:
-    return os.environ.get("VERDICT_ALERTMANAGER_URL", "http://localhost:9093").rstrip("/")
+    default = f"http://localhost:{host_port('alertmanager')}"
+    return os.environ.get("VERDICT_ALERTMANAGER_URL", default).rstrip("/")
 
 
 def frontend_url() -> str:
-    return os.environ.get("VERDICT_FRONTEND_URL", "http://localhost:8080").rstrip("/")
+    default = f"http://localhost:{host_port('frontend')}"
+    return os.environ.get("VERDICT_FRONTEND_URL", default).rstrip("/")
 
 
 def runs_dir() -> Path:
