@@ -1,5 +1,5 @@
 {
-  "machines": ["a1", "a2", "a3", "b", "c"],
+  "machines": ["a1", "a2", "a3", "a4", "a5"],
   "families": {
     "stuck_rollout": "a1",
     "netpol_cascade": "a1",
@@ -7,10 +7,10 @@
     "configmap_typo": "a2",
     "latency": "a3",
     "two_faults": "a3",
-    "wrong_selector": "b",
-    "crashloop_env": "b",
-    "oom": "c",
-    "bad_probe": "c"
+    "wrong_selector": "a4",
+    "crashloop_env": "a4",
+    "oom": "a5",
+    "bad_probe": "a5"
   },
-  "weights": {"a1": 0.85, "a2": 0.85, "a3": 0.85, "b": 0.85, "c": 1.0}
+  "weights": {"a1": 0.85, "a2": 0.85, "a3": 0.85, "a4": 0.85, "a5": 0.85}
 }

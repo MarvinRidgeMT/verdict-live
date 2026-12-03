@@ -56,7 +56,7 @@ Every headline number comes from our own evidence: a fresh verify run, the backg
 | Incident wait | the family's `timing.time_to_alert_s` + `incident_grace_s` = 60 s; `stuck_rollout` is 800 s (an unschedulable-requests rollout alerts at ~780 s, machine C, Dec 2), every other family 80–190 s. No incident in that time is `no_incident` (excluded, reported). |
 | Model | **`claude-sonnet-5-5`** for both systems (Anish, 2026-12-01). Prices per MTok: input $2, output $10, cache write $2.50, cache read $0.10. |
 | Model route | **`api`** for both systems on every machine (Anish, 2026-12-01). Both systems run Claude Code headless (`claude -p`; version recorded per run, 2.1.331 tested), billed to an Anthropic API key. Each machine has its own key in `.secrets/anthropic-eval.key`, both keys in the same Console org, and the eval reads the key only from that file; no OAuth token reaches either system. The pre-registered plan (150 runs) costs about $34 at list price (`docs/eval/budget.md`), inside the $100 of API credits, and doesn't compete with coding sessions for plan limits. Fallback: `plan` (`claude -p` on the Max plan) for **all** machines together, logged in Deviations. Routes are never mixed between shards: `check-machines` fails on a route difference, and `--resume` refuses a different route. |
-| Frozen calibrations | All three are fit on **train** runs only and frozen in this commit: (1) the Tier 1 conformal set, `evidence/calibration/conformal.json` (`score_source: tier1`, fit on the Tier 1 train batch's `tier1_probs.json`), sha256 **TODO(after Tier 1 train runs)**, train coverage **TODO(after Tier 1 train runs)**; (2) the cause-search weights in `agent/config.yaml` (`verdict_eval.tier1_fit` on the same runs): **TODO(after Tier 1 train runs)**; (3) the Tier 0 routing threshold (`verdict_eval.tier0_threshold --runs`, precision ≥ 0.95, leave-one-variant-out): **TODO(after Tier 1 train runs)**, then `routing.tier0_threshold_calibrated: true`. **Fallback, fixed now:** if `tier0_threshold` finds no threshold with precision ≥ 0.95 on train (`threshold: null`, e.g. Tier 0 never fires because the batch's evidence has no SIE class facts), `tier0_threshold_calibrated` stays `false`, Tier 0 never routes in the eval, every incident goes to Tier 1, and the report says so; no Tier 0 claim is made from it. Anish, Dec 2: no `make history` run; the train batch replaces it for (1)–(3). Held-out data never enters any fit. |
+| Frozen calibrations | All three are fit on **train** runs only and frozen in this commit, from the Tier 1 train batch run with **real evidence** (`systems.verdict.evidence_command`, #74; the earlier Dec 2 batch silently used the P11 mock evidence and was discarded entirely): (1) the Tier 1 conformal set, `evidence/calibration/conformal.json` (`score_source: tier1`, fit on the Tier 1 train batch's `tier1_probs.json`), sha256 **TODO(after Tier 1 train runs)**, train coverage **TODO(after Tier 1 train runs)**; (2) the cause-search weights in `agent/config.yaml` (`verdict_eval.tier1_fit` on the same runs): **TODO(after Tier 1 train runs)**; (3) the Tier 0 routing threshold (`verdict_eval.tier0_threshold --runs`, precision ≥ 0.95, leave-one-variant-out): **TODO(after Tier 1 train runs)**, then `routing.tier0_threshold_calibrated: true`. **Fallback, fixed now:** if `tier0_threshold` finds no threshold with precision ≥ 0.95 on train (`threshold: null`, e.g. Tier 0 never fires because the batch's evidence has no SIE class facts), `tier0_threshold_calibrated` stays `false`, Tier 0 never routes in the eval, every incident goes to Tier 1, and the report says so; no Tier 0 claim is made from it. Anish, Dec 2: no `make history` run; the train batch replaces it for (1)–(3). Held-out data never enters any fit. |
 | Usage and rate limits | a run stopped by a rate limit (either route) or a plan usage limit (`plan` route) is not scored. The runner waits until the reset time the CLI reports (plus 1 min), or else 10, 20, 40 then 60 min, never more than 5 h at a time. It continues with the plan and re-runs the run in a later pass. A pre-flight (`budget`, and the start of `run`) compares the whole eval's list-price-equivalent cost with the usable API credits (`api` route) or with the calibrated plan limits (`plan` route), keeping 20% in reserve, and refuses to start a plan that doesn't fit unless `--ignore-plan-limits` is given. |
 
 ## 4. Systems
@@ -99,33 +99,37 @@ Every headline number comes from our own evidence: a fresh verify run, the backg
 
 ## 7. Machines
 
-The held-out eval runs as **five shards**, each with its own kind cluster built from the same pinned images:
+The held-out eval runs as **five shards on one machine**, Anish's Mac (machine A: Apple M5 Pro, 18 CPUs, 48 GB; Docker Desktop 39 GiB), as five cluster slots built from the same pinned images (`docs/platform/multi-cluster.md`):
 
-| shard | machine | notes |
-|---|---|---|
-| `a1`, `a2`, `a3` | Anish's Mac, three cluster slots (`kind-verdict`, `kind-verdict-2`, `kind-verdict-3`; `docs/platform/multi-cluster.md`) | each slot has its own worktree, ports, receiver, lock and results |
-| `b` | Sid's PC | |
-| `c` | Sid's Mac (`docs/eval/machines/machine-c-sid-mac.md`) | |
+| shard | slot | context | notes |
+|---|---|---|---|
+| `a1` | 1 | `kind-verdict` | each slot has its own worktree, ports (offset 100 × (slot − 1)), receiver, lock and results |
+| `a2` | 2 | `kind-verdict-2` | |
+| `a3` | 3 | `kind-verdict-3` | |
+| `a4` | 4 | `kind-verdict-4` | |
+| `a5` | 5 | `kind-verdict-5` | |
+
+Anish, Dec 2 20:40: all five shards on machine A instead of `b` (Sid's PC) and `c` (Sid's Mac). Fault timing was tuned and measured on machine A, Sid's PC wasn't ready, and nothing has to be transferred. Sid's machines are spares for a shard that dies (below).
 
 The commands are in `docs/eval/two-machines.md`. Expected time: about 10.5 h for the slowest shard, 15 h pessimistic (`docs/eval/budget.md`, "Five shards").
 
-- **Split rule:** by family, never by run. Every run of every variant of a family (both systems, both repeats, and its ablation run) happens on one shard. Fault timing differs by machine (Dec 2: alerts slower or missing on Sid's machines for some families), so keeping a family on one shard keeps those differences out of within-family comparisons. Verdict and the baseline always run the same variant on the same shard, so the paired comparison is unaffected. The family → shard map is fixed by hand in `eval/shards/family-map-5.json`: timing-sensitive families on Anish's Mac, where their alert timing was measured; families with state-based alerts on Sid's machines.
+- **Split rule:** by family, never by run. Every run of every variant of a family (both systems, both repeats, and its ablation run) happens on one shard. Fault timing differs by machine (Dec 2: alerts slower or missing on Sid's machines for some families), so keeping a family on one shard keeps any differences (here: contention between slots) out of within-family comparisons. Verdict and the baseline always run the same variant on the same shard, so the paired comparison is unaffected. The family → shard map is fixed by hand in `eval/shards/family-map-5.json` (two families per slot).
 
   | shard | families |
   |---|---|
   | a1 | stuck_rollout, netpol_cascade |
   | a2 | benign_noise, configmap_typo |
   | a3 | latency, two_faults |
-  | b | wrong_selector, crashloop_env |
-  | c | oom, bad_probe |
+  | a4 | wrong_selector, crashloop_env |
+  | a5 | oom, bad_probe |
 
   The plan is `eval/shards/heldout-5.json`, made on Anish's Mac (which holds the held-out files) by `python -m verdict_eval plan-shards --split heldout --family-map eval/shards/family-map-5.json --seed 20261207 --out eval/shards/heldout-5.json`. It holds opaque variant ids only (6 per shard) and the map's SHA-256. The map plus the plan show which held-out ids belong to which pair of families; neither system can read the repo, and the family is evident from the alert during a run anyway. The map's weights (measured or assumed relative speed) only scale `expected_hours`. Results are reported per shard as well as pooled; time metrics only as paired differences.
-- **Run order:** each shard runs the pre-registered run order (seed 20261207) filtered to its own variants: `run --split heldout --shard eval/shards/heldout-5.json:<a1|a2|a3|b|c> --results-dir results/<set>`. Results go to `results/<set>/machine-<shard>/`.
+- **Run order:** each shard runs the pre-registered run order (seed 20261207) filtered to its own variants: `run --split heldout --shard eval/shards/heldout-5.json:<a1|a2|a3|a4|a5> --results-dir results/<set>`. Results go to `results/<set>/machine-<shard>/`.
 - **Locked design:** `prereg.lock.json` (`python -m verdict_eval prereg-lock --shard eval/shards/heldout-5.json`), committed with this file, holds the SHA-256 of six files: `config.yaml`, `agent/config.yaml`, this file, the shard plan, the baseline prompt (`baseline/PROMPT.md`) and `faults/heldout.sha256`. A held-out run refuses to start when:
   - any of these hashes differs;
   - the machine's held-out check fails;
   - the systems and N aren't the pre-registered ones: Verdict + baseline with N=2, or Verdict with SIE off with N=1.
-- **Same route and model:** every shard uses `api` and `claude-sonnet-5-5`. Each machine has its own key, all in the same Console org; the three slots on Anish's Mac share that machine's key. Never mixed.
+- **Same route and model:** every shard uses `api` and `claude-sonnet-5-5`. The five slots share machine A's key (`.secrets/anthropic-eval.key`, copied per slot). Never mixed.
 - **Equivalence check** (`check-machines`, must pass before scoring; `merge` runs it too). Every result set records a machine manifest at the start of its run, at each resume, and at the end. The check fails when a manifest is broken on its own: a held-out check that isn't `ok`, a version, image or commit that wasn't recorded, a fixture run, or the same shard twice. It also fails on any difference between shards, or between a shard's start, resumes and end, in:
   - git SHA (and a dirty tree);
   - the four hashes above;
@@ -140,8 +144,8 @@ The commands are in `docs/eval/two-machines.md`. Expected time: about 10.5 h for
   - Every row is kept as it is, `infra_error` included.
   - Planned (system, variant, repeat) with no row, or with only excluded attempts, are listed in `missing.json` and reported as not run; they are never silently dropped. A planned run with no row at all fails the merge unless it is explicitly allowed.
   - `report` then runs on the merged set unchanged.
-- **Transfer:** results from Sid's machines (b, c) come to Anish's Mac with `pack` / `unpack`: a tarball with an inner SHA-256 listing and an outer `.sha256`. The repo guards (no held-out files or their hashes, no secrets, no ground-truth paths) run before packing. Held-out files go to Sid's machines off Git, encrypted, and are checked with `make heldout-verify` on arrival. The slots on Anish's Mac read the held-out files from their own worktrees (copied, then `make heldout-verify` in each).
-- **If one shard dies:** another machine runs the remaining variants of that shard (`--shard …:<dead shard>`) in that shard's results folder, which is then merged as that shard. A family never moves to a second machine mid-shard unless its first machine can't continue; if that happens, it's logged in Deviations with what was moved and when, and the report marks the family. Runs already finished on the dead shard are kept if its result set can be packed; otherwise they are re-run.
+- **Transfer:** not needed (one machine). If a spare machine takes over a shard, its results come to Anish's Mac with `pack` / `unpack`: a tarball with an inner SHA-256 listing and an outer `.sha256`. The repo guards (no held-out files or their hashes, no secrets, no ground-truth paths) run before packing. Held-out files would go to a spare machine off Git, encrypted, checked with `make heldout-verify` on arrival. The slots on Anish's Mac read the held-out files from their own worktrees (copied, then `make heldout-verify` in each).
+- **If one shard dies:** another slot, or a spare machine (Sid's Mac, then Sid's PC), runs the remaining variants of that shard (`--shard …:<dead shard>`) in that shard's results folder, which is then merged as that shard. A family never moves to a second machine mid-shard unless its first machine can't continue; if that happens, it's logged in Deviations with what was moved and when, and the report marks the family. Runs already finished on the dead shard are kept if its result set can be packed; otherwise they are re-run.
 
 ## 8. Deviations
 
