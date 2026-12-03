@@ -15,11 +15,11 @@ ablation baseline.
 | # | Stage | Always (rules) | With SIE | Fact kinds |
 |---|---|---|---|---|
 | 1 | Incident fields | OOMKilled, exit codes, waiting reasons, restarts, Pending, Warning events, firing alerts, manifest commits | – | `container.*`, `pod.pending`, `event.*`, `alert.firing`, `change.commit` |
-| 2 | Logs | first error line, Drain-style templates (masking ids/numbers), per-language regex entities (Go, C#, Node, Python, Java) | GLiNER2 entities on the top error lines | `log.first_error_line`, `log.error_template`, `log.entities` |
+| 2 | Logs | first error line, Drain-style templates (masking ids/numbers), per-language regex entities (Go, C#, Node, Python, Java) | GLiNER2 entities on the top error lines (natural-language labels), merged with the rule entities: SIE adds, never removes | `log.first_error_line`, `log.error_template`, `log.entities` |
 | 3 | Signals → cause scores | 26 per-target signals (`evidence/features.py`), softmax per target over cause labels + none | SIE entity counts as one more signal | `class.fault_cause` (value `{label, scores, signals, evidence_ids}`) |
-| 4 | Route | act only if top cause has a Tier 0 playbook, p ≥ 0.80, margin ≥ 0.30 | GLiNER2.5-Decide answers `decide_questions.yaml`; can veto act, never upgrade | `class.decide` (value `{label: act\|escalate, answers}`) |
+| 4 | Route | act only if top cause has a Tier 0 playbook, p ≥ 0.80, margin ≥ 0.30 | GLiNER2.5-Decide answers `decide_questions.yaml` on a ≤1,000-char state (512-token window); can veto act, never upgrade | `class.decide` (value `{label: act\|escalate, answers}`) |
 | 5 | Runbooks | BM25 over `runbooks/*.md` | bge-m3 dense + sparse, RRF, Qwen3 reranker | `extra.runbook_hits` |
-| 6 | Memory | BM25 over train incident signatures | bge-m3 re-score | `extra.similar_incidents` |
+| 6 | Memory | BM25 over train incident signatures | bge-m3 re-score | `extra.similar_incidents` (runtime reports: `add_incident`, below) |
 | 7 | Alert groups | same dependency path (from manifests' `*_ADDR`) within 5 min | + near-duplicate alert text (cosine ≥ 0.86) | `extra.groups` |
 
 `extra` also carries `cause_scores` (all keys `label@Deployment/boutique/<svc>`), `templates`,
@@ -77,8 +77,18 @@ plumbing; numbers come from real history.
 make sie-smoke              # one call per job; fix ids in models.yaml, set verified: true
 make evidence-decide-test   # decide answers on the OOM example
 make evidence-try           # full pipeline on docs/examples/oom-train
+make evidence-try-off       # same, rules only; results of both: live-check.md
 make sie-cost               # ledger totals
 ```
+
+## Incident memory API (for the report)
+
+`evidence.memory.add_incident(report_json)` upserts one entry per `incident_id` (opaque id, top
+cause, outcome, short signature) into `.cache/evidence/memory-incidents.json`. `lookup()` reads
+only the train index, so held-out runs never see each other's reports. `make evidence-memory-load`
+loads `runs/memory_pending.jsonl` (reports queued before the API existed; idempotent).
+`postmortem/memory.py` still names `sie.memory:add_incident`; the switch is requested in
+`docs/platform/requests.md`.
 
 ## Leak rules
 

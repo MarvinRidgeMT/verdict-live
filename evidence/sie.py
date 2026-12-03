@@ -51,6 +51,12 @@ class SieUnavailable(SieError):
     pass
 
 
+class SieInputTooLong(SieUnavailable):
+    """The model refused the input because it does not fit its window (RequestError
+    code INPUT_TOO_LONG; system_one always sends overflow_policy "error"). A shorter input may
+    work, so callers can retry once before falling back."""
+
+
 class SieBudgetExceeded(SieError):
     pass
 
@@ -381,7 +387,9 @@ def _call(job: str, call: str, payload: dict[str, Any], invoke: Callable[[Any, s
         latency = (time.perf_counter() - t0) * 1000
         detail = _redact(f"{type(exc).__name__}: {exc}")
         _runlog(job, model, 0, 0.0, latency, False, detail, payload)
-        raise SieUnavailable(f"{job} ({model}): {detail}"[:300]) from exc
+        too_long = getattr(exc, "code", None) == "INPUT_TOO_LONG"
+        error = SieInputTooLong if too_long else SieUnavailable
+        raise error(f"{job} ({model}): {detail}"[:300]) from exc
     latency = (time.perf_counter() - t0) * 1000
     result = _jsonable(raw)
     reported = _usage_tokens(result)

@@ -54,7 +54,7 @@ def test_sie_on_uses_models_and_stays_valid(tmp_path, fake_sie, evidence_validat
     doc = _build(tmp_path)
     assert not list(evidence_validator.iter_errors(doc))
     assert doc["sie"] == "on" and doc["producer"] == "sie.evidence"
-    assert doc["extra"]["entity_source"] == "sie"
+    assert doc["extra"]["entity_source"] == "rules+sie"
     assert doc["extra"]["sie_cost_usd_est"] > 0
     assert doc["extra"]["runbook_hits"][0]["method"].startswith("hybrid")
     assert {"extract", "system_one", "encode", "score"} <= set(fake_sie.calls)
