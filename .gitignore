@@ -27,3 +27,7 @@ results/oracle_selftest/
 eval/verdict_eval/baselines/holmes/.build/
 data/itbench/
 .cache/
+
+# Cluster slots (scripts/cluster-slot.sh): per-worktree slot settings, per-slot audit logs
+.env.cluster
+platform/audit/verdict-*/

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Usage: scripts/with-cluster-lock <command...>
 #
-# Runs <command> while holding an exclusive flock on /tmp/verdict-cluster.lock
-# (override with VERDICT_CLUSTER_LOCK). Waits up to 30 minutes
+# Runs <command> while holding an exclusive flock on /tmp/verdict-cluster.lock, or the slot's
+# /tmp/verdict-cluster-<cluster>.lock (override with VERDICT_CLUSTER_LOCK). Waits up to 30 minutes
 # (VERDICT_LOCK_TIMEOUT_S), printing which command holds the lock meanwhile.
-# Refuses with exit 2 unless the kube context is kind-verdict, checked before
+# Refuses with exit 2 unless the kube context is kind-verdict (or the slot's), checked before
 # waiting and again once the lock is held.
 # Exit codes: the wrapped command's own code; 2 wrong context; 64 usage; 75 lock timeout.
 #

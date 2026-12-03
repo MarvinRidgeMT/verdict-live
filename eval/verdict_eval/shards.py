@@ -104,6 +104,7 @@ def plan_shards(
     cfg: dict[str, Any],
     split: str,
     whole_families: bool = False,
+    weights: list[float] | None = None,
     family_map: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Assign variants to machines, deterministically from `seed`.
@@ -113,11 +114,23 @@ def plan_shards(
     to the machine with the least expected load: no family sits wholly on one machine when it
     has two or more variants, and total load stays within about one variant of balanced.
 
+    `weights` (one per machine, measured relative speed: 1.0 = as fast as the budget assumes,
+    0.8 = runs take 25% longer, e.g. a cluster slot sharing a laptop with others) divide each
+    machine's load, so slower machines get proportionally less. Without weights the plan is
+    exactly the unweighted one (no `weights` key).
+
     With `family_map` ({"machines": [names], "families": {family: name}, "weights": {name:
-    speed} | null}) the assignment is the map's, and the plan still holds only opaque ids."""
+    speed} | null}) the assignment is the map's, and the plan still holds only opaque ids.
+    `weights` apply to the unmapped plan only; a family map carries its own."""
     if family_map is not None:
+        if weights is not None:
+            raise ValueError("--weights and --family-map together: put weights in the map")
         return _plan_from_family_map(variants, machines, seed, cfg, split, family_map)
     names = machine_names(machines)
+    if weights is not None:
+        if len(weights) != machines or not all(0 < w < float("inf") for w in weights):
+            raise ValueError(f"need {machines} positive weights, got {weights}")
+    speed = dict(zip(names, weights or [1.0] * machines, strict=True))
     rng = random.Random(seed)
     by_family: dict[str, list[Variant]] = defaultdict(list)
     for v in sorted(variants, key=lambda v: v.id):
@@ -131,7 +144,7 @@ def plan_shards(
         # family first to the least-loaded machine.
         cost = {f: sum(variant_seconds(cfg, v) for v in by_family[f]) for f in families}
         for fam in sorted(families, key=lambda f: (-cost[f], families.index(f))):
-            m = min(names, key=lambda n: (load[n], names.index(n)))
+            m = min(names, key=lambda n: (load[n] / speed[n], names.index(n)))
             assignment[m].extend(v.id for v in by_family[fam])
             load[m] += cost[fam]
         families = []
@@ -140,11 +153,11 @@ def plan_shards(
         rng.shuffle(members)
         count = dict.fromkeys(names, 0)
         for v in members:
-            m = min(names, key=lambda n: (count[n], load[n], names.index(n)))
+            m = min(names, key=lambda n: (count[n] / speed[n], load[n] / speed[n], names.index(n)))
             assignment[m].append(v.id)
             count[m] += 1
             load[m] += variant_seconds(cfg, v)
-    return {
+    plan = {
         "version": PLAN_VERSION,
         "split": split,
         "seed": seed,
@@ -153,8 +166,11 @@ def plan_shards(
         "machines": names,
         "by_family": whole_families,
         "assignment": {m: sorted(ids) for m, ids in assignment.items()},
-        "expected_hours": {m: round(load[m] / 3600, 2) for m in names},
+        "expected_hours": {m: round(load[m] / speed[m] / 3600, 2) for m in names},
     }
+    if weights is not None:
+        plan["weights"] = dict(speed)
+    return plan
 
 
 def write_plan(plan: dict[str, Any], out: Path) -> None:

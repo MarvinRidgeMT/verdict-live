@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Create the kind cluster "verdict" if it does not exist (idempotent).
+# Create the kind cluster "verdict" (or this slot's, see scripts/cluster-env) if it does not
+# exist (idempotent).
 # Picks free host ports (falls back from the defaults), renders platform/kind.yaml,
 # and prepares the audit directory. Run through with-cluster-lock --no-context-check.
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 
+require_slot_kubeconfig
 if cluster_exists; then
   log "kind cluster '$CLUSTER_NAME' already exists; skipping create"
   kubectl config use-context "$KUBE_CONTEXT" >/dev/null
@@ -33,13 +35,14 @@ pick_port() { # default -> first free port in default..default+20
   die "no free host port near $1"
 }
 
-fe=$(pick_port 8080); picked+=("$fe")
-prom=$(pick_port 9090); picked+=("$prom")
-am=$(pick_port 9093); picked+=("$am")
-jg=$(pick_port 16686); picked+=("$jg")
-og=$(pick_port 4317); picked+=("$og")
-oh=$(pick_port 4318)
-[[ "$fe $prom $am $jg $og $oh" == "8080 9090 9093 16686 4317 4318" ]] \
+# Defaults come from scripts/cluster-env (8080... plus the slot's port offset).
+fe=$(pick_port "$VERDICT_PORT_FRONTEND"); picked+=("$fe")
+prom=$(pick_port "$VERDICT_PORT_PROMETHEUS"); picked+=("$prom")
+am=$(pick_port "$VERDICT_PORT_ALERTMANAGER"); picked+=("$am")
+jg=$(pick_port "$VERDICT_PORT_JAEGER"); picked+=("$jg")
+og=$(pick_port "$VERDICT_PORT_OTLP_GRPC"); picked+=("$og")
+oh=$(pick_port "$VERDICT_PORT_OTLP_HTTP")
+[[ "$fe $prom $am $jg $og $oh" == "$VERDICT_PORT_FRONTEND $VERDICT_PORT_PROMETHEUS $VERDICT_PORT_ALERTMANAGER $VERDICT_PORT_JAEGER $VERDICT_PORT_OTLP_GRPC $VERDICT_PORT_OTLP_HTTP" ]] \
   || log "some default ports were busy; using frontend=$fe prometheus=$prom alertmanager=$am jaeger=$jg otlp-grpc=$og otlp-http=$oh"
 
 precreate_audit_log

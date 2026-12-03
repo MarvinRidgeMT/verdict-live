@@ -28,7 +28,34 @@ class ComponentUnavailable(RuntimeError):
 
 
 def load_config(path: Path | None = None) -> dict[str, Any]:
-    return yaml.safe_load((path or CONFIG_PATH).read_text(encoding="utf-8"))
+    return slot_ports(yaml.safe_load((path or CONFIG_PATH).read_text(encoding="utf-8")))
+
+
+def slot_ports(cfg: dict[str, Any]) -> dict[str, Any]:
+    """Move the incident receiver's port and loopback URLs into this checkout's cluster slot.
+
+    config.yaml names the default slot (receiver :9095); in an extra slot (VERDICT_PORT_OFFSET,
+    docs/platform/multi-cluster.md) every one of them moves by the offset. Returns a new dict;
+    unchanged in the default slot.
+    """
+    from verdict_common.cluster import BASE_HOST_PORTS, host_port, slot_url
+
+    base_incident = str(dict(BASE_HOST_PORTS)["incident"])
+    incident = str(host_port("incident"))
+
+    def walk(node: Any, after_port_flag: bool = False) -> Any:
+        if isinstance(node, dict):
+            return {k: walk(v) for k, v in node.items()}
+        if isinstance(node, list):
+            return [walk(v, i > 0 and node[i - 1] == "--port") for i, v in enumerate(node)]
+        if isinstance(node, str):
+            if after_port_flag and node == base_incident:
+                return incident
+            if node.startswith(("http://", "https://")):
+                return slot_url(node)
+        return node
+
+    return walk(cfg)
 
 
 def repo_path(cfg: Mapping[str, Any], key: str, root: Path = REPO_ROOT) -> Path:

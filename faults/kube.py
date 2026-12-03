@@ -10,8 +10,9 @@ from typing import Any, Protocol
 
 from faults.model import Target
 from faults.ops import Op
+from verdict_common.cluster import kube_context
 
-CONTEXT = "kind-verdict"
+CONTEXT = kube_context()  # kind-verdict, or this checkout's cluster slot
 _STRIP_META = (
     "resourceVersion",
     "uid",

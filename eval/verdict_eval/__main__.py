@@ -283,6 +283,7 @@ def cmd_plan_shards(args: argparse.Namespace, cfg: dict) -> int:
         print(f"no {args.split} variants found (held-out files on this machine?)", file=sys.stderr)
         return 2
     seed = args.seed if args.seed is not None else cfg["eval"]["run_order_seed"]
+    weights = [float(w) for w in args.weights.split(",")] if args.weights else None
     family_map = None
     if args.family_map:
         import json
@@ -294,7 +295,7 @@ def cmd_plan_shards(args: argparse.Namespace, cfg: dict) -> int:
     try:
         plan = plan_shards(
             variants, machines, int(seed), cfg, args.split,
-            whole_families=args.by_family, family_map=family_map,
+            whole_families=args.by_family, family_map=family_map, weights=weights,
         )  # fmt: skip
     except ValueError as exc:
         print(f"plan-shards: {exc}", file=sys.stderr)
@@ -568,6 +569,11 @@ def main(argv: list[str] | None = None) -> int:
         "each family on the named machine (eval/shards/family-map-5.json)",
     )
     ps.add_argument("--seed", type=int)
+    ps.add_argument(
+        "--weights",
+        help="comma-separated relative speed per machine, measured (e.g. 1,0.85,0.85 for three "
+        "cluster slots on one laptop); slower machines get less load",
+    )
     ps.add_argument("--out", required=True)
     ps.add_argument("--fixtures", action="store_true", help="plan the recorded fixture variants")
     ps.add_argument(

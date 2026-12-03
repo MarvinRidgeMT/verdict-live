@@ -54,8 +54,9 @@ from agent.gate.proposal import (
     ProposalStore,
     find_stores,
 )
+from verdict_common.cluster import host_port
 
-DEFAULT_PORT = 8787
+DEFAULT_PORT = host_port("approval")  # 8787 plus the cluster slot's port offset
 MAX_REPORT_BYTES = 1_000_000
 TEMPLATE = Template((Path(__file__).parent / "templates" / "approve.html").read_text("utf-8"))
 _PART = re.compile(r"^[A-Za-z0-9._-]{1,100}$")

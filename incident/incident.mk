@@ -1,5 +1,6 @@
 # Incident receiver + verdict-read targets (owner: Anish). Included from the top-level Makefile.
-INCIDENT_PORT ?= 9095
+# 9095 plus the cluster slot's port offset (scripts/cluster-env; docs/platform/multi-cluster.md).
+INCIDENT_PORT ?= $(shell scripts/cluster-env port incident)
 # 127.0.0.1 works on Docker Desktop (host.docker.internal reaches the host's loopback). On Linux
 # set INCIDENT_HOST to the kind network gateway (see scripts/webhook-url.sh) or 0.0.0.0.
 INCIDENT_HOST ?= 127.0.0.1
