@@ -283,7 +283,9 @@ def cmd_plan_shards(args: argparse.Namespace, cfg: dict) -> int:
         print(f"no {args.split} variants found (held-out files on this machine?)", file=sys.stderr)
         return 2
     seed = args.seed if args.seed is not None else cfg["eval"]["run_order_seed"]
-    plan = plan_shards(variants, args.machines, int(seed), cfg, args.split)
+    plan = plan_shards(
+        variants, args.machines, int(seed), cfg, args.split, whole_families=args.by_family
+    )
     write_plan(plan, Path(args.out))
     for m in plan["machines"]:
         print(
@@ -550,6 +552,11 @@ def main(argv: list[str] | None = None) -> int:
     ps.add_argument("--seed", type=int)
     ps.add_argument("--out", required=True)
     ps.add_argument("--fixtures", action="store_true", help="plan the recorded fixture variants")
+    ps.add_argument(
+        "--by-family",
+        action="store_true",
+        help="keep every variant of a family on one machine (fault timing differs by machine)",
+    )
     mm = sub.add_parser("machine-manifest")
     mm.add_argument("--split", default="heldout", choices=["train", "heldout"])
     mm.add_argument("--shard")

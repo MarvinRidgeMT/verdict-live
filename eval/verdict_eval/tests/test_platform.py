@@ -78,3 +78,34 @@ def test_poller_timeline_reflects_fix_time(tmp_path):
     p.sleep(40)
     samples = poller.stop()
     assert samples[0][1] is False and samples[-1][1] is True
+
+
+def test_reset_waits_out_the_receiver_window(tmp_path, monkeypatch):
+    import json
+    import time
+    from datetime import UTC, datetime, timedelta
+
+    from verdict_eval.config import load_config
+    from verdict_eval.platform import LivePlatform
+
+    cfg = load_config()
+    p = LivePlatform(cfg, root=tmp_path)
+    slept = []
+    monkeypatch.setattr(p, "sleep", slept.append)
+    log = tmp_path / cfg["paths"]["incidents_log"]
+    log.parent.mkdir(parents=True, exist_ok=True)
+    assert p.wait_receiver_window() == 0.0  # no incidents yet
+    inc = tmp_path / "runs" / "inc-0a" / "incident.json"
+    inc.parent.mkdir(parents=True)
+    created = (datetime.now(UTC) - timedelta(seconds=100)).isoformat()
+    inc.write_text(json.dumps({"incident_id": "inc-0a", "created_at": created}))
+    log.write_text(
+        json.dumps({"incident_id": "inc-0a", "path": "runs/inc-0a/incident.json"}) + "\n"
+    )
+    monkeypatch.delenv("INCIDENT_UPDATE_WINDOW_S", raising=False)
+    waited = p.wait_receiver_window()
+    assert 500 < waited <= 521 and slept == [waited]
+    old = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
+    inc.write_text(json.dumps({"incident_id": "inc-0a", "created_at": old}))
+    assert p.wait_receiver_window() == 0.0
+    assert time.time() > 0

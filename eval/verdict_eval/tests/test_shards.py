@@ -185,3 +185,18 @@ def test_heldout_shard_run_pins_n_and_systems():
     assert _pinned_design(plan, ["verdict", "baseline"], 1)
     assert _pinned_design(plan, ["verdict_sie_off"], 3)
     assert _pinned_design(plan, ["baseline"], 3)
+
+
+def test_by_family_keeps_each_family_on_one_machine(tmp_path):
+    vs = opaque_variants()
+    plan = plan_shards(vs, 3, 20261207, CFG, "heldout", whole_families=True)
+    fam = {v.id: v.family for v in vs}
+    homes: dict[str, set[str]] = {}
+    for m, ids in plan["assignment"].items():
+        for i in ids:
+            homes.setdefault(fam[i], set()).add(m)
+    assert all(len(ms) == 1 for ms in homes.values())
+    assert sorted(i for ids in plan["assignment"].values() for i in ids) == sorted(v.id for v in vs)
+    assert plan["by_family"] is True
+    write_plan(plan, tmp_path / "p.json")
+    assert not any(f in (tmp_path / "p.json").read_text() for f in FAMILIES)
