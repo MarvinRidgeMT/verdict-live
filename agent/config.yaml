@@ -24,7 +24,7 @@ routing: {tier0_min_class_score: 0.50, tier0_threshold_calibrated: true}   # PRE
 # tier0_threshold_calibrated: false until verdict_eval.tier0_threshold shows >= 95% precision on
 # train (docs/agent/tier0-threshold.md); while false, SIE-on routing never picks Tier 0.
 tier0: {memory_bonus: 0.05, prom_url: "http://127.0.0.1:9090", drift_slack_s: 1800, memory_path: null}
-coverage_level: 0.7                      # PREREG Dec 3: conformal target (90% unreachable on train; PREREGISTRATION.md)
+coverage_level: 0.75                     # PREREG Dec 3: conformal target, service-level match (PREREGISTRATION.md)
 sie: on
 approval_policy_default: interactive
 # S3 gate. Interactive runs without a terminal wait this long for the approval page

@@ -1,15 +1,15 @@
 # Running the held-out eval on two machines
 
-**Dec 3 plan: five shards.** `a1`, `a2`, `a3` are three cluster slots on Anish's Mac (`docs/platform/multi-cluster.md`; run every command inside that slot's worktree), `b` is Sid's PC, `c` is Sid's Mac. Each shard runs whole families (`eval/shards/family-map-5.json`), with headline N=2 and ablation N=1. The rules are pre-registered in `eval/verdict_eval/PREREGISTRATION.md` §7. The slowest shard takes about 10.5 h, 15 h pessimistic (`docs/eval/budget.md`, "Five shards"). The steps below were written for two machines. Read **A** as "Anish's Mac (each slot `a1`–`a3`)" and **B** as "each of Sid's machines (`b`, `c`)". Use `eval/shards/heldout-5.json:<shard>` wherever they say `eval/shards/heldout-2.json:<A|B>`. Results land in `machine-<shard>/`.
+**Dec 3 plan: five shards.** `a1`, `a2`, `a3` are three cluster slots on Anish's Mac (`docs/platform/multi-cluster.md`; run every command inside that slot's worktree), `b` is Sid's PC, `c` is Sid's Mac. Each shard runs whole families (`eval/shards/family-map-7.json`), with headline N=2 and ablation N=1. The rules are pre-registered in `eval/verdict_eval/PREREGISTRATION.md` §7. The slowest shard takes about 10.5 h, 15 h pessimistic (`docs/eval/budget.md`, "Five shards"). The steps below were written for two machines. Read **A** as "Anish's Mac (each slot `a1`–`a3`)" and **B** as "each of Sid's machines (`b`, `c`)". Use `eval/shards/heldout-7.json:<shard>` wherever they say `eval/shards/heldout-2.json:<A|B>`. Results land in `machine-<shard>/`.
 
 **Make the plan** (Anish's Mac, held-out files present, before the pre-registration commit):
 
 ```bash
-uv run python -m verdict_eval plan-shards --split heldout --family-map eval/shards/family-map-5.json --seed 20261207 --out eval/shards/heldout-5.json
+uv run python -m verdict_eval plan-shards --split heldout --family-map eval/shards/family-map-7.json --seed 20261207 --out eval/shards/heldout-7.json
 ```
 
 ```bash
-uv run python -m verdict_eval prereg-lock --shard eval/shards/heldout-5.json
+uv run python -m verdict_eval prereg-lock --shard eval/shards/heldout-7.json
 ```
 
 Every command runs from the repo root of a clean checkout of the **pre-registration commit**. `<set>` below is the run-set name, `heldout-2026-12-04`.
@@ -82,7 +82,7 @@ make heldout-verify
 On both machines:
 
 ```bash
-scripts/machine-manifest.sh --split heldout --shard eval/shards/heldout-5.json > ~/manifest-$(hostname -s).json
+scripts/machine-manifest.sh --split heldout --shard eval/shards/heldout-7.json > ~/manifest-$(hostname -s).json
 ```
 
 Sid sends his file to Anish. Anish compares them, ignoring time and host:
@@ -106,11 +106,11 @@ make kubeconfigs && uv run python -m verdict_eval validate
 **Machine A**, headline then ablation:
 
 ```bash
-caffeinate -i uv run python -m verdict_eval run --split heldout --systems verdict,baseline --shard eval/shards/heldout-5.json:a1 --results-dir results/heldout-2026-12-04
+caffeinate -i uv run python -m verdict_eval run --split heldout --systems verdict,baseline --shard eval/shards/heldout-7.json:a1 --results-dir results/heldout-2026-12-04
 ```
 
 ```bash
-caffeinate -i uv run python -m verdict_eval run --split heldout --systems verdict --sie off --n 1 --shard eval/shards/heldout-5.json:a1 --results-dir results/heldout-ablation-2026-12-04
+caffeinate -i uv run python -m verdict_eval run --split heldout --systems verdict --sie off --n 1 --shard eval/shards/heldout-7.json:a1 --results-dir results/heldout-ablation-2026-12-04
 ```
 
 **Every other shard** (`a2`, `a3` in their slot worktrees, `b`, `c`): the same two commands with its own shard name in place of `a1`.
@@ -174,11 +174,11 @@ The other machine finishes that machine's variants.
 2. Run the dead machine's shard there with `--resume`, for example on A:
 
    ```bash
-   caffeinate -i uv run python -m verdict_eval run --split heldout --systems verdict,baseline --shard eval/shards/heldout-5.json:b --results-dir results/heldout-2026-12-04 --resume
+   caffeinate -i uv run python -m verdict_eval run --split heldout --systems verdict,baseline --shard eval/shards/heldout-7.json:b --results-dir results/heldout-2026-12-04 --resume
    ```
 
    This continues shard b's plan in `results/heldout-2026-12-04/machine-b`, with its finished runs kept. If nothing could be recovered, leave out `--resume`.
-3. Add a Deviations entry to `PREREGISTRATION.md`: what moved, when, and why. Run `uv run python -m verdict_eval prereg-lock --shard eval/shards/heldout-5.json` so held-out runs accept the edited file, and commit both together.
+3. Add a Deviations entry to `PREREGISTRATION.md`: what moved, when, and why. Run `uv run python -m verdict_eval prereg-lock --shard eval/shards/heldout-7.json` so held-out runs accept the edited file, and commit both together.
 
 ## 8. Dec 6 reveal
 
