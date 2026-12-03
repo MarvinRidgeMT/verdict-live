@@ -42,7 +42,7 @@ make demo-down   # stop everything and delete the cluster
 
 ## Results
 
-Held-out split only. **Every `TBD` below is a placeholder**: `make readme-fill` fills it from [`results/summary.json`](results/summary.json) after the held-out run, and `make readme-check` fails if any number differs from that file or does not come from the held-out split. No number here is typed by hand. Full tables, per-family numbers and figures: [`results/summary.md`](results/summary.md). 95% intervals, method under "What is measured and how".
+Held-out split only. **Every `TBD` in this section is a marked placeholder**: `make readme-fill` fills it from [`results/summary.json`](results/summary.json) after the held-out run, and `make readme-check` fails if any number differs from that file or does not come from the held-out split. No number here is typed by hand. Full tables, per-family numbers and figures: [`results/summary.md`](results/summary.md). 95% intervals, method under "What is measured and how".
 
 | Metric | Verdict | Claude Code + kubectl | Verdict − baseline |
 |---|---|---|---|

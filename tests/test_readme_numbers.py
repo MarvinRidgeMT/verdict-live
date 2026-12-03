@@ -371,3 +371,44 @@ def test_cli_missing_readme_is_exit_1(results: Path, tmp_path: Path):
     res = _cli("check", "--readme", str(tmp_path / "nope.md"), "--results", str(results))
     assert res.returncode == 1
     assert "Traceback" not in res.stderr
+
+
+# Codex review round 2.
+
+
+@pytest.mark.parametrize(
+    ("field", "bad"),
+    [
+        ("run_id", "fake"),
+        ("run_id", "run-3F9A1C0B7E2D"),
+        ("variant_id", "<https://evil.example>"),
+        ("family", "oom): no failures ("),
+        ("family", "<b>oom</b>"),
+        ("why", ["*wrong* cause"]),
+        ("why", ["wrong cause (see <https://evil.example>)"]),
+    ],
+)
+def test_failure_row_fields_follow_id_grammar(results: Path, field: str, bad):
+    summary = json.loads((results / "summary.json").read_text())
+    summary["splits"]["heldout"]["failures"][0][field] = bad
+    (results / "summary.json").write_text(json.dumps(summary))
+    with pytest.raises(rn.NumberError):
+        rn.fill(FAILURES, results)
+
+
+@pytest.mark.parametrize(
+    ("value", "fmt"),
+    [(-1, "usd"), (_est(-0.5), "usd"), (-152340, "thousands"), (-3, "int")],
+)
+def test_absolute_formats_refuse_negative_values(value, fmt):
+    with pytest.raises(rn.NumberError):
+        rn.render(value, fmt)
+
+
+def test_cli_undecodable_results_is_exit_1(results: Path, tmp_path: Path):
+    (results / "summary.json").write_bytes(b"\xff\xfe{")
+    readme = tmp_path / "README.md"
+    readme.write_text(f"x {_m(RC, 'pct', '62%')}\n")
+    res = _cli("check", "--readme", str(readme), "--results", str(results))
+    assert res.returncode == 1
+    assert "Traceback" not in res.stderr

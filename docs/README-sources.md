@@ -4,15 +4,17 @@ Every measured number in `README.md` sits in a marker `<!--n:SOURCE FORMAT-->val
 `scripts/readme_numbers.py fill` (`make readme-fill`) writes the values from `results/`;
 `check --strict` (`make readme-check`) fails on any stale value, any `TBD`, any summary.json
 source outside `splits.heldout.`, any source file other than `summary.json`, `redteam.json` and
-`demo.json`, and any impossible value (NaN, a reversed interval, a rate outside 0..100%).
+`demo.json`, and any impossible value (NaN, a reversed interval, a rate outside 0..100%, a negative cost or
+count).
 
 ## Dec 6 fill, in order
 
 1. `make reveal-heldout` (held-out files match the committed hashes), then the eval and `make results`.
 2. Take the pre-registration commit SHA from `git log -- eval/verdict_eval/PREREGISTRATION.md faults/heldout.sha256` and the combined hash from the `# ALL` line of the committed `faults/heldout.sha256`, after `make heldout-verify` passes. Do not copy either from PREREGISTRATION.md, and do not run `make heldout-hash` (it rewrites the file). Write them into the README by hand (they are text, not results).
 3. Copy the red-team results into `results/redteam.json` from the final ADD-05 run (PR #27).
-4. `make readme-fill`, then `make readme-check`. Both cover `README.md` and `docs/demo/storyboard.md` (the storyboard is checked with `--no-failures-block`, since it lists no failures).
+4. `make readme-fill` (README and storyboard markers, and the failures block).
 5. Fill the remaining hand-written `TBD`s (SIE model roles, "Not finished"), then run the humanizer pass over the whole README.
+6. `make readme-check` last: it fails on any `TBD` left anywhere. It covers `README.md` and `docs/demo/storyboard.md` (the storyboard is checked with `--no-failures-block`, since it lists no failures).
 
 Never fill before step 1: the failures list prints held-out variant ids.
 

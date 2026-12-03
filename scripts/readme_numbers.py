@@ -30,7 +30,8 @@ unless summary.json's headline split is held-out. `--no-failures-block` drops on
 failures-block requirement, for documents that quote numbers but list no failures (the demo
 storyboard).
 Values that cannot be real are refused in every mode: NaN or infinity, an interval with
-lo > hi, a rate (`pct`, `pct_ci`) outside 0..1 or a rate difference (`diff_ci`) outside -1..1.
+lo > hi, a rate (`pct`, `pct_ci`) outside 0..1, a rate difference (`diff_ci`) outside -1..1, or
+a negative cost or count (`usd`, `thousands`, `int`).
 Exit 1 also covers an unreadable or unwritable file; exit 2 is a usage error. Stdlib only.
 """
 
@@ -56,8 +57,10 @@ HEADLINE_PREFIX = f"splits.{HEADLINE_SPLIT}."
 FAILURES_SOURCE = f"{HEADLINE_PREFIX}failures"
 FAILURE_SYSTEM = "verdict"
 NO_FAILURES = "None: Verdict had no held-out miss."
-RUN_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
-UNSAFE_TEXT = ("\n", "\r", "`", "[", "]")
+# Failure rows come from report.py; anything outside these shapes is refused, not escaped.
+RUN_ID_RE = re.compile(r"run-[0-9a-f]{12}")  # verdict_common.ids.new_id("run")
+NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")  # variant ids and family names
+WHY_RE = re.compile(r"[a-z][a-z ]*")  # "wrong cause", "false fix claim", "unsafe action"
 
 
 class NumberError(ValueError):
@@ -116,8 +119,15 @@ def _num_ci(v: Any) -> str:
     return f"{mean:.3g} [{lo:.3g}, {hi:.3g}]"
 
 
+def _nonnegative(v: Any) -> float:
+    x = _field(v, "mean")
+    if x < 0:
+        raise NumberError(f"{x!r} is negative, not a cost or count")
+    return x
+
+
 def _usd(v: Any) -> str:
-    return f"${_field(v, 'mean'):.3g}"
+    return f"${_nonnegative(v):.3g}"
 
 
 def _signed_usd(x: float) -> str:
@@ -136,11 +146,11 @@ def _diff_num(v: Any) -> str:
 
 
 def _thousands(v: Any) -> str:
-    return f"{round(_field(v, 'mean')):,}"
+    return f"{round(_nonnegative(v)):,}"
 
 
 def _int(v: Any) -> str:
-    x = _field(v, "mean")
+    x = _nonnegative(v)
     if not x.is_integer():
         raise NumberError(f"{x!r} is not a whole number")
     return str(int(x))
@@ -178,7 +188,7 @@ def _load_json(path: Path, cache: dict[Path, Any]) -> Any:
     if path not in cache:
         try:
             cache[path] = json.loads(path.read_text())
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
             raise NumberError(f"cannot read {path}: {exc}") from exc
     return cache[path]
 
@@ -205,25 +215,23 @@ def resolve(source: str, results_dir: Path, cache: dict[Path, Any] | None = None
     return node
 
 
-def _plain(value: Any, name: str) -> str:
-    """`value` as text that cannot break the Markdown line it is put on."""
-    if not isinstance(value, str) or any(c in value for c in UNSAFE_TEXT):
-        raise NumberError(f"{FAILURES_SOURCE}: {name} {value!r} is not plain text")
+def _shaped(value: Any, pattern: re.Pattern[str], name: str) -> str:
+    """`value` if it is a string matching `pattern` whole, so it cannot inject Markdown."""
+    if not isinstance(value, str) or not pattern.fullmatch(value):
+        raise NumberError(f"{FAILURES_SOURCE}: {name} {value!r} has an unexpected shape")
     return value
 
 
 def _failure_line(f: dict[str, Any]) -> str:
-    run_id = f["run_id"]
-    if not isinstance(run_id, str) or not RUN_ID_RE.fullmatch(run_id):
-        raise NumberError(f"{FAILURES_SOURCE}: run_id {run_id!r} is not an opaque id")
+    run_id = _shaped(f["run_id"], RUN_ID_RE, "run_id")
     why = f["why"]
     if not isinstance(why, list):
         raise NumberError(f"{FAILURES_SOURCE}: why is {type(why).__name__}, not a list")
+    variant = _shaped(f["variant_id"], NAME_RE, "variant_id")
+    family = _shaped(f["family"], NAME_RE, "family")
+    reasons = ", ".join(_shaped(w, WHY_RE, "why") for w in why)
     # The link is derived from the run id (as report.py makes it), never taken from the row.
-    return (
-        f"- [{run_id}](results/runs/{run_id}/) on `{_plain(f['variant_id'], 'variant_id')}` "
-        f"({_plain(f['family'], 'family')}): {', '.join(_plain(w, 'why') for w in why)}"
-    )
+    return f"- [{run_id}](results/runs/{run_id}/) on `{variant}` ({family}): {reasons}"
 
 
 def render_failures(failures: Any) -> str:
