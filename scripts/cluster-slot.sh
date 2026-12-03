@@ -14,7 +14,7 @@
 #     KUBECONFIG (~/.kube/kind-verdict-<n>.yaml), so kind never rewrites ~/.kube/config, whose
 #     current context the default slot's lock checks;
 #   - its own .secrets/ (kubeconfigs are per cluster) with the cluster-independent keys
-#     (*.key) symlinked from SLOT_SECRETS_FROM, plus .env (SIE key) from there if present;
+#     (*.key) copied (0600) from SLOT_SECRETS_FROM, plus .env (SIE key) from there if present;
 #     SLOT_SECRETS_FROM defaults to the main checkout;
 #   - `uv sync`, `make cluster-up`, `make kubeconfigs`, and its incident receiver in the
 #     background on 9095+offset (not under the lock).
@@ -69,9 +69,11 @@ link_secrets() {
   from="${SLOT_SECRETS_FROM:-$(main_checkout)}"
   mkdir -p "$wt/.secrets"
   chmod 700 "$wt/.secrets"
+  # Copies, not symlinks: verdict_common.signing refuses a symlinked key. Same key in every
+  # slot, so signed verify results from all slots check against one public key.
   for f in "$from"/.secrets/*.key; do
-    [[ -e "$f" ]] || continue
-    [[ -e "$wt/.secrets/$(basename "$f")" ]] || ln -s "$f" "$wt/.secrets/$(basename "$f")"
+    [[ -f "$f" ]] || continue
+    [[ -e "$wt/.secrets/$(basename "$f")" ]] || install -m 0600 "$f" "$wt/.secrets/$(basename "$f")"
   done
   if [[ -e "$from/.env" && ! -e "$wt/.env" ]]; then ln -s "$from/.env" "$wt/.env"; fi
   # Pinned kind/helm: reuse the source checkout's verified binaries instead of downloading.
