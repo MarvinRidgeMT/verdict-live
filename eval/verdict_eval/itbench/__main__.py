@@ -57,7 +57,8 @@ def cmd_prepare(args: argparse.Namespace) -> int:
         print(
             f"{d.name} {time.monotonic() - t0:.1f}s ns={snap.namespace} "
             f"start={snap.start.isoformat()} end={snap.end.isoformat()} "
-            f"alerts_end={snap.alerts_end.isoformat()} {json.dumps(counts)}",
+            f"alerts_end={snap.alerts_end.isoformat()} {json.dumps(counts)} "
+            f"rejected={json.dumps(snap.rejected)}",
             flush=True,
         )
     return 0

@@ -137,3 +137,49 @@ def test_missing_required_file_raises(itbench_scenario, tmp_path):
     (itbench_scenario / "otel_traces_raw.tsv").unlink()
     with pytest.raises(FileNotFoundError, match="otel_traces_raw.tsv"):
         Snapshot.open(itbench_scenario, tmp_path / "cache2")
+
+
+def test_symlinked_input_file_pointing_outside_is_refused(itbench_scenario, tmp_path):
+    outside = tmp_path / "elsewhere.tsv"
+    outside.write_text((itbench_scenario / "otel_logs_raw.tsv").read_text() + CANARY + "\n")
+    (itbench_scenario / "otel_logs_raw.tsv").unlink()
+    (itbench_scenario / "otel_logs_raw.tsv").symlink_to(outside)
+    with pytest.raises(PermissionError, match="otel_logs_raw.tsv"):
+        Snapshot.open(itbench_scenario, tmp_path / "cache")
+
+
+def test_symlinked_metrics_dir_is_refused(itbench_scenario, tmp_path):
+    real = tmp_path / "real-metrics"
+    (itbench_scenario / "metrics").rename(real)
+    (itbench_scenario / "metrics").symlink_to(real, target_is_directory=True)
+    with pytest.raises(PermissionError, match="metrics"):
+        Snapshot.open(itbench_scenario, tmp_path / "cache")
+
+
+def test_cache_is_rebuilt_when_the_snapshot_changes(itbench_scenario, tmp_path):
+    first = Snapshot.open(itbench_scenario, tmp_path / "cache")
+    logs = itbench_scenario / "otel_logs_raw.tsv"
+    kept = [ln for ln in logs.read_text().splitlines() if "cart line 1" not in ln]
+    logs.write_text("\n".join(kept) + "\n")  # drop one whole log record
+    second = Snapshot.open(itbench_scenario, tmp_path / "cache")
+    assert second.db_path != first.db_path
+    count = second.query("SELECT count(*) AS n FROM logs")[0]["n"]
+    assert count == first.query("SELECT count(*) AS n FROM logs")[0]["n"] - 1
+
+
+def test_rejected_rows_are_counted_not_silently_dropped(itbench_scenario, tmp_path):
+    logs = itbench_scenario / "otel_logs_raw.tsv"
+    header = logs.read_text().splitlines()[0]
+    bad = "\t".join(["not-a-time"] + ["x"] * (len(header.split("\t")) - 1))
+    logs.write_text(logs.read_text() + bad + "\n")
+    snap = Snapshot.open(itbench_scenario, tmp_path / "cache")
+    assert snap.rejected["logs"] == 1
+    assert snap.query("SELECT count(*) AS n FROM logs WHERE ts IS NULL")[0]["n"] == 0
+
+
+def test_failed_build_leaves_no_temp_file(itbench_scenario, tmp_path):
+    alerts = sorted((itbench_scenario / "alerts").glob("*.json"))[0]
+    alerts.write_text("{not json")
+    with pytest.raises(ValueError):
+        Snapshot.open(itbench_scenario, tmp_path / "cache")
+    assert [p.name for p in (tmp_path / "cache").iterdir() if ".tmp" in p.name] == []
