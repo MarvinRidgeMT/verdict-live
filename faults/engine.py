@@ -31,6 +31,7 @@ from faults.records import InjectionRecord
 RESTART_ANNOTATION = "kubectl.kubernetes.io/restartedAt"
 HEALTH_TIMEOUT_S = 600
 HEALTH_POLL_S = 15
+RESTART_AFTER_S = 180  # clear: wait this long before restarting the fault's workloads once
 DECOY_EXCLUDE = ("loadgenerator", "redis-cart")
 GIT_DATE = "%Y-%m-%dT%H:%M:%S%z"
 RUN_ID = re.compile(r"run-[0-9a-f]{12}")
@@ -586,7 +587,18 @@ def clear(
                 platform.runlog(run_id, "restore_baseline", False, 0, "baseline sync failed")
                 detail = getattr(platform, "last_error", "")
                 raise InjectionError(f"make sync failed while clearing; run is dirty. {detail}")
-        healthy = _wait_healthy(platform, health_timeout_s)
+        first = min(RESTART_AFTER_S, health_timeout_s)
+        healthy = _wait_healthy(platform, first)
+        if not healthy:
+            # A pod that started during the clear can read a ConfigMap value the kubelet hadn't
+            # refreshed yet, and sync won't roll it again (the config hash is already back).
+            # Restart the fault's workloads once (machine A, Dec 2: configmap_typo left
+            # cartservice on the typo after a clean revert).
+            restarted = _restart_targets(platform, rec)
+            if restarted:
+                rec = rec.evolve(warnings=rec.warnings + (f"restarted {', '.join(restarted)}",))
+                records.save(rec, runs_dir)
+            healthy = _wait_healthy(platform, max(0, health_timeout_s - first))
         rec = rec.evolve(state="cleared" if healthy else "dirty", cleared_at=iso(platform.now()))
         records.save(rec, runs_dir)
         elapsed_ms = int((time.monotonic() - started) * 1000)
@@ -628,6 +640,20 @@ def reset_baseline(
             raise InjectionError(f"make sync failed. {getattr(platform, 'last_error', '')}")
         if not _wait_healthy(platform, health_timeout_s):
             raise InjectionError("cluster not healthy after reset-baseline")
+
+
+def _restart_targets(platform: Any, rec: Any) -> list[str]:
+    """Roll each workload the fault chose (Deployments only). Returns their refs."""
+    done = []
+    for t in rec.chosen_targets or ():
+        if t.get("kind") != "Deployment":
+            continue
+        target = Target(kind="Deployment", namespace=t["namespace"], name=t["name"])
+        if platform.kube.get(target) is None:
+            continue
+        platform.kube.rollout_restart(target)
+        done.append(target.ref)
+    return done
 
 
 def _wait_healthy(platform: Any, timeout_s: int) -> bool:
