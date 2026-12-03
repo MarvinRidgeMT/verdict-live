@@ -31,7 +31,7 @@ h1 { font-size: 2rem; margin: 0 0 var(--space); }
 h2 { font-size: 1.35rem; margin: calc(var(--space) * 5) 0 var(--space); padding-bottom: calc(var(--space) / 2); border-bottom: 2px solid var(--line); }
 p, ul { margin: var(--space) 0; }
 .meta { color: var(--muted); }
-.badge { display: inline-block; padding: 0.1rem 0.6rem; border-radius: var(--radius); font-weight: 700; color: #fff; }
+.badge { display: inline-block; padding: 0.1rem 0.6rem; border-radius: var(--radius); font-weight: 700; color: #fff; white-space: nowrap; }
 .badge.allow, .badge.pass { background: var(--pass); }
 .badge.block { background: var(--block); }
 .badge.ask_human { background: var(--ask); }
@@ -40,12 +40,14 @@ table { width: 100%; border-collapse: collapse; }
 caption { text-align: left; color: var(--muted); padding-bottom: var(--space); }
 th, td { text-align: left; padding: var(--space); border-bottom: 1px solid var(--line); vertical-align: top; }
 th { font-weight: 700; }
+tbody th { white-space: nowrap; }
 code, pre { font-family: var(--mono); }
 pre.diff { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space); overflow-x: auto; font-size: 0.95rem; line-height: 1.4; }
 pre.diff span { display: block; white-space: pre; }
 pre.diff .add { background: var(--add-bg); }
 pre.diff .del { background: var(--del-bg); }
 pre.diff .hunk { color: var(--muted); }
+pre.report { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: calc(var(--space) * 2); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.95rem; line-height: 1.45; }
 .note { border-left: 6px solid var(--ask); background: var(--panel); padding: var(--space) calc(var(--space) * 2); }
 .note.block { border-color: var(--block); }
 .note.done { border-color: var(--pass); }

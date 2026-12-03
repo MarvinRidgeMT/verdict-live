@@ -56,6 +56,7 @@ class Settings:
     repo_root: Path = REPO_ROOT
     reader_kubeconfig: Path = REPO_ROOT / ".secrets" / "reader.kubeconfig"
     jaeger_url: str = field(default_factory=lambda: f"http://localhost:{host_port('jaeger')}")
+    prom_url: str = field(default_factory=lambda: f"http://localhost:{host_port('prometheus')}")
     context: str = field(default_factory=kube_context)  # kind-verdict, or this slot's
     namespace: str = "boutique"
     webhook_token: str | None = None
@@ -78,6 +79,7 @@ class Settings:
                 env.get("VERDICT_READER_KUBECONFIG", REPO_ROOT / ".secrets" / "reader.kubeconfig")
             ),
             jaeger_url=env.get("VERDICT_JAEGER_URL", f"http://localhost:{host_port('jaeger')}"),
+            prom_url=env.get("VERDICT_PROM_URL", f"http://localhost:{host_port('prometheus')}"),
             context=env.get("VERDICT_CLUSTER_CONTEXT", kube_context()),
             namespace=env.get("VERDICT_NAMESPACE", "boutique"),
             webhook_token=env.get("INCIDENT_WEBHOOK_TOKEN") or None,

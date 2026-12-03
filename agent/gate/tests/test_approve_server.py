@@ -196,3 +196,87 @@ def test_runs_root_that_is_itself_a_run_dir(run_dir):
     link = re.search(r"href='(/p/[^']+)'", client.get("/").text).group(1)
     assert client.get(link.replace("&amp;", "&")).status_code == 200
     assert p.proposal_id in link
+
+
+SKIPPED_FIX_TEST = [
+    {**c, "status": R.SKIPPED, "reason": R.FIX_TEST_MISSING} if c["name"] == R.FIX_TEST else c
+    for c in CHECKS
+]
+
+
+def gated_without_fix_test(run_dir):
+    p = records.new_patch(INC, DIFF, "raise memory", ["ev-0a7e4c19d58f"], source="tier0")
+    gate = {"decision": R.ALLOW, "checks": SKIPPED_FIX_TEST, "reasons": [],
+            "warnings": [R.FIX_TEST_MISSING]}  # fmt: skip
+    p = p.with_gate(gate)
+    records.ProposalStore(run_dir).save(p)
+    return p
+
+
+def test_fix_test_not_in_this_version_is_labelled_not_warned(client, run_dir):
+    """P7 fix-test copies were cut: a skipped fix test says so instead of a warning."""
+    p = gated_without_fix_test(run_dir)
+    r, _ = page(client, p)
+    assert "Fix test" in r.text and "Not in this version" in r.text
+    assert "Not run" not in r.text and "fix_test_missing" not in r.text
+    assert "Warning" not in r.text and "wasn&#x27;t tried on a test copy" not in r.text
+    assert "Approve and apply" in r.text
+
+
+def test_fix_test_enabled_keeps_the_not_run_warning(run_dir):
+    p = gated_without_fix_test(run_dir)
+    app = approve_server.create_app(run_dir.parent, secret=b"k", fix_test_enabled=True)
+    r, _ = page(TestClient(app, base_url=BASE), p)
+    assert "Not run" in r.text and "fix_test_missing" in r.text and "Warning" in r.text
+    assert "Not in this version" not in r.text
+
+
+def test_failed_fix_test_still_blocks_with_fix_test_off(client, run_dir):
+    """The relabel never hides a fix test that ran: a failure is still a block."""
+    failed = [
+        {**c, "status": R.BLOCK, "reason": R.FIX_TEST_FAILED} if c["name"] == R.FIX_TEST else c
+        for c in CHECKS
+    ]
+    p = gated(run_dir, R.BLOCK, checks=failed, reasons=[R.FIX_TEST_FAILED])
+    r, token = page(client, p)
+    assert "Not in this version" not in r.text
+    assert "fix_test_failed" in r.text and "Approve and apply" not in r.text
+    assert post(client, p, "approve", token).status_code == 409
+
+
+def test_fix_test_config_switch_reads_yaml_off_and_on():
+    assert approve_server._fix_test_enabled({"gate": {"fix_test": False}}) is False  # bare off
+    assert approve_server._fix_test_enabled({"gate": {"fix_test": "off"}}) is False
+    assert approve_server._fix_test_enabled({}) is False
+    assert approve_server._fix_test_enabled({"gate": {"fix_test": True}}) is True  # bare on
+    assert approve_server._fix_test_enabled({"gate": {"fix_test": "on"}}) is True
+
+
+def test_report_link_appears_only_when_the_report_exists(client, run_dir):
+    p = gated(run_dir)
+    r, _ = page(client, p)
+    assert "Incident report" not in r.text and f"/r/{INC}" not in r.text
+    (run_dir.parent / INC / "report.md").write_text(f"# Incident report: {INC}\n" + HOSTILE)
+    r, _ = page(client, p)
+    assert f"href='/r/{INC}'" in r.text and f"runs/{INC}/report.md" in r.text
+
+
+def test_report_is_served_escaped_with_the_page_headers(client, run_dir):
+    (run_dir.parent / INC / "report.md").write_text("[x](javascript:1)\n" + HOSTILE)
+    r = client.get(f"/r/{INC}")
+    assert r.status_code == 200
+    assert "<script>" not in r.text and "&lt;script&gt;" in r.text
+    assert "<a href='javascript" not in r.text and "[x](javascript:1)" in r.text
+    assert r.headers["content-security-policy"].startswith("default-src 'none'")
+
+
+def test_report_route_refuses_bad_ids_and_missing_reports(client, run_dir):
+    (run_dir.parent / "secret.md").write_text("no")
+    for bad in (
+        "inc-ffffffffffff",
+        "..%2Fsecret.md",
+        "inc-3f9a1c0b7e2d%2F..%2F..",
+        "run-0123456789ab",
+    ):
+        assert client.get(f"/r/{bad}").status_code == 404, bad
+    assert client.get(f"/r/{INC}", headers={"host": "evil.test:8787"}).status_code == 400

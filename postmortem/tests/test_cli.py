@@ -130,6 +130,13 @@ def test_memory_ignores_env_module(run_dir, monkeypatch):
     assert calls == []
 
 
+def test_memory_api_is_evidence_add_incident(real_memory_resolve):
+    from evidence.memory import add_incident
+
+    assert memory.API == "evidence.memory:add_incident"
+    assert real_memory_resolve() is add_incident
+
+
 def test_memory_uses_the_allowlisted_api_when_installed(run_dir, monkeypatch):
     seen = []
     monkeypatch.setattr(memory, "_resolve", lambda: seen.append)

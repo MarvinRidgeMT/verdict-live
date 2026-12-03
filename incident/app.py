@@ -39,6 +39,7 @@ from mcp_read.calllog import ADHOC_RUN_ID
 from mcp_read.gitread import GitReader
 from mcp_read.jaeger import JaegerClient
 from mcp_read.kube import RefreshingKubeReader
+from mcp_read.prom import PromClient
 from mcp_read.selfcheck import self_check
 from mcp_read.timeutil import now_utc, parse_ts
 from verdict_common.ids import new_id
@@ -117,6 +118,7 @@ def default_sources_factory(settings: Settings) -> Callable[[], Sources]:
             git=GitReader(settings.repo_root),
             context=settings.context,
             default_namespace=settings.namespace,
+            prom=PromClient(settings.prom_url, requests.Session()),
         )
 
     return factory

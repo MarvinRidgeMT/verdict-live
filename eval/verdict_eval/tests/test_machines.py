@@ -351,3 +351,25 @@ def test_unpack_writes_only_results_and_runs(tmp_path, name):
 def test_unpack_checks_every_file_against_the_listing(tmp_path):
     with pytest.raises(MachinesError, match="MANIFEST"):
         unpack(_evil_tar(tmp_path, "results/a.txt"), tmp_path / "dest")
+
+
+def test_image_digests_leave_out_kinds_preloaded_control_plane():
+    """kind preloads control-plane images per CPU architecture (arm64 Macs vs an amd64 PC), so
+    kube-system and local-path-storage are not compared; the workload namespaces are."""
+    from verdict_eval.machine import image_digests
+
+    out = "\n".join(
+        [
+            "kube-system|registry.k8s.io/kube-apiserver-arm64:v1.36.4\tsha256:local1|",
+            "local-path-storage|docker.io/kindest/local-path-provisioner:v1\tsha256:local2|",
+            "boutique|frontend:v0.10.7\tsha256:f1|",
+            "monitoring|prometheus:v3\tsha256:p1|reloader:v0.95\tsha256:r1|",
+            "boutique|cartservice:v0.10.7\t|",
+        ]
+    )
+    assert image_digests(lambda argv: out) == {
+        "frontend:v0.10.7": ["sha256:f1"],
+        "prometheus:v3": ["sha256:p1"],
+        "reloader:v0.95": ["sha256:r1"],
+    }
+    assert image_digests(lambda argv: None) is None

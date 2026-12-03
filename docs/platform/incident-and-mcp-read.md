@@ -36,7 +36,13 @@ counts. Log **pointers** only (`previous: true` is added for restarted container
 pointers: up to 20 error traces and the 5 slowest per affected service and each direct caller
 (callers are found even for services that emit no traces, such as cartservice), with OTLP
 exporter self-traces dropped. Commits to `platform/manifests/` from window start − 1 h at the
-deployed commit (the `verdict/commit` stamp). If any backend is down, that section is empty,
+deployed commit (the `verdict/commit` stamp). `metrics` (schema 1.1, optional): one item per
+service with server-span traffic in the window, `{service, error_rate_peak, error_rate_peak_at,
+latency_p95_peak_ms, latency_p95_peak_at, step_s, source: "spanmetrics"}`: the maxima of the
+error-ratio and p95 queries in [metrics.md](metrics.md) over a range query of the window (last
+6 h at most, step 15 s or more), ratio 0–1 and ms, `*_at` the UTC time the peak first
+occurred, null with no data (no error spans, NaN, or an infinite p95). Without Prometheus, or
+if the query fails, `metrics` is absent. If any backend is down, that section is empty,
 the error goes to `build.json`, and the incident is still written. Bounds per build: 5
 namespaces, 10 trace services, 2 builds at a time (every incident still freezes at its settle
 deadline; frozen ones wait as `ready` until a slot frees, and later alerts are updates), and a 60 s deadline after which the remaining optional sections are skipped

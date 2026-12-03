@@ -31,6 +31,20 @@ def runs_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
+@pytest.fixture(autouse=True)
+def real_memory_resolve(monkeypatch: pytest.MonkeyPatch):
+    """Pin the memory API to "not installed" so no test writes the real incident store.
+
+    Returns the real resolver for the one test that checks it; a test that wants the API
+    "installed" injects its own with monkeypatch.setattr(memory, "_resolve", ...).
+    """
+    from postmortem import memory
+
+    real = memory._resolve
+    monkeypatch.setattr(memory, "_resolve", lambda: None)
+    return real
+
+
 @pytest.fixture
 def run_dir(tmp_path: Path) -> Path:
     return make_run_dir(tmp_path)

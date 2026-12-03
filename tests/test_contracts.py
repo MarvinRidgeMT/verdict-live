@@ -10,7 +10,7 @@ CONTRACTS = Path(__file__).resolve().parents[1] / "contracts"
 SCHEMAS = sorted(CONTRACTS.glob("*.schema.json"))
 EXAMPLES = sorted((CONTRACTS / "examples").glob("*.json"))
 EXPECTED = {"incident", "evidence", "runlog", "verdict", "verify"}
-V1 = "1.0"
+V1_MAJOR = "1."  # final v1; additive minor bumps (incident 1.1) keep it
 
 
 def _load(path: Path) -> dict:
@@ -38,11 +38,14 @@ def test_schema_is_valid_draft_2020_12(schema_path: Path) -> None:
 
 @pytest.mark.parametrize("name", sorted(EXPECTED))
 def test_core_contracts_are_final_v1(name: str) -> None:
-    """The five core contracts are v1.0 (later additions may start as drafts)."""
+    """The five core contracts are v1.x (later additions may start as drafts)."""
     schema = _load(CONTRACTS / f"{name}.schema.json")
-    assert schema["$comment"].startswith("v1.0")
+    version = _load(CONTRACTS / "examples" / f"{name}.example.json")["schema_version"]
+    assert schema["$comment"].startswith(f"v{version} ")
+    assert version.startswith(V1_MAJOR)
     assert "DRAFT" not in json.dumps(schema)
-    assert _load(CONTRACTS / "examples" / f"{name}.example.json")["schema_version"] == V1
+    accepted = schema["properties"]["schema_version"]
+    assert accepted.get("const", (accepted.get("enum") or [None])[0]) == version  # newest first
 
 
 @pytest.mark.parametrize("example_path", EXAMPLES, ids=lambda p: p.name)

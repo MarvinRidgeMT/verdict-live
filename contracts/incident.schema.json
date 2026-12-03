@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://verdict-live.local/contracts/incident.schema.json",
-  "$comment": "v1.0 (2026-12-01), owner Anish (incident/); finalized by Anish for the team. Additive over 0.1.",
+  "$comment": "v1.1 (2026-12-02), owner Anish (incident/). 1.1 adds the optional metrics array (spanmetrics peaks, Abhinav's request); 1.0 was additive over 0.1.",
   "title": "Incident",
   "description": "Evidence snapshot built by incident/ from an Alertmanager webhook (Anish -> Abhinav, Sid). Holds pointers to logs and traces, never log text. Must contain nothing that reveals ground truth.",
   "type": "object",
@@ -12,8 +12,8 @@
   ],
   "properties": {
     "schema_version": {
-      "description": "1.0 since 2026-12-01. 0.1 is still accepted: v1.0 only added optional fields here, so 0.1 documents from branches that predate the bump stay valid (drop 0.1 after Dec 6).",
-      "type": "string", "enum": ["1.0", "0.1"]
+      "description": "1.1 since 2026-12-02 (adds optional metrics). 1.0 and 0.1 are still accepted: both bumps only added optional fields, so older documents stay valid (drop 0.1 after Dec 6).",
+      "type": "string", "enum": ["1.1", "1.0", "0.1"]
     },
     "incident_id": { "$ref": "#/$defs/incident_id" },
     "created_at": { "$ref": "#/$defs/ts" },
@@ -29,6 +29,10 @@
     "log_pointers": { "type": "array", "items": { "$ref": "#/$defs/log_pointer" } },
     "trace_pointers": { "type": "array", "items": { "$ref": "#/$defs/trace_pointer" } },
     "recent_commits": { "type": "array", "items": { "$ref": "#/$defs/commit" } },
+    "metrics": {
+      "description": "Optional (1.1). Spanmetrics peaks over window, one item per service with server-span traffic in it, sorted by service. Absent: not collected (no Prometheus, or the query failed). Empty: no service had server-span traffic.",
+      "type": "array", "items": { "$ref": "#/$defs/metric" }
+    },
     "cluster": {
       "type": "object",
       "additionalProperties": false,
@@ -44,6 +48,21 @@
     "ts": { "type": "string", "format": "date-time" },
     "sha": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" },
     "string_map": { "type": "object", "additionalProperties": { "type": "string" } },
+    "metric": {
+      "description": "Peaks of the two docs/platform/metrics.md queries over the window (range query, step_s seconds). *_at is the UTC time the peak first occurred. A peak and its time are null when there is no data: NaN at every step, no series (error_rate_peak: traffic but no error spans), or an infinite p95 (above the top bucket).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["service", "error_rate_peak", "error_rate_peak_at", "latency_p95_peak_ms", "latency_p95_peak_at", "step_s", "source"],
+      "properties": {
+        "service": { "description": "spanmetrics service_name", "type": "string", "minLength": 1 },
+        "error_rate_peak": { "description": "Max error ratio of server spans, 0..1 (not %).", "oneOf": [{ "type": "number", "minimum": 0, "maximum": 1 }, { "type": "null" }] },
+        "error_rate_peak_at": { "oneOf": [{ "$ref": "#/$defs/ts" }, { "type": "null" }] },
+        "latency_p95_peak_ms": { "description": "Max p95 latency of server spans, ms.", "oneOf": [{ "type": "number", "minimum": 0 }, { "type": "null" }] },
+        "latency_p95_peak_at": { "oneOf": [{ "$ref": "#/$defs/ts" }, { "type": "null" }] },
+        "step_s": { "type": "integer", "minimum": 1 },
+        "source": { "type": "string", "const": "spanmetrics" }
+      }
+    },
     "alert": {
       "type": "object",
       "additionalProperties": false,

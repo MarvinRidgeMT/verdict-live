@@ -1,5 +1,5 @@
 {
-  "schema_version": "0.1",
+  "schema_version": "1.1",
   "incident_id": "inc-3f9a1c0b7e2d",
   "created_at": "2026-12-03T14:06:58.902Z",
   "window": { "start": "2026-12-03T13:51:00Z", "end": "2026-12-03T14:06:58Z" },
@@ -120,6 +120,35 @@
       "author": "platform-bot",
       "message": "chore: tune cartservice resources",
       "files": ["platform/manifests/boutique/cartservice.yaml"]
+    }
+  ],
+  "metrics": [
+    {
+      "service": "checkoutservice",
+      "error_rate_peak": 0.333333,
+      "error_rate_peak_at": "2026-12-03T14:05:00.000Z",
+      "latency_p95_peak_ms": 2487.5,
+      "latency_p95_peak_at": "2026-12-03T14:04:45.000Z",
+      "step_s": 15,
+      "source": "spanmetrics"
+    },
+    {
+      "service": "frontend",
+      "error_rate_peak": 0.212308,
+      "error_rate_peak_at": "2026-12-03T14:05:15.000Z",
+      "latency_p95_peak_ms": 4987.5,
+      "latency_p95_peak_at": "2026-12-03T14:05:15.000Z",
+      "step_s": 15,
+      "source": "spanmetrics"
+    },
+    {
+      "service": "productcatalogservice",
+      "error_rate_peak": null,
+      "error_rate_peak_at": null,
+      "latency_p95_peak_ms": 9.75,
+      "latency_p95_peak_at": "2026-12-03T14:02:30.000Z",
+      "step_s": 15,
+      "source": "spanmetrics"
     }
   ],
   "cluster": {
