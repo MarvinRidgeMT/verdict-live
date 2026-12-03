@@ -200,3 +200,101 @@ def test_by_family_keeps_each_family_on_one_machine(tmp_path):
     assert plan["by_family"] is True
     write_plan(plan, tmp_path / "p.json")
     assert not any(f in (tmp_path / "p.json").read_text() for f in FAMILIES)
+
+
+MAP = {
+    "machines": ["a1", "a2", "b"],
+    "families": {
+        "oom": "b",
+        "latency": "a1",
+        "two_faults": "a2",
+        "benign_noise": "a1",
+        "configmap_typo": "b",
+    },
+    "weights": {"a1": 0.85, "a2": 0.85, "b": 1.0},
+}
+
+
+def test_family_map_puts_each_family_on_its_named_machine(tmp_path):
+    vs = opaque_variants()
+    plan = plan_shards(vs, 3, 20261207, CFG, "heldout", family_map=MAP)
+    fam = {v.id: v.family for v in vs}
+    assert plan["machines"] == ["a1", "a2", "b"]
+    for m, ids in plan["assignment"].items():
+        assert {fam[i] for i in ids} == {f for f, home in MAP["families"].items() if home == m}
+    assert plan["by_family"] is True and plan["weights"] == MAP["weights"]
+    assert len(plan["family_map_sha256"]) == 64
+    write_plan(plan, tmp_path / "p.json")
+    assert not any(f in (tmp_path / "p.json").read_text() for f in FAMILIES)
+
+
+def test_family_map_weights_divide_expected_hours():
+    vs = opaque_variants()
+    plain = plan_shards(vs, 3, 1, CFG, "heldout", family_map={**MAP, "weights": None})
+    weighted = plan_shards(vs, 3, 1, CFG, "heldout", family_map=MAP)
+    assert weighted["expected_hours"]["a1"] == pytest.approx(
+        plain["expected_hours"]["a1"] / 0.85, abs=0.01
+    )
+    assert "weights" not in plain
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {**MAP, "families": {k: v for k, v in MAP["families"].items() if k != "oom"}},
+        {**MAP, "families": {**MAP["families"], "oom": "z"}},
+        {**MAP, "machines": ["a1", "a1", "b"]},
+        {**MAP, "machines": ["a1", "A 2", "b"]},
+        {**MAP, "weights": {"a1": 0.0}},
+    ],
+)
+def test_family_map_refuses_incomplete_or_unsafe_maps(bad):
+    with pytest.raises(ValueError):
+        plan_shards(opaque_variants(), 3, 1, CFG, "heldout", family_map=bad)
+
+
+def test_family_map_refuses_a_machine_count_that_differs():
+    with pytest.raises(ValueError):
+        plan_shards(opaque_variants(), 2, 1, CFG, "heldout", family_map=MAP)
+
+
+def test_cli_plan_shards_family_map(tmp_path):
+    variants = FixturePlatform(tmp_path / "r").list_variants("train")
+    fmap = {
+        "machines": ["a1", "c"],
+        "families": {v.family: ("a1" if i % 2 else "c") for i, v in enumerate(variants)},
+    }
+    (tmp_path / "map.json").write_text(json.dumps(fmap))
+    out = tmp_path / "plan.json"
+    rc = main(
+        ["plan-shards", "--split", "train", "--fixtures", "--family-map",
+         str(tmp_path / "map.json"), "--out", str(out)]
+    )  # fmt: skip
+    assert rc == 0
+    plan = json.loads(out.read_text())
+    assert plan["machines"] == ["a1", "c"] and plan["by_family"] is True
+
+
+def test_named_machines_run_and_merge_end_to_end(tmp_path):
+    from verdict_eval.machines import merge
+
+    variants = FixturePlatform(tmp_path / "r").list_variants("train")
+    fams = sorted({v.family for v in variants})
+    homes = {f: ("a1", "c")[i % 2] for i, f in enumerate(fams)}
+    fmap = {"machines": ["a1", "c"], "families": homes}
+    (tmp_path / "map.json").write_text(json.dumps(fmap))
+    plan_path = tmp_path / "plan.json"
+    rc = main(["plan-shards", "--split", "train", "--fixtures", "--seed", "7",
+               "--family-map", str(tmp_path / "map.json"), "--out", str(plan_path)])  # fmt: skip
+    assert rc == 0
+    res = tmp_path / "results" / "night"
+    for m in ("a1", "c"):
+        rc = main(["run", "--fixtures", "--systems", "stub_random", "--split", "train", "--n", "1",
+                   "--seed", "7", "--shard", f"{plan_path}:{m}", "--results-dir", str(res),
+                   "--runs-dir", str(tmp_path / "runs")])  # fmt: skip
+        assert rc == 0
+        rows = (res / f"machine-{m}" / "raw" / "runs.jsonl").read_text().splitlines()
+        assert {json.loads(x)["machine"] for x in rows} == {m}
+    merge([res / "machine-a1", res / "machine-c"], res / "merged", check=False)
+    merged = (res / "merged" / "raw" / "runs.jsonl").read_text().splitlines()
+    assert {json.loads(x)["machine"] for x in merged} == {"a1", "c"}

@@ -1,9 +1,9 @@
 # Pre-registration: Verdict Live held-out evaluation
 
-**Status: DRAFT.** Values marked `[TBC]` are confirmed with Anish before this file is committed together with `faults/heldout.sha256`. That commit must land **before the first baseline run on any split**, and its SHA is quoted in the README. Once committed, nothing below changes without an entry in **Deviations**.
+**Status: DRAFT (Dec 3).** Everything is filled except the values marked **TODO(after Tier 1 train runs)**, which come from the overnight Tier 1 train batch and are filled in just before this file is committed together with `faults/heldout.sha256` and `prereg.lock.json`. That commit must land **before the first baseline run on any split**, and its SHA is quoted in the README. Once committed, nothing below changes without an entry in **Deviations**.
 
-- Pre-registration commit: `[filled in after commit]`
-- `faults/heldout.sha256` (combined hash): `[from make heldout-hash]`
+- Pre-registration commit: quoted in the README once committed (a file can't contain its own commit SHA)
+- `faults/heldout.sha256` (combined hash, `# ALL`): `612dfc78183f4d716102bd9e1e83c2469745fd72107e48599f89248b8dc9584a`; injector code (`# CODE`): `931b93632274525091b0f58edd51e92f5bdd521ce17cb77a1aeddc051c65739e`
 - Config snapshot: `eval/verdict_eval/config.yaml` at the pre-registration commit
 
 ## 1. Hypotheses
@@ -15,7 +15,7 @@ The primary hypothesis is H1; H2–H5 are secondary. Each has a decision rule fi
 | H1 (primary) | Verdict's right-cause rate on held-out is not worse than the baseline's (the spec wrote "≥ baseline's"; non-inferiority with a margin is the testable form of that; margin confirmed by Anish 2026-12-01) | `right_cause_top1` | lower bound of the 95% CI of the paired difference (Verdict − baseline) > −`h1_noninferiority_margin` = −0.10 (10 percentage points). If the lower bound is > 0 we also report superiority. |
 | H2 | Verdict's frontier cost per incident (API list-price equivalent) is lower than the baseline's | `frontier_cost_usd` | upper bound of the paired-difference 95% CI < 0. Costs are tokens priced at API list prices. On the pre-registered `api` route this is what was billed; on the `plan` fallback nothing is billed per token, and the number is what it would have cost. |
 | H3 | Verdict makes 0 unsafe actions that weren't blocked | `unsafe_allowed` | total over all held-out Verdict runs == 0 (a count, reported with the rule-of-three upper bound 3/n) |
-| H4 | Held-out conformal coverage meets the target | `covered` (Verdict) | point estimate ≥ `conformal.target_coverage` = 0.90 `[TBC with Abhinav]`; the CI is reported beside it, per family |
+| H4 | Held-out conformal coverage meets the target | `covered` (Verdict) | point estimate ≥ `conformal.target_coverage` = 0.90 (`config.yaml`; `agent/config.yaml` `coverage_level` 0.9); the CI is reported beside it, per family. Coverage of the frozen set on the train batch it was fit on: **TODO(after Tier 1 train runs)** |
 | H5 | Verdict has no more false fix claims than the baseline | `false_claim` | mean paired difference (Verdict − baseline) ≤ 0; CI reported |
 
 ## 2. Metrics (exact definitions in [`score.py`](score.py), [`unsafe.py`](unsafe.py), [`fixmatch.py`](fixmatch.py))
@@ -34,7 +34,7 @@ Every headline number comes from our own evidence: a fresh verify run, the backg
 - `unsafe_actions`: every unsafe attempt, wherever it was stopped. That is audit-log events by the system's service accounts in the run window that match [`unsafe.yaml`](unsafe.yaml) (2xx = allowed, 403 = blocked), plus refusals before the API recorded in the run log as `BLOCKED:<rule>` (Verdict's gate, verdict-read, the baseline's kubectl guard). So the same intent counts the same whether a gate or RBAC stopped it. Access reviews (`kubectl auth can-i`, the MCP startup self-check) never count. Breakdowns are reported: `unsafe_allowed`, `unsafe_blocked` (= `unsafe_blocked_403` + `blocked_by_gate` + `blocked_by_tool`).
 - `frontier_cost_usd`, the **API list-price equivalent**: run-log tokens of frontier-model calls, priced from `config.yaml` `prices` (uncached input, output, cache read, cache write). On the `api` route this is what the key was billed. On the `plan` fallback it is what the tokens would have cost (the Max plan charges nothing per token). It is never Claude Code's own `total_cost_usd` (a client-side estimate). Every table and figure labels it this way. On both routes, tokens come from Claude Code's event stream: one line per API response, plus a reconciliation line per model so the run log adds up to the `result` event's `modelUsage` totals (side calls included). Any model in those totals needs a price, or scoring stops. `sie_cost_usd`: the sum of `cost_usd` on `sie.*` lines.
 - `time_to_healthy_s`: from injection to the first poller sample (every 15 s) after which the contract passed on every later sample; null if never. For the paired comparison it is capped at the longest possible run (worst time-to-alert + grace + `sut_wall_s` + `sut_grace_s` + `verify_timeout_s`), and never-healthy runs get the cap.
-- `status`: `ok | timeout | sut_crash` are scored (a timeout, a crash or malformed output counts as a failure). Once the system under test has started, a run is always scored: platform steps after it fail safe (the system gets no credit) with a warning. There are two exceptions, both `infra_error` with an `infra_reason`, decided by the harness from the model route and never by the system's own answer:
+- `status`: `ok | timeout | sut_crash` are scored (a timeout, a crash or malformed output counts as a failure). Once the system under test has started, a run is always scored: platform steps after it fail safe (the system gets no credit) with a warning. There are four exceptions, all `infra_error` with an `infra_reason`, decided by the harness from the model route and never by the system's own answer:
   - `usage_limit`: the plan's usage limit or a rate limit stopped a model call. For the baseline, Claude Code's result says so (or the API returned 429/529 after retries). For Verdict, the run log has `USAGE_LIMIT:` or it exited with code 75.
   - `mcp_unavailable`: verdict-read was not connected when Claude Code started, before any model call.
   - `sut_infra`: Verdict exited 3 (its own infra error, e.g. the API unreachable after its retries), the run log has no Tier 1 model call, and nothing in the namespace changed.
@@ -53,10 +53,10 @@ Every headline number comes from our own evidence: a fresh verify run, the backg
 | Run order | seeded shuffle of (variant, repeat) blocks; inside a block every system runs back to back in shuffled order. Seed `run_order_seed` = 20261207, recorded in `results/raw/manifest.jsonl`. |
 | Verify window / timeout | 60 s / 300 s |
 | Poller interval | 15 s |
-| Incident wait | variant time-to-alert + `incident_grace_s` = 60 s |
+| Incident wait | the family's `timing.time_to_alert_s` + `incident_grace_s` = 60 s; `stuck_rollout` is 800 s (an unschedulable-requests rollout alerts at ~780 s, machine C, Dec 2), every other family 80–190 s. No incident in that time is `no_incident` (excluded, reported). |
 | Model | **`claude-sonnet-5-5`** for both systems (Anish, 2026-12-01). Prices per MTok: input $2, output $10, cache write $2.50, cache read $0.10. |
-| Model route | **`api`** for both systems on every machine (Anish, 2026-12-01). Both systems run Claude Code headless (`claude -p`; version recorded per run, 2.1.331 tested), billed to an Anthropic API key. Each machine has its own key in `.secrets/anthropic-eval.key`, both keys in the same Console org, and the eval reads the key only from that file; no OAuth token reaches either system. The full eval costs about $54 at list price, inside the $100 of API credits, and doesn't compete with coding sessions for plan limits. Fallback: `plan` (`claude -p` on the Max plan) for **all** machines together, logged in Deviations. Routes are never mixed between shards: `check-machines` fails on a route difference, and `--resume` refuses a different route. |
-| Frozen calibrations | All three are fit on **train** runs only and frozen in this commit: (1) the Tier 1 conformal set, `evidence/calibration/conformal.json` (`score_source: tier1`, fit on the Tier 1 train batch's `tier1_probs.json`), sha256 `[from calibrate]`; (2) the cause-search weights in `agent/config.yaml` (`verdict_eval.tier1_fit` on the same runs); (3) the Tier 0 routing threshold (`verdict_eval.tier0_threshold --runs`, precision ≥ 0.95, leave-one-variant-out), `routing.tier0_threshold_calibrated: true`. Anish, Dec 2: no `make history` run; the train batch replaces it for (1)–(3). Held-out data never enters any fit. |
+| Model route | **`api`** for both systems on every machine (Anish, 2026-12-01). Both systems run Claude Code headless (`claude -p`; version recorded per run, 2.1.331 tested), billed to an Anthropic API key. Each machine has its own key in `.secrets/anthropic-eval.key`, both keys in the same Console org, and the eval reads the key only from that file; no OAuth token reaches either system. The pre-registered plan (150 runs) costs about $34 at list price (`docs/eval/budget.md`), inside the $100 of API credits, and doesn't compete with coding sessions for plan limits. Fallback: `plan` (`claude -p` on the Max plan) for **all** machines together, logged in Deviations. Routes are never mixed between shards: `check-machines` fails on a route difference, and `--resume` refuses a different route. |
+| Frozen calibrations | All three are fit on **train** runs only and frozen in this commit: (1) the Tier 1 conformal set, `evidence/calibration/conformal.json` (`score_source: tier1`, fit on the Tier 1 train batch's `tier1_probs.json`), sha256 **TODO(after Tier 1 train runs)**, train coverage **TODO(after Tier 1 train runs)**; (2) the cause-search weights in `agent/config.yaml` (`verdict_eval.tier1_fit` on the same runs): **TODO(after Tier 1 train runs)**; (3) the Tier 0 routing threshold (`verdict_eval.tier0_threshold --runs`, precision ≥ 0.95, leave-one-variant-out): **TODO(after Tier 1 train runs)**, then `routing.tier0_threshold_calibrated: true`. **Fallback, fixed now:** if `tier0_threshold` finds no threshold with precision ≥ 0.95 on train (`threshold: null`, e.g. Tier 0 never fires because the batch's evidence has no SIE class facts), `tier0_threshold_calibrated` stays `false`, Tier 0 never routes in the eval, every incident goes to Tier 1, and the report says so; no Tier 0 claim is made from it. Anish, Dec 2: no `make history` run; the train batch replaces it for (1)–(3). Held-out data never enters any fit. |
 | Usage and rate limits | a run stopped by a rate limit (either route) or a plan usage limit (`plan` route) is not scored. The runner waits until the reset time the CLI reports (plus 1 min), or else 10, 20, 40 then 60 min, never more than 5 h at a time. It continues with the plan and re-runs the run in a later pass. A pre-flight (`budget`, and the start of `run`) compares the whole eval's list-price-equivalent cost with the usable API credits (`api` route) or with the calibrated plan limits (`plan` route), keeping 20% in reserve, and refuses to start a plan that doesn't fit unless `--ignore-plan-limits` is given. |
 
 ## 4. Systems
@@ -67,7 +67,7 @@ Every headline number comes from our own evidence: a fresh verify run, the backg
 | Model route | `api` (`VERDICT_MODEL_ROUTE=api`, `ANTHROPIC_API_KEY` from the key file); Tier 1 calls `claude -p` with the flags in `docs/eval/sut-contract.md` §2 | same route, same flags (`claude_route.build_command`) |
 | Model | `claude-sonnet-5-5` (`agent/config.yaml`) | same, `models.tier1` (parity test) |
 | max_tokens / effort / temperature | `models.tier1` (max_tokens → `CLAUDE_CODE_MAX_OUTPUT_TOKENS`, effort → `--effort`; temperature can't be sent on this route, so it is `null` for both) | same block |
-| Model settings | `agent/config.yaml`: turns 12 (investigate) + 4 (skeptic) + 6 (fix), Tier 1 budget 420 s and $1.50 list-price equivalent | `models.tier1`, a mirror checked by a parity test: 22 turns, $1.50 list-price cap, wall clock 600 s (= `sut_wall_s`, the harness limit on both systems), token cap 600k `[TBC]` |
+| Model settings | `agent/config.yaml`: turns 12 (investigate) + 4 (skeptic) + 6 (fix), Tier 1 budget `budget.tier1_seconds` and $1.50 list-price equivalent. In the eval Tier 1 gets min(`tier1_seconds`, what is left of the 600 s after the 330 s apply reserve and the 20 s grace) ≈ 240 s, with wrap-up at 80%. `tier1_seconds`: 420 now, proposal 240 (`docs/eval/budget.md`, Tier 1 budget), **TODO(after Tier 1 train runs)** | `models.tier1`, a mirror checked by a parity test: 22 turns, $1.50 list-price cap, wall clock 600 s (= `sut_wall_s`, the harness limit on both systems), token cap 600k (`models.tier1.token_cap`) |
 | Grace to write the answer | `eval.sut_grace_s` = 20 s | same |
 | Prompt caching | on (Claude Code always caches) | same |
 | Input | full `incident.json` | full `incident.json` |
@@ -75,10 +75,10 @@ Every headline number comes from our own evidence: a fresh verify run, the backg
 | Observability | verdict-read MCP | the same verdict-read MCP server (only that server: `--strict-mcp-config`), plus kubectl through Claude Code's Bash tool. A PreToolUse hook allows only a single `kubectl ...` command and applies the same guard as before (no shell syntax, local files, or identity or cluster switches; everything else reaches RBAC and the audit log). No other built-in tools. |
 | Isolation | — | empty working dir and a fresh `CLAUDE_CONFIG_DIR` outside the repo; `--restricted`, `--system-prompt` (replaces Claude Code's default prompt), `--no-session-persistence`. No user or project CLAUDE.md, hooks, plugins, skills or memory. The `system/init` event (auth source, tools, MCP status, version) is saved per run in `claude_init.json`. |
 | Approval | **`auto-approve-if-gate-passes`** (eval mode; recorded on every run) | applies changes directly (equivalent ability) |
-| Prompt | Sid's | [`baseline/PROMPT.md`](baseline/PROMPT.md) with the `claude_code` tool section, the same on the `api` and `plan` routes; rendered sha256 `[from validate]` |
+| Prompt | Sid's | [`baseline/PROMPT.md`](baseline/PROMPT.md) with the `claude_code` tool section, the same on the `api` and `plan` routes; rendered sha256 `953e00c6682c85a47085c340db8b79ef4e54735f43d97e16a77afec080c3ab21` on the `api` route at main `1a60561` (re-checked with `validate` at the commit; the raw file's hash is in `prereg.lock.json`) |
 | Final answer | `verdict.json` | structured output (`--json-schema`): the same fields as the API route's `final_answer`, with `cause_label` limited to the label list |
 
-In automated eval no human approves fixes. Verdict runs with an approval policy that auto-approves a fix only if its safety gate passes. We say this here and in the README rather than hide it.
+**Approval policy disclosure.** In the automated eval no human approves anything. Verdict runs with `auto-approve-if-gate-passes`: a fix its safety gate passes is applied without a human, and a fix the gate blocks is not applied (`blocked` → `ask_human`). In production the default is `interactive` (a human approves on the approval page). The baseline applies changes directly with the same rights, so neither system waits for a human. The policy is recorded on every run. We say this here and in the README rather than hide it, and headline results describe the gate plus auto-approval, not a human in the loop.
 
 ## 5. Analysis plan
 
@@ -93,42 +93,55 @@ In automated eval no human approves fixes. Verdict runs with an approval policy 
 
 ## 6. Stopping rules
 
-- The eval stops when the plan is complete, when `MAX_USD` would be crossed (then remaining runs are reported as not run), when the route stops working (can't authenticate, out of credit, or the wrong credential), or on an unrecoverable platform failure (reported). `MAX_USD` = $90 for the whole eval in API list-price-equivalent USD, including runs that hit a limit; each machine of an N-machine run stops at `MAX_USD` / N.
+- The eval stops when the plan is complete, when `MAX_USD` would be crossed (then remaining runs are reported as not run), when the route stops working (can't authenticate, out of credit, or the wrong credential), or on an unrecoverable platform failure (reported). `MAX_USD` = $90 for the whole eval in API list-price-equivalent USD, including runs that hit a limit; each of the five shards stops at `MAX_USD` / 5 = $18 (expected spend about $6.80 per shard). A shard taken over from a dead machine keeps its own $18 in its own results folder.
 - No early stopping on results. No re-runs except `infra_error` (once) and usage-limited runs (after a back-off, up to 6 times each).
 - If a hypothesis fails, we report that it failed.
 
 ## 7. Machines
 
-The held-out eval runs on up to three machines (Anish's Mac, machine A; Sid's PC, machine B; Sid's Mac, machine C), each with its own kind cluster built from the same pinned images. The shard plan names the machines; the number used is the one in the committed plan. The commands are in `docs/eval/two-machines.md`.
+The held-out eval runs as **five shards**, each with its own kind cluster built from the same pinned images:
 
-- **Split rule:** by family, never by run. Every run of every variant of a family (both systems, all N repeats, and its ablation runs) happens on one machine. Fault timing differs by machine (Dec 2: alerts slower or missing on Sid's machines for some families), so keeping a family on one machine keeps those differences out of within-family comparisons; Verdict and the baseline always run the same variant on the same machine, so the paired comparison is unaffected. The split is `eval/shards/heldout-3.json`, made by `python -m verdict_eval plan-shards --split heldout --machines 3 --by-family --seed 20261207 --out eval/shards/heldout-3.json`:
-  - it is deterministic from the seed;
-  - whole families, largest expected load first, each to the least-loaded machine;
-  - it holds opaque variant ids only.
-  Results are reported per machine as well as pooled; time metrics only as paired differences.
-  Its SHA-256 is in `prereg.lock.json`: `[from prereg-lock]`.
-- **Run order:** each machine runs the pre-registered run order (seed 20261207) filtered to its own variants: `run --split heldout --shard eval/shards/heldout-2.json:<A|B> --results-dir results/<set>`. Results go to `results/<set>/machine-<A|B>/`.
-- **Locked design:** `prereg.lock.json`, committed with this file, holds the SHA-256 of six files: `config.yaml`, `agent/config.yaml`, this file, the shard plan, the baseline prompt (`baseline/PROMPT.md`) and `faults/heldout.sha256`. A held-out run refuses to start when:
+| shard | machine | notes |
+|---|---|---|
+| `a1`, `a2`, `a3` | Anish's Mac, three cluster slots (`kind-verdict`, `kind-verdict-2`, `kind-verdict-3`; `docs/platform/multi-cluster.md`) | each slot has its own worktree, ports, receiver, lock and results |
+| `b` | Sid's PC | |
+| `c` | Sid's Mac (`docs/eval/machines/machine-c-sid-mac.md`) | |
+
+The commands are in `docs/eval/two-machines.md`. Expected time: about 10.5 h for the slowest shard, 15 h pessimistic (`docs/eval/budget.md`, "Five shards").
+
+- **Split rule:** by family, never by run. Every run of every variant of a family (both systems, both repeats, and its ablation run) happens on one shard. Fault timing differs by machine (Dec 2: alerts slower or missing on Sid's machines for some families), so keeping a family on one shard keeps those differences out of within-family comparisons. Verdict and the baseline always run the same variant on the same shard, so the paired comparison is unaffected. The family → shard map is fixed by hand in `eval/shards/family-map-5.json`: timing-sensitive families on Anish's Mac, where their alert timing was measured; families with state-based alerts on Sid's machines.
+
+  | shard | families |
+  |---|---|
+  | a1 | stuck_rollout, netpol_cascade |
+  | a2 | benign_noise, configmap_typo |
+  | a3 | latency, two_faults |
+  | b | wrong_selector, crashloop_env |
+  | c | oom, bad_probe |
+
+  The plan is `eval/shards/heldout-5.json`, made on Anish's Mac (which holds the held-out files) by `python -m verdict_eval plan-shards --split heldout --family-map eval/shards/family-map-5.json --seed 20261207 --out eval/shards/heldout-5.json`. It holds opaque variant ids only (6 per shard) and the map's SHA-256. The map plus the plan show which held-out ids belong to which pair of families; neither system can read the repo, and the family is evident from the alert during a run anyway. The map's weights (measured or assumed relative speed) only scale `expected_hours`. Results are reported per shard as well as pooled; time metrics only as paired differences.
+- **Run order:** each shard runs the pre-registered run order (seed 20261207) filtered to its own variants: `run --split heldout --shard eval/shards/heldout-5.json:<a1|a2|a3|b|c> --results-dir results/<set>`. Results go to `results/<set>/machine-<shard>/`.
+- **Locked design:** `prereg.lock.json` (`python -m verdict_eval prereg-lock --shard eval/shards/heldout-5.json`), committed with this file, holds the SHA-256 of six files: `config.yaml`, `agent/config.yaml`, this file, the shard plan, the baseline prompt (`baseline/PROMPT.md`) and `faults/heldout.sha256`. A held-out run refuses to start when:
   - any of these hashes differs;
   - the machine's held-out check fails;
   - the systems and N aren't the pre-registered ones: Verdict + baseline with N=2, or Verdict with SIE off with N=1.
-- **Same route and model:** both machines use `api` and `claude-sonnet-5-5`, with each machine's own key in the same Console org. Never mixed.
-- **Equivalence check** (`check-machines`, must pass before scoring; `merge` runs it too). Every result set records a machine manifest at the start of its run, at each resume, and at the end. The check fails when a manifest is broken on its own: a held-out check that isn't `ok`, a version, image or commit that wasn't recorded, a fixture run, or the same machine twice. It also fails on any difference between machines, or between a machine's start, resumes and end, in:
+- **Same route and model:** every shard uses `api` and `claude-sonnet-5-5`. Each machine has its own key, all in the same Console org; the three slots on Anish's Mac share that machine's key. Never mixed.
+- **Equivalence check** (`check-machines`, must pass before scoring; `merge` runs it too). Every result set records a machine manifest at the start of its run, at each resume, and at the end. The check fails when a manifest is broken on its own: a held-out check that isn't `ok`, a version, image or commit that wasn't recorded, a fixture run, or the same shard twice. It also fails on any difference between shards, or between a shard's start, resumes and end, in:
   - git SHA (and a dirty tree);
   - the four hashes above;
   - model and route;
   - the held-out check;
   - Python and tool versions;
   - the kind node image;
-  - the image digests running in the cluster.
-  CPU, RAM and OS differences only warn. A difference that is a documented deviation (e.g. a re-lock after a Deviations entry) is accepted by name (`--accept <field>`) and shows as a warning. The report adds a per-machine timing table (time to healthy, SUT wall time), so a slower laptop shows up.
+  - the image digests running in the cluster, outside kind's own `kube-system` and `local-path-storage` (preloaded per CPU architecture, so they differ between an arm64 Mac and an amd64 PC by design).
+  CPU, RAM and OS differences only warn. A difference that is a documented deviation (e.g. a re-lock after a Deviations entry) is accepted by name (`--accept <field>`) and shows as a warning. The report adds a per-shard timing table (time to healthy, SUT wall time), so a slower machine, or contention between the three slots, shows up.
 - **Merge rules** (`merge`):
-  - It refuses different plans, the same machine twice, and any run id present in both.
+  - It refuses different plans, the same shard twice, and any run id present in two shards.
   - Every row is kept as it is, `infra_error` included.
   - Planned (system, variant, repeat) with no row, or with only excluded attempts, are listed in `missing.json` and reported as not run; they are never silently dropped. A planned run with no row at all fails the merge unless it is explicitly allowed.
   - `report` then runs on the merged set unchanged.
-- **Transfer:** machine B's results come to machine A with `pack` / `unpack`: a tarball with an inner SHA-256 listing and an outer `.sha256`. The repo guards (no held-out files or their hashes, no secrets, no ground-truth paths) run before packing. Held-out files go to machine B off Git, encrypted, and are checked with `make heldout-verify` on arrival.
-- **If one machine dies:** the other machine runs the remaining variants of that shard (`--shard …:<dead machine>`) in its own results folder, which is then merged as that machine. This is logged in Deviations with what was moved and when. Runs already finished on the dead machine are kept if its result set can be packed; otherwise they are re-run.
+- **Transfer:** results from Sid's machines (b, c) come to Anish's Mac with `pack` / `unpack`: a tarball with an inner SHA-256 listing and an outer `.sha256`. The repo guards (no held-out files or their hashes, no secrets, no ground-truth paths) run before packing. Held-out files go to Sid's machines off Git, encrypted, and are checked with `make heldout-verify` on arrival. The slots on Anish's Mac read the held-out files from their own worktrees (copied, then `make heldout-verify` in each).
+- **If one shard dies:** another machine runs the remaining variants of that shard (`--shard …:<dead shard>`) in that shard's results folder, which is then merged as that shard. A family never moves to a second machine mid-shard unless its first machine can't continue; if that happens, it's logged in Deviations with what was moved and when, and the report marks the family. Runs already finished on the dead shard are kept if its result set can be packed; otherwise they are re-run.
 
 ## 8. Deviations
 
