@@ -15,11 +15,17 @@ Decision (Anish, 2026-12-01): offline prep only; no model runs before the Dec 4 
   - It found two scorer bugs, both fixed. 11 root causes are given by an exact `name` (a perfect answer would have scored 0 there), and one filter (`*.*`) is not a valid regex.
   - Reachable ceiling through our tools: **25/40 strict, 36/40 lenient**. Most of the gap is Chaos Mesh resources, which are visible only through `get_events(namespace="chaos-mesh")`.
 - **Independent review:** ran, and all 5 Important findings were fixed. Event watch-stream duplicates had inflated counts. Metrics with mixed series in the flat snapshots are now refused. A missing run now scores 0. The readers fail closed outside `frozen_clock`. The newer verdict-read was re-merged. Minors fixed too (neutral agent-visible wording, PromQL hardening, round staleness).
-- **Codex second-model review:** see the follow-up PR for its findings and fixes.
+- **Codex second-model review:** 5 rounds, **approved** on 2026-12-02 (`anish/itbench-followups`). Fixed along the way:
+  - verdict mapping now reads contract v1.0 `cause_label` + `target`;
+  - symlinked inputs refused; one cache file per scenario, fingerprinted by its inputs;
+  - required columns checked, and rejected rows counted (bad JSON shape, bad attributes or tags, no identity);
+  - log-source note added after grep/tail; bounded log tail;
+  - PromQL series and row caps (exact matchers applied in SQL); regex allowlist with at most 2 choice points;
+  - Jaeger bulk fetch plus an error index; failed builds cleaned up, builders locked; `--n-boot` validated.
 - **Request to Sid** filed in `docs/platform/requests.md`: Verdict must name entities (`<label>@namespace/Kind/name`).
 
 ## Before Task 10 (after the Dec 4 gate)
-- **Re-download the data.** The 29 GB download and the 24 GB index lived inside the worktree and were deleted with it when the branch was cleaned up. Put them somewhere stable, e.g. `~/verdict-live/data/itbench`, and pass `--snapshots` / `--cache`:
+- **Re-download the data**, then check the `rejected=` counts `prepare` prints (the row rules got stricter after the first full index). The 29 GB download and the 24 GB index lived inside the worktree and were deleted with it when the branch was cleaned up. Put them somewhere stable, e.g. `~/verdict-live/data/itbench`, and pass `--snapshots` / `--cache`:
   ```bash
   REV=76df38a82288f75ba9e41dc8c515033332497473; D=~/verdict-live/data/itbench
   uvx --from huggingface_hub hf download ArtificialAnalysis/ITBench-AA --repo-type dataset --revision $REV --include "sre/*/ground_truth.yaml" --include "sre/data.jsonl" --local-dir $D/$REV/ground_truth
