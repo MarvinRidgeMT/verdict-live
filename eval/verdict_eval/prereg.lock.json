@@ -1,9 +1,9 @@
 {
   "agent_config_sha256": "b4c6fd7ed845b511867b57a01a64b46a95647a24a2234f49e81f17663e13c2e1",
   "config_sha256": "b0772717ee34b29a0be2bc492c33190e00f1ee6b5977e14344cd42312ee99b5a",
-  "created": "2026-12-03T04:43:07Z",
+  "created": "2026-12-03T15:41:42Z",
   "heldout_hashes_sha256": "6733a64374af76eff9ca2130ebd4158cc9c3f44a6c5c7338c46b998435e35f2f",
-  "prereg_sha256": "00b29c1c17b250e4342525868253958e83c8671d6f7e496db79dcca69fc8aad0",
+  "prereg_sha256": "a1b2c3ffc42971268ef7bfee4b8b78f12c154c26b213dc95c7b927a029406a87",
   "prompt_sha256": "fea9275969016301fc9cf2fd4cf0c4631bc2d13b4453cd70be57cb0a37d03a06",
   "shard_plan": "eval/shards/heldout-7.json",
   "shard_sha256": "690efa00b7a80d03141a57d58904ff3c449047fb07aa9bfae143036afa298ed9"
