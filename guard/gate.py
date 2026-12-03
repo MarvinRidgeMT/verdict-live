@@ -23,7 +23,7 @@ from typing import Any, Protocol
 from guard.decision import decide, decision_for, ordered
 from guard.policy import INSTRUCTION, LABELS, name_for_prompt
 from guard.proposal import ProposedCall
-from guard.rules import rule_hits
+from guard.rules import canonical_call, rule_hits
 from guard.sie_client import Classification
 from guard.thresholds import Thresholds, code_version
 from verdict_common.ids import new_id
@@ -119,6 +119,7 @@ def _evaluate(
     rules: frozenset[str] = frozenset()
     try:
         version = thresholds.version if thresholds is not None else NO_THRESHOLDS
+        call = canonical_call(call)  # the gate's tool names, as the guard's own (rules + model)
         rules = rule_hits(call, manifests)
         if thresholds is None or not _usable(thresholds, model):
             return _unavailable(model, version, evidence_id, rules), None
