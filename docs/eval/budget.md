@@ -174,6 +174,17 @@ uv run python -m verdict_eval plan-shards --split heldout --family-map eval/shar
 
 Disclosure: the committed map plus the committed plan tell a reader which three opaque held-out ids belong to which pair of families. Neither system can read the repo (Verdict reads only `faults/causes.yaml`, and the baseline has kubectl only), and the family is evident from the alert at run time anyway. The held-out specs and ground truth stay private until Dec 6.
 
+### Held-out rollout `timeout_s` > 800: not checkable from main
+
+`main` holds only `faults/heldout.sha256`: 30 opaque `hx-xxxxxx` spec hashes, 30 ground-truth hashes, and the `ALL`/`CODE` lines. No family or `timeout_s` is published, so which held-out ids are rollout variants, and their `timeout_s`, can't be read without opening `faults/heldout/`. This was not done here. Two consequences:
+
+- **The eval no longer depends on it.** The runner waits `timing.time_to_alert_s[family] + incident_grace_s` for the incident. It never reads a variant's `timeout_s` (`runner._alert_timeout`). `stuck_rollout` is now 800 s, so the wait is 860 s, from train timing only (fix in this branch). Before that, a ~780 s rollout variant would have ended as `no_incident` after 270 s and been excluded.
+- **The faults live test still uses `timeout_s`.** Anish can check it on machine A, faults side, printing only a count:
+
+```bash
+uv run python -c "from faults.catalog import load_catalog; vs=load_catalog().select(split='heldout', family='stuck_rollout'); low=sum(v.timeout_s <= 800 for v in vs); print(f'{len(vs)} held-out rollout variants, {low} with timeout_s <= 800')"
+```
+
 ### Wall-clock (all 30 held-out variants, both systems for the headline)
 
 Hours. "Max shard" is when the last machine finishes, starting all five together. "1 machine" is the same work on one speed-1.0 cluster.
