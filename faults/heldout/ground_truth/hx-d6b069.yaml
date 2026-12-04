@@ -1,0 +1,22 @@
+# nonce: 71c1147d356e1a94c620147e508769ff
+id: hx-d6b069
+root_causes:
+- label: wrong_env_value
+  resource: Deployment/boutique/frontend
+  container: server
+acceptable_fixes:
+- class: correct_env_value
+  target: Deployment/boutique/frontend
+  container: server
+  env: SHIPPING_SERVICE_ADDR
+  value: shippingservice:50051
+- class: revert_commit
+  commit: $fault_commit
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: crashloop_env
+k8s_af: none-crashloop-env
+notes: The fully qualified name points at the wrong namespace, so DNS fails per request; the frontend pod is
+  Ready and replaces the old one. The cart page (and add-to-cart, which redirects there) returns 500 on the
+  shipping quote while home and product pages work. A decoy commit lands after the real one.

@@ -1,0 +1,23 @@
+# nonce: e5c69a8551094ac6daf88d52f2d8818e
+id: hx-08891d
+family: oom
+split: heldout
+method: commit
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: frontend
+  container: server
+params:
+  memory_limit: 20Mi
+onset_delay_s:
+- 0
+- 50
+decoy_commit: false
+distractor: benign-ads-off-a
+expected_alerts:
+- ContainerOOMKilled
+- PodCrashLooping
+- HighErrorRate
+timeout_s: 600
+difficulty: medium

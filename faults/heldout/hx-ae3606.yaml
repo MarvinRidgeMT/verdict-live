@@ -1,0 +1,22 @@
+# nonce: 9f6aa351808f93ea0db09192c861aa17
+id: hx-ae3606
+family: oom
+split: heldout
+method: drift
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: emailservice
+  container: server
+params:
+  memory_limit: 48Mi
+onset_delay_s:
+- 0
+- 40
+decoy_commit: false
+distractor: null
+expected_alerts:
+- ContainerOOMKilled
+- PodCrashLooping
+timeout_s: 600
+difficulty: medium

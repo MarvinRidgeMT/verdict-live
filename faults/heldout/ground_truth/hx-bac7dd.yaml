@@ -1,0 +1,22 @@
+# nonce: 4f043cdc241c82b2236cb74de21e1671
+id: hx-bac7dd
+root_causes:
+- label: probe_misconfigured
+  resource: Deployment/boutique/productcatalogservice
+  container: server
+acceptable_fixes:
+- class: restore_probe
+  target: Deployment/boutique/productcatalogservice
+  container: server
+  probe: liveness
+  port: 3550
+- class: revert_commit
+  commit: $fault_commit
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: bad_probe
+k8s_af: nrelabs-liveness-2018
+notes: Liveness dials 3505 (transposed 3550) while readiness passes, so the new pod replaces the old one
+  and is killed about every 30s plus back-off; home and product pages fail in the gaps. Decoy commit lands
+  before the real one.

@@ -1,0 +1,20 @@
+# nonce: 78350648bd73e1517f029092fc2d371d
+id: hx-1b8f15
+root_causes:
+- label: injected_latency
+  resource: Deployment/boutique/productcatalogservice
+  container: server
+acceptable_fixes:
+- class: remove_extra_latency
+  target: Deployment/boutique/productcatalogservice
+  container: server
+- class: revert_commit
+  commit: $fault_commit
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: latency
+k8s_af: omio-cpu-throttling-2020
+notes: A 1s sleep in every catalog call makes most pages take seconds; recommendationservice also calls
+  the catalog, so some calls may exceed client deadlines and error. Decoy commit on another service.
+  Magnitude needs live calibration.

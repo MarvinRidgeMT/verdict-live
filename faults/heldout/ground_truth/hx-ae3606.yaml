@@ -1,0 +1,19 @@
+# nonce: 38cf0efe2aca6ad77f4e25e739317678
+id: hx-ae3606
+root_causes:
+- label: memory_limit_too_low
+  resource: Deployment/boutique/emailservice
+  container: server
+acceptable_fixes:
+- class: raise_memory_limit
+  target: Deployment/boutique/emailservice
+  container: server
+  min_value: 128Mi
+- class: resync_from_git
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: oom
+k8s_af: zalando-dns-2019
+notes: Python email service OOMs when sending confirmations; checkout still succeeds (email failure is
+  only logged) so impact is low.

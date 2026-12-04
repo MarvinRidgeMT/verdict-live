@@ -1,0 +1,22 @@
+# nonce: 577077c21ee9f0b09bfe8cc78243dc0e
+id: hx-806cda
+family: configmap_typo
+split: heldout
+method: commit
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: frontend
+  container: server
+params:
+  env: CURRENCY_SERVICE_ADDR
+  value: currency-service:7000
+onset_delay_s:
+- 0
+- 35
+decoy_commit: before
+distractor: null
+expected_alerts:
+- HighErrorRate
+timeout_s: 720
+difficulty: hard

@@ -1,0 +1,20 @@
+# nonce: f82550e2e14830302f99a34a59d95d8d
+id: hx-188637
+root_causes:
+- label: wrong_env_value
+  resource: Deployment/boutique/adservice
+  container: server
+acceptable_fixes:
+- class: correct_env_value
+  target: Deployment/boutique/adservice
+  container: server
+  env: PORT
+  value: '9555'
+- class: resync_from_git
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: crashloop_env
+k8s_af: none-crashloop-env
+notes: Integer.parseInt fails on the non-numeric PORT and the JVM exits at startup (NumberFormatException), so
+  the new pod crash-loops even though the variable is present; the old adservice pod keeps serving ads.

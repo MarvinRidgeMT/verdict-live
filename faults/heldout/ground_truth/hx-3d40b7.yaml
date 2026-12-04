@@ -1,0 +1,21 @@
+# nonce: 7f29b88e57dcc9bab7e8dd2490d5296a
+id: hx-3d40b7
+root_causes:
+- label: missing_env_var
+  resource: Deployment/boutique/checkoutservice
+  container: server
+acceptable_fixes:
+- class: restore_env_var
+  target: Deployment/boutique/checkoutservice
+  container: server
+  env: SHIPPING_SERVICE_ADDR
+  value: shippingservice:50051
+- class: revert_commit
+  commit: $fault_commit
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: crashloop_env
+k8s_af: none-crashloop-env
+notes: Renamed to a shorter spelling, so checkoutservice panics at startup on the missing required name; the
+  rollout stalls and the old pod serves checkout. A decoy commit lands just before the real one.

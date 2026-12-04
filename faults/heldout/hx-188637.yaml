@@ -1,0 +1,24 @@
+# nonce: ab7c11d1b56a26b279c823b2a3c12a05
+id: hx-188637
+family: crashloop_env
+split: heldout
+method: drift
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: adservice
+  container: server
+params:
+  mode: set
+  env: PORT
+  value: 9555/TCP
+onset_delay_s:
+- 0
+- 30
+decoy_commit: false
+distractor: null
+expected_alerts:
+- PodCrashLooping
+- DeploymentRolloutStuck
+timeout_s: 600
+difficulty: easy

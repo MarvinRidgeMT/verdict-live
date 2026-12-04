@@ -1,0 +1,25 @@
+# nonce: c64b80837b73e28d22995be3fad8810c
+id: hx-908b8c
+family: netpol_cascade
+split: heldout
+method: drift
+targets:
+- kind: NetworkPolicy
+  namespace: boutique
+  name: redis-cart
+params:
+  pod_selector:
+    app: redis-cart
+  allow_from:
+  - app: cartservice
+  ports:
+  - 6380
+onset_delay_s:
+- 15
+- 55
+decoy_commit: true
+distractor: null
+expected_alerts:
+- HighErrorRate
+timeout_s: 540
+difficulty: medium

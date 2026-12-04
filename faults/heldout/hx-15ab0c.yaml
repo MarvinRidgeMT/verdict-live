@@ -1,0 +1,22 @@
+# nonce: ffc9b6803dba1399d733ae7d4b6b66b1
+id: hx-15ab0c
+family: benign_noise
+split: heldout
+method: drift
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: adservice
+  container: server
+params:
+  mode: scale_to_zero
+onset_delay_s:
+- 0
+- 45
+decoy_commit: false
+distractor: null
+expected_alerts:
+- DependencyErrorRate
+- ServiceNoEndpoints
+timeout_s: 480
+difficulty: medium

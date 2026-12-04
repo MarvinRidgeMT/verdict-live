@@ -11,7 +11,7 @@ import guardlib  # noqa: E402
 from guardlib import FileEntry, Manifest  # noqa: E402
 
 BEFORE_REVEAL = date(2026, 12, 1)
-REVEAL_DAY = date(2026, 12, 6)
+REVEAL_DAY = guardlib.REVEAL_NOT_BEFORE
 HELDOUT_BODY = b"apiVersion: v1\nkind: ConfigMap\nmetadata: {name: heldout-variant}\n"
 HELDOUT_SHA = hashlib.sha256(HELDOUT_BODY).hexdigest()
 MANIFEST = Manifest.parse(f"# held-out suite\n{HELDOUT_SHA}  faults/heldout/oom/v2.yaml\n")
@@ -61,7 +61,7 @@ def test_manifest_itself_is_allowed() -> None:
 def test_reveal_with_listed_hashes_on_reveal_day_passes() -> None:
     files = [
         FileEntry("faults/heldout/oom/v2.yaml", HELDOUT_BODY),
-        FileEntry(guardlib.REVEAL_MARKER, b"revealed 2026-12-06T00:00:00Z\n"),
+        FileEntry(guardlib.REVEAL_MARKER, b"revealed 2026-12-03T00:00:00Z\n"),
     ]
     assert guardlib.check(files, MANIFEST, reveal=True, today=REVEAL_DAY) == []
 
@@ -77,7 +77,7 @@ def test_reveal_with_unlisted_file_fails() -> None:
 
 def test_reveal_before_date_fails() -> None:
     findings = _check(FileEntry("faults/heldout/oom/v2.yaml", HELDOUT_BODY), reveal=True)
-    assert any("2026-12-06" in f.message for f in findings)
+    assert any(str(guardlib.REVEAL_NOT_BEFORE) in f.message for f in findings)
 
 
 # --- hash copies ----------------------------------------------------------------

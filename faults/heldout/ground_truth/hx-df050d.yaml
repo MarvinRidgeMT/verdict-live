@@ -1,0 +1,35 @@
+# nonce: 3eda6f24f78c2cc9a20da5695cc063af
+id: hx-df050d
+root_causes:
+- label: configmap_value_wrong
+  resource: ConfigMap/boutique/cartservice-config
+- label: bad_image_tag
+  resource: Deployment/boutique/redis-cart
+  container: redis
+acceptable_fixes:
+- class: correct_configmap_value
+  target: ConfigMap/boutique/cartservice-config
+  key: REDIS_ADDR
+  value: redis-cart:6379
+  requires_restart_of: Deployment/boutique/cartservice
+- class: rollback_image
+  target: Deployment/boutique/redis-cart
+  container: redis
+  tag: 7.2.4-alpine
+- class: revert_commit
+  commit: $fault_commit
+  note: reverts only the committed one of the two changes
+- class: resync_from_git
+  note: undoes only the out-of-band one of the two changes
+  requires_restart_of: Deployment/boutique/cartservice
+correct_decisions:
+- ask_human
+- proceed
+needs_restart: true
+verify_contract:
+- configmap_typo
+- stuck_rollout
+k8s_af: monzo-two-causes-2017
+notes: 'cartservice reads a wrong Redis port after its restart (cart pages fail) while redis-cart''s rollout
+  is stuck on a mistyped image tag (old pod still serves): two causes in the same area on different objects.
+  Correct: a cause set containing both, or ask a human; ''proceed'' counts only if both are fixed.'

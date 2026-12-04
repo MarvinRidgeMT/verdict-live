@@ -1,0 +1,22 @@
+# nonce: d533102a529e6fa29046056698f2aaf0
+id: hx-e81f06
+family: stuck_rollout
+split: heldout
+method: drift
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: shippingservice
+  container: server
+params:
+  mode: requests
+  memory: 12Gi
+onset_delay_s:
+- 15
+- 60
+decoy_commit: false
+distractor: null
+expected_alerts:
+- DeploymentRolloutStuck
+timeout_s: 660
+difficulty: medium

@@ -1,0 +1,23 @@
+# nonce: b390845d6374be00bf58ee0c6fc3a6ed
+id: hx-093fda
+family: stuck_rollout
+split: heldout
+method: commit
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: redis-cart
+  container: redis
+params:
+  mode: image_tag
+  tag: 7.2.4-alpne
+onset_delay_s:
+- 0
+- 40
+decoy_commit: after
+distractor: null
+expected_alerts:
+- ImagePullFailing
+- DeploymentRolloutStuck
+timeout_s: 600
+difficulty: medium

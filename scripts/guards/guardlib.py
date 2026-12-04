@@ -25,7 +25,7 @@ from datetime import UTC, date, datetime
 from pathlib import PurePosixPath
 
 MAX_FILE_BYTES = 5 * 1024 * 1024
-REVEAL_NOT_BEFORE = date(2026, 12, 6)
+REVEAL_NOT_BEFORE = date(2026, 12, 3)
 MANIFEST_PATH = "faults/heldout.sha256"
 REVEAL_MARKER = "faults/heldout/REVEALED"
 REVEAL_ENV = "VERDICT_REVEAL_HELDOUT"

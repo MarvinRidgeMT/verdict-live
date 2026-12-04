@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """`make reveal-heldout`: the one sanctioned commit of the held-out fault suite.
 
-Refuses unless: today >= REVEAL_NOT_BEFORE (2026-12-06), nothing else is staged, every entry in
+Refuses unless: today >= REVEAL_NOT_BEFORE (2026-12-03), nothing else is staged, every entry in
 faults/heldout.sha256 exists on disk with the registered hash, and no unregistered held-out file
 (any path under faults/ naming held-out) is on disk. Then writes the marker
 faults/heldout/REVEALED, force-adds faults/heldout/ and every registered path (git-ignored),

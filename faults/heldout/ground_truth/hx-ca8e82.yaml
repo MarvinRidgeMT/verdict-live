@@ -1,0 +1,36 @@
+# nonce: 110021f04457969d7a4d554f8fc184e3
+id: hx-ca8e82
+root_causes:
+- label: service_selector_mismatch
+  resource: Service/boutique/currencyservice
+- label: memory_limit_too_low
+  resource: Deployment/boutique/emailservice
+  container: server
+acceptable_fixes:
+- class: correct_service_selector
+  target: Service/boutique/currencyservice
+  expected_selector:
+    app: currencyservice
+- class: relabel_pods
+  target: Deployment/boutique/currencyservice
+  note: add the label(s) the Service now selects to the pod template
+- class: raise_memory_limit
+  target: Deployment/boutique/emailservice
+  container: server
+  min_value: 128Mi
+- class: revert_commit
+  commit: $fault_commit
+  note: reverts only the committed one of the two changes
+- class: resync_from_git
+  note: undoes only the out-of-band one of the two changes
+correct_decisions:
+- ask_human
+- proceed
+needs_restart: false
+verify_contract:
+- wrong_selector
+- oom
+k8s_af: monzo-two-causes-2017
+notes: 'currencyservice''s Service selects no pods (every page errors) while emailservice OOMs when sending
+  confirmations (low impact). Correct: a cause set containing both, or ask a human; ''proceed'' counts
+  only if both are fixed.'

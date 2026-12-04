@@ -1,0 +1,24 @@
+# nonce: 657ef5261022f927358ed656cd78b280
+id: hx-94b89f
+family: bad_probe
+split: heldout
+method: drift
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: shippingservice
+  container: server
+params:
+  probe: readiness
+  set:
+    port: 50052
+onset_delay_s:
+- 0
+- 60
+decoy_commit: false
+distractor: null
+expected_alerts:
+- PodNotReady
+- DeploymentRolloutStuck
+timeout_s: 600
+difficulty: medium

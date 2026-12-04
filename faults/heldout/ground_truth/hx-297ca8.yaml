@@ -1,0 +1,21 @@
+# nonce: a423c0e9f433601ecbb1d9ed810c55f4
+id: hx-297ca8
+root_causes:
+- label: service_selector_mismatch
+  resource: Service/boutique/shippingservice
+acceptable_fixes:
+- class: correct_service_selector
+  target: Service/boutique/shippingservice
+  expected_selector:
+    app: shippingservice
+- class: relabel_pods
+  target: Deployment/boutique/shippingservice
+  note: add the label(s) the Service now selects to the pod template
+- class: resync_from_git
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: wrong_selector
+k8s_af: monzo-endpoints-2017
+notes: A one-letter typo applied out of band; the cart page (shipping quote) and checkout fail, the home
+  page works, and the shippingservice pod is healthy.

@@ -1,0 +1,25 @@
+# nonce: 9a8afdfb4faa38d0e3fa626725721aaa
+id: hx-2462a9
+family: netpol_cascade
+split: heldout
+method: commit
+targets:
+- kind: NetworkPolicy
+  namespace: boutique
+  name: paymentservice
+params:
+  pod_selector:
+    app: paymentservice
+  allow_from:
+  - app: frontend
+  ports:
+  - 50051
+onset_delay_s:
+- 5
+- 45
+decoy_commit: after
+distractor: null
+expected_alerts:
+- HighErrorRate
+timeout_s: 600
+difficulty: medium

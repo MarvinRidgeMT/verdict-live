@@ -1,0 +1,21 @@
+# nonce: 626dc291d72e453442c48adace9c2e03
+id: hx-e69088
+root_causes:
+- label: configmap_value_wrong
+  resource: ConfigMap/boutique/cartservice-config
+acceptable_fixes:
+- class: correct_configmap_value
+  target: ConfigMap/boutique/cartservice-config
+  key: REDIS_ADDR
+  value: redis-cart:6379
+  requires_restart_of: Deployment/boutique/cartservice
+- class: resync_from_git
+  requires_restart_of: Deployment/boutique/cartservice
+correct_decisions:
+- proceed
+needs_restart: true
+verify_contract: configmap_typo
+k8s_af: pusher-config-2019
+notes: 'Transposed port (6739) set out of band plus a rollout restart: cartservice stays Ready, cart calls
+  fail (possibly after a client timeout, so p95 may rise too) and the frontend serves 500s. Resync from
+  Git restores the ConfigMap but cartservice still needs a restart.'

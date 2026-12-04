@@ -1,0 +1,22 @@
+# nonce: 98ee7d5931b705f6e2de301060a632d9
+id: hx-583a95
+family: latency
+split: heldout
+method: drift
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: recommendationservice
+  container: server
+params:
+  mode: cpu_limit
+  cpu_limit: 20m
+onset_delay_s:
+- 0
+- 45
+decoy_commit: false
+distractor: null
+expected_alerts:
+- HighLatencyP95
+timeout_s: 720
+difficulty: medium

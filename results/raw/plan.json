@@ -1,0 +1,53 @@
+{
+  "model_route": "api",
+  "systems": [
+    "baseline",
+    "verdict"
+  ],
+  "n": 2,
+  "seed": 20261207,
+  "variants": [
+    "hx-08891d",
+    "hx-093fda",
+    "hx-15ab0c",
+    "hx-188637",
+    "hx-1b8f15",
+    "hx-2462a9",
+    "hx-297ca8",
+    "hx-3d40b7",
+    "hx-44de57",
+    "hx-583a95",
+    "hx-5b0ed4",
+    "hx-7c026b",
+    "hx-806cda",
+    "hx-908b8c",
+    "hx-94b89f",
+    "hx-99e07a",
+    "hx-aad2ad",
+    "hx-ab54aa",
+    "hx-ab81ad",
+    "hx-ae3606",
+    "hx-bac7dd",
+    "hx-ca8e82",
+    "hx-d6b069",
+    "hx-dcbaed",
+    "hx-df050d",
+    "hx-e62957",
+    "hx-e69088",
+    "hx-e81f06",
+    "hx-e8c3a2",
+    "hx-eca0f3"
+  ],
+  "shard": {
+    "sha256": "690efa00b7a80d03141a57d58904ff3c449047fb07aa9bfae143036afa298ed9",
+    "merged_machines": [
+      "a1",
+      "a2",
+      "a3",
+      "a4",
+      "a5",
+      "a6",
+      "a7"
+    ]
+  }
+}
