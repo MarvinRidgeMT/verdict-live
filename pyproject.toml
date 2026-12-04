@@ -77,3 +77,10 @@ markers = [
 [tool.ruff.per-file-target-version]
 # scripts/with-cluster-lock may run this under macOS /usr/bin/python3 (3.9).
 "verdict_common/cluster.py" = "py39"
+
+[tool.uv]
+# Intel Macs: cryptography >= 49 ships macOS wheels for arm64 only, so uv would build it from
+# source (Rust + OpenSSL). 48.x still has a universal2 wheel. Everyone else keeps the newer pin.
+constraint-dependencies = [
+    "cryptography<49; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+]
