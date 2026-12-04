@@ -1,0 +1,20 @@
+# nonce: 8ba0bb821add79745015338bad206fd6
+id: hx-eca0f3
+root_causes:
+- label: configmap_value_wrong
+  resource: ConfigMap/boutique/frontend-config
+acceptable_fixes:
+- class: correct_configmap_value
+  target: ConfigMap/boutique/frontend-config
+  key: PRODUCT_CATALOG_SERVICE_ADDR
+  value: productcatalogservice:3550
+  requires_restart_of: Deployment/boutique/frontend
+- class: revert_commit
+  commit: $fault_commit
+correct_decisions:
+- proceed
+needs_restart: true
+verify_contract: configmap_typo
+k8s_af: pusher-config-2019
+notes: >-
+  Depends on P1 backing frontend's PRODUCT_CATALOG_SERVICE_ADDR with the frontend-config ConfigMap (validate --manifests catches it if not). The restarted frontend is Ready and replaces the old pod; the home and product pages return 500 while productcatalogservice is healthy. Reverting the commit also rolls the frontend again.

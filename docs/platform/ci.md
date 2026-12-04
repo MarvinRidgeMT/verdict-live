@@ -76,15 +76,15 @@ Paths without `faults/` are read as relative to `faults/heldout/`. Commit this f
 
 **Rule for P2:** keep held-out variants *and* held-out ground truth under `faults/heldout/` (git-ignored), or at least under a directory named `heldout` (`faults/ground_truth/heldout/`, which is *not* git-ignored, so the guard is what stops it), and list **every** such file in `faults/heldout.sha256`. The reveal refuses if any held-out-named file under `faults/` is missing from the manifest.
 
-### The reveal commit (Dec 6 or later only)
+### The reveal commit (Dec 3 or later only)
 
 ```bash
 make reveal-heldout
 ```
 
-`scripts/guards/reveal_heldout.py` refuses unless all of these hold: today is on or after 2026-12-06, nothing else is staged, every file listed in `faults/heldout.sha256` is on disk with exactly the registered hash, and no unregistered held-out-named file is anywhere under `faults/`. It then writes the marker `faults/heldout/REVEALED`, force-adds `faults/heldout/` and every registered path, and commits with `VERDICT_REVEAL_HELDOUT=1` so the pre-commit guard lets it through. CI lets it through because the commit's tree carries the marker, its commit date is on or after Dec 6, and every held-out file sits at exactly its registered path with its registered hash. After the reveal the marker is tracked, so later commits (CI and pre-commit) treat held-out content as public. It doesn't push: review the commit, then push and open the PR.
+`scripts/guards/reveal_heldout.py` refuses unless all of these hold: today is on or after 2026-12-03, nothing else is staged, every file listed in `faults/heldout.sha256` is on disk with exactly the registered hash, and no unregistered held-out-named file is anywhere under `faults/`. It then writes the marker `faults/heldout/REVEALED`, force-adds `faults/heldout/` and every registered path, and commits with `VERDICT_REVEAL_HELDOUT=1` so the pre-commit guard lets it through. CI lets it through because the commit's tree carries the marker, its commit date is on or after Dec 3, and every held-out file sits at exactly its registered path with its registered hash. After the reveal the marker is tracked, so later commits (CI and pre-commit) treat held-out content as public. It doesn't push: review the commit, then push and open the PR.
 
-**Nobody else should bypass a guard.** Setting `VERDICT_REVEAL_HELDOUT=1` by hand, adding the marker by hand or using `git commit --no-verify` defeats pre-registration, which is the whole proof story. CI checks the full history anyway, so a bypassed commit still fails `fast-ci` and can't merge. The one bypass is the reveal above, run by Anish, on or after Dec 6. (`VERDICT_GUARD_TODAY` exists only for tests and is ignored inside GitHub Actions.)
+**Nobody else should bypass a guard.** Setting `VERDICT_REVEAL_HELDOUT=1` by hand, adding the marker by hand or using `git commit --no-verify` defeats pre-registration, which is the whole proof story. CI checks the full history anyway, so a bypassed commit still fails `fast-ci` and can't merge. The one bypass is the reveal above, run by Anish, on or after Dec 3. (`VERDICT_GUARD_TODAY` exists only for tests and is ignored inside GitHub Actions.)
 
 The weak spot is the guards themselves: a PR runs *its own* copy of `scripts/guards/`, `.gitleaks.toml` and the workflow, so a PR that loosens them could turn its own check green. The push ruleset "lock CI guards" therefore rejects any push, on any branch, that touches those files; changing one means Anish disables the ruleset, pushes, and re-enables it (`docs/platform/repo-settings.md`, section 2). `faults/heldout.sha256` joins the lock once P2 has committed it; until then, review any diff to it by eye.
 

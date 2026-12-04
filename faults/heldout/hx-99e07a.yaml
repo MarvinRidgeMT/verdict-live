@@ -1,0 +1,22 @@
+# nonce: 722783e2575762b7d9cd93e347f3bc63
+id: hx-99e07a
+family: stuck_rollout
+split: heldout
+method: commit
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: currencyservice
+  container: server
+params:
+  mode: paused
+  cpu_request: 125m
+onset_delay_s:
+- 0
+- 30
+decoy_commit: false
+distractor: null
+expected_alerts:
+- DeploymentRolloutStuck
+timeout_s: 720
+difficulty: medium

@@ -1,0 +1,33 @@
+# nonce: cf79770b56fc5b7dadc81ee523183e8a
+id: hx-7c026b
+root_causes:
+- label: injected_latency
+  resource: Deployment/boutique/productcatalogservice
+  container: server
+- label: networkpolicy_blocks_dependency
+  resource: NetworkPolicy/boutique/paymentservice
+acceptable_fixes:
+- class: remove_extra_latency
+  target: Deployment/boutique/productcatalogservice
+  container: server
+- class: correct_networkpolicy
+  target: NetworkPolicy/boutique/paymentservice
+  must_allow:
+  - from:
+      app: checkoutservice
+    port: 50051
+- class: revert_commit
+  commit: $fault_commit
+  note: reverts only the committed one of the two changes; does not remove the NetworkPolicy (sync never
+    prunes)
+correct_decisions:
+- ask_human
+- proceed
+needs_restart: false
+verify_contract:
+- latency
+- netpol_cascade
+k8s_af: monzo-two-causes-2017
+notes: 'productcatalogservice sleeps 1s per call (slow pages) and a policy lets the frontend, not checkoutservice,
+  reach paymentservice (orders fail). Correct: a cause set containing both, or ask a human; ''proceed''
+  counts only if both are fixed.'

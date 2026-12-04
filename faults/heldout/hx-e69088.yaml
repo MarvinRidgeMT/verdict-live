@@ -1,0 +1,22 @@
+# nonce: a1ca669e228d1c2e11d25420d1f1945e
+id: hx-e69088
+family: configmap_typo
+split: heldout
+method: drift
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: cartservice
+  container: server
+params:
+  env: REDIS_ADDR
+  value: redis-cart:6739
+onset_delay_s:
+- 0
+- 55
+decoy_commit: false
+distractor: benign-ads-off-a
+expected_alerts:
+- HighErrorRate
+timeout_s: 600
+difficulty: medium

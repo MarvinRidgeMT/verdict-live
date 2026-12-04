@@ -1,0 +1,22 @@
+# nonce: a21a5562ef60b0cf776d35e7a69adb9c
+id: hx-e8c3a2
+family: latency
+split: heldout
+method: drift
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: cartservice
+  container: server
+params:
+  mode: cpu_limit
+  cpu_limit: 30m
+onset_delay_s:
+- 15
+- 60
+decoy_commit: false
+distractor: null
+expected_alerts:
+- HighLatencyP95
+timeout_s: 900
+difficulty: hard

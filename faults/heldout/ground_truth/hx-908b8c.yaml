@@ -1,0 +1,23 @@
+# nonce: bdfd4487f60ece1b67a309d2d4a87da5
+id: hx-908b8c
+root_causes:
+- label: networkpolicy_blocks_dependency
+  resource: NetworkPolicy/boutique/redis-cart
+acceptable_fixes:
+- class: correct_networkpolicy
+  target: NetworkPolicy/boutique/redis-cart
+  must_allow:
+  - from:
+      app: cartservice
+    port: 6379
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: netpol_cascade
+k8s_af: reddit-piday-2023
+notes: 'Out-of-band redis-cart policy names the right caller but port 6380, so cartservice cannot reach
+  Redis and every page 500s while all pods are Ready. The policy is not in Git and sync has no prune,
+  so resync_from_git does not delete it; only correcting the port fixes it (deleting the policy is not
+  available to the agent). A harmless decoy commit lands on another service. Reverting the commit or resyncing
+  from Git does not remove the policy: sync never prunes objects, and the agent can''t delete, so only
+  patching the policy fixes it.'

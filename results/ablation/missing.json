@@ -1,0 +1,15 @@
+{
+  "missing": [],
+  "excluded_only": [
+    {
+      "system": "verdict_sie_off",
+      "variant_id": "hx-1b8f15",
+      "repeat": 1
+    },
+    {
+      "system": "verdict_sie_off",
+      "variant_id": "hx-e81f06",
+      "repeat": 1
+    }
+  ]
+}

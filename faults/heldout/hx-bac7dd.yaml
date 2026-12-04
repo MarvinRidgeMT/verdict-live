@@ -1,0 +1,24 @@
+# nonce: 7ad42723a8d9ff431cf413aa710a04ca
+id: hx-bac7dd
+family: bad_probe
+split: heldout
+method: commit
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: productcatalogservice
+  container: server
+params:
+  probe: liveness
+  set:
+    port: 3505
+onset_delay_s:
+- 0
+- 40
+decoy_commit: before
+distractor: null
+expected_alerts:
+- PodCrashLooping
+- HighErrorRate
+timeout_s: 900
+difficulty: medium

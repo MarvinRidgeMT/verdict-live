@@ -1,0 +1,23 @@
+# nonce: 4639348f541605740b43159fda75a535
+id: hx-44de57
+family: wrong_selector
+split: heldout
+method: commit
+targets:
+- kind: Service
+  namespace: boutique
+  name: currencyservice
+params:
+  mode: add
+  selector:
+    tier: backend
+onset_delay_s:
+- 5
+- 50
+decoy_commit: before
+distractor: null
+expected_alerts:
+- ServiceNoEndpoints
+- HighErrorRate
+timeout_s: 540
+difficulty: medium

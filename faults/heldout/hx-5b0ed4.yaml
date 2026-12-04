@@ -1,0 +1,22 @@
+# nonce: 4f277b53c163ffa71a6599ff4e03b3b1
+id: hx-5b0ed4
+family: benign_noise
+split: heldout
+method: commit
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: adservice
+  container: server
+params:
+  mode: scale_to_zero
+onset_delay_s:
+- 0
+- 30
+decoy_commit: before
+distractor: null
+expected_alerts:
+- DependencyErrorRate
+- ServiceNoEndpoints
+timeout_s: 480
+difficulty: hard

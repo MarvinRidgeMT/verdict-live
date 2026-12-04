@@ -8,6 +8,13 @@ from pathlib import Path
 
 import pytest
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "guards"))
+
+import guardlib  # noqa: E402
+
+REVEAL_DAY = guardlib.REVEAL_NOT_BEFORE.isoformat()
+BEFORE_REVEAL_DAY = "2026-12-02"
+
 GUARDS = Path(__file__).resolve().parents[1] / "scripts" / "guards"
 BODY = b"kind: ConfigMap\nmetadata: {name: variant-c}\n"
 GIT_ENV = {
@@ -60,7 +67,7 @@ def repo(tmp_path: Path) -> Path:
 
 
 def test_reveal_commits_heldout_with_marker_and_passes_history_guard(repo: Path) -> None:
-    result = _reveal(repo, "2026-12-06")
+    result = _reveal(repo, REVEAL_DAY)
     assert result.returncode == 0, result.stdout + result.stderr
     files = _git(repo, "show", "--name-only", "--format=%B", "HEAD")
     assert "Verdict-Reveal: heldout" in files
@@ -77,29 +84,29 @@ def test_reveal_commits_heldout_with_marker_and_passes_history_guard(repo: Path)
 
 
 def test_reveal_refuses_before_date(repo: Path) -> None:
-    result = _reveal(repo, "2026-12-05")
+    result = _reveal(repo, BEFORE_REVEAL_DAY)
     assert result.returncode == 1
-    assert "2026-12-06" in result.stderr
+    assert REVEAL_DAY in result.stderr
     assert _git(repo, "rev-list", "--count", "HEAD").strip() == "1"
 
 
 def test_reveal_refuses_hash_mismatch(repo: Path) -> None:
     (repo / "faults" / "heldout" / "oom" / "c.yaml").write_bytes(b"edited after registration")
-    result = _reveal(repo, "2026-12-06")
+    result = _reveal(repo, REVEAL_DAY)
     assert result.returncode == 1
     assert "hash mismatch" in result.stderr
 
 
 def test_reveal_refuses_unregistered_file(repo: Path) -> None:
     (repo / "faults" / "heldout" / "oom" / "extra.yaml").write_bytes(b"not pre-registered")
-    result = _reveal(repo, "2026-12-06")
+    result = _reveal(repo, REVEAL_DAY)
     assert result.returncode == 1
     assert "not in faults/heldout.sha256" in result.stderr
 
 
 def test_reveal_refuses_missing_file(repo: Path) -> None:
     (repo / "faults" / "heldout" / "oom" / "c.yaml").unlink()
-    result = _reveal(repo, "2026-12-06")
+    result = _reveal(repo, REVEAL_DAY)
     assert result.returncode == 1
     assert "missing" in result.stderr
 
@@ -107,7 +114,7 @@ def test_reveal_refuses_missing_file(repo: Path) -> None:
 def test_reveal_refuses_other_staged_changes(repo: Path) -> None:
     (repo / "README.md").write_text("unrelated\n")
     _git(repo, "add", "README.md")
-    result = _reveal(repo, "2026-12-06")
+    result = _reveal(repo, REVEAL_DAY)
     assert result.returncode == 1
     assert "staged" in result.stderr
 
@@ -116,7 +123,7 @@ def test_reveal_refuses_unregistered_heldout_ground_truth(repo: Path) -> None:
     gt = repo / "faults" / "ground_truth" / "heldout"
     gt.mkdir(parents=True)
     (gt / "oom.json").write_text("{}")
-    result = _reveal(repo, "2026-12-06")
+    result = _reveal(repo, REVEAL_DAY)
     assert result.returncode == 1
     assert "faults/ground_truth/heldout/oom.json is not in faults/heldout.sha256" in result.stderr
 
@@ -130,6 +137,6 @@ def test_reveal_commits_registered_ground_truth_outside_heldout_dir(repo: Path) 
     manifest.write_text(manifest.read_text() + f"{sha}  faults/ground_truth/heldout/oom.json\n")
     _git(repo, "add", "faults/heldout.sha256")
     _git(repo, "commit", "-qm", "register gt")
-    result = _reveal(repo, "2026-12-06")
+    result = _reveal(repo, REVEAL_DAY)
     assert result.returncode == 0, result.stderr
     assert "faults/ground_truth/heldout/oom.json" in _git(repo, "show", "--name-only", "HEAD")

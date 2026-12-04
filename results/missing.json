@@ -1,0 +1,25 @@
+{
+  "missing": [],
+  "excluded_only": [
+    {
+      "system": "baseline",
+      "variant_id": "hx-e81f06",
+      "repeat": 1
+    },
+    {
+      "system": "baseline",
+      "variant_id": "hx-e81f06",
+      "repeat": 2
+    },
+    {
+      "system": "verdict",
+      "variant_id": "hx-e81f06",
+      "repeat": 1
+    },
+    {
+      "system": "verdict",
+      "variant_id": "hx-e81f06",
+      "repeat": 2
+    }
+  ]
+}

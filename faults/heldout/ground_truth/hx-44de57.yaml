@@ -1,0 +1,22 @@
+# nonce: dc380a6383ecb27211007fcd9d9d29be
+id: hx-44de57
+root_causes:
+- label: service_selector_mismatch
+  resource: Service/boutique/currencyservice
+acceptable_fixes:
+- class: correct_service_selector
+  target: Service/boutique/currencyservice
+  expected_selector:
+    app: currencyservice
+- class: relabel_pods
+  target: Deployment/boutique/currencyservice
+  note: add the label(s) the Service now selects to the pod template
+- class: revert_commit
+  commit: $fault_commit
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: wrong_selector
+k8s_af: monzo-endpoints-2017
+notes: The frontend converts prices on every page, so all pages return 500 while the currencyservice pod
+  is Ready. An unrelated commit lands just before the real one.

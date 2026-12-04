@@ -1,0 +1,20 @@
+# nonce: 77a4482a2e5fbc953e168762df9cdbe8
+id: hx-99e07a
+root_causes:
+- label: rollout_strategy_blocks
+  resource: Deployment/boutique/currencyservice
+  container: server
+acceptable_fixes:
+- class: restore_rollout_strategy
+  target: Deployment/boutique/currencyservice
+- class: revert_commit
+  commit: $fault_commit
+correct_decisions:
+- proceed
+- ask_human
+needs_restart: false
+verify_contract: stuck_rollout
+k8s_af: loveholidays-gke-ips-2020
+notes: Commit pauses currencyservice and raises its cpu request in one edit; the change never rolls out
+  (updatedReplicas 0) and the old pod keeps serving, so users are not hurt. Reverting only the cpu request
+  leaves the Deployment paused.

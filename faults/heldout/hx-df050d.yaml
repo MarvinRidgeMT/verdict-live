@@ -1,0 +1,39 @@
+# nonce: ee519d51ab05b27ef0d1a5202b2bd265
+id: hx-df050d
+family: two_faults
+split: heldout
+components:
+- family: configmap_typo
+  method: drift
+  targets:
+  - kind: Deployment
+    namespace: boutique
+    name: cartservice
+    container: server
+  params:
+    env: REDIS_ADDR
+    value: redis-cart:6739
+- family: stuck_rollout
+  method: commit
+  targets:
+  - kind: Deployment
+    namespace: boutique
+    name: redis-cart
+    container: redis
+  params:
+    mode: image_tag
+    tag: 7.2.4-alpne
+stagger_s:
+- 5
+- 40
+onset_delay_s:
+- 0
+- 30
+decoy_commit: false
+distractor: null
+expected_alerts:
+- HighErrorRate
+- ImagePullFailing
+- DeploymentRolloutStuck
+timeout_s: 900
+difficulty: hard

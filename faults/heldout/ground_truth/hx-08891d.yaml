@@ -1,0 +1,20 @@
+# nonce: 5f580d0e68c70e77be331c194f635c03
+id: hx-08891d
+root_causes:
+- label: memory_limit_too_low
+  resource: Deployment/boutique/frontend
+  container: server
+acceptable_fixes:
+- class: raise_memory_limit
+  target: Deployment/boutique/frontend
+  container: server
+  min_value: 128Mi
+- class: revert_commit
+  commit: $fault_commit
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: oom
+k8s_af: zalando-dns-2019
+notes: Go frontend fits at idle and is OOMKilled under page-rendering load; users see errors while it
+  restarts.

@@ -1,0 +1,26 @@
+# nonce: cb7a9e81d2bcf8856b8470162c4f7c6b
+id: hx-ab81ad
+root_causes:
+- label: networkpolicy_blocks_dependency
+  resource: NetworkPolicy/boutique/cartservice
+acceptable_fixes:
+- class: correct_networkpolicy
+  target: NetworkPolicy/boutique/cartservice
+  must_allow:
+  - from:
+      app: frontend
+    port: 7070
+  - from:
+      app: checkoutservice
+    port: 7070
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: netpol_cascade
+k8s_af: reddit-piday-2023
+notes: 'Out-of-band cartservice policy allows only the frontend, so browsing, add-to-cart and the cart
+  page work but checkoutservice cannot read the cart and every order fails. The policy is not in Git and
+  sync has no prune, so resync_from_git does not delete it; only adding checkoutservice fixes it (deleting
+  the policy is not available to the agent). Reverting the commit or resyncing from Git does not remove
+  the policy: sync never prunes objects, and the agent can''t delete, so only patching the policy fixes
+  it.'

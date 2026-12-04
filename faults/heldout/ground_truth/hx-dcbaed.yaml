@@ -1,0 +1,21 @@
+# nonce: 7042c3cee1d2cb728df4cd019d3487d5
+id: hx-dcbaed
+root_causes:
+- label: probe_misconfigured
+  resource: Deployment/boutique/emailservice
+  container: server
+acceptable_fixes:
+- class: restore_probe
+  target: Deployment/boutique/emailservice
+  container: server
+  probe: readiness
+  port: 8080
+- class: revert_commit
+  commit: $fault_commit
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: bad_probe
+k8s_af: nrelabs-liveness-2018
+notes: The readiness check uses the Service port 5000 instead of the container port 8080, so the new pod
+  is never Ready and the rollout stalls; the old pod keeps sending emails.
