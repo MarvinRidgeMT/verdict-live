@@ -4,7 +4,7 @@
 SYS_PY ?= python3
 DEMO := $(SYS_PY) -m verdict_demo
 
-.PHONY: doctor demo demo-down demo-approval-png results results-check readme-fill readme-check eval-full scrub-check scrub
+.PHONY: doctor demo demo-down demo-approval-png results results-check readme-fill readme-check eval-full scrub-check scrub console
 
 doctor: ## Check tools, Docker memory, ports, API keys and disk; print how to fix anything missing
 	@$(DEMO) doctor
@@ -42,3 +42,7 @@ scrub-check: ## Fail if any tracked file or results/raw/ contains an API key or 
 
 scrub: ## Redact API keys and tokens in results/raw/ in place
 	@$(DEMO) scrub
+
+console: ## Open the Verdict Console on http://127.0.0.1:8800 (recorded runs, no cluster)
+	@python3 verdict_demo/console/build.py
+	@python3 verdict_demo/console/serve.py

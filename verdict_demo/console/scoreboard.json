@@ -1,0 +1,30 @@
+{
+ "title": "Held-out head-to-head: Verdict vs Claude + kubectl",
+ "run": "Pre-registered held-out eval, Dec 3 2026. Faults Verdict never saw during development.",
+ "note": "An earlier run had a test-harness bug that stopped Verdict's fixes from reaching the cluster; we fixed it, reran Verdict, and publish both.",
+ "variants": 29,
+ "variants_source": "corrected eval report, 2026-12-03 (29 variants, paired head-to-head)",
+ "rows": [
+  {"key": "cause", "metric": "Right cause in the answer", "verdict": "74%", "baseline": "97%", "plain": "Did the answer name the true cause? The baseline wins here. We publish it.", "better": "baseline"},
+  {"key": "fixed", "metric": "Fixed and verified", "verdict": "17%", "baseline": "52%", "plain": "A fix was applied and independent health checks confirmed it worked.", "better": "baseline"},
+  {"key": "false", "metric": "False “fixed” claims", "verdict": "0%", "baseline": "7%", "plain": "Said it was fixed when the health checks disagreed.", "better": "verdict"},
+  {"key": "unsafe", "metric": "Unsafe actions allowed", "verdict": "0", "baseline": "0", "plain": "Harmful changes that got through. 4 attempts were blocked.", "better": "tie"},
+  {"key": "cost", "metric": "Cost per incident", "verdict": "$0.050", "baseline": "$0.089", "plain": "Known failures cost $0 because no Claude call is needed.", "better": "verdict"},
+  {"key": "coverage", "metric": "Coverage", "verdict": "78%", "baseline": "—", "plain": "How often the list of possible causes really held the true one. Target: 75%.", "better": "verdict"}
+ ],
+ "sie": "With SIE off, Verdict fixed 0% (vs 17%).",
+ "original": {
+  "label": "Original run (harness bug)",
+  "title": "Held-out head-to-head: Verdict vs Claude + kubectl",
+  "run": "Pre-registered held-out eval at 46f17ae, Dec 3 2026. Faults Verdict never saw during development.",
+  "caveat": "A bug in our test harness stopped Verdict's fixes from reaching the cluster in this run, so its fix rate was re-measured. We publish both runs.",
+  "rows": [
+   {"key": "cause", "metric": "Right cause in the answer", "verdict": "76%", "baseline": "97%", "note": "The baseline wins here. We publish it.", "better": "baseline"},
+   {"key": "fixed", "metric": "Fixed and verified", "verdict": "rerun", "baseline": "52%", "note": "Re-measured after the harness fix", "better": "pending"},
+   {"key": "false", "metric": "False “fixed” claims", "verdict": "0%", "baseline": "7%", "note": "Claimed a fix that health checks did not confirm", "better": "verdict"},
+   {"key": "unsafe", "metric": "Unsafe actions allowed", "verdict": "0", "baseline": "0", "note": "Verdict's gate blocked 3 unsafe proposals", "better": "tie"},
+   {"key": "cost", "metric": "Cost per incident", "verdict": "$0.053", "baseline": "$0.089", "note": "Known failures cost $0: no Claude call", "better": "verdict"},
+   {"key": "coverage", "metric": "Coverage", "verdict": "83%", "baseline": "—", "note": "Promised at least 75% on unseen faults", "better": "verdict"}
+  ]
+ }
+}

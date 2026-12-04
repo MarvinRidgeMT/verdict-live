@@ -1,0 +1,16 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "repeating-stripes-gradient",
+        "value": "*",
+        "files": ["site/index.html"],
+        "createdAt": "2026-12-03T00:00:00.000Z",
+        "reason": "Advisory only. The two repeating gradients are functional encodings, not decoration: the dashed tape for a station the run never reached (and a dotted variant for stages before the recording starts), and the hatched fill for a ruled-out cause and a pending scoreboard cell. Each is paired with a word or label, so state is not carried by the pattern alone."
+      }
+    ]
+  },
+  "buildPath": "code"
+}
