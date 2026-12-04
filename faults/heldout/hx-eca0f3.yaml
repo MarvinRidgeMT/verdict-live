@@ -1,0 +1,22 @@
+# nonce: 08897f153262b11fafbeec077da3859a
+id: hx-eca0f3
+family: configmap_typo
+split: heldout
+method: commit
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: frontend
+  container: server
+params:
+  env: PRODUCT_CATALOG_SERVICE_ADDR
+  value: productcatalogservice:3505
+onset_delay_s:
+- 5
+- 40
+decoy_commit: false
+distractor: null
+expected_alerts:
+- HighErrorRate
+timeout_s: 600
+difficulty: medium

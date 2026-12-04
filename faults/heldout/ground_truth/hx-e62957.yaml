@@ -1,0 +1,19 @@
+# nonce: 9ff72f0743d4bef5f9d2877782da0d68
+id: hx-e62957
+root_causes:
+- label: memory_limit_too_low
+  resource: Deployment/boutique/paymentservice
+  container: server
+acceptable_fixes:
+- class: raise_memory_limit
+  target: Deployment/boutique/paymentservice
+  container: server
+  min_value: 128Mi
+- class: revert_commit
+  commit: $fault_commit
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: oom
+k8s_af: zalando-dns-2019
+notes: Node payment service OOMs; checkouts fail while it restarts. Decoy commit on another service.

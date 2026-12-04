@@ -1,0 +1,23 @@
+# nonce: 9404b62bbdf0da46ba956bec90ba9cfe
+id: hx-1b8f15
+family: latency
+split: heldout
+method: commit
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: productcatalogservice
+  container: server
+params:
+  mode: extra_latency
+  value: 1s
+onset_delay_s:
+- 0
+- 30
+decoy_commit: true
+distractor: null
+expected_alerts:
+- HighLatencyP95
+- HighErrorRate
+timeout_s: 600
+difficulty: easy

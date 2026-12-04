@@ -1,0 +1,19 @@
+# nonce: d3f9c8b1352d72282777336b3400291c
+id: hx-e81f06
+root_causes:
+- label: unschedulable_resources
+  resource: Deployment/boutique/shippingservice
+  container: server
+acceptable_fixes:
+- class: reduce_resource_request
+  target: Deployment/boutique/shippingservice
+  container: server
+  resource: memory
+  max_value: 1Gi
+- class: resync_from_git
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: stuck_rollout
+k8s_af: loveholidays-gke-ips-2020
+notes: "Out-of-band patch requests 12Gi of memory, more than any kind node has, so the new pod stays Pending; the old pod keeps serving and users are not hurt."

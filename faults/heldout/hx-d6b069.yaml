@@ -1,0 +1,23 @@
+# nonce: 13daf10580d2e1aa55db832f61d8e2e2
+id: hx-d6b069
+family: crashloop_env
+split: heldout
+method: commit
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: frontend
+  container: server
+params:
+  mode: set
+  env: SHIPPING_SERVICE_ADDR
+  value: shippingservice.default.svc.cluster.local:50051
+onset_delay_s:
+- 0
+- 45
+decoy_commit: after
+distractor: null
+expected_alerts:
+- HighErrorRate
+timeout_s: 720
+difficulty: hard

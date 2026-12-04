@@ -1,0 +1,25 @@
+# nonce: eea5df4f83403a50a245a33d4b7f1db1
+id: hx-ab81ad
+family: netpol_cascade
+split: heldout
+method: drift
+targets:
+- kind: NetworkPolicy
+  namespace: boutique
+  name: cartservice
+params:
+  pod_selector:
+    app: cartservice
+  allow_from:
+  - app: frontend
+  ports:
+  - 7070
+onset_delay_s:
+- 0
+- 60
+decoy_commit: false
+distractor: null
+expected_alerts:
+- HighErrorRate
+timeout_s: 720
+difficulty: hard

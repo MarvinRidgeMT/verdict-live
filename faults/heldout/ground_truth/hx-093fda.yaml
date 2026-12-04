@@ -1,0 +1,19 @@
+# nonce: 191899598597a4dfab07a66bc532a49c
+id: hx-093fda
+root_causes:
+- label: bad_image_tag
+  resource: Deployment/boutique/redis-cart
+  container: redis
+acceptable_fixes:
+- class: rollback_image
+  target: Deployment/boutique/redis-cart
+  container: redis
+  tag: 7.2.4-alpine
+- class: revert_commit
+  commit: $fault_commit
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: stuck_rollout
+k8s_af: loveholidays-gke-ips-2020
+notes: "Typo in the redis tag (alpne): the new redis pod cannot pull, the old one keeps serving carts, so users are not hurt. The fixture tag is redis:7.2.4-alpine and P1 pins the real tag, which may differ; the fix is the previous tag."

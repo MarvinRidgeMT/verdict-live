@@ -1,0 +1,22 @@
+# nonce: 794700fc3e6efbe3121df9e6c0b86c3f
+id: hx-ab54aa
+family: wrong_selector
+split: heldout
+method: commit
+targets:
+- kind: Service
+  namespace: boutique
+  name: emailservice
+params:
+  mode: add
+  selector:
+    app.kubernetes.io/name: emailservice
+onset_delay_s:
+- 0
+- 30
+decoy_commit: false
+distractor: null
+expected_alerts:
+- ServiceNoEndpoints
+timeout_s: 480
+difficulty: hard

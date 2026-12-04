@@ -1,0 +1,23 @@
+# nonce: d1a9decdca3e3136a0e44e7a100a8758
+id: hx-e62957
+family: oom
+split: heldout
+method: commit
+targets:
+- kind: Deployment
+  namespace: boutique
+  name: paymentservice
+  container: server
+params:
+  memory_limit: 36Mi
+onset_delay_s:
+- 0
+- 60
+decoy_commit: true
+distractor: null
+expected_alerts:
+- ContainerOOMKilled
+- PodCrashLooping
+- HighErrorRate
+timeout_s: 600
+difficulty: medium

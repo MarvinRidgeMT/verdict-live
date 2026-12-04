@@ -1,0 +1,19 @@
+# nonce: 5ef975d5913b5330f1e3fcc4b95192d3
+id: hx-e8c3a2
+root_causes:
+- label: cpu_limit_too_low
+  resource: Deployment/boutique/cartservice
+  container: server
+acceptable_fixes:
+- class: raise_cpu_limit
+  target: Deployment/boutique/cartservice
+  container: server
+  min_value: 300m
+- class: resync_from_git
+correct_decisions:
+- proceed
+needs_restart: false
+verify_contract: latency
+k8s_af: omio-cpu-throttling-2020
+notes: Out-of-band 30m limit throttles the .NET cart service; home and cart pages slow down. .NET startup
+  under 30m may approach the probe window (15s delay + 3x10s), so PodNotReady is possible; calibrate live.

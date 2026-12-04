@@ -1,0 +1,38 @@
+# nonce: b91930973c9f284def56124f85fb4d7c
+id: hx-ca8e82
+family: two_faults
+split: heldout
+components:
+- family: wrong_selector
+  method: commit
+  targets:
+  - kind: Service
+    namespace: boutique
+    name: currencyservice
+  params:
+    mode: add
+    selector:
+      tier: backend
+- family: oom
+  method: drift
+  targets:
+  - kind: Deployment
+    namespace: boutique
+    name: emailservice
+    container: server
+  params:
+    memory_limit: 48Mi
+stagger_s:
+- 10
+- 50
+onset_delay_s:
+- 0
+- 30
+decoy_commit: false
+distractor: null
+expected_alerts:
+- ServiceNoEndpoints
+- HighErrorRate
+- ContainerOOMKilled
+timeout_s: 900
+difficulty: hard

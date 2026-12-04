@@ -1,0 +1,41 @@
+# nonce: 336f4b22f702ed0e797c7b86f31f9557
+id: hx-7c026b
+family: two_faults
+split: heldout
+components:
+- family: latency
+  method: commit
+  targets:
+  - kind: Deployment
+    namespace: boutique
+    name: productcatalogservice
+    container: server
+  params:
+    mode: extra_latency
+    value: 1s
+- family: netpol_cascade
+  method: commit
+  targets:
+  - kind: NetworkPolicy
+    namespace: boutique
+    name: paymentservice
+  params:
+    pod_selector:
+      app: paymentservice
+    allow_from:
+    - app: frontend
+    ports:
+    - 50051
+stagger_s:
+- 10
+- 55
+onset_delay_s:
+- 0
+- 30
+decoy_commit: false
+distractor: null
+expected_alerts:
+- HighLatencyP95
+- HighErrorRate
+timeout_s: 900
+difficulty: hard

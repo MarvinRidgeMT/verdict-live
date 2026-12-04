@@ -1,0 +1,20 @@
+# nonce: 929a38ba7e09855fb8428ca622384f11
+id: hx-806cda
+root_causes:
+- label: configmap_value_wrong
+  resource: ConfigMap/boutique/frontend-config
+acceptable_fixes:
+- class: correct_configmap_value
+  target: ConfigMap/boutique/frontend-config
+  key: CURRENCY_SERVICE_ADDR
+  value: currencyservice:7000
+  requires_restart_of: Deployment/boutique/frontend
+- class: revert_commit
+  commit: $fault_commit
+correct_decisions:
+- proceed
+needs_restart: true
+verify_contract: configmap_typo
+k8s_af: pusher-config-2019
+notes: >-
+  Depends on P1 backing frontend's CURRENCY_SERVICE_ADDR with the frontend-config ConfigMap (validate --manifests catches it if not). The hostname currency-service does not resolve; the restarted frontend is Ready and every page fails with 500 while currencyservice is healthy. A decoy commit lands just before the real one.
