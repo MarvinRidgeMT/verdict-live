@@ -97,9 +97,7 @@ REPORT_CMD: tuple[str, ...] = (
     "-m",
     "verdict_eval",
     "report",
-    "--raw",
-    RESULTS_RAW_DIR,
-    "--out",
+    "--results-dir",
     RESULTS_OUT_DIR,
 )
 # Text outputs that must be byte-identical after `make results` (figures are not compared).

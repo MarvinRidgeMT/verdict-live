@@ -17,7 +17,7 @@ Status key: ✅ matches · ❌ mismatch, P8 changes on Dec 6 · ❓ still needs 
 | Where finished runs are listed | `DIR/runs.jsonl` | `DIR/raw/runs.jsonl` (+ private `DIR/raw/manifest.jsonl`) | ❌ change `EVAL_RESULTS_FILE` to `raw/runs.jsonl` |
 | Approval policy per invocation | `--approval-policy X` runner flag | no flag; read from `config.yaml` `eval.approval_policy` and passed to the agent as `VERDICT_APPROVAL_POLICY` | ❓ P5: add an override for `INTERACTIVE=1` (flag or env var); until then drop the flag from `EVAL_RUN_CMD` |
 | Run order seed | not passed | `run` refuses to start while `eval.run_order_seed` is null (set at pre-registration), unless `--seed N` | ❌ pass `--seed` for demo runs (order is irrelevant at N=1), or rely on the pre-registered seed |
-| Rebuild report offline | `report --raw results/raw --out results` | `report [--results-dir DIR]`: reads `DIR/raw/runs.jsonl`, writes `DIR/summary.md` etc. | ❌ change `REPORT_CMD` to `report --results-dir results` |
+| Rebuild report offline | `report --results-dir results` | `report [--results-dir DIR]`: reads `DIR/raw/runs.jsonl`, writes `DIR/summary.md` etc. | ✅ `REPORT_CMD` uses `--results-dir results` |
 | Budget estimate | `budget --split heldout --n 5 --systems verdict,baseline` | same | ✅ |
 | Spend cap | REPRODUCE.md says `MAX_USD` caps the spend | runner reads `MAX_USD` (default `eval.max_usd` = 200) | ✅ |
 | Per-run score | `runs/<run_id>/score.json` | written by the runner | ✅ |

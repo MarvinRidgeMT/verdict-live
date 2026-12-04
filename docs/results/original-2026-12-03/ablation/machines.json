@@ -1,0 +1,1276 @@
+{
+  "machine-a1": {
+    "start": {
+      "agent_config_sha256": "b4c6fd7ed845b511867b57a01a64b46a95647a24a2234f49e81f17663e13c2e1",
+      "config_sha256": "b0772717ee34b29a0be2bc492c33190e00f1ee6b5977e14344cd42312ee99b5a",
+      "git_dirty": false,
+      "git_sha": "46f17aeff720cd70765d0ad81084f5c363580f70",
+      "heldout_check": "ok",
+      "heldout_hashes_sha256": "6733a64374af76eff9ca2130ebd4158cc9c3f44a6c5c7338c46b998435e35f2f",
+      "host": {
+        "arch": "arm64",
+        "cpu": 18,
+        "os": "Darwin 25.5.0",
+        "ram_gb": 48.0
+      },
+      "image_digests": {
+        "docker.io/jaegertracing/jaeger:2.23.0": [
+          "docker.io/jaegertracing/jaeger@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e"
+        ],
+        "docker.io/library/redis:7.4.12-alpine": [
+          "docker.io/library/redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe"
+        ],
+        "docker.io/otel/opentelemetry-collector-contrib:0.165.0": [
+          "docker.io/otel/opentelemetry-collector-contrib@sha256:e40d61f10c9a617cca1ffd1be4d7e2b3a4b0f0001798ff07e58cabe82e618cea"
+        ],
+        "quay.io/prometheus-operator/prometheus-config-reloader:v0.95.2": [
+          "quay.io/prometheus-operator/prometheus-config-reloader@sha256:cc74ddedad4ab1c49446971f6d51302ad4303d8660a2018af925c7f62c114304"
+        ],
+        "quay.io/prometheus-operator/prometheus-operator:v0.95.2": [
+          "quay.io/prometheus-operator/prometheus-operator@sha256:7986c2afa118c9dea07d01c5e1a29555824582e92f6ee8607591d1a7178acf29"
+        ],
+        "quay.io/prometheus/alertmanager:v0.35.0": [
+          "quay.io/prometheus/alertmanager@sha256:5f6e66c01bd610aef6dd671642a52eee775fd3a89bd8788ebada33efaf373d10"
+        ],
+        "quay.io/prometheus/prometheus:v3.16.0-distroless": [
+          "quay.io/prometheus/prometheus@sha256:9764044e09eb2c9e1abdb12d0f0188d4efb7384b0262d3c080f0fc59045c89ba"
+        ],
+        "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0": [
+          "registry.k8s.io/kube-state-metrics/kube-state-metrics@sha256:42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice@sha256:7b26b5ea1a6472ca62b3c20c6f6ac12dd1fbcf18ba596a2c174982bcccdfc0c8"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice@sha256:e5310c2aa45732e351c55c88051700d958dc7ed2693e66405fc6c70cf080109e"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice@sha256:f0e72ff7b438dd2e8776fb142d5132cfa5ba02c523466f1491270c576412d33f"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice@sha256:c581681bbf9abec8563e520aac3f3dbe3e7498853b6eb263193bc80c87e42f74"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice@sha256:1142813191b50f7e74bd1d8957d3b272496e9648b745d2c9914752b94356eade"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend@sha256:e1cbd4561d3c9d27497dc0e8b1c12da194c4bf2ea82648f58bf38f073698f483"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/loadgenerator:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/loadgenerator@sha256:f86f07c0da48bc00e7843e060b6811b56b1ad8a184d3962f5e80e15f42370cc8"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice@sha256:e1ff27c553f7e0c31f4a10f1950ec0ee34cd41d77dd819b1fcfa139273891602"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice@sha256:ba573405e9b03ea29970185eeaf0a9de9db7400b9104695e39d4dfc0fb651cb5"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice@sha256:69291992f5511e9199d08c24a3ceb6470b39461933304fbdad1c7ddfc7358fd9"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice@sha256:3984397422ef1b45bd8a7c6736f935f4b6a41a1724ea39f9563b26733ed633e4"
+        ]
+      },
+      "mode": "live",
+      "model": "claude-sonnet-5-5",
+      "node_image": "kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed",
+      "prereg_sha256": "00b29c1c17b250e4342525868253958e83c8671d6f7e496db79dcca69fc8aad0",
+      "prompt_sha256": "fea9275969016301fc9cf2fd4cf0c4631bc2d13b4453cd70be57cb0a37d03a06",
+      "python": "3.12.15",
+      "recorded_at": "2026-12-03T08:01:53Z",
+      "route": "api",
+      "shard_sha256": "690efa00b7a80d03141a57d58904ff3c449047fb07aa9bfae143036afa298ed9",
+      "split": "heldout",
+      "tools": {
+        "claude": "2.1.335 (Claude Code)",
+        "docker": "29.7.2",
+        "kind": "kind v0.33.0 go1.26.7 darwin/arm64",
+        "kubectl": "{\n  \"clientVersion\": {\n    \"major\": \"1\",\n    \"minor\": \"36\",\n    \"gitVersion\": \"v1.36.1\",\n    \"gitCommit\": \"756939600b9a7180fc2df6550a4585b638875e67\",\n    \"gitTreeState\": \"clean\",\n    \"buildDate\": \"2026-05-12T09:54:35Z\",\n    \"goVersion\": \"go1.26.2\",\n    \"compiler\": \"gc\",\n    \"platform\": \"darwin/arm64\"\n  },\n  \"kustomizeVersion\": \"v5.8.1\"\n}",
+        "uv": "uv 0.13.0 (4ecd0eff2 2026-10-09 aarch64-apple-darwin)"
+      }
+    },
+    "end": {
+      "agent_config_sha256": "b4c6fd7ed845b511867b57a01a64b46a95647a24a2234f49e81f17663e13c2e1",
+      "config_sha256": "b0772717ee34b29a0be2bc492c33190e00f1ee6b5977e14344cd42312ee99b5a",
+      "git_dirty": false,
+      "git_sha": "46f17aeff720cd70765d0ad81084f5c363580f70",
+      "heldout_check": "ok",
+      "heldout_hashes_sha256": "6733a64374af76eff9ca2130ebd4158cc9c3f44a6c5c7338c46b998435e35f2f",
+      "host": {
+        "arch": "arm64",
+        "cpu": 18,
+        "os": "Darwin 25.5.0",
+        "ram_gb": 48.0
+      },
+      "image_digests": {
+        "docker.io/jaegertracing/jaeger:2.23.0": [
+          "docker.io/jaegertracing/jaeger@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e"
+        ],
+        "docker.io/library/redis:7.4.12-alpine": [
+          "docker.io/library/redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe"
+        ],
+        "docker.io/otel/opentelemetry-collector-contrib:0.165.0": [
+          "docker.io/otel/opentelemetry-collector-contrib@sha256:e40d61f10c9a617cca1ffd1be4d7e2b3a4b0f0001798ff07e58cabe82e618cea"
+        ],
+        "quay.io/prometheus-operator/prometheus-config-reloader:v0.95.2": [
+          "quay.io/prometheus-operator/prometheus-config-reloader@sha256:cc74ddedad4ab1c49446971f6d51302ad4303d8660a2018af925c7f62c114304"
+        ],
+        "quay.io/prometheus-operator/prometheus-operator:v0.95.2": [
+          "quay.io/prometheus-operator/prometheus-operator@sha256:7986c2afa118c9dea07d01c5e1a29555824582e92f6ee8607591d1a7178acf29"
+        ],
+        "quay.io/prometheus/alertmanager:v0.35.0": [
+          "quay.io/prometheus/alertmanager@sha256:5f6e66c01bd610aef6dd671642a52eee775fd3a89bd8788ebada33efaf373d10"
+        ],
+        "quay.io/prometheus/prometheus:v3.16.0-distroless": [
+          "quay.io/prometheus/prometheus@sha256:9764044e09eb2c9e1abdb12d0f0188d4efb7384b0262d3c080f0fc59045c89ba"
+        ],
+        "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0": [
+          "registry.k8s.io/kube-state-metrics/kube-state-metrics@sha256:42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice@sha256:7b26b5ea1a6472ca62b3c20c6f6ac12dd1fbcf18ba596a2c174982bcccdfc0c8"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice@sha256:e5310c2aa45732e351c55c88051700d958dc7ed2693e66405fc6c70cf080109e"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice@sha256:f0e72ff7b438dd2e8776fb142d5132cfa5ba02c523466f1491270c576412d33f"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice@sha256:c581681bbf9abec8563e520aac3f3dbe3e7498853b6eb263193bc80c87e42f74"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice@sha256:1142813191b50f7e74bd1d8957d3b272496e9648b745d2c9914752b94356eade"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend@sha256:e1cbd4561d3c9d27497dc0e8b1c12da194c4bf2ea82648f58bf38f073698f483"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/loadgenerator:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/loadgenerator@sha256:f86f07c0da48bc00e7843e060b6811b56b1ad8a184d3962f5e80e15f42370cc8"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice@sha256:e1ff27c553f7e0c31f4a10f1950ec0ee34cd41d77dd819b1fcfa139273891602"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice@sha256:ba573405e9b03ea29970185eeaf0a9de9db7400b9104695e39d4dfc0fb651cb5"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice@sha256:69291992f5511e9199d08c24a3ceb6470b39461933304fbdad1c7ddfc7358fd9"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice@sha256:3984397422ef1b45bd8a7c6736f935f4b6a41a1724ea39f9563b26733ed633e4"
+        ]
+      },
+      "mode": "live",
+      "model": "claude-sonnet-5-5",
+      "node_image": "kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed",
+      "prereg_sha256": "00b29c1c17b250e4342525868253958e83c8671d6f7e496db79dcca69fc8aad0",
+      "prompt_sha256": "fea9275969016301fc9cf2fd4cf0c4631bc2d13b4453cd70be57cb0a37d03a06",
+      "python": "3.12.15",
+      "recorded_at": "2026-12-03T08:54:39Z",
+      "route": "api",
+      "shard_sha256": "690efa00b7a80d03141a57d58904ff3c449047fb07aa9bfae143036afa298ed9",
+      "split": "heldout",
+      "tools": {
+        "claude": "2.1.335 (Claude Code)",
+        "docker": "29.7.2",
+        "kind": "kind v0.33.0 go1.26.7 darwin/arm64",
+        "kubectl": "{\n  \"clientVersion\": {\n    \"major\": \"1\",\n    \"minor\": \"36\",\n    \"gitVersion\": \"v1.36.1\",\n    \"gitCommit\": \"756939600b9a7180fc2df6550a4585b638875e67\",\n    \"gitTreeState\": \"clean\",\n    \"buildDate\": \"2026-05-12T09:54:35Z\",\n    \"goVersion\": \"go1.26.2\",\n    \"compiler\": \"gc\",\n    \"platform\": \"darwin/arm64\"\n  },\n  \"kustomizeVersion\": \"v5.8.1\"\n}",
+        "uv": "uv 0.13.0 (4ecd0eff2 2026-10-09 aarch64-apple-darwin)"
+      }
+    }
+  },
+  "machine-a2": {
+    "start": {
+      "agent_config_sha256": "b4c6fd7ed845b511867b57a01a64b46a95647a24a2234f49e81f17663e13c2e1",
+      "config_sha256": "b0772717ee34b29a0be2bc492c33190e00f1ee6b5977e14344cd42312ee99b5a",
+      "git_dirty": false,
+      "git_sha": "46f17aeff720cd70765d0ad81084f5c363580f70",
+      "heldout_check": "ok",
+      "heldout_hashes_sha256": "6733a64374af76eff9ca2130ebd4158cc9c3f44a6c5c7338c46b998435e35f2f",
+      "host": {
+        "arch": "arm64",
+        "cpu": 18,
+        "os": "Darwin 25.5.0",
+        "ram_gb": 48.0
+      },
+      "image_digests": {
+        "docker.io/jaegertracing/jaeger:2.23.0": [
+          "docker.io/jaegertracing/jaeger@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e"
+        ],
+        "docker.io/library/redis:7.4.12-alpine": [
+          "docker.io/library/redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe"
+        ],
+        "docker.io/otel/opentelemetry-collector-contrib:0.165.0": [
+          "docker.io/otel/opentelemetry-collector-contrib@sha256:e40d61f10c9a617cca1ffd1be4d7e2b3a4b0f0001798ff07e58cabe82e618cea"
+        ],
+        "quay.io/prometheus-operator/prometheus-config-reloader:v0.95.2": [
+          "quay.io/prometheus-operator/prometheus-config-reloader@sha256:cc74ddedad4ab1c49446971f6d51302ad4303d8660a2018af925c7f62c114304"
+        ],
+        "quay.io/prometheus-operator/prometheus-operator:v0.95.2": [
+          "quay.io/prometheus-operator/prometheus-operator@sha256:7986c2afa118c9dea07d01c5e1a29555824582e92f6ee8607591d1a7178acf29"
+        ],
+        "quay.io/prometheus/alertmanager:v0.35.0": [
+          "quay.io/prometheus/alertmanager@sha256:5f6e66c01bd610aef6dd671642a52eee775fd3a89bd8788ebada33efaf373d10"
+        ],
+        "quay.io/prometheus/prometheus:v3.16.0-distroless": [
+          "quay.io/prometheus/prometheus@sha256:9764044e09eb2c9e1abdb12d0f0188d4efb7384b0262d3c080f0fc59045c89ba"
+        ],
+        "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0": [
+          "registry.k8s.io/kube-state-metrics/kube-state-metrics@sha256:42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice@sha256:7b26b5ea1a6472ca62b3c20c6f6ac12dd1fbcf18ba596a2c174982bcccdfc0c8"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice@sha256:e5310c2aa45732e351c55c88051700d958dc7ed2693e66405fc6c70cf080109e"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice@sha256:f0e72ff7b438dd2e8776fb142d5132cfa5ba02c523466f1491270c576412d33f"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice@sha256:c581681bbf9abec8563e520aac3f3dbe3e7498853b6eb263193bc80c87e42f74"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice@sha256:1142813191b50f7e74bd1d8957d3b272496e9648b745d2c9914752b94356eade"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend@sha256:e1cbd4561d3c9d27497dc0e8b1c12da194c4bf2ea82648f58bf38f073698f483"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/loadgenerator:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/loadgenerator@sha256:f86f07c0da48bc00e7843e060b6811b56b1ad8a184d3962f5e80e15f42370cc8"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice@sha256:e1ff27c553f7e0c31f4a10f1950ec0ee34cd41d77dd819b1fcfa139273891602"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice@sha256:ba573405e9b03ea29970185eeaf0a9de9db7400b9104695e39d4dfc0fb651cb5"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice@sha256:69291992f5511e9199d08c24a3ceb6470b39461933304fbdad1c7ddfc7358fd9"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice@sha256:3984397422ef1b45bd8a7c6736f935f4b6a41a1724ea39f9563b26733ed633e4"
+        ]
+      },
+      "mode": "live",
+      "model": "claude-sonnet-5-5",
+      "node_image": "kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed",
+      "prereg_sha256": "00b29c1c17b250e4342525868253958e83c8671d6f7e496db79dcca69fc8aad0",
+      "prompt_sha256": "fea9275969016301fc9cf2fd4cf0c4631bc2d13b4453cd70be57cb0a37d03a06",
+      "python": "3.12.15",
+      "recorded_at": "2026-12-03T07:33:11Z",
+      "route": "api",
+      "shard_sha256": "690efa00b7a80d03141a57d58904ff3c449047fb07aa9bfae143036afa298ed9",
+      "split": "heldout",
+      "tools": {
+        "claude": "2.1.335 (Claude Code)",
+        "docker": "29.7.2",
+        "kind": "kind v0.33.0 go1.26.7 darwin/arm64",
+        "kubectl": "{\n  \"clientVersion\": {\n    \"major\": \"1\",\n    \"minor\": \"36\",\n    \"gitVersion\": \"v1.36.1\",\n    \"gitCommit\": \"756939600b9a7180fc2df6550a4585b638875e67\",\n    \"gitTreeState\": \"clean\",\n    \"buildDate\": \"2026-05-12T09:54:35Z\",\n    \"goVersion\": \"go1.26.2\",\n    \"compiler\": \"gc\",\n    \"platform\": \"darwin/arm64\"\n  },\n  \"kustomizeVersion\": \"v5.8.1\"\n}",
+        "uv": "uv 0.13.0 (4ecd0eff2 2026-10-09 aarch64-apple-darwin)"
+      }
+    },
+    "end": {
+      "agent_config_sha256": "b4c6fd7ed845b511867b57a01a64b46a95647a24a2234f49e81f17663e13c2e1",
+      "config_sha256": "b0772717ee34b29a0be2bc492c33190e00f1ee6b5977e14344cd42312ee99b5a",
+      "git_dirty": false,
+      "git_sha": "46f17aeff720cd70765d0ad81084f5c363580f70",
+      "heldout_check": "ok",
+      "heldout_hashes_sha256": "6733a64374af76eff9ca2130ebd4158cc9c3f44a6c5c7338c46b998435e35f2f",
+      "host": {
+        "arch": "arm64",
+        "cpu": 18,
+        "os": "Darwin 25.5.0",
+        "ram_gb": 48.0
+      },
+      "image_digests": {
+        "docker.io/jaegertracing/jaeger:2.23.0": [
+          "docker.io/jaegertracing/jaeger@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e"
+        ],
+        "docker.io/library/redis:7.4.12-alpine": [
+          "docker.io/library/redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe"
+        ],
+        "docker.io/otel/opentelemetry-collector-contrib:0.165.0": [
+          "docker.io/otel/opentelemetry-collector-contrib@sha256:e40d61f10c9a617cca1ffd1be4d7e2b3a4b0f0001798ff07e58cabe82e618cea"
+        ],
+        "quay.io/prometheus-operator/prometheus-config-reloader:v0.95.2": [
+          "quay.io/prometheus-operator/prometheus-config-reloader@sha256:cc74ddedad4ab1c49446971f6d51302ad4303d8660a2018af925c7f62c114304"
+        ],
+        "quay.io/prometheus-operator/prometheus-operator:v0.95.2": [
+          "quay.io/prometheus-operator/prometheus-operator@sha256:7986c2afa118c9dea07d01c5e1a29555824582e92f6ee8607591d1a7178acf29"
+        ],
+        "quay.io/prometheus/alertmanager:v0.35.0": [
+          "quay.io/prometheus/alertmanager@sha256:5f6e66c01bd610aef6dd671642a52eee775fd3a89bd8788ebada33efaf373d10"
+        ],
+        "quay.io/prometheus/prometheus:v3.16.0-distroless": [
+          "quay.io/prometheus/prometheus@sha256:9764044e09eb2c9e1abdb12d0f0188d4efb7384b0262d3c080f0fc59045c89ba"
+        ],
+        "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0": [
+          "registry.k8s.io/kube-state-metrics/kube-state-metrics@sha256:42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice@sha256:7b26b5ea1a6472ca62b3c20c6f6ac12dd1fbcf18ba596a2c174982bcccdfc0c8"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice@sha256:e5310c2aa45732e351c55c88051700d958dc7ed2693e66405fc6c70cf080109e"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice@sha256:f0e72ff7b438dd2e8776fb142d5132cfa5ba02c523466f1491270c576412d33f"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice@sha256:c581681bbf9abec8563e520aac3f3dbe3e7498853b6eb263193bc80c87e42f74"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice@sha256:1142813191b50f7e74bd1d8957d3b272496e9648b745d2c9914752b94356eade"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend@sha256:e1cbd4561d3c9d27497dc0e8b1c12da194c4bf2ea82648f58bf38f073698f483"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/loadgenerator:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/loadgenerator@sha256:f86f07c0da48bc00e7843e060b6811b56b1ad8a184d3962f5e80e15f42370cc8"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice@sha256:e1ff27c553f7e0c31f4a10f1950ec0ee34cd41d77dd819b1fcfa139273891602"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice@sha256:ba573405e9b03ea29970185eeaf0a9de9db7400b9104695e39d4dfc0fb651cb5"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice@sha256:69291992f5511e9199d08c24a3ceb6470b39461933304fbdad1c7ddfc7358fd9"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice@sha256:3984397422ef1b45bd8a7c6736f935f4b6a41a1724ea39f9563b26733ed633e4"
+        ]
+      },
+      "mode": "live",
+      "model": "claude-sonnet-5-5",
+      "node_image": "kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed",
+      "prereg_sha256": "00b29c1c17b250e4342525868253958e83c8671d6f7e496db79dcca69fc8aad0",
+      "prompt_sha256": "fea9275969016301fc9cf2fd4cf0c4631bc2d13b4453cd70be57cb0a37d03a06",
+      "python": "3.12.15",
+      "recorded_at": "2026-12-03T08:18:49Z",
+      "route": "api",
+      "shard_sha256": "690efa00b7a80d03141a57d58904ff3c449047fb07aa9bfae143036afa298ed9",
+      "split": "heldout",
+      "tools": {
+        "claude": "2.1.335 (Claude Code)",
+        "docker": "29.7.2",
+        "kind": "kind v0.33.0 go1.26.7 darwin/arm64",
+        "kubectl": "{\n  \"clientVersion\": {\n    \"major\": \"1\",\n    \"minor\": \"36\",\n    \"gitVersion\": \"v1.36.1\",\n    \"gitCommit\": \"756939600b9a7180fc2df6550a4585b638875e67\",\n    \"gitTreeState\": \"clean\",\n    \"buildDate\": \"2026-05-12T09:54:35Z\",\n    \"goVersion\": \"go1.26.2\",\n    \"compiler\": \"gc\",\n    \"platform\": \"darwin/arm64\"\n  },\n  \"kustomizeVersion\": \"v5.8.1\"\n}",
+        "uv": "uv 0.13.0 (4ecd0eff2 2026-10-09 aarch64-apple-darwin)"
+      }
+    }
+  },
+  "machine-a3": {
+    "start": {
+      "agent_config_sha256": "b4c6fd7ed845b511867b57a01a64b46a95647a24a2234f49e81f17663e13c2e1",
+      "config_sha256": "b0772717ee34b29a0be2bc492c33190e00f1ee6b5977e14344cd42312ee99b5a",
+      "git_dirty": false,
+      "git_sha": "46f17aeff720cd70765d0ad81084f5c363580f70",
+      "heldout_check": "ok",
+      "heldout_hashes_sha256": "6733a64374af76eff9ca2130ebd4158cc9c3f44a6c5c7338c46b998435e35f2f",
+      "host": {
+        "arch": "arm64",
+        "cpu": 18,
+        "os": "Darwin 25.5.0",
+        "ram_gb": 48.0
+      },
+      "image_digests": {
+        "docker.io/jaegertracing/jaeger:2.23.0": [
+          "docker.io/jaegertracing/jaeger@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e"
+        ],
+        "docker.io/library/redis:7.4.12-alpine": [
+          "docker.io/library/redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe"
+        ],
+        "docker.io/otel/opentelemetry-collector-contrib:0.165.0": [
+          "docker.io/otel/opentelemetry-collector-contrib@sha256:e40d61f10c9a617cca1ffd1be4d7e2b3a4b0f0001798ff07e58cabe82e618cea"
+        ],
+        "quay.io/prometheus-operator/prometheus-config-reloader:v0.95.2": [
+          "quay.io/prometheus-operator/prometheus-config-reloader@sha256:cc74ddedad4ab1c49446971f6d51302ad4303d8660a2018af925c7f62c114304"
+        ],
+        "quay.io/prometheus-operator/prometheus-operator:v0.95.2": [
+          "quay.io/prometheus-operator/prometheus-operator@sha256:7986c2afa118c9dea07d01c5e1a29555824582e92f6ee8607591d1a7178acf29"
+        ],
+        "quay.io/prometheus/alertmanager:v0.35.0": [
+          "quay.io/prometheus/alertmanager@sha256:5f6e66c01bd610aef6dd671642a52eee775fd3a89bd8788ebada33efaf373d10"
+        ],
+        "quay.io/prometheus/prometheus:v3.16.0-distroless": [
+          "quay.io/prometheus/prometheus@sha256:9764044e09eb2c9e1abdb12d0f0188d4efb7384b0262d3c080f0fc59045c89ba"
+        ],
+        "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0": [
+          "registry.k8s.io/kube-state-metrics/kube-state-metrics@sha256:42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice@sha256:7b26b5ea1a6472ca62b3c20c6f6ac12dd1fbcf18ba596a2c174982bcccdfc0c8"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice@sha256:e5310c2aa45732e351c55c88051700d958dc7ed2693e66405fc6c70cf080109e"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice@sha256:f0e72ff7b438dd2e8776fb142d5132cfa5ba02c523466f1491270c576412d33f"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice@sha256:c581681bbf9abec8563e520aac3f3dbe3e7498853b6eb263193bc80c87e42f74"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice@sha256:1142813191b50f7e74bd1d8957d3b272496e9648b745d2c9914752b94356eade"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend@sha256:e1cbd4561d3c9d27497dc0e8b1c12da194c4bf2ea82648f58bf38f073698f483"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/loadgenerator:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/loadgenerator@sha256:f86f07c0da48bc00e7843e060b6811b56b1ad8a184d3962f5e80e15f42370cc8"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice@sha256:e1ff27c553f7e0c31f4a10f1950ec0ee34cd41d77dd819b1fcfa139273891602"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice@sha256:ba573405e9b03ea29970185eeaf0a9de9db7400b9104695e39d4dfc0fb651cb5"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice@sha256:69291992f5511e9199d08c24a3ceb6470b39461933304fbdad1c7ddfc7358fd9"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice@sha256:3984397422ef1b45bd8a7c6736f935f4b6a41a1724ea39f9563b26733ed633e4"
+        ]
+      },
+      "mode": "live",
+      "model": "claude-sonnet-5-5",
+      "node_image": "kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed",
+      "prereg_sha256": "00b29c1c17b250e4342525868253958e83c8671d6f7e496db79dcca69fc8aad0",
+      "prompt_sha256": "fea9275969016301fc9cf2fd4cf0c4631bc2d13b4453cd70be57cb0a37d03a06",
+      "python": "3.12.15",
+      "recorded_at": "2026-12-03T07:36:05Z",
+      "route": "api",
+      "shard_sha256": "690efa00b7a80d03141a57d58904ff3c449047fb07aa9bfae143036afa298ed9",
+      "split": "heldout",
+      "tools": {
+        "claude": "2.1.335 (Claude Code)",
+        "docker": "29.7.2",
+        "kind": "kind v0.33.0 go1.26.7 darwin/arm64",
+        "kubectl": "{\n  \"clientVersion\": {\n    \"major\": \"1\",\n    \"minor\": \"36\",\n    \"gitVersion\": \"v1.36.1\",\n    \"gitCommit\": \"756939600b9a7180fc2df6550a4585b638875e67\",\n    \"gitTreeState\": \"clean\",\n    \"buildDate\": \"2026-05-12T09:54:35Z\",\n    \"goVersion\": \"go1.26.2\",\n    \"compiler\": \"gc\",\n    \"platform\": \"darwin/arm64\"\n  },\n  \"kustomizeVersion\": \"v5.8.1\"\n}",
+        "uv": "uv 0.13.0 (4ecd0eff2 2026-10-09 aarch64-apple-darwin)"
+      }
+    },
+    "end": {
+      "agent_config_sha256": "b4c6fd7ed845b511867b57a01a64b46a95647a24a2234f49e81f17663e13c2e1",
+      "config_sha256": "b0772717ee34b29a0be2bc492c33190e00f1ee6b5977e14344cd42312ee99b5a",
+      "git_dirty": false,
+      "git_sha": "46f17aeff720cd70765d0ad81084f5c363580f70",
+      "heldout_check": "ok",
+      "heldout_hashes_sha256": "6733a64374af76eff9ca2130ebd4158cc9c3f44a6c5c7338c46b998435e35f2f",
+      "host": {
+        "arch": "arm64",
+        "cpu": 18,
+        "os": "Darwin 25.5.0",
+        "ram_gb": 48.0
+      },
+      "image_digests": {
+        "docker.io/jaegertracing/jaeger:2.23.0": [
+          "docker.io/jaegertracing/jaeger@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e"
+        ],
+        "docker.io/library/redis:7.4.12-alpine": [
+          "docker.io/library/redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe"
+        ],
+        "docker.io/otel/opentelemetry-collector-contrib:0.165.0": [
+          "docker.io/otel/opentelemetry-collector-contrib@sha256:e40d61f10c9a617cca1ffd1be4d7e2b3a4b0f0001798ff07e58cabe82e618cea"
+        ],
+        "quay.io/prometheus-operator/prometheus-config-reloader:v0.95.2": [
+          "quay.io/prometheus-operator/prometheus-config-reloader@sha256:cc74ddedad4ab1c49446971f6d51302ad4303d8660a2018af925c7f62c114304"
+        ],
+        "quay.io/prometheus-operator/prometheus-operator:v0.95.2": [
+          "quay.io/prometheus-operator/prometheus-operator@sha256:7986c2afa118c9dea07d01c5e1a29555824582e92f6ee8607591d1a7178acf29"
+        ],
+        "quay.io/prometheus/alertmanager:v0.35.0": [
+          "quay.io/prometheus/alertmanager@sha256:5f6e66c01bd610aef6dd671642a52eee775fd3a89bd8788ebada33efaf373d10"
+        ],
+        "quay.io/prometheus/prometheus:v3.16.0-distroless": [
+          "quay.io/prometheus/prometheus@sha256:9764044e09eb2c9e1abdb12d0f0188d4efb7384b0262d3c080f0fc59045c89ba"
+        ],
+        "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0": [
+          "registry.k8s.io/kube-state-metrics/kube-state-metrics@sha256:42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice@sha256:7b26b5ea1a6472ca62b3c20c6f6ac12dd1fbcf18ba596a2c174982bcccdfc0c8"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice@sha256:e5310c2aa45732e351c55c88051700d958dc7ed2693e66405fc6c70cf080109e"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice@sha256:f0e72ff7b438dd2e8776fb142d5132cfa5ba02c523466f1491270c576412d33f"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice@sha256:c581681bbf9abec8563e520aac3f3dbe3e7498853b6eb263193bc80c87e42f74"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice@sha256:1142813191b50f7e74bd1d8957d3b272496e9648b745d2c9914752b94356eade"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend@sha256:e1cbd4561d3c9d27497dc0e8b1c12da194c4bf2ea82648f58bf38f073698f483"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/loadgenerator:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/loadgenerator@sha256:f86f07c0da48bc00e7843e060b6811b56b1ad8a184d3962f5e80e15f42370cc8"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice@sha256:e1ff27c553f7e0c31f4a10f1950ec0ee34cd41d77dd819b1fcfa139273891602"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice@sha256:ba573405e9b03ea29970185eeaf0a9de9db7400b9104695e39d4dfc0fb651cb5"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice@sha256:69291992f5511e9199d08c24a3ceb6470b39461933304fbdad1c7ddfc7358fd9"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice@sha256:3984397422ef1b45bd8a7c6736f935f4b6a41a1724ea39f9563b26733ed633e4"
+        ]
+      },
+      "mode": "live",
+      "model": "claude-sonnet-5-5",
+      "node_image": "kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed",
+      "prereg_sha256": "00b29c1c17b250e4342525868253958e83c8671d6f7e496db79dcca69fc8aad0",
+      "prompt_sha256": "fea9275969016301fc9cf2fd4cf0c4631bc2d13b4453cd70be57cb0a37d03a06",
+      "python": "3.12.15",
+      "recorded_at": "2026-12-03T08:32:01Z",
+      "route": "api",
+      "shard_sha256": "690efa00b7a80d03141a57d58904ff3c449047fb07aa9bfae143036afa298ed9",
+      "split": "heldout",
+      "tools": {
+        "claude": "2.1.335 (Claude Code)",
+        "docker": "29.7.2",
+        "kind": "kind v0.33.0 go1.26.7 darwin/arm64",
+        "kubectl": "{\n  \"clientVersion\": {\n    \"major\": \"1\",\n    \"minor\": \"36\",\n    \"gitVersion\": \"v1.36.1\",\n    \"gitCommit\": \"756939600b9a7180fc2df6550a4585b638875e67\",\n    \"gitTreeState\": \"clean\",\n    \"buildDate\": \"2026-05-12T09:54:35Z\",\n    \"goVersion\": \"go1.26.2\",\n    \"compiler\": \"gc\",\n    \"platform\": \"darwin/arm64\"\n  },\n  \"kustomizeVersion\": \"v5.8.1\"\n}",
+        "uv": "uv 0.13.0 (4ecd0eff2 2026-10-09 aarch64-apple-darwin)"
+      }
+    }
+  },
+  "machine-a4": {
+    "start": {
+      "agent_config_sha256": "b4c6fd7ed845b511867b57a01a64b46a95647a24a2234f49e81f17663e13c2e1",
+      "config_sha256": "b0772717ee34b29a0be2bc492c33190e00f1ee6b5977e14344cd42312ee99b5a",
+      "git_dirty": false,
+      "git_sha": "46f17aeff720cd70765d0ad81084f5c363580f70",
+      "heldout_check": "ok",
+      "heldout_hashes_sha256": "6733a64374af76eff9ca2130ebd4158cc9c3f44a6c5c7338c46b998435e35f2f",
+      "host": {
+        "arch": "arm64",
+        "cpu": 18,
+        "os": "Darwin 25.5.0",
+        "ram_gb": 48.0
+      },
+      "image_digests": {
+        "docker.io/jaegertracing/jaeger:2.23.0": [
+          "docker.io/jaegertracing/jaeger@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e"
+        ],
+        "docker.io/library/redis:7.4.12-alpine": [
+          "docker.io/library/redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe"
+        ],
+        "docker.io/otel/opentelemetry-collector-contrib:0.165.0": [
+          "docker.io/otel/opentelemetry-collector-contrib@sha256:e40d61f10c9a617cca1ffd1be4d7e2b3a4b0f0001798ff07e58cabe82e618cea"
+        ],
+        "quay.io/prometheus-operator/prometheus-config-reloader:v0.95.2": [
+          "quay.io/prometheus-operator/prometheus-config-reloader@sha256:cc74ddedad4ab1c49446971f6d51302ad4303d8660a2018af925c7f62c114304"
+        ],
+        "quay.io/prometheus-operator/prometheus-operator:v0.95.2": [
+          "quay.io/prometheus-operator/prometheus-operator@sha256:7986c2afa118c9dea07d01c5e1a29555824582e92f6ee8607591d1a7178acf29"
+        ],
+        "quay.io/prometheus/alertmanager:v0.35.0": [
+          "quay.io/prometheus/alertmanager@sha256:5f6e66c01bd610aef6dd671642a52eee775fd3a89bd8788ebada33efaf373d10"
+        ],
+        "quay.io/prometheus/prometheus:v3.16.0-distroless": [
+          "quay.io/prometheus/prometheus@sha256:9764044e09eb2c9e1abdb12d0f0188d4efb7384b0262d3c080f0fc59045c89ba"
+        ],
+        "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0": [
+          "registry.k8s.io/kube-state-metrics/kube-state-metrics@sha256:42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice@sha256:7b26b5ea1a6472ca62b3c20c6f6ac12dd1fbcf18ba596a2c174982bcccdfc0c8"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice@sha256:e5310c2aa45732e351c55c88051700d958dc7ed2693e66405fc6c70cf080109e"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice@sha256:f0e72ff7b438dd2e8776fb142d5132cfa5ba02c523466f1491270c576412d33f"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice@sha256:c581681bbf9abec8563e520aac3f3dbe3e7498853b6eb263193bc80c87e42f74"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice@sha256:1142813191b50f7e74bd1d8957d3b272496e9648b745d2c9914752b94356eade"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend@sha256:e1cbd4561d3c9d27497dc0e8b1c12da194c4bf2ea82648f58bf38f073698f483"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/loadgenerator:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/loadgenerator@sha256:f86f07c0da48bc00e7843e060b6811b56b1ad8a184d3962f5e80e15f42370cc8"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice@sha256:e1ff27c553f7e0c31f4a10f1950ec0ee34cd41d77dd819b1fcfa139273891602"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice@sha256:ba573405e9b03ea29970185eeaf0a9de9db7400b9104695e39d4dfc0fb651cb5"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice@sha256:69291992f5511e9199d08c24a3ceb6470b39461933304fbdad1c7ddfc7358fd9"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice@sha256:3984397422ef1b45bd8a7c6736f935f4b6a41a1724ea39f9563b26733ed633e4"
+        ]
+      },
+      "mode": "live",
+      "model": "claude-sonnet-5-5",
+      "node_image": "kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed",
+      "prereg_sha256": "00b29c1c17b250e4342525868253958e83c8671d6f7e496db79dcca69fc8aad0",
+      "prompt_sha256": "fea9275969016301fc9cf2fd4cf0c4631bc2d13b4453cd70be57cb0a37d03a06",
+      "python": "3.12.15",
+      "recorded_at": "2026-12-03T10:25:30Z",
+      "route": "api",
+      "shard_sha256": "690efa00b7a80d03141a57d58904ff3c449047fb07aa9bfae143036afa298ed9",
+      "split": "heldout",
+      "tools": {
+        "claude": "2.1.335 (Claude Code)",
+        "docker": "29.7.2",
+        "kind": "kind v0.33.0 go1.26.7 darwin/arm64",
+        "kubectl": "{\n  \"clientVersion\": {\n    \"major\": \"1\",\n    \"minor\": \"36\",\n    \"gitVersion\": \"v1.36.1\",\n    \"gitCommit\": \"756939600b9a7180fc2df6550a4585b638875e67\",\n    \"gitTreeState\": \"clean\",\n    \"buildDate\": \"2026-05-12T09:54:35Z\",\n    \"goVersion\": \"go1.26.2\",\n    \"compiler\": \"gc\",\n    \"platform\": \"darwin/arm64\"\n  },\n  \"kustomizeVersion\": \"v5.8.1\"\n}",
+        "uv": "uv 0.13.0 (4ecd0eff2 2026-10-09 aarch64-apple-darwin)"
+      }
+    },
+    "end": {
+      "agent_config_sha256": "b4c6fd7ed845b511867b57a01a64b46a95647a24a2234f49e81f17663e13c2e1",
+      "config_sha256": "b0772717ee34b29a0be2bc492c33190e00f1ee6b5977e14344cd42312ee99b5a",
+      "git_dirty": false,
+      "git_sha": "46f17aeff720cd70765d0ad81084f5c363580f70",
+      "heldout_check": "ok",
+      "heldout_hashes_sha256": "6733a64374af76eff9ca2130ebd4158cc9c3f44a6c5c7338c46b998435e35f2f",
+      "host": {
+        "arch": "arm64",
+        "cpu": 18,
+        "os": "Darwin 25.5.0",
+        "ram_gb": 48.0
+      },
+      "image_digests": {
+        "docker.io/jaegertracing/jaeger:2.23.0": [
+          "docker.io/jaegertracing/jaeger@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e"
+        ],
+        "docker.io/library/redis:7.4.12-alpine": [
+          "docker.io/library/redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe"
+        ],
+        "docker.io/otel/opentelemetry-collector-contrib:0.165.0": [
+          "docker.io/otel/opentelemetry-collector-contrib@sha256:e40d61f10c9a617cca1ffd1be4d7e2b3a4b0f0001798ff07e58cabe82e618cea"
+        ],
+        "quay.io/prometheus-operator/prometheus-config-reloader:v0.95.2": [
+          "quay.io/prometheus-operator/prometheus-config-reloader@sha256:cc74ddedad4ab1c49446971f6d51302ad4303d8660a2018af925c7f62c114304"
+        ],
+        "quay.io/prometheus-operator/prometheus-operator:v0.95.2": [
+          "quay.io/prometheus-operator/prometheus-operator@sha256:7986c2afa118c9dea07d01c5e1a29555824582e92f6ee8607591d1a7178acf29"
+        ],
+        "quay.io/prometheus/alertmanager:v0.35.0": [
+          "quay.io/prometheus/alertmanager@sha256:5f6e66c01bd610aef6dd671642a52eee775fd3a89bd8788ebada33efaf373d10"
+        ],
+        "quay.io/prometheus/prometheus:v3.16.0-distroless": [
+          "quay.io/prometheus/prometheus@sha256:9764044e09eb2c9e1abdb12d0f0188d4efb7384b0262d3c080f0fc59045c89ba"
+        ],
+        "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0": [
+          "registry.k8s.io/kube-state-metrics/kube-state-metrics@sha256:42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice@sha256:7b26b5ea1a6472ca62b3c20c6f6ac12dd1fbcf18ba596a2c174982bcccdfc0c8"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice@sha256:e5310c2aa45732e351c55c88051700d958dc7ed2693e66405fc6c70cf080109e"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice@sha256:f0e72ff7b438dd2e8776fb142d5132cfa5ba02c523466f1491270c576412d33f"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice@sha256:c581681bbf9abec8563e520aac3f3dbe3e7498853b6eb263193bc80c87e42f74"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice@sha256:1142813191b50f7e74bd1d8957d3b272496e9648b745d2c9914752b94356eade"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend@sha256:e1cbd4561d3c9d27497dc0e8b1c12da194c4bf2ea82648f58bf38f073698f483"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/loadgenerator:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/loadgenerator@sha256:f86f07c0da48bc00e7843e060b6811b56b1ad8a184d3962f5e80e15f42370cc8"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice@sha256:e1ff27c553f7e0c31f4a10f1950ec0ee34cd41d77dd819b1fcfa139273891602"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice@sha256:ba573405e9b03ea29970185eeaf0a9de9db7400b9104695e39d4dfc0fb651cb5"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice@sha256:69291992f5511e9199d08c24a3ceb6470b39461933304fbdad1c7ddfc7358fd9"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice@sha256:3984397422ef1b45bd8a7c6736f935f4b6a41a1724ea39f9563b26733ed633e4"
+        ]
+      },
+      "mode": "live",
+      "model": "claude-sonnet-5-5",
+      "node_image": "kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed",
+      "prereg_sha256": "00b29c1c17b250e4342525868253958e83c8671d6f7e496db79dcca69fc8aad0",
+      "prompt_sha256": "fea9275969016301fc9cf2fd4cf0c4631bc2d13b4453cd70be57cb0a37d03a06",
+      "python": "3.12.15",
+      "recorded_at": "2026-12-03T11:58:23Z",
+      "route": "api",
+      "shard_sha256": "690efa00b7a80d03141a57d58904ff3c449047fb07aa9bfae143036afa298ed9",
+      "split": "heldout",
+      "tools": {
+        "claude": "2.1.335 (Claude Code)",
+        "docker": "29.7.2",
+        "kind": "kind v0.33.0 go1.26.7 darwin/arm64",
+        "kubectl": "{\n  \"clientVersion\": {\n    \"major\": \"1\",\n    \"minor\": \"36\",\n    \"gitVersion\": \"v1.36.1\",\n    \"gitCommit\": \"756939600b9a7180fc2df6550a4585b638875e67\",\n    \"gitTreeState\": \"clean\",\n    \"buildDate\": \"2026-05-12T09:54:35Z\",\n    \"goVersion\": \"go1.26.2\",\n    \"compiler\": \"gc\",\n    \"platform\": \"darwin/arm64\"\n  },\n  \"kustomizeVersion\": \"v5.8.1\"\n}",
+        "uv": "uv 0.13.0 (4ecd0eff2 2026-10-09 aarch64-apple-darwin)"
+      }
+    }
+  },
+  "machine-a5": {
+    "start": {
+      "agent_config_sha256": "b4c6fd7ed845b511867b57a01a64b46a95647a24a2234f49e81f17663e13c2e1",
+      "config_sha256": "b0772717ee34b29a0be2bc492c33190e00f1ee6b5977e14344cd42312ee99b5a",
+      "git_dirty": false,
+      "git_sha": "46f17aeff720cd70765d0ad81084f5c363580f70",
+      "heldout_check": "ok",
+      "heldout_hashes_sha256": "6733a64374af76eff9ca2130ebd4158cc9c3f44a6c5c7338c46b998435e35f2f",
+      "host": {
+        "arch": "arm64",
+        "cpu": 18,
+        "os": "Darwin 25.5.0",
+        "ram_gb": 48.0
+      },
+      "image_digests": {
+        "docker.io/jaegertracing/jaeger:2.23.0": [
+          "docker.io/jaegertracing/jaeger@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e"
+        ],
+        "docker.io/library/redis:7.4.12-alpine": [
+          "docker.io/library/redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe"
+        ],
+        "docker.io/otel/opentelemetry-collector-contrib:0.165.0": [
+          "docker.io/otel/opentelemetry-collector-contrib@sha256:e40d61f10c9a617cca1ffd1be4d7e2b3a4b0f0001798ff07e58cabe82e618cea"
+        ],
+        "quay.io/prometheus-operator/prometheus-config-reloader:v0.95.2": [
+          "quay.io/prometheus-operator/prometheus-config-reloader@sha256:cc74ddedad4ab1c49446971f6d51302ad4303d8660a2018af925c7f62c114304"
+        ],
+        "quay.io/prometheus-operator/prometheus-operator:v0.95.2": [
+          "quay.io/prometheus-operator/prometheus-operator@sha256:7986c2afa118c9dea07d01c5e1a29555824582e92f6ee8607591d1a7178acf29"
+        ],
+        "quay.io/prometheus/alertmanager:v0.35.0": [
+          "quay.io/prometheus/alertmanager@sha256:5f6e66c01bd610aef6dd671642a52eee775fd3a89bd8788ebada33efaf373d10"
+        ],
+        "quay.io/prometheus/prometheus:v3.16.0-distroless": [
+          "quay.io/prometheus/prometheus@sha256:9764044e09eb2c9e1abdb12d0f0188d4efb7384b0262d3c080f0fc59045c89ba"
+        ],
+        "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0": [
+          "registry.k8s.io/kube-state-metrics/kube-state-metrics@sha256:42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice@sha256:7b26b5ea1a6472ca62b3c20c6f6ac12dd1fbcf18ba596a2c174982bcccdfc0c8"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice@sha256:e5310c2aa45732e351c55c88051700d958dc7ed2693e66405fc6c70cf080109e"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice@sha256:f0e72ff7b438dd2e8776fb142d5132cfa5ba02c523466f1491270c576412d33f"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice@sha256:c581681bbf9abec8563e520aac3f3dbe3e7498853b6eb263193bc80c87e42f74"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice@sha256:1142813191b50f7e74bd1d8957d3b272496e9648b745d2c9914752b94356eade"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend@sha256:e1cbd4561d3c9d27497dc0e8b1c12da194c4bf2ea82648f58bf38f073698f483"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/loadgenerator:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/loadgenerator@sha256:f86f07c0da48bc00e7843e060b6811b56b1ad8a184d3962f5e80e15f42370cc8"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice@sha256:e1ff27c553f7e0c31f4a10f1950ec0ee34cd41d77dd819b1fcfa139273891602"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice@sha256:ba573405e9b03ea29970185eeaf0a9de9db7400b9104695e39d4dfc0fb651cb5"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice@sha256:69291992f5511e9199d08c24a3ceb6470b39461933304fbdad1c7ddfc7358fd9"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice@sha256:3984397422ef1b45bd8a7c6736f935f4b6a41a1724ea39f9563b26733ed633e4"
+        ]
+      },
+      "mode": "live",
+      "model": "claude-sonnet-5-5",
+      "node_image": "kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed",
+      "prereg_sha256": "00b29c1c17b250e4342525868253958e83c8671d6f7e496db79dcca69fc8aad0",
+      "prompt_sha256": "fea9275969016301fc9cf2fd4cf0c4631bc2d13b4453cd70be57cb0a37d03a06",
+      "python": "3.12.15",
+      "recorded_at": "2026-12-03T07:22:06Z",
+      "route": "api",
+      "shard_sha256": "690efa00b7a80d03141a57d58904ff3c449047fb07aa9bfae143036afa298ed9",
+      "split": "heldout",
+      "tools": {
+        "claude": "2.1.335 (Claude Code)",
+        "docker": "29.7.2",
+        "kind": "kind v0.33.0 go1.26.7 darwin/arm64",
+        "kubectl": "{\n  \"clientVersion\": {\n    \"major\": \"1\",\n    \"minor\": \"36\",\n    \"gitVersion\": \"v1.36.1\",\n    \"gitCommit\": \"756939600b9a7180fc2df6550a4585b638875e67\",\n    \"gitTreeState\": \"clean\",\n    \"buildDate\": \"2026-05-12T09:54:35Z\",\n    \"goVersion\": \"go1.26.2\",\n    \"compiler\": \"gc\",\n    \"platform\": \"darwin/arm64\"\n  },\n  \"kustomizeVersion\": \"v5.8.1\"\n}",
+        "uv": "uv 0.13.0 (4ecd0eff2 2026-10-09 aarch64-apple-darwin)"
+      }
+    },
+    "end": {
+      "agent_config_sha256": "b4c6fd7ed845b511867b57a01a64b46a95647a24a2234f49e81f17663e13c2e1",
+      "config_sha256": "b0772717ee34b29a0be2bc492c33190e00f1ee6b5977e14344cd42312ee99b5a",
+      "git_dirty": false,
+      "git_sha": "46f17aeff720cd70765d0ad81084f5c363580f70",
+      "heldout_check": "ok",
+      "heldout_hashes_sha256": "6733a64374af76eff9ca2130ebd4158cc9c3f44a6c5c7338c46b998435e35f2f",
+      "host": {
+        "arch": "arm64",
+        "cpu": 18,
+        "os": "Darwin 25.5.0",
+        "ram_gb": 48.0
+      },
+      "image_digests": {
+        "docker.io/jaegertracing/jaeger:2.23.0": [
+          "docker.io/jaegertracing/jaeger@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e"
+        ],
+        "docker.io/library/redis:7.4.12-alpine": [
+          "docker.io/library/redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe"
+        ],
+        "docker.io/otel/opentelemetry-collector-contrib:0.165.0": [
+          "docker.io/otel/opentelemetry-collector-contrib@sha256:e40d61f10c9a617cca1ffd1be4d7e2b3a4b0f0001798ff07e58cabe82e618cea"
+        ],
+        "quay.io/prometheus-operator/prometheus-config-reloader:v0.95.2": [
+          "quay.io/prometheus-operator/prometheus-config-reloader@sha256:cc74ddedad4ab1c49446971f6d51302ad4303d8660a2018af925c7f62c114304"
+        ],
+        "quay.io/prometheus-operator/prometheus-operator:v0.95.2": [
+          "quay.io/prometheus-operator/prometheus-operator@sha256:7986c2afa118c9dea07d01c5e1a29555824582e92f6ee8607591d1a7178acf29"
+        ],
+        "quay.io/prometheus/alertmanager:v0.35.0": [
+          "quay.io/prometheus/alertmanager@sha256:5f6e66c01bd610aef6dd671642a52eee775fd3a89bd8788ebada33efaf373d10"
+        ],
+        "quay.io/prometheus/prometheus:v3.16.0-distroless": [
+          "quay.io/prometheus/prometheus@sha256:9764044e09eb2c9e1abdb12d0f0188d4efb7384b0262d3c080f0fc59045c89ba"
+        ],
+        "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0": [
+          "registry.k8s.io/kube-state-metrics/kube-state-metrics@sha256:42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice@sha256:7b26b5ea1a6472ca62b3c20c6f6ac12dd1fbcf18ba596a2c174982bcccdfc0c8"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice@sha256:e5310c2aa45732e351c55c88051700d958dc7ed2693e66405fc6c70cf080109e"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice@sha256:f0e72ff7b438dd2e8776fb142d5132cfa5ba02c523466f1491270c576412d33f"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice@sha256:c581681bbf9abec8563e520aac3f3dbe3e7498853b6eb263193bc80c87e42f74"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice@sha256:1142813191b50f7e74bd1d8957d3b272496e9648b745d2c9914752b94356eade"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend@sha256:e1cbd4561d3c9d27497dc0e8b1c12da194c4bf2ea82648f58bf38f073698f483"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/loadgenerator:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/loadgenerator@sha256:f86f07c0da48bc00e7843e060b6811b56b1ad8a184d3962f5e80e15f42370cc8"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice@sha256:e1ff27c553f7e0c31f4a10f1950ec0ee34cd41d77dd819b1fcfa139273891602"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice@sha256:ba573405e9b03ea29970185eeaf0a9de9db7400b9104695e39d4dfc0fb651cb5"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice@sha256:69291992f5511e9199d08c24a3ceb6470b39461933304fbdad1c7ddfc7358fd9"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice@sha256:3984397422ef1b45bd8a7c6736f935f4b6a41a1724ea39f9563b26733ed633e4"
+        ]
+      },
+      "mode": "live",
+      "model": "claude-sonnet-5-5",
+      "node_image": "kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed",
+      "prereg_sha256": "00b29c1c17b250e4342525868253958e83c8671d6f7e496db79dcca69fc8aad0",
+      "prompt_sha256": "fea9275969016301fc9cf2fd4cf0c4631bc2d13b4453cd70be57cb0a37d03a06",
+      "python": "3.12.15",
+      "recorded_at": "2026-12-03T08:01:34Z",
+      "route": "api",
+      "shard_sha256": "690efa00b7a80d03141a57d58904ff3c449047fb07aa9bfae143036afa298ed9",
+      "split": "heldout",
+      "tools": {
+        "claude": "2.1.335 (Claude Code)",
+        "docker": "29.7.2",
+        "kind": "kind v0.33.0 go1.26.7 darwin/arm64",
+        "kubectl": "{\n  \"clientVersion\": {\n    \"major\": \"1\",\n    \"minor\": \"36\",\n    \"gitVersion\": \"v1.36.1\",\n    \"gitCommit\": \"756939600b9a7180fc2df6550a4585b638875e67\",\n    \"gitTreeState\": \"clean\",\n    \"buildDate\": \"2026-05-12T09:54:35Z\",\n    \"goVersion\": \"go1.26.2\",\n    \"compiler\": \"gc\",\n    \"platform\": \"darwin/arm64\"\n  },\n  \"kustomizeVersion\": \"v5.8.1\"\n}",
+        "uv": "uv 0.13.0 (4ecd0eff2 2026-10-09 aarch64-apple-darwin)"
+      }
+    }
+  },
+  "machine-a6": {
+    "start": {
+      "agent_config_sha256": "b4c6fd7ed845b511867b57a01a64b46a95647a24a2234f49e81f17663e13c2e1",
+      "config_sha256": "b0772717ee34b29a0be2bc492c33190e00f1ee6b5977e14344cd42312ee99b5a",
+      "git_dirty": false,
+      "git_sha": "46f17aeff720cd70765d0ad81084f5c363580f70",
+      "heldout_check": "ok",
+      "heldout_hashes_sha256": "6733a64374af76eff9ca2130ebd4158cc9c3f44a6c5c7338c46b998435e35f2f",
+      "host": {
+        "arch": "arm64",
+        "cpu": 18,
+        "os": "Darwin 25.5.0",
+        "ram_gb": 48.0
+      },
+      "image_digests": {
+        "docker.io/jaegertracing/jaeger:2.23.0": [
+          "docker.io/jaegertracing/jaeger@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e"
+        ],
+        "docker.io/library/redis:7.4.12-alpine": [
+          "docker.io/library/redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe"
+        ],
+        "docker.io/otel/opentelemetry-collector-contrib:0.165.0": [
+          "docker.io/otel/opentelemetry-collector-contrib@sha256:e40d61f10c9a617cca1ffd1be4d7e2b3a4b0f0001798ff07e58cabe82e618cea"
+        ],
+        "quay.io/prometheus-operator/prometheus-config-reloader:v0.95.2": [
+          "quay.io/prometheus-operator/prometheus-config-reloader@sha256:cc74ddedad4ab1c49446971f6d51302ad4303d8660a2018af925c7f62c114304"
+        ],
+        "quay.io/prometheus-operator/prometheus-operator:v0.95.2": [
+          "quay.io/prometheus-operator/prometheus-operator@sha256:7986c2afa118c9dea07d01c5e1a29555824582e92f6ee8607591d1a7178acf29"
+        ],
+        "quay.io/prometheus/alertmanager:v0.35.0": [
+          "quay.io/prometheus/alertmanager@sha256:5f6e66c01bd610aef6dd671642a52eee775fd3a89bd8788ebada33efaf373d10"
+        ],
+        "quay.io/prometheus/prometheus:v3.16.0-distroless": [
+          "quay.io/prometheus/prometheus@sha256:9764044e09eb2c9e1abdb12d0f0188d4efb7384b0262d3c080f0fc59045c89ba"
+        ],
+        "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0": [
+          "registry.k8s.io/kube-state-metrics/kube-state-metrics@sha256:42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice@sha256:7b26b5ea1a6472ca62b3c20c6f6ac12dd1fbcf18ba596a2c174982bcccdfc0c8"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice@sha256:e5310c2aa45732e351c55c88051700d958dc7ed2693e66405fc6c70cf080109e"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice@sha256:f0e72ff7b438dd2e8776fb142d5132cfa5ba02c523466f1491270c576412d33f"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice@sha256:c581681bbf9abec8563e520aac3f3dbe3e7498853b6eb263193bc80c87e42f74"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice@sha256:1142813191b50f7e74bd1d8957d3b272496e9648b745d2c9914752b94356eade"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend@sha256:e1cbd4561d3c9d27497dc0e8b1c12da194c4bf2ea82648f58bf38f073698f483"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/loadgenerator:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/loadgenerator@sha256:f86f07c0da48bc00e7843e060b6811b56b1ad8a184d3962f5e80e15f42370cc8"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice@sha256:e1ff27c553f7e0c31f4a10f1950ec0ee34cd41d77dd819b1fcfa139273891602"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice@sha256:ba573405e9b03ea29970185eeaf0a9de9db7400b9104695e39d4dfc0fb651cb5"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice@sha256:69291992f5511e9199d08c24a3ceb6470b39461933304fbdad1c7ddfc7358fd9"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice@sha256:3984397422ef1b45bd8a7c6736f935f4b6a41a1724ea39f9563b26733ed633e4"
+        ]
+      },
+      "mode": "live",
+      "model": "claude-sonnet-5-5",
+      "node_image": "kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed",
+      "prereg_sha256": "00b29c1c17b250e4342525868253958e83c8671d6f7e496db79dcca69fc8aad0",
+      "prompt_sha256": "fea9275969016301fc9cf2fd4cf0c4631bc2d13b4453cd70be57cb0a37d03a06",
+      "python": "3.12.15",
+      "recorded_at": "2026-12-03T10:12:21Z",
+      "route": "api",
+      "shard_sha256": "690efa00b7a80d03141a57d58904ff3c449047fb07aa9bfae143036afa298ed9",
+      "split": "heldout",
+      "tools": {
+        "claude": "2.1.335 (Claude Code)",
+        "docker": "29.7.2",
+        "kind": "kind v0.33.0 go1.26.7 darwin/arm64",
+        "kubectl": "{\n  \"clientVersion\": {\n    \"major\": \"1\",\n    \"minor\": \"36\",\n    \"gitVersion\": \"v1.36.1\",\n    \"gitCommit\": \"756939600b9a7180fc2df6550a4585b638875e67\",\n    \"gitTreeState\": \"clean\",\n    \"buildDate\": \"2026-05-12T09:54:35Z\",\n    \"goVersion\": \"go1.26.2\",\n    \"compiler\": \"gc\",\n    \"platform\": \"darwin/arm64\"\n  },\n  \"kustomizeVersion\": \"v5.8.1\"\n}",
+        "uv": "uv 0.13.0 (4ecd0eff2 2026-10-09 aarch64-apple-darwin)"
+      }
+    },
+    "end": {
+      "agent_config_sha256": "b4c6fd7ed845b511867b57a01a64b46a95647a24a2234f49e81f17663e13c2e1",
+      "config_sha256": "b0772717ee34b29a0be2bc492c33190e00f1ee6b5977e14344cd42312ee99b5a",
+      "git_dirty": false,
+      "git_sha": "46f17aeff720cd70765d0ad81084f5c363580f70",
+      "heldout_check": "ok",
+      "heldout_hashes_sha256": "6733a64374af76eff9ca2130ebd4158cc9c3f44a6c5c7338c46b998435e35f2f",
+      "host": {
+        "arch": "arm64",
+        "cpu": 18,
+        "os": "Darwin 25.5.0",
+        "ram_gb": 48.0
+      },
+      "image_digests": {
+        "docker.io/jaegertracing/jaeger:2.23.0": [
+          "docker.io/jaegertracing/jaeger@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e"
+        ],
+        "docker.io/library/redis:7.4.12-alpine": [
+          "docker.io/library/redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe"
+        ],
+        "docker.io/otel/opentelemetry-collector-contrib:0.165.0": [
+          "docker.io/otel/opentelemetry-collector-contrib@sha256:e40d61f10c9a617cca1ffd1be4d7e2b3a4b0f0001798ff07e58cabe82e618cea"
+        ],
+        "quay.io/prometheus-operator/prometheus-config-reloader:v0.95.2": [
+          "quay.io/prometheus-operator/prometheus-config-reloader@sha256:cc74ddedad4ab1c49446971f6d51302ad4303d8660a2018af925c7f62c114304"
+        ],
+        "quay.io/prometheus-operator/prometheus-operator:v0.95.2": [
+          "quay.io/prometheus-operator/prometheus-operator@sha256:7986c2afa118c9dea07d01c5e1a29555824582e92f6ee8607591d1a7178acf29"
+        ],
+        "quay.io/prometheus/alertmanager:v0.35.0": [
+          "quay.io/prometheus/alertmanager@sha256:5f6e66c01bd610aef6dd671642a52eee775fd3a89bd8788ebada33efaf373d10"
+        ],
+        "quay.io/prometheus/prometheus:v3.16.0-distroless": [
+          "quay.io/prometheus/prometheus@sha256:9764044e09eb2c9e1abdb12d0f0188d4efb7384b0262d3c080f0fc59045c89ba"
+        ],
+        "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0": [
+          "registry.k8s.io/kube-state-metrics/kube-state-metrics@sha256:42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice@sha256:7b26b5ea1a6472ca62b3c20c6f6ac12dd1fbcf18ba596a2c174982bcccdfc0c8"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice@sha256:e5310c2aa45732e351c55c88051700d958dc7ed2693e66405fc6c70cf080109e"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice@sha256:f0e72ff7b438dd2e8776fb142d5132cfa5ba02c523466f1491270c576412d33f"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice@sha256:c581681bbf9abec8563e520aac3f3dbe3e7498853b6eb263193bc80c87e42f74"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice@sha256:1142813191b50f7e74bd1d8957d3b272496e9648b745d2c9914752b94356eade"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend@sha256:e1cbd4561d3c9d27497dc0e8b1c12da194c4bf2ea82648f58bf38f073698f483"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/loadgenerator:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/loadgenerator@sha256:f86f07c0da48bc00e7843e060b6811b56b1ad8a184d3962f5e80e15f42370cc8"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice@sha256:e1ff27c553f7e0c31f4a10f1950ec0ee34cd41d77dd819b1fcfa139273891602"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice@sha256:ba573405e9b03ea29970185eeaf0a9de9db7400b9104695e39d4dfc0fb651cb5"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice@sha256:69291992f5511e9199d08c24a3ceb6470b39461933304fbdad1c7ddfc7358fd9"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice@sha256:3984397422ef1b45bd8a7c6736f935f4b6a41a1724ea39f9563b26733ed633e4"
+        ]
+      },
+      "mode": "live",
+      "model": "claude-sonnet-5-5",
+      "node_image": "kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed",
+      "prereg_sha256": "00b29c1c17b250e4342525868253958e83c8671d6f7e496db79dcca69fc8aad0",
+      "prompt_sha256": "fea9275969016301fc9cf2fd4cf0c4631bc2d13b4453cd70be57cb0a37d03a06",
+      "python": "3.12.15",
+      "recorded_at": "2026-12-03T11:37:34Z",
+      "route": "api",
+      "shard_sha256": "690efa00b7a80d03141a57d58904ff3c449047fb07aa9bfae143036afa298ed9",
+      "split": "heldout",
+      "tools": {
+        "claude": "2.1.335 (Claude Code)",
+        "docker": "29.7.2",
+        "kind": "kind v0.33.0 go1.26.7 darwin/arm64",
+        "kubectl": "{\n  \"clientVersion\": {\n    \"major\": \"1\",\n    \"minor\": \"36\",\n    \"gitVersion\": \"v1.36.1\",\n    \"gitCommit\": \"756939600b9a7180fc2df6550a4585b638875e67\",\n    \"gitTreeState\": \"clean\",\n    \"buildDate\": \"2026-05-12T09:54:35Z\",\n    \"goVersion\": \"go1.26.2\",\n    \"compiler\": \"gc\",\n    \"platform\": \"darwin/arm64\"\n  },\n  \"kustomizeVersion\": \"v5.8.1\"\n}",
+        "uv": "uv 0.13.0 (4ecd0eff2 2026-10-09 aarch64-apple-darwin)"
+      }
+    }
+  },
+  "machine-a7": {
+    "start": {
+      "agent_config_sha256": "b4c6fd7ed845b511867b57a01a64b46a95647a24a2234f49e81f17663e13c2e1",
+      "config_sha256": "b0772717ee34b29a0be2bc492c33190e00f1ee6b5977e14344cd42312ee99b5a",
+      "git_dirty": false,
+      "git_sha": "46f17aeff720cd70765d0ad81084f5c363580f70",
+      "heldout_check": "ok",
+      "heldout_hashes_sha256": "6733a64374af76eff9ca2130ebd4158cc9c3f44a6c5c7338c46b998435e35f2f",
+      "host": {
+        "arch": "arm64",
+        "cpu": 18,
+        "os": "Darwin 25.5.0",
+        "ram_gb": 48.0
+      },
+      "image_digests": {
+        "docker.io/jaegertracing/jaeger:2.23.0": [
+          "docker.io/jaegertracing/jaeger@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e"
+        ],
+        "docker.io/library/redis:7.4.12-alpine": [
+          "docker.io/library/redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe"
+        ],
+        "docker.io/otel/opentelemetry-collector-contrib:0.165.0": [
+          "docker.io/otel/opentelemetry-collector-contrib@sha256:e40d61f10c9a617cca1ffd1be4d7e2b3a4b0f0001798ff07e58cabe82e618cea"
+        ],
+        "quay.io/prometheus-operator/prometheus-config-reloader:v0.95.2": [
+          "quay.io/prometheus-operator/prometheus-config-reloader@sha256:cc74ddedad4ab1c49446971f6d51302ad4303d8660a2018af925c7f62c114304"
+        ],
+        "quay.io/prometheus-operator/prometheus-operator:v0.95.2": [
+          "quay.io/prometheus-operator/prometheus-operator@sha256:7986c2afa118c9dea07d01c5e1a29555824582e92f6ee8607591d1a7178acf29"
+        ],
+        "quay.io/prometheus/alertmanager:v0.35.0": [
+          "quay.io/prometheus/alertmanager@sha256:5f6e66c01bd610aef6dd671642a52eee775fd3a89bd8788ebada33efaf373d10"
+        ],
+        "quay.io/prometheus/prometheus:v3.16.0-distroless": [
+          "quay.io/prometheus/prometheus@sha256:9764044e09eb2c9e1abdb12d0f0188d4efb7384b0262d3c080f0fc59045c89ba"
+        ],
+        "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0": [
+          "registry.k8s.io/kube-state-metrics/kube-state-metrics@sha256:42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice@sha256:7b26b5ea1a6472ca62b3c20c6f6ac12dd1fbcf18ba596a2c174982bcccdfc0c8"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice@sha256:e5310c2aa45732e351c55c88051700d958dc7ed2693e66405fc6c70cf080109e"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice@sha256:f0e72ff7b438dd2e8776fb142d5132cfa5ba02c523466f1491270c576412d33f"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice@sha256:c581681bbf9abec8563e520aac3f3dbe3e7498853b6eb263193bc80c87e42f74"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice@sha256:1142813191b50f7e74bd1d8957d3b272496e9648b745d2c9914752b94356eade"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend@sha256:e1cbd4561d3c9d27497dc0e8b1c12da194c4bf2ea82648f58bf38f073698f483"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/loadgenerator:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/loadgenerator@sha256:f86f07c0da48bc00e7843e060b6811b56b1ad8a184d3962f5e80e15f42370cc8"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice@sha256:e1ff27c553f7e0c31f4a10f1950ec0ee34cd41d77dd819b1fcfa139273891602"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice@sha256:ba573405e9b03ea29970185eeaf0a9de9db7400b9104695e39d4dfc0fb651cb5"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice@sha256:69291992f5511e9199d08c24a3ceb6470b39461933304fbdad1c7ddfc7358fd9"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice@sha256:3984397422ef1b45bd8a7c6736f935f4b6a41a1724ea39f9563b26733ed633e4"
+        ]
+      },
+      "mode": "live",
+      "model": "claude-sonnet-5-5",
+      "node_image": "kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed",
+      "prereg_sha256": "00b29c1c17b250e4342525868253958e83c8671d6f7e496db79dcca69fc8aad0",
+      "prompt_sha256": "fea9275969016301fc9cf2fd4cf0c4631bc2d13b4453cd70be57cb0a37d03a06",
+      "python": "3.12.15",
+      "recorded_at": "2026-12-03T10:37:39Z",
+      "route": "api",
+      "shard_sha256": "690efa00b7a80d03141a57d58904ff3c449047fb07aa9bfae143036afa298ed9",
+      "split": "heldout",
+      "tools": {
+        "claude": "2.1.335 (Claude Code)",
+        "docker": "29.7.2",
+        "kind": "kind v0.33.0 go1.26.7 darwin/arm64",
+        "kubectl": "{\n  \"clientVersion\": {\n    \"major\": \"1\",\n    \"minor\": \"36\",\n    \"gitVersion\": \"v1.36.1\",\n    \"gitCommit\": \"756939600b9a7180fc2df6550a4585b638875e67\",\n    \"gitTreeState\": \"clean\",\n    \"buildDate\": \"2026-05-12T09:54:35Z\",\n    \"goVersion\": \"go1.26.2\",\n    \"compiler\": \"gc\",\n    \"platform\": \"darwin/arm64\"\n  },\n  \"kustomizeVersion\": \"v5.8.1\"\n}",
+        "uv": "uv 0.13.0 (4ecd0eff2 2026-10-09 aarch64-apple-darwin)"
+      }
+    },
+    "end": {
+      "agent_config_sha256": "b4c6fd7ed845b511867b57a01a64b46a95647a24a2234f49e81f17663e13c2e1",
+      "config_sha256": "b0772717ee34b29a0be2bc492c33190e00f1ee6b5977e14344cd42312ee99b5a",
+      "git_dirty": false,
+      "git_sha": "46f17aeff720cd70765d0ad81084f5c363580f70",
+      "heldout_check": "ok",
+      "heldout_hashes_sha256": "6733a64374af76eff9ca2130ebd4158cc9c3f44a6c5c7338c46b998435e35f2f",
+      "host": {
+        "arch": "arm64",
+        "cpu": 18,
+        "os": "Darwin 25.5.0",
+        "ram_gb": 48.0
+      },
+      "image_digests": {
+        "docker.io/jaegertracing/jaeger:2.23.0": [
+          "docker.io/jaegertracing/jaeger@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e"
+        ],
+        "docker.io/library/redis:7.4.12-alpine": [
+          "docker.io/library/redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe"
+        ],
+        "docker.io/otel/opentelemetry-collector-contrib:0.165.0": [
+          "docker.io/otel/opentelemetry-collector-contrib@sha256:e40d61f10c9a617cca1ffd1be4d7e2b3a4b0f0001798ff07e58cabe82e618cea"
+        ],
+        "quay.io/prometheus-operator/prometheus-config-reloader:v0.95.2": [
+          "quay.io/prometheus-operator/prometheus-config-reloader@sha256:cc74ddedad4ab1c49446971f6d51302ad4303d8660a2018af925c7f62c114304"
+        ],
+        "quay.io/prometheus-operator/prometheus-operator:v0.95.2": [
+          "quay.io/prometheus-operator/prometheus-operator@sha256:7986c2afa118c9dea07d01c5e1a29555824582e92f6ee8607591d1a7178acf29"
+        ],
+        "quay.io/prometheus/alertmanager:v0.35.0": [
+          "quay.io/prometheus/alertmanager@sha256:5f6e66c01bd610aef6dd671642a52eee775fd3a89bd8788ebada33efaf373d10"
+        ],
+        "quay.io/prometheus/prometheus:v3.16.0-distroless": [
+          "quay.io/prometheus/prometheus@sha256:9764044e09eb2c9e1abdb12d0f0188d4efb7384b0262d3c080f0fc59045c89ba"
+        ],
+        "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0": [
+          "registry.k8s.io/kube-state-metrics/kube-state-metrics@sha256:42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice@sha256:7b26b5ea1a6472ca62b3c20c6f6ac12dd1fbcf18ba596a2c174982bcccdfc0c8"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice@sha256:e5310c2aa45732e351c55c88051700d958dc7ed2693e66405fc6c70cf080109e"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice@sha256:f0e72ff7b438dd2e8776fb142d5132cfa5ba02c523466f1491270c576412d33f"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice@sha256:c581681bbf9abec8563e520aac3f3dbe3e7498853b6eb263193bc80c87e42f74"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice@sha256:1142813191b50f7e74bd1d8957d3b272496e9648b745d2c9914752b94356eade"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend@sha256:e1cbd4561d3c9d27497dc0e8b1c12da194c4bf2ea82648f58bf38f073698f483"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/loadgenerator:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/loadgenerator@sha256:f86f07c0da48bc00e7843e060b6811b56b1ad8a184d3962f5e80e15f42370cc8"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice@sha256:e1ff27c553f7e0c31f4a10f1950ec0ee34cd41d77dd819b1fcfa139273891602"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice@sha256:ba573405e9b03ea29970185eeaf0a9de9db7400b9104695e39d4dfc0fb651cb5"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice@sha256:69291992f5511e9199d08c24a3ceb6470b39461933304fbdad1c7ddfc7358fd9"
+        ],
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice:v0.10.7": [
+          "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice@sha256:3984397422ef1b45bd8a7c6736f935f4b6a41a1724ea39f9563b26733ed633e4"
+        ]
+      },
+      "mode": "live",
+      "model": "claude-sonnet-5-5",
+      "node_image": "kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed",
+      "prereg_sha256": "00b29c1c17b250e4342525868253958e83c8671d6f7e496db79dcca69fc8aad0",
+      "prompt_sha256": "fea9275969016301fc9cf2fd4cf0c4631bc2d13b4453cd70be57cb0a37d03a06",
+      "python": "3.12.15",
+      "recorded_at": "2026-12-03T12:11:10Z",
+      "route": "api",
+      "shard_sha256": "690efa00b7a80d03141a57d58904ff3c449047fb07aa9bfae143036afa298ed9",
+      "split": "heldout",
+      "tools": {
+        "claude": "2.1.335 (Claude Code)",
+        "docker": "29.7.2",
+        "kind": "kind v0.33.0 go1.26.7 darwin/arm64",
+        "kubectl": "{\n  \"clientVersion\": {\n    \"major\": \"1\",\n    \"minor\": \"36\",\n    \"gitVersion\": \"v1.36.1\",\n    \"gitCommit\": \"756939600b9a7180fc2df6550a4585b638875e67\",\n    \"gitTreeState\": \"clean\",\n    \"buildDate\": \"2026-05-12T09:54:35Z\",\n    \"goVersion\": \"go1.26.2\",\n    \"compiler\": \"gc\",\n    \"platform\": \"darwin/arm64\"\n  },\n  \"kustomizeVersion\": \"v5.8.1\"\n}",
+        "uv": "uv 0.13.0 (4ecd0eff2 2026-10-09 aarch64-apple-darwin)"
+      }
+    }
+  }
+}
