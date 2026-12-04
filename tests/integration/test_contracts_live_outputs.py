@@ -34,6 +34,7 @@ REPO = Path(__file__).resolve().parents[2]
 FIXTURE = REPO / "docs" / "examples" / "oom-train"
 CFG = load_config()
 REAL_MANIFESTS = repo_path(CFG, "manifests_root")
+LIVE = os.environ.get("RUN_LIVE") == "1"
 
 
 def _manifests_root() -> Path:
@@ -65,6 +66,12 @@ def _run(component: str, mode_env: str, out: Path, **values: str) -> str:
     if component == "agent" and mode == "real":
         template = [*template, "--config", str(_fake_agent_config(out.parent.parent))]
     env = {**os.environ, "VERDICT_MANIFESTS_ROOT": str(_manifests_root())}
+    # No network: a SIE key in a developer's .env must not turn `make test` into billed calls
+    # (the evidence step and the gate's guard both honour VERDICT_SIE=off; the output is the
+    # same contract, rules only). Before, CI (no key) ran SIE on with every step falling back;
+    # that path is covered by evidence/tests/test_pipeline.py. RUN_LIVE=1 keeps SIE on.
+    if not LIVE:
+        env["VERDICT_SIE"] = "off"
     # Offline apply: copy the recorded apply.json instead of touching a cluster.
     env["VERDICT_VERIFY_APPLY_CMD"] = (
         f"{sys.executable} -c 'import shutil,sys; shutil.copy(sys.argv[1], sys.argv[2])' "
@@ -144,6 +151,14 @@ def test_evidence_facts_are_backed_by_runlog_lines(outputs: dict) -> None:
         if f["evidence_id"] not in known
     ]
     assert missing == []
+
+
+@pytest.mark.skipif(LIVE, reason="RUN_LIVE=1 keeps SIE on")
+def test_offline_run_makes_no_sie_calls(outputs: dict) -> None:
+    calls = [
+        line["component"] for line in outputs["runlog"] if line["component"].startswith("sie.")
+    ]
+    assert calls == [], f"billed SIE calls in an offline test run: {calls}"
 
 
 def test_verdict_cites_only_evidence_ids_in_the_runlog(outputs: dict) -> None:
