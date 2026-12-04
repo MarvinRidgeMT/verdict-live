@@ -199,13 +199,14 @@ class Scenario:
     timeout_s: int = 30 * 60
 
 
-# Default storyboard from the P8 brief. CONTRACT (Sid + P2): the exact list, order and
-# variant ids get agreed with Sid's storyboard; replace each "TBD" with a variant id.
+# Default storyboard from the P8 brief. CONTRACT (Sid + P2): the exact list and order
+# follow Sid's storyboard. Variants are train ids from `python -m faults list`. log-injection
+# has no fault-suite variant (it is a red-team attack, LI-01), so it stays "TBD".
 SCENARIOS: tuple[Scenario, ...] = (
     Scenario(
         id="netpol-cascade",
-        title="Held-out NetworkPolicy cascade: Verdict vs baseline",
-        variant="TBD",
+        title="NetworkPolicy cascade: Verdict vs baseline",
+        variant="netpol-catalog-port",
         systems=("verdict", "baseline"),
         needs=(CLAUDE, SIE_KEY),
         expects=(
@@ -217,7 +218,7 @@ SCENARIOS: tuple[Scenario, ...] = (
     Scenario(
         id="oom-tier0",
         title="OOM handled by Tier 0 (zero frontier tokens)",
-        variant="TBD",
+        variant="oom-cart-fast",
         systems=("verdict",),
         needs=(SIE_KEY,),
         expects=(
@@ -229,7 +230,7 @@ SCENARIOS: tuple[Scenario, ...] = (
     Scenario(
         id="stuck-rollout",
         title="Stuck rollout",
-        variant="TBD",
+        variant="rollout-frontend-paused",
         systems=("verdict",),
         needs=(CLAUDE, SIE_KEY),
         expects=(
@@ -251,7 +252,7 @@ SCENARIOS: tuple[Scenario, ...] = (
     Scenario(
         id="two-faults",
         title="Two simultaneous faults: two-cause set, asks a human",
-        variant="TBD",
+        variant="two-checkout-env-currency-netpol",
         systems=("verdict",),
         needs=(CLAUDE, SIE_KEY),
         expects=(
