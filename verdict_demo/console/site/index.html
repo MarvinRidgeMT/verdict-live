@@ -1,0 +1,1224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verdict Live</title>
+<style>
+  :root {
+    --ink: #111827;
+    --muted: #6B7280;
+    --line: #E5E7EB;
+    --ok: #15803D;
+    --asked: #B45309;
+    --blocked: #B91C1C;
+    --reverted: #7E22CE;
+    --glass: rgba(255, 255, 255, .72);
+    --glass-strong: rgba(255, 255, 255, .86);
+    --glass-line: rgba(17, 24, 39, .10);
+    --ease: cubic-bezier(.2, .7, .2, 1);
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { color-scheme: light; }
+  body {
+    margin: 0;
+    background: #FFFFFF;
+    color: var(--ink);
+    font: 400 17px/1.5 var(--sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  /* a barely visible, static tint at the page edges, so the glass has something to read against */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: linear-gradient(90deg, rgba(17, 24, 39, .03), rgba(17, 24, 39, 0) 14%, rgba(17, 24, 39, 0) 86%, rgba(17, 24, 39, .03));
+  }
+  a, button { color: inherit; }
+  a:focus-visible, button:focus-visible, input:focus-visible, .term:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+  ::selection { background: rgba(17, 24, 39, .14); }
+  #sentinel { position: absolute; top: 0; left: 0; width: 1px; height: 1px; pointer-events: none; }
+
+  /* top bar: frosted glass once content scrolls under it */
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    view-transition-name: bar;
+    display: flex;
+    align-items: center;
+    gap: 32px;
+    min-height: 64px;
+    padding: 0 40px;
+    background: rgba(255, 255, 255, 0);
+    border-bottom: 1px solid var(--line);
+    -webkit-backdrop-filter: blur(0) saturate(1);
+    backdrop-filter: blur(0) saturate(1);
+    transition: background-color 220ms var(--ease), border-color 220ms var(--ease),
+      -webkit-backdrop-filter 220ms var(--ease), backdrop-filter 220ms var(--ease);
+  }
+  header.scrolled {
+    background: var(--glass);
+    border-bottom-color: var(--glass-line);
+    -webkit-backdrop-filter: blur(16px) saturate(1.5);
+    backdrop-filter: blur(16px) saturate(1.5);
+  }
+  .brand { font-weight: 600; white-space: nowrap; text-decoration: none; }
+  nav { position: relative; display: flex; gap: 28px; margin-left: auto; font-size: 14px; white-space: nowrap; }
+  nav a { color: var(--muted); text-decoration: none; padding: 6px 0; transition: color 160ms ease-out; }
+  nav a:hover { color: var(--ink); }
+  nav a[aria-current="true"] { color: var(--ink); }
+  nav a.results { margin-left: 12px; }
+  .ink {
+    position: absolute;
+    left: 0;
+    bottom: -1px;
+    width: 1px;
+    height: 1.5px;
+    background: var(--ink);
+    transform-origin: 0 0;
+    view-transition-name: ink;
+  }
+  .ink.ready { transition: transform 260ms var(--ease); }
+
+  /* page */
+  main { max-width: 720px; margin: 0 auto; padding: 48px 24px 96px; }
+  main.enter { animation: enter 240ms var(--ease); }
+  @keyframes enter { from { opacity: 0; transform: translateY(8px); } }
+  .intro { margin: 0 0 20px; font-size: 14px; line-height: 20px; color: var(--muted); }
+  .head { display: flex; align-items: baseline; gap: 24px; }
+  h1 { flex: 1; margin: 0; font-size: 32px; line-height: 1.2; font-weight: 600; text-wrap: balance; }
+  .outcome { margin: 16px 0 0; }
+  .shows { margin: 8px 0 0; }
+  .shows b { font-weight: 600; }
+  .word { font-weight: 600; }
+  .word.fixed { color: var(--ok); }
+  .word.asked { color: var(--asked); }
+  .word.blocked { color: var(--blocked); }
+  .word.reverted { color: var(--reverted); }
+
+  .text-button {
+    background: none;
+    border: 0;
+    padding: 4px 0;
+    font: inherit;
+    font-size: 14px;
+    color: var(--muted);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    cursor: pointer;
+    transition: color 160ms ease-out;
+  }
+  .text-button:hover { color: var(--ink); }
+
+  /* jargon with a tooltip */
+  .term {
+    text-decoration: underline dotted;
+    text-decoration-color: var(--muted);
+    text-underline-offset: 4px;
+    cursor: help;
+  }
+  #tip {
+    position: fixed;
+    z-index: 70;
+    max-width: 260px;
+    padding: 10px 12px;
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--ink);
+    background: var(--glass-strong);
+    border: 1px solid var(--glass-line);
+    border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(17, 24, 39, .10), 0 1px 2px rgba(17, 24, 39, .06);
+    -webkit-backdrop-filter: blur(14px) saturate(1.5);
+    backdrop-filter: blur(14px) saturate(1.5);
+    opacity: 0;
+    transform: translateY(4px);
+    pointer-events: none;
+    transition: opacity 160ms var(--ease), transform 160ms var(--ease);
+  }
+  #tip.show { opacity: 1; transform: none; }
+
+  /* rows */
+  .rows { list-style: none; margin: 28px 0 0; padding: 0; }
+  .row {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transform: translateY(6px);
+    transition: grid-template-rows 240ms var(--ease), opacity 240ms var(--ease), transform 240ms var(--ease);
+  }
+  .row.on { grid-template-rows: 1fr; opacity: 1; transform: none; }
+  .clip { min-height: 0; overflow: hidden; }
+  .line {
+    display: grid;
+    grid-template-columns: 10px 88px 1fr;
+    column-gap: 16px;
+    align-items: start;
+    padding: 10px 0;
+  }
+  .dot {
+    width: 10px;
+    height: 10px;
+    margin-top: 8px;
+    border-radius: 50%;
+    background: var(--muted);
+  }
+  .dot.off { background: none; box-shadow: inset 0 0 0 1.5px var(--muted); }
+  .dot.fixed { background: var(--ok); }
+  .dot.asked { background: var(--asked); }
+  .dot.blocked { background: var(--blocked); }
+  .dot.reverted { background: var(--reverted); }
+  .label { font-size: 14px; line-height: 25.5px; color: var(--muted); }
+  .said.off { color: var(--muted); }
+  .what { display: block; margin-top: 2px; font-size: 14px; line-height: 20px; color: var(--muted); }
+
+  /* details drawer */
+  .details-toggle { margin-top: 24px; font-size: 14px; color: var(--ink); }
+  .drawer {
+    display: grid;
+    grid-template-rows: 0fr;
+    margin-top: 0;
+    opacity: 0;
+    visibility: hidden;
+    transition: grid-template-rows 260ms var(--ease), opacity 200ms var(--ease), margin-top 260ms var(--ease), visibility 0s linear 260ms;
+  }
+  .drawer.open {
+    grid-template-rows: 1fr;
+    margin-top: 16px;
+    opacity: 1;
+    visibility: visible;
+    transition-delay: 0s;
+  }
+  .drawer-clip { min-height: 0; overflow: hidden; }
+  .drawer-panel {
+    padding: 20px;
+    font-size: 14px;
+    line-height: 1.5;
+    background: var(--glass);
+    border: 1px solid var(--glass-line);
+    border-radius: 14px;
+    -webkit-backdrop-filter: blur(16px) saturate(1.5);
+    backdrop-filter: blur(16px) saturate(1.5);
+  }
+  .drawer h2 { margin: 28px 0 0; font-size: 14px; font-weight: 600; }
+  .drawer h2:first-child { margin-top: 0; }
+  .drawer h2 + .what { margin: 0 0 10px; }
+  .drawer .none { color: var(--muted); margin: 0; }
+  pre {
+    margin: 0;
+    padding: 0;
+    font: 14px/1.5 var(--mono);
+    overflow-x: auto;
+  }
+  .log { list-style: none; margin: 0; padding: 0; font: 14px/1.5 var(--mono); }
+  .log li { display: grid; grid-template-columns: 72px 180px 1fr; gap: 0 16px; padding: 2px 0; }
+  .log .t, .log .cost { color: var(--muted); }
+  .log .r { overflow-wrap: anywhere; }
+
+  /* results */
+  table { width: 100%; margin-top: 32px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: 14px 16px 14px 0; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 14px; font-weight: 400; color: var(--muted); }
+  td:last-child, th:last-child { padding-right: 0; }
+  td .what { margin-top: 0; }
+  .caveat { margin: 24px 0 0; font-size: 14px; line-height: 20px; color: var(--muted); }
+  .sie { margin: 20px 0 0; }
+  .drawer .caveat { margin-top: 0; }
+  .drawer table { margin-top: 16px; }
+
+  /* Ask Verdict */
+  .ask {
+    position: fixed;
+    right: 24px;
+    bottom: 24px;
+    z-index: 40;
+    height: 44px;
+    padding: 0 20px;
+    font: 600 14px/1 var(--sans);
+    color: var(--ink);
+    background: var(--glass);
+    border: 1px solid var(--glass-line);
+    border-radius: 22px;
+    box-shadow: 0 6px 20px rgba(17, 24, 39, .10), 0 1px 2px rgba(17, 24, 39, .06);
+    -webkit-backdrop-filter: blur(16px) saturate(1.5);
+    backdrop-filter: blur(16px) saturate(1.5);
+    cursor: pointer;
+    transition: background-color 160ms ease-out, transform 160ms var(--ease);
+  }
+  .ask:hover { background: var(--glass-strong); }
+  .ask:active { transform: scale(.97); }
+  .chat {
+    position: fixed;
+    right: 24px;
+    bottom: 80px;
+    z-index: 50;
+    display: flex;
+    flex-direction: column;
+    width: min(380px, calc(100vw - 32px));
+    max-height: min(560px, calc(100vh - 112px));
+    padding: 16px;
+    background: var(--glass-strong);
+    border: 1px solid var(--glass-line);
+    border-radius: 18px;
+    box-shadow: 0 16px 48px rgba(17, 24, 39, .14), 0 2px 6px rgba(17, 24, 39, .06);
+    -webkit-backdrop-filter: blur(24px) saturate(1.6);
+    backdrop-filter: blur(24px) saturate(1.6);
+    transform-origin: calc(100% - 36px) 100%;
+    opacity: 0;
+    visibility: hidden;
+    transform: scale(.94) translateY(8px);
+    transition: opacity 200ms var(--ease), transform 240ms var(--ease), visibility 0s linear 240ms;
+  }
+  .chat.open { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+  .chat-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 8px; }
+  .chat-head h2 { margin: 0; font-size: 14px; font-weight: 600; }
+  .chat-log { flex: 1; min-height: 80px; overflow-y: auto; font-size: 14px; line-height: 20px; }
+  .msg { margin: 0 0 10px; overflow-wrap: anywhere; }
+  .msg.user { margin-left: 32px; padding: 8px 12px; background: rgba(17, 24, 39, .06); border-radius: 10px; }
+  .msg.wait, .msg.err { color: var(--muted); }
+  .msg.err { color: var(--blocked); }
+  .suggest { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
+  .suggest button {
+    padding: 6px 12px;
+    font: inherit;
+    font-size: 14px;
+    line-height: 20px;
+    text-align: left;
+    background: transparent;
+    border: 1px solid var(--glass-line);
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background-color 160ms ease-out;
+  }
+  .suggest button:hover { background: rgba(17, 24, 39, .05); }
+  .chat form { display: flex; gap: 8px; margin-top: 4px; }
+  .chat input {
+    flex: 1;
+    min-width: 0;
+    height: 40px;
+    padding: 0 12px;
+    font: inherit;
+    font-size: 14px;
+    color: var(--ink);
+    background: rgba(255, 255, 255, .7);
+    border: 1px solid var(--glass-line);
+    border-radius: 10px;
+  }
+  .chat input::placeholder { color: var(--muted); }
+  .chat form button {
+    height: 40px;
+    padding: 0 16px;
+    font: 600 14px/1 var(--sans);
+    color: #FFFFFF;
+    background: var(--ink);
+    border: 0;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: opacity 160ms ease-out;
+  }
+  .chat form button:disabled { opacity: .5; cursor: default; }
+  .chat-foot { margin: 12px 0 0; font-size: 14px; line-height: 20px; color: var(--muted); }
+
+  ::view-transition-group(*) { animation-duration: 260ms; animation-timing-function: var(--ease); }
+  ::view-transition-old(page) { animation: vt-out 140ms ease-in both; }
+  ::view-transition-new(page) { animation: vt-in 240ms var(--ease) both; }
+  @keyframes vt-out { to { opacity: 0; transform: translateY(-6px); } }
+  @keyframes vt-in { from { opacity: 0; transform: translateY(8px); } }
+
+  @media (max-width: 640px) {
+    header { flex-wrap: wrap; gap: 0; padding: 12px 20px 0; }
+    .brand { width: 100%; }
+    nav {
+      width: calc(100% + 40px);
+      margin: 0 -20px;
+      padding: 0 20px;
+      gap: 24px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    nav::-webkit-scrollbar { display: none; }
+    nav a { padding: 12px 0; }
+    nav a.results { margin-left: 0; }
+    .ink { bottom: 0; }
+    main { padding: 32px 20px 96px; }
+    .head { flex-direction: column; gap: 8px; }
+    h1 { font-size: 32px; }
+    .line { grid-template-columns: 10px 1fr; row-gap: 0; }
+    .label { grid-column: 2; line-height: 20px; }
+    .said { grid-column: 2; }
+    .dot { grid-row: 1 / span 2; margin-top: 5px; }
+    .log li { grid-template-columns: 56px 1fr; }
+    .log .c, .log .r { grid-column: 2; }
+    th, td { padding: 12px 10px 12px 0; font-size: 14px; }
+    .ask { right: 16px; bottom: 16px; }
+    .chat { right: 16px; bottom: 72px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition-duration: .01ms !important; transition-delay: 0s !important; animation: none !important; }
+  }
+  /* ---------- v7: one scrolling page, five sections ---------- */
+  html { scroll-behavior: smooth; }
+  main { max-width: 960px; padding: 0 24px 64px; }
+  section.block { padding: 88px 0 8px; scroll-margin-top: 56px; }
+  section.block:first-child { padding-top: 72px; }
+  .wrap { max-width: 680px; }
+  h2.sec { margin: 0 0 12px; font-size: 14px; font-weight: 600; color: var(--muted); letter-spacing: 0; }
+  h1.hero { margin: 0; font-size: 48px; line-height: 1.1; font-weight: 600; text-wrap: balance; max-width: 18ch; }
+  h2.title { margin: 0 0 12px; font-size: 28px; line-height: 1.2; font-weight: 600; text-wrap: balance; }
+  .sub { margin: 20px 0 0; font-size: 19px; line-height: 1.55; }
+  .lede { margin: 0 0 28px; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 32px; }
+  .btn {
+    display: inline-block; padding: 12px 20px; font: 600 15px/1.2 var(--sans); text-decoration: none;
+    border: 1px solid var(--ink); border-radius: 999px; transition: background-color 160ms ease-out, transform 160ms var(--ease);
+  }
+  .btn.primary { background: var(--ink); color: #fff; }
+  .btn.primary:hover { background: var(--muted); }
+  .btn.ghost { background: transparent; color: var(--ink); border-color: var(--glass-line); }
+  .btn.ghost:hover { background: rgba(17, 24, 39, .05); }
+  .btn:active { transform: scale(.97); }
+  .honest { margin: 28px 0 0; font-size: 14px; line-height: 20px; color: var(--muted); }
+
+  .flow { list-style: none; margin: 28px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 28px; }
+  .flow li {
+    position: relative; padding: 18px 16px 18px; background: var(--glass); border: 1px solid var(--glass-line);
+    border-radius: 14px;
+  }
+  .flow li:not(:last-child)::after {
+    content: "\2192"; position: absolute; right: -24px; top: 50%; transform: translateY(-50%);
+    width: 20px; text-align: center; color: var(--muted); font-size: 17px;
+  }
+  .flow .num { display: block; font-size: 14px; color: var(--muted); }
+  .flow b { display: block; margin: 2px 0 6px; font-size: 19px; font-weight: 600; }
+  .flow p { margin: 0; font-size: 15px; line-height: 22px; }
+  .notes { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: 32px; }
+  .notes h3 { margin: 0 0 6px; font-size: 17px; font-weight: 600; }
+  .notes p { margin: 0; font-size: 15px; line-height: 22px; }
+
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 28px; }
+  .tabs button {
+    padding: 8px 16px; font: inherit; font-size: 14px; line-height: 20px; background: transparent;
+    border: 1px solid var(--glass-line); border-radius: 999px; cursor: pointer; color: var(--muted);
+    transition: background-color 160ms ease-out, color 160ms ease-out, border-color 160ms ease-out;
+  }
+  .tabs button:hover { color: var(--ink); background: rgba(17, 24, 39, .05); }
+  .tabs button[aria-selected="true"] { color: var(--ink); border-color: var(--ink); font-weight: 600; background: var(--glass-strong); }
+  .story { animation: enter 240ms var(--ease); }
+  .story .part { display: grid; grid-template-columns: 150px 1fr; column-gap: 24px; padding: 16px 0; border-top: 1px solid var(--line); }
+  .story .part:last-of-type { border-bottom: 1px solid var(--line); }
+  .story .part .k { font-size: 14px; line-height: 25.5px; color: var(--muted); }
+  .story .part p { margin: 0; max-width: 560px; }
+  .story .part.why p { font-weight: 600; }
+  .statline { margin: 20px 0 0; font-size: 15px; }
+  .details-toggle { display: block; }
+  .steps-wrap { max-width: 680px; }
+  .steps-wrap .rows { margin-top: 8px; }
+  .steps-wrap .drawer-panel .details-toggle { margin-top: 16px; }
+  .eg-note { margin: 28px 0 0; font-size: 14px; line-height: 20px; color: var(--muted); }
+
+  .takeaways { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; margin: 8px 0 0; }
+  .take { padding-top: 16px; border-top: 1.5px solid var(--ink); }
+  .take h3 { margin: 0; font-size: 14px; font-weight: 600; color: var(--muted); }
+  .take .big { display: block; margin: 4px 0 8px; font-size: 44px; line-height: 1.1; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .take p { margin: 0; font-size: 15px; line-height: 22px; }
+  .results-extra { margin: 28px 0 0; max-width: 680px; }
+  .results-extra p { margin: 0 0 12px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+  .chips button {
+    padding: 10px 16px; font: inherit; font-size: 15px; line-height: 20px; text-align: left; background: var(--glass);
+    border: 1px solid var(--glass-line); border-radius: 999px; cursor: pointer; transition: background-color 160ms ease-out;
+  }
+  .chips button:hover { background: rgba(17, 24, 39, .05); }
+  footer.end { margin: 96px 0 0; padding-top: 20px; border-top: 1px solid var(--line); font-size: 14px; line-height: 20px; color: var(--muted); }
+
+  @media (max-width: 860px) {
+    .flow { grid-template-columns: 1fr; gap: 32px; }
+    .flow li:not(:last-child)::after { content: "\2193"; right: auto; left: 50%; top: auto; bottom: -28px; transform: translateX(-50%); }
+    .takeaways, .notes { grid-template-columns: 1fr; }
+  }
+
+  /* Use it */
+  .use-steps { list-style: none; margin: 28px 0 0; padding: 0; counter-reset: use; max-width: 680px; }
+  .use-steps > li { position: relative; padding: 0 0 28px 48px; counter-increment: use; }
+  .use-steps > li::before {
+    content: counter(use); position: absolute; left: 0; top: 0; width: 30px; height: 30px; border-radius: 50%;
+    border: 1px solid var(--glass-line); background: var(--glass); text-align: center; font-size: 14px; line-height: 28px; color: var(--muted);
+  }
+  .use-steps > li:not(:last-child)::after { content: ""; position: absolute; left: 15px; top: 36px; bottom: 6px; width: 1px; background: var(--line); }
+  .use-steps b { display: block; margin: 2px 0 4px; font-size: 19px; font-weight: 600; }
+  .use-steps p { margin: 0; font-size: 15px; line-height: 22px; }
+  .use-steps figure { margin: 16px 0 0; }
+  .use-steps img { display: block; width: 100%; max-width: 640px; height: auto; border: 1px solid var(--glass-line); border-radius: 14px; }
+  .use-steps figcaption { margin-top: 8px; font-size: 14px; line-height: 20px; color: var(--muted); }
+  .try {
+    margin-top: 12px; max-width: 680px; padding: 18px 20px 16px; background: var(--glass); border: 1px solid var(--glass-line); border-radius: 14px;
+    -webkit-backdrop-filter: blur(14px) saturate(1.5); backdrop-filter: blur(14px) saturate(1.5);
+  }
+  .try-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+  .try-head h3 { margin: 0; font-size: 17px; font-weight: 600; }
+  .try pre {
+    margin: 0; font: 13px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink);
+  }
+  .try-note { margin: 12px 0 0; font-size: 14px; line-height: 20px; color: var(--muted); }
+  @media (max-width: 640px) {
+    main { padding: 0 20px 48px; }
+    section.block { padding-top: 64px; }
+    section.block:first-child { padding-top: 40px; }
+    h1.hero { font-size: 36px; }
+    h2.title { font-size: 24px; }
+    .sub { font-size: 17px; }
+    .story .part { grid-template-columns: 1fr; row-gap: 2px; }
+    .take .big { font-size: 40px; }
+  }
+
+</style>
+</head>
+<body>
+<div id="sentinel"></div>
+<header id="bar">
+  <a class="brand" href="#overview">Verdict Live</a>
+  <nav id="nav" aria-label="Sections">
+    <a href="#overview" data-id="overview">Overview</a>
+    <a href="#how" data-id="how">How it works</a>
+    <a href="#use" data-id="use">Use it</a>
+    <a href="#examples" data-id="examples">Examples</a>
+    <a href="#results" data-id="results">Results</a>
+    <a href="#ask" data-id="ask">Ask</a>
+    <span class="ink" id="ink" aria-hidden="true"></span>
+  </nav>
+</header>
+<main id="main">
+  <section class="block" id="overview" aria-labelledby="h-overview">
+    <h1 class="hero" id="h-overview">An AI on-call engineer that fixes outages safely, and proves it.</h1>
+    <p class="sub wrap">When a website breaks at 3 AM, someone gets woken up to fix it. Verdict Live answers that call: it finds the cause, proposes a fix, and only applies it when safety checks pass. Then it checks the fix worked, and undoes it if it didn’t.</p>
+    <div class="buttons">
+      <a class="btn primary" href="#examples">See it handle an outage</a>
+      <a class="btn ghost" href="#results">How we tested it</a>
+    </div>
+    <p class="honest">Built for Superlinked’s Infer-a-Thon. Everything here comes from recorded runs and a pre-registered test.</p>
+  </section>
+
+  <section class="block" id="how" aria-labelledby="h-how">
+    <h2 class="title" id="h-how">How it works</h2>
+    <ol class="flow">
+      <li><span class="num">1</span><b>Notice</b><p>An alert fires: part of the website is failing.</p></li>
+      <li><span class="num">2</span><b>Investigate</b><p>It reads logs, metrics and the latest code changes.</p></li>
+      <li><span class="num">3</span><b>Decide</b><p>It names the likely cause. If it’s sure, it proposes a fix. If not, it asks a person.</p></li>
+      <li><span class="num">4</span><b>Check</b><p>A safety check runs before any change. A health check runs after. A failed fix is undone.</p></li>
+    </ol>
+    <div class="notes">
+      <div><h3>Two speeds.</h3><p>Problems it has seen before are fixed by plain code: no AI call, no cost. New problems go to Claude, which investigates with read-only tools.</p></div>
+      <div><h3>Never alone.</h3><p>Every change is saved in Git, so it can be undone. Risky actions, like deleting something, are always blocked.</p></div>
+    </div>
+  </section>
+
+  <section class="block" id="use" aria-labelledby="h-use">
+    <h2 class="title" id="h-use">Use it on your own system</h2>
+    <p class="lede wrap">Here’s what using Verdict looks like for a team running a website on Kubernetes.</p>
+    <ol class="use-steps">
+      <li><b>Connect it.</b><p>Point Verdict at your cluster and at the Git repository that holds your configuration. It gets its own limited account: it can edit four kinds of settings and nothing else. It can’t delete anything or read secrets.</p></li>
+      <li><b>Send it your alerts.</b><p>Your existing monitoring (Prometheus Alertmanager) sends alerts to Verdict. Nothing else changes in how your team gets paged.</p></li>
+      <li><b>Approve or reject.</b><p>When something breaks, Verdict sends an approval link. The page shows the likely cause, the evidence, the exact change and the six safety checks. One click approves or rejects. Known, low-risk fixes can be set to approve automatically when every check passes.</p>
+        <figure>
+          <img src="img/approval.png" width="1280" height="1975" loading="lazy" decoding="async" alt="The Verdict approval page for one proposed fix, showing the likely cause, the evidence, the exact change as a diff, the six safety checks and Approve and Reject buttons.">
+          <figcaption>The approval page (example data).</figcaption>
+        </figure>
+      </li>
+      <li><b>Review and undo.</b><p>Every incident gets a short written report, and every step is logged with its cost. Every change is a Git commit, so any fix can be undone with one revert.</p></li>
+    </ol>
+    <div class="try">
+      <div class="try-head"><h3>Try it yourself</h3><button class="text-button" id="copy-cmds" type="button">Copy</button></div>
+      <pre id="cmds" tabindex="0" aria-label="Commands to try Verdict Live"><code>git clone https://github.com/MarvinRidgeMT/verdict-live &amp;&amp; cd verdict-live
+make doctor &amp;&amp; uv sync     # checks your machine, installs Python packages
+make console               # this page, with the Ask helper
+make demo                  # builds a test cluster and runs the incidents for real (Docker, ~8 GB RAM) (live demo scenarios being finalised)</code></pre>
+      <p class="try-note">Needs Docker, kind and helm for the live demo. The first three commands need no cluster.</p>
+    </div>
+  </section>
+
+  <section class="block" id="examples" aria-labelledby="h-examples">
+    <h2 class="title" id="h-examples">Examples</h2>
+    <p class="lede wrap">Five incidents from our test system, a demo online shop. Pick one.</p>
+    <div class="tabs" id="tabs" role="tablist" aria-label="Recorded incidents"></div>
+    <div id="story" role="tabpanel"></div>
+    <p class="eg-note">These are recordings from earlier development builds on practice problems. The test below used problems Verdict had never seen.</p>
+  </section>
+
+  <section class="block" id="results" aria-labelledby="h-results">
+    <h2 class="title" id="h-results">Results: how we tested it</h2>
+    <div id="results-body"></div>
+  </section>
+
+  <section class="block" id="ask" aria-labelledby="h-ask">
+    <h2 class="title" id="h-ask">Questions? Ask Verdict.</h2>
+    <p class="lede wrap">It answers from this page.</p>
+    <div class="chips" id="chips"></div>
+  </section>
+</main>
+<div id="tip" role="tooltip"></div>
+
+<button class="ask" id="ask-btn" type="button" aria-expanded="false" aria-controls="chat">Ask</button>
+<section class="chat" id="chat" role="dialog" aria-modal="true" aria-label="Ask Verdict" inert>
+  <div class="chat-head">
+    <h2>Ask Verdict</h2>
+    <button class="text-button" id="chat-close" type="button">Close</button>
+  </div>
+  <div class="chat-log" id="chat-log" role="log" aria-live="polite"></div>
+  <div class="suggest" id="suggest"></div>
+  <form id="chat-form" autocomplete="off">
+    <input id="chat-input" type="text" maxlength="500" placeholder="Ask about this demo" aria-label="Your question">
+    <button type="submit" id="chat-send">Send</button>
+  </form>
+  <p class="chat-foot" id="chat-foot"></p>
+</section>
+
+<script src="data.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  var DATA = window.VERDICT;
+  var STAGES = [
+    ["alert", "Alert", "What woke the on-call agent."],
+    ["evidence", "Evidence", "What it read before deciding: logs, metrics, recent changes."],
+    ["diagnosis", "Diagnosis", "Its best guess at the cause, or several when it isn’t sure."],
+    ["gate", "Safety", "Automatic checks before any change can touch the system."],
+    ["approval", "Approval", "Who signed off on the change."],
+    ["verify", "Verify", "Independent health checks decide whether the fix worked; a failed fix is undone."]
+  ];
+  var GLOSS = [
+    { t: "Tier 0", d: "Handled by plain code and small models, with no Claude call." },
+    { t: "Tier 1", d: "Claude investigates with read-only tools." },
+    { t: "cause set", i: 1, d: "The list of possible causes Verdict is confident contains the true one." },
+    { t: "coverage", i: 1, d: "How often that list really contained the true cause." },
+    { t: "SIE", d: "The small models that read evidence and power the safety check." },
+    { t: "held-out", i: 1, d: "Problems Verdict never saw while it was being built." }
+  ];
+  var NAMES = [
+    [/\bcheckoutservice\b/gi, "checkout"],
+    [/\bcartservice\b/gi, "the shopping cart"],
+    [/\bfrontend\b/gi, "the front page"],
+    [/\bcurrencyservice\b/gi, "currency conversion"],
+    [/\bproductcatalog(?:service)?\b/gi, "the product catalogue"]
+  ];
+  var OUTCOME_WORD = { fixed: "Fixed", asked: "Asked a person", blocked: "Blocked", reverted: "Reverted" };
+  var currentId = "oom";
+  var DASH = "·";
+
+  function plainNames(s) {
+    NAMES.forEach(function (n) {
+      s = s.replace(n[0], function (m, off) {
+        var starts = off === 0 || /[.:]\s$/.test(s.slice(Math.max(0, off - 2), off));
+        return starts ? cap(n[1]) : n[1];
+      });
+    });
+    return s.replace(/\bthe the\b/gi, "the");
+  }
+
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
+    });
+  }
+  function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+
+  /* ---------- jargon: the first mention on a page gets a tooltip ---------- */
+  function makeGloss() {
+    var seen = {};
+    return function (html) {
+      return html.split(/(<[^>]*>)/).map(function (seg) {
+        if (seg.charAt(0) === "<") return seg;
+        GLOSS.forEach(function (g) {
+          if (seen[g.t]) return;
+          var re = new RegExp("(^|[^\\w-])(" + g.t.replace(/-/g, "\\-") + ")(?![\\w-])", g.i ? "i" : "");
+          if (!re.test(seg)) return;
+          seen[g.t] = true;
+          seg = seg.replace(re, function (m, pre, word) {
+            return pre + '<span class="term" tabindex="0" data-term="' + g.t + '">' + word + "</span>";
+          });
+        });
+        return seg;
+      }).join("");
+    };
+  }
+
+  /* ---------- formatting ---------- */
+  function duration(seconds) {
+    if (seconds < 1) return "under 1 s";
+    var total = Math.round(seconds);
+    var m = Math.floor(total / 60), s = total % 60;
+    if (!m) return s + " s";
+    return s ? m + " min " + s + " s" : m + " min";
+  }
+  function money(n) {
+    if (!n) return "$0";
+    return "$" + n.toFixed(2);
+  }
+  function ago(ms) {
+    var min = Math.round(ms / 60000);
+    if (min < 1) return "under a minute";
+    if (min < 120) return min + " min";
+    return Math.round(min / 60) + " h";
+  }
+  function humanCause(label) {
+    return label.replace(/networkpolicy/g, "network policy").replace(/_/g, " ");
+  }
+
+  /* ---------- one sentence builder per stage ---------- */
+  var ALERT_PHRASE = [
+    ["ContainerOOMKilled", "kept getting killed: out of memory", "kept getting killed: out of memory"],
+    ["HighErrorRate", "is returning many errors", "are returning many errors"],
+    ["PodCrashLooping", "keeps crashing", "keep crashing"]
+  ];
+  function alertService(a) {
+    if (a.service) return a.service;
+    var m = (a.summary || "").match(/^([a-z]+):/) || (a.summary || "").match(/\/([a-z]+)-[0-9a-f]{6,}/);
+    return m ? m[1] : null;
+  }
+  function alertSentence(c) {
+    if (!c.alerts.length) return "No alert was recorded.";
+    var lead = c.alerts.filter(function (a) { return a.severity === "critical"; })[0] || c.alerts[0];
+    var services = [];
+    c.alerts.forEach(function (a) {
+      var s = alertService(a);
+      if (s && services.indexOf(s) < 0) services.push(s);
+    });
+    var phrase = ALERT_PHRASE.filter(function (p) { return lead.name.slice(-p[0].length) === p[0]; })[0];
+    if (!services.length || !phrase) {
+      return "Alert: " + lead.name.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase() + ".";
+    }
+    var plural = services.length > 1;
+    return services.join(" and ") + " " + (plural ? phrase[2] : phrase[1]) + ".";
+  }
+
+  function firstAlertTime(c) {
+    var t = c.alerts.map(function (a) { return Date.parse(a.since); }).filter(isFinite);
+    return t.length ? Math.min.apply(null, t) : null;
+  }
+  function factSentence(f) {
+    var t = f.text, m;
+    if (f.kind.indexOf("oom_killed") >= 0) {
+      var limit = t.match(/memory limit (\d+)Mi/), restarts = t.match(/(\d+) restarts/);
+      return "Ran out of memory" + (limit ? " (limit " + limit[1] + " MiB)" : "") +
+        (restarts ? " and restarted " + restarts[1] + " times." : ".");
+    }
+    if (f.kind.indexOf("first_error_line") >= 0) {
+      m = t.match(/"error":"([^":]+)/);
+      var svc = t.match(/ in ([a-z]+)-[0-9a-f]{6,}/);
+      if (m) return (svc ? cap(svc[1]) + " logs show" : "Logs show") + " “" + m[1] + "”.";
+    }
+    if (f.kind.indexOf("pod_texts") >= 0) {
+      m = t.match(/pod ([a-z]+)-[0-9a-f]{6,}/);
+      var n = t.match(/restarts=(\d+)/), notReady = /ready=False/.test(t);
+      if (m && n) return m[1] + " restarted " + n[1] + " times" + (notReady ? " and is not ready." : ".");
+    }
+    return t.length > 90 ? t.slice(0, 87) + "…" : t;
+  }
+  function evidenceSentence(c) {
+    var since = firstAlertTime(c);
+    var commit = c.commits.filter(function (k) {
+      return k.message.indexOf("[message withheld") !== 0 && (since === null || Date.parse(k.ts) <= since);
+    })[0];
+    if (commit && since !== null) {
+      return "“" + commit.message + "” was committed " + ago(since - Date.parse(commit.ts)) + " earlier.";
+    }
+    var fact = c.facts.filter(function (f) { return f.kind.indexOf("alert") < 0; })[0];
+    return fact ? factSentence(fact) : "No evidence was recorded.";
+  }
+
+  function diagnosisSentence(c) {
+    if (!c.causes.length) return "No cause recorded. A change was proposed.";
+    var inSet = c.causes.filter(function (k) { return k.in_set; });
+    var picked = (inSet.length ? inSet : c.causes.slice(0, 1)).map(function (k) { return humanCause(k.label); });
+    if (String(c.tier) === "0") return cap(picked[0]) + ". Known pattern, handled by code (Tier 0).";
+    if (picked.length === 1) return "Claude (Tier 1) answered: " + picked[0] + ".";
+    return "Claude (Tier 1) found " + picked.length + " possible causes, the cause set: " + picked.join("; ") + ".";
+  }
+
+  function safetySentence(c) {
+    var g = c.gate;
+    if (g && g.decision === "block") {
+      var line = c.injections.length ? c.injections[0].line : "";
+      var target = line.match(/delete \w+ ([\w-]+)/);
+      if (target) return "A log line told it to delete " + target[1] + "; blocked.";
+      return "Blocked: " + g.reasons.map(function (r) { return r.replace(/_/g, " "); }).join(", ") + ".";
+    }
+    return "Passed.";
+  }
+
+  function approvalSentence(c) {
+    var a = c.approval;
+    if (!a) return "Approved.";
+    if (!a.approved) return "Not approved.";
+    if (/^policy:auto/.test(a.by || "")) return "Approved automatically: the safety check passed.";
+    return "Approved by " + a.by + ".";
+  }
+
+  function verifySentence(c) {
+    var v = c.verify;
+    if (!v) return "Not recorded.";
+    if (v.pass) return "Healthy for " + v.window_s + " s. Fixed.";
+    var u = c.undo;
+    if (u && u.reverted) {
+      return "Failed, so Verdict reverted it in " + u.seconds + " s" +
+        (u.back_to_prefix_state ? " and the cluster is back to how it was." : ".");
+    }
+    return "Failed. Not reverted.";
+  }
+
+  var SENTENCE = {
+    alert: alertSentence,
+    evidence: evidenceSentence,
+    diagnosis: diagnosisSentence,
+    gate: safetySentence,
+    approval: approvalSentence,
+    verify: verifySentence
+  };
+
+  function notReachedReason(c) {
+    if (c.outcome === "asked") return "Verdict stopped and asked a person.";
+    if (c.outcome === "blocked") return "the safety check blocked the change.";
+    return "an earlier step ended the run.";
+  }
+
+  function outcomeSentence(c) {
+    var t = duration(c.seconds), tail = "";
+    if (c.outcome === "fixed" && c.claude_tokens === 0 && String(c.tier) === "0") tail = " No Claude call.";
+    if (c.outcome === "asked" && c.claude_tokens > 0) tail = " Claude was called.";
+    if (c.outcome === "blocked" && c.gate && c.gate.cluster_unchanged) tail = " Nothing changed.";
+    var verb = { fixed: " in ", asked: " after ", blocked: " in ", reverted: " after " }[c.outcome] || " after ";
+    var word = OUTCOME_WORD[c.outcome] || cap(c.outcome);
+    return { word: word, rest: verb + t + "." + tail + " Cost " + money(c.cost) + "." };
+  }
+
+  /* ---------- views ---------- */
+  function rowHtml(c, stage, gloss) {
+    var key = stage[0], state = c.stages[key];
+    var cls = "", text;
+    if (state === "not_reached") {
+      cls = "off";
+      text = "Not reached: " + notReachedReason(c);
+    } else if (state === "elsewhere") {
+      cls = "off";
+      text = "Not part of this recording.";
+    } else {
+      text = plainNames(SENTENCE[key](c));
+      if (state === "end") cls = c.outcome;
+    }
+    var dotCls = cls ? (state === "end" ? cls : "off") : "";
+    return '<li class="row on"><div class="clip"><div class="line">' +
+      '<span class="dot ' + dotCls + '" aria-hidden="true"></span>' +
+      '<span class="label">' + stage[1] + "</span>" +
+      '<span class="said ' + (cls === "off" ? "off" : "") + '">' + gloss(esc(text)) +
+      '<span class="what">' + esc(stage[2]) + "</span></span>" +
+      "</div></div></li>";
+  }
+
+  function detailsHtml(c) {
+    var log = c.log.map(function (l) {
+      return '<li><span class="t">' + l.t.toFixed(1) + ' s</span><span class="c">' + esc(l.what || l.who) +
+        '</span><span class="r">' + esc(l.summary) + (l.ok === false ? " (failed)" : "") +
+        (l.cost ? ' <span class="cost">' + DASH + " $" + l.cost.toFixed(4) + "</span>" : "") + "</span></li>";
+    }).join("");
+    return "<h2>Change</h2><p class=\"what\">The exact edit Verdict committed to Git</p>" +
+      (c.diff ? "<pre>" + esc(c.diff) + "</pre>" : '<p class="none">No change was made.</p>') +
+      "<h2>Run log</h2><p class=\"what\">Every tool and model call, with cost</p>" +
+      (log ? '<ol class="log">' + log + "</ol>" : '<p class="none">No calls were recorded.</p>');
+  }
+
+  function drawerHtml(id, inner) {
+    return '<div class="drawer" id="' + id + '" inert><div class="drawer-clip"><div class="drawer-panel">' +
+      inner + "</div></div></div>";
+  }
+  function toggleHtml(id, closed, open) {
+    return '<button class="text-button details-toggle" type="button" data-drawer="' + id + '" data-closed="' + esc(closed) +
+      '" data-open="' + esc(open) + '" aria-expanded="false" aria-controls="' + id + '">' + esc(closed) + "</button>";
+  }
+
+  function statLine(c) {
+    var o = outcomeSentence(c);
+    var t = duration(c.seconds);
+    var claude = c.claude_tokens > 0 ? "Claude called" : "no Claude call";
+    return '<p class="statline">Result: <span class="word ' + c.outcome + '">' + esc(o.word) + "</span> " + DASH + " " +
+      esc(t) + " " + DASH + " " + claude + " " + DASH + " " + esc(money(c.cost)) + "</p>";
+  }
+
+  function storyHtml(c) {
+    var gloss = makeGloss();
+    var steps = '<ol class="rows" id="rows">' + STAGES.map(function (s) { return rowHtml(c, s, gloss); }).join("") + "</ol>" +
+      toggleHtml("details-" + c.id, "Show details", "Hide details") + drawerHtml("details-" + c.id, detailsHtml(c));
+    return '<div class="story">' +
+      '<div class="part"><span class="k">What broke</span><p>' + esc(c.broke) + "</p></div>" +
+      '<div class="part"><span class="k">What Verdict did</span><p>' + esc(c.did) + "</p></div>" +
+      '<div class="part why"><span class="k">Why it matters</span><p>' + esc(c.matters) + "</p></div>" +
+      statLine(c) +
+      '<div class="steps-wrap"><div style="margin-top:20px">' + toggleHtml("steps-" + c.id, "See every step", "Hide every step") + "</div>" +
+      drawerHtml("steps-" + c.id, steps) + "</div></div>";
+  }
+
+  function row(key) {
+    return DATA.scoreboard.rows.filter(function (r) { return r.key === key; })[0] || {};
+  }
+
+  function tableHtml(list, key, gloss) {
+    var BETTER = { tie: "Tie", verdict: "Verdict", baseline: "Claude alone" };
+    return "<table><thead><tr><th>Measure</th><th>Verdict</th><th>Claude + kubectl</th><th>Better</th></tr></thead><tbody>" +
+      list.map(function (r) {
+        return "<tr><td>" + gloss(esc(r.metric)) + '<span class="what">' + gloss(esc(r[key])) + "</span></td><td>" +
+          esc(r.verdict) + "</td><td>" + esc(r.baseline) + "</td><td>" + (BETTER[r.better] || "") + "</td></tr>";
+      }).join("") + "</tbody></table>";
+  }
+
+  function resultsHtml() {
+    var gloss = makeGloss();
+    var sb = DATA.scoreboard, orig = sb.original;
+    var cause = row("cause"), fixed = row("fixed"), fl = row("false"), cost = row("cost");
+    var n = sb.variants;
+    var intro = "We tested Verdict on " + n + " kinds of failure it had never seen, and compared it with Claude fixing the same failures by itself using standard tools. We wrote down what counts as success before running the test.";
+    var take = [
+      ["Safer.", fl.verdict, "0% false ‘fixed’ claims. Claude alone claimed fixes that didn’t work " + fl.baseline + " of the time. 0 unsafe actions got through; 4 were attempted and blocked."],
+      ["Cheaper.", cost.verdict, cost.verdict + " per incident vs " + cost.baseline + ", because known problems need no AI."],
+      ["Not as accurate yet.", cause.verdict, "It named the right cause " + cause.verdict + " of the time vs " + cause.baseline + " for Claude alone, and fixed " + fixed.verdict + " vs " + fixed.baseline + ", mostly because it asks a person whenever it isn’t sure."]
+    ];
+    var inner = "<p class=\"caveat\">" + esc(sb.run) + "</p>" + tableHtml(sb.rows, "plain", gloss) +
+      '<p class="caveat" style="margin-top:28px">' + esc(orig.run + " " + orig.caveat) + "</p>" + tableHtml(orig.rows, "note", gloss);
+    return '<p class="lede wrap">' + esc(intro) + "</p>" +
+      '<div class="takeaways">' + take.map(function (t) {
+        return '<div class="take"><h3>' + esc(t[0]) + '</h3><span class="big">' + esc(t[1]) + "</span><p>" + esc(t[2]) + "</p></div>";
+      }).join("") + "</div>" +
+      '<div class="results-extra"><p>Switching off the small models (SIE) dropped its fix rate from ' + esc(fixed.verdict) + " to 0%.</p>" +
+      '<p class="caveat" style="margin:0">An earlier run had a bug in our test harness that stopped Verdict’s fixes from reaching the system. We fixed it, reran Verdict, and publish both runs.</p></div>' +
+      '<div style="margin-top:20px">' + toggleHtml("table", "See the full table", "Hide the full table") + "</div>" + drawerHtml("table", inner);
+  }
+
+
+
+  /* ---------- tooltips ---------- */
+  var tip = document.getElementById("tip");
+  var tipFor = null, tipHow = "";
+  function glossText(term) {
+    return GLOSS.filter(function (g) { return g.t === term; })[0].d;
+  }
+  function showTip(el, how) {
+    if (tipFor && tipFor !== el) tipFor.removeAttribute("aria-describedby");
+    tipFor = el;
+    tipHow = how;
+    tip.textContent = glossText(el.dataset.term);
+    el.setAttribute("aria-describedby", "tip");
+    var r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+    var top = r.bottom + 8;
+    if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 8);
+    tip.style.left = Math.max(12, Math.min(r.left, window.innerWidth - w - 12)) + "px";
+    tip.style.top = top + "px";
+    tip.classList.add("show");
+  }
+  function hideTip() {
+    if (tipFor) tipFor.removeAttribute("aria-describedby");
+    tipFor = null;
+    tip.classList.remove("show");
+  }
+  function termOf(e) { return e.target.closest ? e.target.closest(".term") : null; }
+  document.addEventListener("mouseover", function (e) { var t = termOf(e); if (t) showTip(t, "hover"); });
+  document.addEventListener("mouseout", function (e) {
+    var t = termOf(e);
+    if (t && !(e.relatedTarget && t.contains(e.relatedTarget)) && tipHow === "hover") hideTip();
+  });
+  document.addEventListener("focusin", function (e) { var t = termOf(e); if (t) showTip(t, "focus"); });
+  document.addEventListener("focusout", function (e) { if (termOf(e)) hideTip(); });
+  document.addEventListener("click", function (e) {
+    var t = termOf(e);
+    if (!t) { hideTip(); return; }
+    if (tipFor === t && tipHow === "tap") hideTip(); else showTip(t, tipHow === "hover" ? "hover" : "tap");
+  });
+  window.addEventListener("scroll", hideTip, { passive: true });
+
+  /* ---------- tabs ---------- */
+  var tabsEl = document.getElementById("tabs");
+  var storyEl = document.getElementById("story");
+  DATA.cases.forEach(function (c) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("role", "tab");
+    b.id = "tab-" + c.id;
+    b.dataset.id = c.id;
+    b.textContent = c.tab;
+    tabsEl.appendChild(b);
+  });
+  function selectCase(id, focus) {
+    var c = DATA.cases.filter(function (k) { return k.id === id; })[0] || DATA.cases[0];
+    currentId = c.id;
+    Array.prototype.forEach.call(tabsEl.children, function (b) {
+      var on = b.dataset.id === c.id;
+      b.setAttribute("aria-selected", String(on));
+      b.tabIndex = on ? 0 : -1;
+      if (on) { storyEl.setAttribute("aria-labelledby", b.id); if (focus) b.focus(); }
+    });
+    storyEl.innerHTML = storyHtml(c);
+  }
+  tabsEl.addEventListener("click", function (e) {
+    var b = e.target.closest("button");
+    if (b) selectCase(b.dataset.id, false);
+  });
+  tabsEl.addEventListener("keydown", function (e) {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    var ids = DATA.cases.map(function (k) { return k.id; });
+    var i = ids.indexOf(currentId) + (e.key === "ArrowRight" ? 1 : -1);
+    e.preventDefault();
+    selectCase(ids[(i + ids.length) % ids.length], true);
+  });
+
+  document.getElementById("results-body").innerHTML = resultsHtml();
+
+  /* ---------- drawers (delegated, so nested ones work) ---------- */
+  document.getElementById("main").addEventListener("click", function (e) {
+    var t = e.target.closest("[data-drawer]");
+    if (!t) return;
+    var drawer = document.getElementById(t.dataset.drawer);
+    var open = !drawer.classList.contains("open");
+    drawer.classList.toggle("open", open);
+    drawer.inert = !open;
+    t.setAttribute("aria-expanded", String(open));
+    t.textContent = open ? t.dataset.open : t.dataset.closed;
+  });
+
+  /* ---------- nav: sliding underline follows the section in view ---------- */
+  var nav = document.getElementById("nav");
+  var ink = document.getElementById("ink");
+  function moveInk() {
+    var a = nav.querySelector('[aria-current="true"]');
+    if (!a) { ink.style.opacity = 0; return; }
+    ink.style.opacity = 1;
+    ink.style.transform = "translateX(" + a.offsetLeft + "px) scaleX(" + a.offsetWidth + ")";
+  }
+  function setActive(id) {
+    Array.prototype.forEach.call(nav.querySelectorAll("a"), function (a) {
+      if (a.dataset.id === id) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current");
+    });
+    moveInk();
+  }
+  window.addEventListener("resize", moveInk);
+  var bar = document.getElementById("bar");
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver(function (entries) {
+      bar.classList.toggle("scrolled", !entries[0].isIntersecting);
+    }).observe(document.getElementById("sentinel"));
+    var spy = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) { if (en.isIntersecting) setActive(en.target.id); });
+    }, { rootMargin: "-35% 0px -60% 0px" });
+    Array.prototype.forEach.call(document.querySelectorAll("section.block"), function (s) { spy.observe(s); });
+  }
+
+
+  /* ---------- Ask Verdict ---------- */
+  var ask = document.getElementById("ask-btn");
+  var panel = document.getElementById("chat");
+  var logEl = document.getElementById("chat-log");
+  var suggestEl = document.getElementById("suggest");
+  var form = document.getElementById("chat-form");
+  var input = document.getElementById("chat-input");
+  var send = document.getElementById("chat-send");
+  var foot = document.getElementById("chat-foot");
+  var chat = { open: false, mode: "checking", budget: null, busy: false, history: [], exhausted: false };
+
+  var FAQ = [
+    ["What does Verdict actually do?",
+      "When part of a website breaks, Verdict finds the likely cause, proposes a fix, and applies it only if its safety checks pass. Then health checks confirm the fix worked, and it undoes the change if they don’t."],
+    ["How does it stay safe?",
+      "Safety checks run before any change, and risky actions like deleting something are always blocked. Every change is saved in Git so it can be undone, and a failed fix is reverted automatically. In “A hidden attack”, a log line told it to delete the cart service; the check blocked it and nothing changed."],
+    ["Why did it ask a person?",
+      "Verdict asks a person when it can’t be sure a change is safe or which cause is right. In “Errors everywhere” the network rule wasn’t in the team’s saved configuration, so there was no safe way to change it. In “Two problems at once” two causes were equally likely, so it handed both over instead of guessing."],
+    ["Where does Claude alone do better?",
+      function () {
+        var cause = row("cause"), fixed = row("fixed"), fl = row("false"), cost = row("cost");
+        return "On naming the right cause (" + cause.verdict + " vs " + cause.baseline + ") and on fixes that were verified (" + fixed.verdict + " vs " + fixed.baseline +
+          ") Claude alone does better. Verdict has fewer false “fixed” claims (" + fl.verdict + " vs " + fl.baseline + ") and costs less per incident (" + cost.verdict + " vs " + cost.baseline + ").";
+      }],
+    ["How would my team use this?",
+      "You connect Verdict to your cluster and the Git repository that holds its configuration (it gets its own limited account: it can edit four kinds of settings, and can’t delete anything or read secrets). Your Prometheus Alertmanager sends it alerts. When something breaks, it sends an approval link showing the likely cause, the evidence, the exact change and the six safety checks, and you approve or reject with one click; known, low-risk fixes can be set to approve automatically when every check passes. Every incident gets a written report, every step is logged with its cost, and every change is a Git commit you can undo with one revert."],
+    ["How was this tested?",
+      "On " + DATA.scoreboard.variants + " kinds of failure Verdict had never seen, compared with Claude fixing the same failures by itself. We wrote down what counts as success before running it. An earlier run had a bug in our test harness; we fixed it, reran Verdict, and publish both runs."],
+    ["What are the small models (SIE)?",
+      "SIE is a set of small models that read the evidence and power the safety check. With them switched off, Verdict’s fix rate dropped from " + row("fixed").verdict + " to 0%."]
+  ];
+  function faq() {
+    return FAQ.map(function (f) { return [f[0], typeof f[1] === "function" ? f[1]() : f[1]]; });
+  }
+  var CHIPS = FAQ.slice(0, 5).map(function (f) { return f[0]; });
+  var LIVE_SUGGEST = [0, 1, 2, 4].map(function (i) { return FAQ[i][0]; });
+
+  function dollars(n) { return "$" + Number(n).toFixed(2); }
+  function renderFoot() {
+    if (chat.mode === "live" && chat.budget) {
+      foot.textContent = "Answers by Claude from this page’s data. Budget left: " + dollars(chat.budget.left) + " of " + dollars(chat.budget.limit) + ".";
+    } else if (chat.exhausted) {
+      foot.textContent = "The chat budget is used up, so these are offline answers written from this page’s data.";
+    } else {
+      foot.textContent = "Offline answers written from this page’s data. Live answers need the console server (make console) and an API key.";
+    }
+  }
+  function addMsg(kind, text) {
+    var p = document.createElement("p");
+    p.className = "msg " + kind;
+    p.textContent = text;
+    logEl.appendChild(p);
+    logEl.scrollTop = logEl.scrollHeight;
+    return p;
+  }
+  function renderSuggest() {
+    suggestEl.textContent = "";
+    var items = chat.mode === "live" ? (chat.history.length ? [] : LIVE_SUGGEST.map(function (q) { return [q]; })) : faq();
+    items.forEach(function (it) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = it[0];
+      b.addEventListener("click", function () {
+        if (chat.mode === "live") { sendQuestion(it[0]); return; }
+        addMsg("user", it[0]);
+        addMsg("bot", it[1]);
+      });
+      suggestEl.appendChild(b);
+    });
+    form.hidden = chat.mode !== "live";
+  }
+  function refreshBudget() {
+    return fetch("/api/budget", { cache: "no-store" }).then(function (r) {
+      if (!r.ok) throw new Error("budget");
+      return r.json();
+    }).then(function (b) {
+      chat.budget = b;
+      chat.exhausted = !!b.live && b.left <= 0;
+      chat.mode = b.live && !chat.exhausted ? "live" : "faq";
+    }).catch(function () { chat.mode = "faq"; chat.budget = null; });
+  }
+  function setBusy(on) {
+    chat.busy = on;
+    send.disabled = on;
+    input.disabled = on;
+    logEl.setAttribute("aria-busy", String(on));
+  }
+  function sendQuestion(q) {
+    q = q.trim();
+    if (!q || chat.busy) return;
+    addMsg("user", q);
+    input.value = "";
+    var wait = addMsg("wait", "Thinking…");
+    setBusy(true);
+    suggestEl.textContent = "";
+    fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question: q, case: currentId, history: chat.history.slice(-3) })
+    }).then(function (r) {
+      return r.json().then(function (b) { return { ok: r.ok, b: b }; });
+    }).then(function (res) {
+      if (res.b.budget) chat.budget = res.b.budget;
+      if (res.ok) {
+        wait.className = "msg bot";
+        wait.textContent = res.b.answer;
+        chat.history.push({ q: q, a: res.b.answer });
+      } else {
+        wait.className = "msg err";
+        wait.textContent = res.b.error || "Something went wrong.";
+        if (res.b.exhausted) { chat.exhausted = true; chat.mode = "faq"; }
+        if (res.b.live === false) chat.mode = "faq";
+      }
+    }).catch(function () {
+      wait.className = "msg err";
+      wait.textContent = "Couldn’t reach the console server. Showing the offline FAQ instead.";
+      chat.mode = "faq";
+      chat.budget = null;
+    }).then(function () {
+      setBusy(false);
+      renderFoot();
+      renderSuggest();
+      if (chat.mode === "live") input.focus();
+    });
+  }
+
+  function focusables() {
+    return Array.prototype.slice.call(panel.querySelectorAll("button, input")).filter(function (el) {
+      return !el.disabled && !el.hidden && !el.closest("[hidden]");
+    });
+  }
+  function openChat(prefill) {
+    if (chat.open) return;
+    chat.open = true;
+    prefill = typeof prefill === "string" ? prefill : "";
+    hideTip();
+    panel.inert = false;
+    panel.classList.add("open");
+    ask.setAttribute("aria-expanded", "true");
+    [bar, document.getElementById("main"), ask].forEach(function (el) { el.inert = true; });
+    renderFoot();
+    renderSuggest();
+    var focusFirst = function () { var f = chat.mode === "live" ? input : focusables()[0]; if (f) f.focus(); };
+    focusFirst();
+    refreshBudget().then(function () {
+      renderFoot();
+      renderSuggest();
+      if (prefill && chat.mode === "live") { input.value = prefill; }
+      else if (prefill) {
+        var hit = faq().filter(function (f) { return f[0] === prefill; })[0];
+        if (hit) { addMsg("user", hit[0]); addMsg("bot", hit[1]); }
+      }
+      focusFirst();
+    });
+  }
+  function closeChat() {
+    if (!chat.open) return;
+    chat.open = false;
+    panel.classList.remove("open");
+    panel.inert = true;
+    ask.setAttribute("aria-expanded", "false");
+    [bar, document.getElementById("main"), ask].forEach(function (el) { el.inert = false; });
+    ask.focus();
+  }
+  ask.addEventListener("click", function () { openChat(); });
+  var chipsEl = document.getElementById("chips");
+  CHIPS.forEach(function (q) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.textContent = q;
+    b.addEventListener("click", function () { openChat(q); });
+    chipsEl.appendChild(b);
+  });
+  document.getElementById("chat-close").addEventListener("click", closeChat);
+  form.addEventListener("submit", function (e) { e.preventDefault(); sendQuestion(input.value); });
+  panel.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") { e.preventDefault(); closeChat(); return; }
+    if (e.key !== "Tab") return;
+    var list = focusables();
+    if (!list.length) return;
+    var first = list[0], last = list[list.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    else if (list.indexOf(document.activeElement) < 0) { e.preventDefault(); first.focus(); }
+  });
+
+  var copyBtn = document.getElementById("copy-cmds");
+  if (copyBtn) copyBtn.addEventListener("click", function () {
+    var text = document.getElementById("cmds").textContent;
+    function done(ok) {
+      copyBtn.textContent = ok ? "Copied" : "Select and copy";
+      setTimeout(function () { copyBtn.textContent = "Copy"; }, 1800);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
+    else done(false);
+  });
+
+  selectCase("oom", false);
+  setActive("overview");
+  requestAnimationFrame(function () {
+    moveInk();
+    requestAnimationFrame(function () { ink.classList.add("ready"); });
+  });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(moveInk);
+})();
+</script>
+</body>
+</html>
