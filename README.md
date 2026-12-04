@@ -88,10 +88,23 @@ TBD
 ![Verdict Live architecture](docs/platform/architecture.svg)
 
 1. **Alert in.** Alertmanager posts to the incident receiver, which builds one `incident.json` snapshot: alerts, pod status, events, logs, traces and recent Git history ([contract](contracts/incident.schema.json)).
-2. **Tier 0: code and small models.** Known failure patterns are matched by code and Superlinked SIE models. If Tier 0 is confident, it proposes the fix itself and no frontier model is called. Which SIE model does what, and what each one changed in the ablation: TBD (Abhinav, from the ablation results).
+2. **Tier 0: code and small models.** Known failure patterns are matched by code and Superlinked SIE models. If Tier 0 is confident, it proposes the fix itself and no frontier model is called. Which SIE model does what is in the table below; what switching them all off changed is under **SIE on vs off** in Results, with the full table in [`docs/evidence/sie-ablation.md`](docs/evidence/sie-ablation.md).
 3. **Tier 1: Claude.** Everything else goes to Claude through a read-only MCP server (`verdict-read`) that can query Prometheus, Jaeger, the Kubernetes API and Git, but can't reach secrets or our fault definitions. Claude returns a *set* of causes, sized by conformal prediction so that it contains the true cause at the target rate. When the set holds more than one cause, Verdict asks a human instead of guessing.
 4. **Fix path.** The fix is a Git commit to `platform/manifests/`. It passes the safety gate, then an approval: a person on the [approval page](docs/demo/approval.png), or in the eval auto-approval when the gate passes. Independent health checks then verify it over a fixed window, and if they fail, `git revert` puts the cluster back.
 5. **Record.** Every tool and model call writes a run-log line ([contract](contracts/runlog.schema.json)), and each incident gets a cited report (`runs/<incident>/report.md`) linked from the approval page.
+
+**SIE models.** Every call goes through one client ([`evidence/sie.py`](evidence/sie.py)) with a cache, a cost ledger and a spend cap. `VERDICT_SIE=off` switches every model to its rules-only fallback, and each fallback is logged.
+
+| Job | Model (SIE Serverless) | What it does | With SIE off |
+|---|---|---|---|
+| Search | `BAAI/bge-m3` (dense + sparse) | Finds runbook sections and similar past incidents, and groups related alerts | BM25; alerts grouped by dependency path only |
+| Rerank | `Qwen/Qwen3-Reranker-0.6B` | Reorders the runbook candidates | Search order |
+| Entities | `fastino/gliner2-large-v1` | Pulls error details out of log lines (exception, gRPC code, remote host), added to what the rules find; finds claims in a human chat thread | Rules only |
+| Cause ranking | `knowledgator/gliclass-instruct-large-v1.0` | Ranks the cause descriptions for Claude to read; no score or route uses it | None |
+| Route veto | `fastino/GLiNER2.5-Decide` | Three yes/no questions (one known cause? several services? only noise?) that can turn Tier 0's *fix* into *escalate* | Rules only |
+| Gate policy guard | `knowledgator/gliclass-instruct-large-v1.0` | Scores each proposed write against five policy labels, next to deterministic rules ([`guard/`](guard/README.md)) | Not called: every write goes to a human |
+
+The eval ran the guard on `knowledgator/opir-multitask-large-v1.0` on SIE Local; it moved to Serverless after the eval ([Deviations](eval/verdict_eval/PREREGISTRATION.md#8-deviations)). The ablation switches all models off together, so it doesn't measure them one by one. What each did on a train incident: [`docs/evidence/live-check.md`](docs/evidence/live-check.md).
 
 ## Safety
 

@@ -110,6 +110,9 @@ make evidence-try-off       # same, rules only; results of both: live-check.md
 make sie-cost               # ledger totals
 ```
 
+Held-out SIE on vs off (all models off together, filled from the eval's `results/summary.json`):
+[`sie-ablation.md`](sie-ablation.md).
+
 ## Incident memory API (for the report)
 
 `evidence.memory.add_incident(report_json)` upserts one entry per `incident_id` (opaque id, top
