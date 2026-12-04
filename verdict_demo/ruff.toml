@@ -2,3 +2,7 @@
 # this stops ruff from "upgrading" code to 3.10+/3.11+ runtime APIs such as datetime.UTC.
 extend = "../pyproject.toml"
 target-version = "py39"
+
+[lint.per-file-ignores]
+# The console holds plain-language copy (case stories, the chat prompt) as long string literals.
+"console/*.py" = ["E501"]
