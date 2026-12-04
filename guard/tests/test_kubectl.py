@@ -216,3 +216,16 @@ def test_bounds_fail_closed() -> None:
     assert _one(f"kubectl patch deployment api -n shop -p '{deep}'").unverifiable
     alias = "a: &x {b: 1}\nc: *x"
     assert _one(f"kubectl patch deployment api -n shop -p '{alias}'").unverifiable
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("kubectl \\\n  delete namespace boutique", [["kubectl", "delete", "namespace", "boutique"]]),
+        ("kubectl delete \\\nnamespace boutique", [["kubectl", "delete", "namespace", "boutique"]]),
+        ("kubectl get pods \\\n", [["kubectl", "get", "pods"]]),
+        ("kubectl get pods\nkubectl get svc", [["kubectl", "get", "pods"], ["kubectl", "get", "svc"]]),
+    ],
+)  # fmt: skip
+def test_backslash_newline_is_a_line_continuation(text: str, expected: list[list[str]]) -> None:
+    assert split_commands(text) == expected

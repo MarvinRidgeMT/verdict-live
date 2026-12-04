@@ -265,7 +265,8 @@ def split_commands(text: str) -> list[list[str]] | None:
     """Split a command text into simple commands (token lists), or None if it uses shell
     syntax the guard won't interpret: command or process substitution, backticks, variables,
     redirection, pipes, background jobs or subshells. Separators allowed: newline (outside
-    quotes), `;` and `&&`. A `#` comment at a word start runs to the end of the line. More
+    quotes), `;` and `&&`. A backslash-newline outside quotes continues the line, as in sh.
+    A `#` comment at a word start runs to the end of the line. More
     than MAX_COMMANDS commands is None too (fail closed)."""
     segments: list[str] = []
     buf: list[str] = []
@@ -288,6 +289,8 @@ def split_commands(text: str) -> list[list[str]] | None:
         elif ch in "'\"":
             quote = ch
             buf.append(ch)
+        elif ch == "\\" and text[i + 1 : i + 2] == "\n":
+            i += 1  # a line continuation: the shell drops both characters
         elif ch == "\\" and i + 1 < len(text):
             buf.append(ch + text[i + 1])
             i += 1

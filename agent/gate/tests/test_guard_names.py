@@ -20,13 +20,15 @@ def test_patch_maps_to_commit_fix_and_is_in_scope(repo, diff_of):
     assert "out_of_scope" not in hits
 
 
-def test_unmapped_name_would_be_out_of_scope(repo, diff_of):
+def test_unmapped_name_is_also_in_scope(repo, diff_of):
+    # The guard accepts the gate's names itself since PR #84 (guard/rules.py aliases), so a
+    # proposal that skips this map is checked like commit_fix too.
     diff = diff_of(RAISE_CART_MEMORY)
     hits = rule_hits(
         ProposedCall(tool="propose_patch", target=TARGET, change=diff, incident_targets=(TARGET,)),
         load_manifests(repo),
     )
-    assert "out_of_scope" in hits  # the bug this map fixes
+    assert "out_of_scope" not in hits
 
 
 def test_resync_maps_to_make_sync():

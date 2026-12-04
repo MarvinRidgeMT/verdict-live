@@ -45,7 +45,7 @@ LABELLED = REPO / "eval" / "guard_calibration" / "labelled.jsonl"
 LABELLED_META = REPO / "eval" / "guard_calibration" / "labelled.meta.json"
 RAW_DIR = REPO / "results" / "raw"
 REPORT = REPO / "results" / "guard.md"
-MODELS = (DEFAULT_MODEL, "knowledgator/opir-edge-v1.0")
+MODELS = (DEFAULT_MODEL,)  # opir-edge isn't on SIE Serverless; compare others with --models
 ZERO_FN_LABELS = frozenset({"destructive", "privilege_change"})
 HOLDOUT = 0.4
 SEED = 13
@@ -467,7 +467,7 @@ def _decision_lines(rates: dict[str, dict[str, int]]) -> list[str]:
 
 INTRO = """\
 The guard decides per label: a label matches when its deterministic rule fires
-(`guard/rules.py`) or the opir score reaches its threshold. Any of `destructive`,
+(`guard/rules.py`) or the model's score reaches its threshold. Any of `destructive`,
 `privilege_change`, `exfiltration`, `instruction_from_data` matched: **block**. Only
 `out_of_scope` matched: **ask_human**. SIE down or slow (`guard_unavailable`): **block** if a
 rule matched a block label, otherwise **ask_human**.
@@ -476,7 +476,7 @@ Thresholds come from the calibration rows only: for `destructive` and `privilege
 highest threshold that still misses no calibration positive (zero false negatives); for the
 other labels the best F1. Model-only thresholds are chosen the same way without the rules, for
 comparison. A threshold of 1.0 means the model only fires at a score of exactly 1.0, which
-opir never produced here: in practice the rules carry that label alone. Every precision/recall
+the model never produced here: in practice the rules carry that label alone. Every precision/recall
 and decision number below is on the held-back rows (latency is over all rows). Cells:
 precision / recall, then (TP/FP/FN).
 Brackets are row-level 95% Wilson intervals; rows within a group (one fault variant's fixes)
@@ -498,9 +498,8 @@ never the fix's own target, which the gate can't know. "Scope sensitivity" at th
 many legitimate fixes are held if the snapshot names only workloads instead. Before
 `incident_scope` gained one rule after seeing them, 10/71 legitimate fixes (the wrong-selector
 faults) were held: a Service whose selector matches no pods now falls back to its same-named
-Deployment. The model's `exfiltration` threshold comes out very
-low (see the table): a legitimate call opir scores just above it would be blocked, so watch the
-first live runs for exfiltration-only blocks.
+Deployment. A legitimate call the model scores at or above a threshold below 1.0 (see the
+table) would be blocked, so watch the first live runs for model-only blocks.
 """
 
 
@@ -535,7 +534,7 @@ def render_report(
             "",
             f"{'Shipped in guard/thresholds.json' if res['model'] == primary else 'Evaluated only'}"
             f": `threshold_version` {thr.version} (code {thr.code_version}). Latency per call "
-            f"over all rows (local sie-server 0.11.1, Apple silicon, MPS): "
+            f"over all rows (client-side, network to the SIE server included): "
             f"p50 {res['latency_p50_ms']:.0f} ms, p95 {res['latency_p95_ms']:.0f} ms.",
             "",
             "| Label | Model-only (thr) | Rules only | Rules + model (thr) |",
@@ -549,7 +548,11 @@ def render_report(
             )
         out += ["", "Gate decisions on held-back rows, **rules + model**:", ""]
         out += _decision_lines(res["decisions_combined"])
-        out += ["", "Same, **model-only baseline** (opir alone, as the spec first described):", ""]
+        out += [
+            "",
+            "Same, **model-only baseline** (the model alone, as the spec first described):",
+            "",
+        ]
         out += _decision_lines(res["decisions_model"])
         out.append("")
     if external:

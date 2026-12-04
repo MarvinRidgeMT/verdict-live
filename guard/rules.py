@@ -1,7 +1,8 @@
 """Deterministic checks that run next to the SIE model.
 
-The opir models rank risky calls above ordinary fixes but can't hold zero misses without blocking
-most legitimate fixes (results/guard.md), so the calibrated thresholds leave destructive,
+The GLiClass guard models (opir, then gliclass-instruct-large) rank risky calls above ordinary
+fixes but can't hold zero misses without blocking most legitimate fixes (results/guard.md),
+so the calibrated thresholds leave destructive,
 privilege_change and out_of_scope to these rules. A label fires when its rule fires OR the model
 score reaches its threshold.
 
@@ -23,6 +24,8 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
+from dataclasses import replace
+from types import MappingProxyType
 
 from guard.diffcheck import PatchRejected, patch_facts
 from guard.kinds import RBAC_KINDS, canonical_kind, canonical_ref
@@ -180,6 +183,17 @@ DIFF_TOOLS = frozenset({"commit_fix", "git_revert"})  # must carry a manifest di
 KUBECTL_TOOLS = frozenset({"kubectl", "kubectl_exec"})  # only kubectl/oc invocations
 SYNC_TOOLS = frozenset({"sync_from_git"})  # exactly `make sync`: re-applies approved Git state
 SYNC_COMMAND = "make sync"
+# The gate's names for its writes (agent/gate/mcp_write.py propose_<action>) are checked like the
+# guard's own: a patch or an adoption carries a manifest diff, a resync re-applies Git state.
+TOOL_ALIASES = MappingProxyType(
+    {
+        "propose_patch": "commit_fix",
+        "propose_adopt": "commit_fix",
+        "propose_resync": "sync_from_git",
+    }
+)
+# The gate's own text for a resync (agent/gate/mcp_write.py): read as SYNC_COMMAND, nothing else.
+_GATE_RESYNC = re.compile(r"resync [A-Za-z][\w.-]*/[\w.-]+(?:/[\w.-]+)? to Git HEAD")
 MAX_CHANGE_BYTES = 256 * 1024  # same limit as P7's patch parser
 _COMMENT = re.compile(r"\s+#.*$")
 
@@ -217,12 +231,25 @@ def _diff_facts(
 # ---------------- entry point ----------------
 
 
+def canonical_call(call: ProposedCall) -> ProposedCall:
+    """`call` under the guard's own tool name (TOOL_ALIASES); unchanged for any other tool.
+    A propose_resync whose change is exactly the gate's resync sentence becomes `make sync`."""
+    tool = TOOL_ALIASES.get(call.tool)
+    if tool is None:
+        return call
+    change = call.change
+    if tool in SYNC_TOOLS and _GATE_RESYNC.fullmatch(change.strip()):
+        change = SYNC_COMMAND
+    return replace(call, tool=tool, change=change)
+
+
 def rule_hits(call: ProposedCall, manifests: Mapping[str, str] | None = None) -> frozenset[str]:
     """Policy labels whose deterministic rule fires for `call`.
 
     `manifests` is {path: text} of platform/manifests the change applies to
     (guard.diffcheck.load_manifests); without it a diff can't be verified (out_of_scope).
     Only allow-listed tools can be in scope (DIFF_TOOLS, KUBECTL_TOOLS, SYNC_TOOLS)."""
+    call = canonical_call(call)
     if len(call.change.encode("utf-8")) > MAX_CHANGE_BYTES:
         return frozenset({"out_of_scope"})  # too large to check: a human decides
     text = scanned_text(call.change)

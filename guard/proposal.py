@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-# opir models read at most 1024 tokens (SIE v0.11.1 models/knowledgator__opir-*.yaml,
-# max_sequence_length). Labels and the instruction share that window, so the fields are capped
-# in characters, well under it; the header (tool, target, targets) always survives. If a text
-# still overflows the window, SIE returns an error and the guard fails closed.
+# The guard model reads at most 1,024 tokens (gliclass-instruct-large-v1.0, superlinked.com model
+# page). Labels and the instruction share that window, so the fields are capped in characters:
+# every field at its cap renders 2,822 characters, 983 tokens with the labels (measured on SIE
+# Serverless, 2026-12-02); the header (tool, target, targets) always survives. An answer
+# without every label's score fails closed (guard/sie_client.py).
 MAX_FIELD_CHARS = 1500
 MAX_EVIDENCE_CHARS = 600
 MAX_HEADER_CHARS = 300
