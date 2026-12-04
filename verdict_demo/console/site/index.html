@@ -250,6 +250,8 @@
     cursor: pointer;
     transition: background-color 160ms ease-out, transform 160ms var(--ease);
   }
+  .ask.away { opacity: 0; transform: translateY(8px); pointer-events: none; }
+  .ask { transition: background-color 160ms ease-out, transform 160ms var(--ease), opacity 160ms ease-out; }
   .ask:hover { background: var(--glass-strong); }
   .ask:active { transform: scale(.97); }
   .chat {
@@ -277,7 +279,7 @@
   .chat.open { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
   .chat-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 8px; }
   .chat-head h2 { margin: 0; font-size: 14px; font-weight: 600; }
-  .chat-log { flex: 1; min-height: 80px; overflow-y: auto; font-size: 14px; line-height: 20px; }
+  .chat-log { position: relative; flex: 1; min-height: 80px; overflow-y: auto; font-size: 14px; line-height: 20px; }
   .msg { margin: 0 0 10px; overflow-wrap: anywhere; }
   .msg.user { margin-left: 32px; padding: 8px 12px; background: rgba(17, 24, 39, .06); border-radius: 10px; }
   .msg.wait, .msg.err { color: var(--muted); }
@@ -295,8 +297,12 @@
     cursor: pointer;
     transition: background-color 160ms ease-out;
   }
+  .suggest.compact { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-bottom: 8px; }
+  .suggest.compact::-webkit-scrollbar { display: none; }
+  .suggest.compact button { flex: none; white-space: nowrap; }
   .suggest button:hover { background: rgba(17, 24, 39, .05); }
   .chat form { display: flex; gap: 8px; margin-top: 4px; }
+  .chat form[hidden] { display: none; }
   .chat input {
     flex: 1;
     min-width: 0;
@@ -342,6 +348,10 @@
       scrollbar-width: none;
     }
     nav::-webkit-scrollbar { display: none; }
+    nav { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 48px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 48px), transparent); }
+    nav.at-end { -webkit-mask-image: none; mask-image: none; }
+    .ask { right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); height: 40px; padding: 0 16px; }
+    .chat { right: 16px; bottom: calc(68px + env(safe-area-inset-bottom)); }
     nav a { padding: 12px 0; }
     nav a.results { margin-left: 0; }
     .ink { bottom: 0; }
@@ -453,6 +463,11 @@
   .use-steps b { display: block; margin: 2px 0 4px; font-size: 19px; font-weight: 600; }
   .use-steps p { margin: 0; font-size: 15px; line-height: 22px; }
   .use-steps figure { margin: 16px 0 0; }
+  .crop-frame { position: relative; display: block; max-height: 440px; overflow: hidden; border-radius: 12px; }
+  .crop-frame img { display: block; width: 100%; height: auto; }
+  .crop-frame::after { content: ""; position: absolute; inset: auto 0 0 0; height: 96px; background: linear-gradient(rgba(255, 255, 255, 0), #fff); pointer-events: none; }
+  .crop figcaption a { color: var(--ink); text-underline-offset: 3px; }
+  @media (max-width: 640px) { .crop-frame { max-height: 320px; } }
   .use-steps img { display: block; width: 100%; max-width: 640px; height: auto; border: 1px solid var(--glass-line); border-radius: 14px; }
   .use-steps figcaption { margin-top: 8px; font-size: 14px; line-height: 20px; color: var(--muted); }
   .try {
@@ -524,9 +539,9 @@
       <li><b>Connect it.</b><p>Point Verdict at your cluster and at the Git repository that holds your configuration. It gets its own limited account: it can edit four kinds of settings and nothing else. It can’t delete anything or read secrets.</p></li>
       <li><b>Send it your alerts.</b><p>Your existing monitoring (Prometheus Alertmanager) sends alerts to Verdict. Nothing else changes in how your team gets paged.</p></li>
       <li><b>Approve or reject.</b><p>When something breaks, Verdict sends an approval link. The page shows the likely cause, the evidence, the exact change and the six safety checks. One click approves or rejects. Known, low-risk fixes can be set to approve automatically when every check passes.</p>
-        <figure>
-          <img src="img/approval.png" width="1280" height="1975" loading="lazy" decoding="async" alt="The Verdict approval page for one proposed fix, showing the likely cause, the evidence, the exact change as a diff, the six safety checks and Approve and Reject buttons.">
-          <figcaption>The approval page (example data).</figcaption>
+        <figure class="crop">
+          <a class="crop-frame" href="img/approval.png" target="_blank" rel="noopener"><img src="img/approval.png" width="1280" height="1975" loading="lazy" decoding="async" alt="The Verdict approval page for one proposed fix, showing the likely cause, the evidence, the exact change as a diff, the six safety checks and Approve and Reject buttons."></a>
+          <figcaption>The approval page (example data). <a href="img/approval.png" target="_blank" rel="noopener">See the full page</a></figcaption>
         </figure>
       </li>
       <li><b>Review and undo.</b><p>Every incident gets a short written report, and every step is logged with its cost. Every change is a Git commit, so any fix can be undone with one revert.</p></li>
@@ -1011,7 +1026,15 @@ make demo                  # builds a test cluster and runs the incidents for re
       entries.forEach(function (en) { if (en.isIntersecting) setActive(en.target.id); });
     }, { rootMargin: "-35% 0px -60% 0px" });
     Array.prototype.forEach.call(document.querySelectorAll("section.block"), function (s) { spy.observe(s); });
+    new IntersectionObserver(function (entries) {
+      document.getElementById("ask-btn").classList.toggle("away", entries[0].isIntersecting);
+    }).observe(document.getElementById("ask"));
   }
+  var navEl = document.querySelector("nav");
+  function navEnd() { navEl.classList.toggle("at-end", navEl.scrollLeft + navEl.clientWidth >= navEl.scrollWidth - 4); }
+  navEl.addEventListener("scroll", navEnd, { passive: true });
+  window.addEventListener("resize", navEnd);
+  navEnd();
 
 
   /* ---------- Ask Verdict ---------- */
@@ -1056,9 +1079,9 @@ make demo                  # builds a test cluster and runs the incidents for re
     if (chat.mode === "live" && chat.budget) {
       foot.textContent = "Answers by Claude from this page’s data. Budget left: " + dollars(chat.budget.left) + " of " + dollars(chat.budget.limit) + ".";
     } else if (chat.exhausted) {
-      foot.textContent = "The chat budget is used up, so these are offline answers written from this page’s data.";
+      foot.textContent = "Live answers are used up for now. These answers come from this page’s data.";
     } else {
-      foot.textContent = "Offline answers written from this page’s data. Live answers need the console server (make console) and an API key.";
+      foot.textContent = "Answers come from this page’s data.";
     }
   }
   function addMsg(kind, text) {
@@ -1069,6 +1092,12 @@ make demo                  # builds a test cluster and runs the incidents for re
     logEl.scrollTop = logEl.scrollHeight;
     return p;
   }
+  function showFaq(q, a) {
+    var m = addMsg("user", q);
+    addMsg("bot", a);
+    suggestEl.classList.add("compact");
+    logEl.scrollTop = m.offsetTop - 4;
+  }
   function renderSuggest() {
     suggestEl.textContent = "";
     var items = chat.mode === "live" ? (chat.history.length ? [] : LIVE_SUGGEST.map(function (q) { return [q]; })) : faq();
@@ -1078,8 +1107,7 @@ make demo                  # builds a test cluster and runs the incidents for re
       b.textContent = it[0];
       b.addEventListener("click", function () {
         if (chat.mode === "live") { sendQuestion(it[0]); return; }
-        addMsg("user", it[0]);
-        addMsg("bot", it[1]);
+        showFaq(it[0], it[1]);
       });
       suggestEl.appendChild(b);
     });
@@ -1129,7 +1157,7 @@ make demo                  # builds a test cluster and runs the incidents for re
       }
     }).catch(function () {
       wait.className = "msg err";
-      wait.textContent = "Couldn’t reach the console server. Showing the offline FAQ instead.";
+      wait.textContent = "Live answers aren’t available right now. Pick one of the questions below instead.";
       chat.mode = "faq";
       chat.budget = null;
     }).then(function () {
@@ -1164,7 +1192,7 @@ make demo                  # builds a test cluster and runs the incidents for re
       if (prefill && chat.mode === "live") { input.value = prefill; }
       else if (prefill) {
         var hit = faq().filter(function (f) { return f[0] === prefill; })[0];
-        if (hit) { addMsg("user", hit[0]); addMsg("bot", hit[1]); }
+        if (hit) showFaq(hit[0], hit[1]);
       }
       focusFirst();
     });
