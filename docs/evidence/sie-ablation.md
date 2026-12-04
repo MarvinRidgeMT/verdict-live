@@ -32,15 +32,16 @@ All of SIE goes off together, so this measures SIE as a whole, not one model at 
 | Runbook search | BM25 + bge-m3 dense/sparse fusion, then Qwen3-Reranker-0.6B | BM25 only |
 | Similar past incidents | BM25, re-scored with bge-m3 | BM25 only |
 | Alert grouping | dependency path + bge-m3 alert similarity | dependency path only |
-| Cause scores (`class.fault_cause`) | the same rule scores: no fitted cause model was shipped, so the SIE feature has weight 0 | the same rule scores |
+| Cause scores (`class.fault_cause`) | the same rule scores: the repo ships no fitted cause model (`evidence/calibration/cause_model.json`) and the pre-registration freezes none, so the SIE feature keeps its prior weight 0 | the same rule scores |
 | Zero-shot cause ranking | gliclass-instruct-large ranks the cause descriptions; written to `extra.sie_classify`, never used in the scores | none |
 | Route veto (`class.decide`) | rules, plus GLiNER2.5-Decide questions that can turn *act* into *escalate* | rules only |
 | Tier 0 routing | one playbook rule matches, the target's `class.fault_cause` names the same cause at ≥ 0.50 (calibrated on train), and Decide doesn't escalate | one playbook rule matches; no score or Decide check |
 | Gate's policy guard | SIE model scores plus rules; can **allow** | not called: every proposed write is `ask_human` (`guard_unavailable`) |
 
 The last row decides how to read the results. In the eval, writes are applied only when the
-gate says `allow` (`auto-approve-if-gate-passes`). With SIE off the guard model is never called,
-so the gate never allows a write and **SIE-off Verdict applies no fix**. Its fix and health rates
+gate says `allow` (`auto-approve-if-gate-passes`). With SIE off the gate doesn't call the guard
+model and answers `ask_human` (`_sie_off` in `agent/gate/__init__.py`), so **by design SIE-off
+Verdict applies no fix** (check: its fixed-and-verified rate below should be 0%). Its fix and health rates
 below come from that rule, not from worse evidence: they measure what the guard's *allow*
 makes possible. The rows that compare the evidence itself are right cause, cause-set coverage,
 the decision, and cost.
