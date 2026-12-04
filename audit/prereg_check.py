@@ -83,11 +83,16 @@ def first_commit(repo: Path, path: str) -> dict[str, str] | None:
     }
 
 
+_SECTION_NUMBER = re.compile(r"^\d+(?:\.\d+)*[.)]?\s+")
+
+
 def extract_section(text: str, title: str) -> str:
+    """The section whose heading is `title` (case ignored), through the next heading of the same
+    or a higher level. A leading section number is ignored: "## 8. Deviations" is "Deviations"."""
     lines = text.splitlines(keepends=True)
     for i, line in enumerate(lines):
         m = re.match(r"^(#+)\s+(.*?)\s*$", line)
-        if m and m.group(2).lower() == title.lower():
+        if m and _SECTION_NUMBER.sub("", m.group(2)).lower() == title.lower():
             level = len(m.group(1))
             end = next(
                 (

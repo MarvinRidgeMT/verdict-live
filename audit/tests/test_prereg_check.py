@@ -142,6 +142,43 @@ def test_extract_section_stops_at_next_heading_of_same_level() -> None:
     assert prereg_check.extract_section(text, "Missing") == ""
 
 
+@pytest.mark.parametrize("heading", ["## 8. Deviations", "## 8 Deviations", "## 3.2) Deviations"])
+def test_extract_section_ignores_a_section_number(heading: str) -> None:
+    text = f"# T\n## 7. Machines\n- m\n{heading}\n- a\n## 9. Next\n- c\n"
+    assert prereg_check.extract_section(text, "Deviations") == f"{heading}\n- a\n"
+    # a number is only skipped in front: these are other titles
+    assert prereg_check.extract_section("## Deviations 2\n- x\n", "Deviations") == ""
+    assert prereg_check.extract_section("## 8.Deviations\n- x\n", "Deviations") == ""
+
+
+def test_real_preregistration_has_a_deviations_section() -> None:
+    text = (REPO / "eval" / "verdict_eval" / "PREREGISTRATION.md").read_text(encoding="utf-8")
+    section = prereg_check.extract_section(text, prereg_check.DEVIATIONS)
+    assert section.startswith("## 8. Deviations")
+    assert "| 2026-12-03" in section  # the table rows, not just the heading
+
+
+def test_numbered_deviations_entry_passes(repo: Path, tmp_path: Path) -> None:
+    numbered = PREREG_V1.replace("## Deviations", "## 8. Deviations")
+    _commit(
+        repo,
+        {"eval/PREREGISTRATION.md": numbered, "faults/heldout.sha256": "a\n"},
+        "2026-12-02T09:00:00Z",
+    )
+    _baseline_log(tmp_path / "runs", "2026-12-02T18:00:00.000Z")
+    honest = numbered.replace("100", "60").replace("None yet.", "- Dec 3: N cut to 60.")
+    _commit(repo, {"eval/PREREGISTRATION.md": honest}, "2026-12-03T09:00:00Z")
+    sneaky = _commit(
+        repo,
+        {"eval/PREREGISTRATION.md": honest.replace("N = 60 runs.", "N = 50 runs.")},
+        "2026-12-03T10:00:00Z",
+    )
+    report = _check(repo, tmp_path / "runs")
+    assert report.status == "finding"
+    flagged = [f for f in report.findings if "Deviations" in f]
+    assert len(flagged) == 1 and sneaky[:12] in flagged[0]  # the honest edit is not flagged
+
+
 def test_push_after_first_baseline_is_a_finding_even_with_old_commit_date(
     repo: Path, tmp_path: Path
 ) -> None:
