@@ -7,9 +7,10 @@ evidence.json v1.0 fact shape minus `evidence_id` (the pipeline assigns ids and 
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
-from evidence.graph import NAMESPACE
+from evidence.graph import IGNORED, NAMESPACE
 
 WAITING_REASONS = {
     "CrashLoopBackOff",
@@ -224,10 +225,59 @@ def commit_facts(incident: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
+def _number(raw: Any) -> float | None:
+    """A finite, non-negative number; None for null, NaN, infinity, bools and anything else."""
+    if isinstance(raw, bool) or not isinstance(raw, int | float):
+        return None
+    raw = float(raw)
+    return raw if math.isfinite(raw) and raw >= 0 else None
+
+
+def metric_facts(incident: dict[str, Any]) -> list[dict[str, Any]]:
+    """Spanmetrics peaks from the snapshot's optional `metrics` (incident schema 1.1).
+
+    One `metric.error_rate` (value {peak, at}, a 0..1 ratio) and one `metric.latency_p95`
+    (value {peak_ms, at}) per service, subject its Deployment. A null peak means no data and
+    gives no fact; no `metrics` (older snapshots, or not collected) gives none at all. Not part
+    of all_rule_facts: the pipeline adds these last (see evidence/pipeline.py step 8).
+    """
+    out = []
+    for m in incident.get("metrics") or []:
+        if not isinstance(m, dict) or not m.get("service") or m["service"] in IGNORED:
+            continue
+        svc = str(m["service"])
+        subject = {"kind": "Deployment", "name": svc, "namespace": NAMESPACE}
+        err, err_at = _number(m.get("error_rate_peak")), m.get("error_rate_peak_at")
+        if err is not None and err <= 1:
+            out.append(
+                {
+                    "kind": "metric.error_rate",
+                    "subject": subject,
+                    "text": f"{svc} error ratio of server spans peaked at {err * 100:.1f}%"
+                    f" at {err_at} (spanmetrics).",
+                    "value": {"peak": err, "at": err_at},
+                    "score": 1.0,
+                }
+            )
+        p95, p95_at = _number(m.get("latency_p95_peak_ms")), m.get("latency_p95_peak_at")
+        if p95 is not None:
+            out.append(
+                {
+                    "kind": "metric.latency_p95",
+                    "subject": dict(subject),
+                    "text": f"{svc} p95 latency of server spans peaked at {p95:.0f} ms"
+                    f" at {p95_at} (spanmetrics).",
+                    "value": {"peak_ms": p95, "at": p95_at},
+                    "score": 1.0,
+                }
+            )
+    return out
+
+
 def all_rule_facts(incident: dict[str, Any]) -> list[dict[str, Any]]:
     return (
         container_facts(incident)
         + event_facts(incident)
         + alert_facts(incident)
-        + (commit_facts(incident))
+        + commit_facts(incident)
     )

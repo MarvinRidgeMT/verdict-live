@@ -345,6 +345,12 @@ def build(
     if firing and not stage_on("embed"):
         sie.log_fallback("group", f"dependency-path rule only: {why_off('embed')}")
 
+    # 8. spanmetrics peaks, for the report's impact section. Added last, after every step that
+    # reads rec.facts, so they change no score, route, search or decide input, and a reader that
+    # keeps only the first N facts (agent/tier1/evidence_facts.py MAX_FACTS) drops them first.
+    for f in facts.metric_facts(incident):
+        rec.add(f, tool=f"rule.{f['kind']}")
+
     spent = round(sie.ledger_total() - spent_before, 6) if use_sie else 0.0
     return {
         "schema_version": SCHEMA_VERSION,

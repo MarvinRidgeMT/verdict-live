@@ -21,6 +21,7 @@ ablation baseline.
 | 5 | Runbooks | BM25 over `runbooks/*.md` | bge-m3 dense + sparse, RRF, Qwen3 reranker | `extra.runbook_hits` |
 | 6 | Memory | BM25 over train incident signatures | bge-m3 re-score | `extra.similar_incidents` (runtime reports: `add_incident`, below) |
 | 7 | Alert groups | same dependency path (from manifests' `*_ADDR`) within 5 min | + near-duplicate alert text (cosine ≥ 0.86) | `extra.groups` |
+| 8 | Spanmetrics peaks | the snapshot's optional `metrics[]` (incident schema 1.1), one fact per service and peak; a null peak (no data) gives no fact. Added last, so no score, route, search or decide input sees them | – | `metric.error_rate` (value `{peak, at}`, ratio 0–1), `metric.latency_p95` (value `{peak_ms, at}`), subject the Deployment |
 
 `extra` also carries `cause_scores` (all keys `label@Deployment/boutique/<svc>`), `templates`,
 `sie_classify` (zero-shot over cause descriptions; reported, not scored), `sie_cost_usd_est`.
