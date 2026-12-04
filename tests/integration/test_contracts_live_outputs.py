@@ -66,9 +66,10 @@ def _run(component: str, mode_env: str, out: Path, **values: str) -> str:
     if component == "agent" and mode == "real":
         template = [*template, "--config", str(_fake_agent_config(out.parent.parent))]
     env = {**os.environ, "VERDICT_MANIFESTS_ROOT": str(_manifests_root())}
-    # Offline like CI: a SIE key in a developer's .env must not turn `make test` into billed
-    # network calls (the evidence step and the gate's guard both honour VERDICT_SIE=off; the
-    # output is the same contract, rules only). RUN_LIVE=1 keeps SIE on.
+    # No network: a SIE key in a developer's .env must not turn `make test` into billed calls
+    # (the evidence step and the gate's guard both honour VERDICT_SIE=off; the output is the
+    # same contract, rules only). Before, CI (no key) ran SIE on with every step falling back;
+    # that path is covered by evidence/tests/test_pipeline.py. RUN_LIVE=1 keeps SIE on.
     if not LIVE:
         env["VERDICT_SIE"] = "off"
     # Offline apply: copy the recorded apply.json instead of touching a cluster.
