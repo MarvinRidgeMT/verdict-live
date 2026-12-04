@@ -88,7 +88,7 @@ def test_pipeline_adds_them_last_and_changes_nothing_else(tmp_path, evidence_val
         return [(f["kind"], f["subject"], f["text"]) for f in doc["facts"]]
 
     assert strip(with_doc)[:-n_metric] == strip(without_doc)
-    for key in ("cause_scores", "decide", "runbook_hits", "groups"):
+    for key in ("cause_scores", "decide", "runbook_hits", "similar_incidents", "groups"):
         assert with_doc["extra"][key] == without_doc["extra"][key], key
 
     lines = [
