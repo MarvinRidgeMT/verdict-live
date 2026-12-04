@@ -19,7 +19,7 @@ hooks: ## Install the pre-commit hooks (run once per clone)
 	"$$($(UV) tool dir --bin)/pre-commit" install --install-hooks
 	@echo "hooks: installed. Every commit now runs ruff, the repo guards and gitleaks."
 
-reveal-heldout: ## Commit the held-out suite (on/after 2026-12-06 only; checks every hash)
+reveal-heldout: ## Commit the held-out suite (on/after 2026-12-03 only; checks every hash)
 	$(UV) run --frozen python scripts/guards/reveal_heldout.py
 
 prepublic-scan: ## Before the repo goes public: guards + gitleaks over every branch and PR ref

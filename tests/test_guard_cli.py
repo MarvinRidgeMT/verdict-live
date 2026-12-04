@@ -8,6 +8,13 @@ from pathlib import Path
 
 import pytest
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "guards"))
+
+import guardlib  # noqa: E402
+
+REVEAL_DAY = guardlib.REVEAL_NOT_BEFORE.isoformat()
+BEFORE_REVEAL_DAY = "2026-12-02"
+
 CHECK = Path(__file__).resolve().parents[1] / "scripts" / "guards" / "check.py"
 HELDOUT_BODY = b"kind: ConfigMap\nmetadata: {name: variant-b}\n"
 
@@ -100,7 +107,7 @@ def test_files_mode_reveal_needs_env_var(repo: Path) -> None:
     without_env = _run(repo, *args, env={"VERDICT_REVEAL_HELDOUT": ""})
     assert without_env.returncode == 1
     with_env = _run(
-        repo, *args, env={"VERDICT_REVEAL_HELDOUT": "1", "VERDICT_GUARD_TODAY": "2026-12-06"}
+        repo, *args, env={"VERDICT_REVEAL_HELDOUT": "1", "VERDICT_GUARD_TODAY": REVEAL_DAY}
     )
     assert with_env.returncode == 0, with_env.stdout
 
@@ -113,7 +120,7 @@ def test_history_mode_accepts_reveal_commit(repo: Path) -> None:
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
         (repo / rel).write_bytes(data)
         _git(repo, "add", "-f", rel)
-    _git(repo, "commit", "-qm", "reveal", date="2026-12-06T09:00:00Z")
+    _git(repo, "commit", "-qm", "reveal", date=f"{REVEAL_DAY}T09:00:00Z")
     result = _run(repo, "history")
     assert result.returncode == 0, result.stdout
 
@@ -152,10 +159,10 @@ def test_history_reveal_uses_commit_date(repo: Path) -> None:
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
         (repo / rel).write_bytes(data)
         _git(repo, "add", "-f", rel)
-    _git(repo, "commit", "-qm", "early reveal", date="2026-12-02T12:00:00Z")
+    _git(repo, "commit", "-qm", "early reveal", date=f"{BEFORE_REVEAL_DAY}T12:00:00Z")
     result = _run(repo, "history", env={"VERDICT_GUARD_TODAY": "2026-12-07"})
     assert result.returncode == 1
-    assert "2026-12-06" in result.stdout
+    assert REVEAL_DAY in result.stdout
 
 
 def test_files_mode_ignore_flag(repo: Path) -> None:
