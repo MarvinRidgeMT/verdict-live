@@ -22,9 +22,10 @@ typography:
     fontSize: "32px"
     fontWeight: 600
   hero:
-    fontSize: "48px"
+    fontSize: "56px"
     fontWeight: 600
-    note: "page headline; 36px on phones"
+    letterSpacing: "-0.02em"
+    note: "page headline; 36px on phones; 56px matches comparable SaaS heroes (56-72px)"
   section-title:
     fontSize: "28px"
     fontWeight: 600
