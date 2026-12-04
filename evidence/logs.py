@@ -3,7 +3,8 @@
 Sources, in order (mode "auto"):
   files    <incident dir>/logs/<pod>_<container>[.previous].log   (P11 fixtures, docs/examples)
            <incident dir>/logs/<pod>__<container>[__previous].log (P6 history samples)
-  kubectl  `kubectl logs` on kind-verdict with .secrets/reader.kubeconfig (read-only account)
+  kubectl  `kubectl logs` with .secrets/reader.kubeconfig (read-only account, its own context);
+           without that file, on this slot's cluster (verdict_common.cluster.kube_context())
 Lines are capped per container (MAX_LINES, newest kept) and the cap is reported.
 """
 
@@ -16,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from evidence.config import REPO_ROOT
+from verdict_common.cluster import kube_context
 
 MAX_LINES = 2000
 KUBECTL_TIMEOUT_S = 30
@@ -38,13 +40,27 @@ def _candidates(logs_dir: Path, ptr: dict[str, Any]) -> list[Path]:
     ]
 
 
-def _kubectl(ptr: dict[str, Any]) -> str | None:
+def _kubectl_base() -> list[str]:
+    """`kubectl` plus who and where: the reader kubeconfig with its own context, else this slot.
+
+    The reader kubeconfig's only context is `verdict-reader`, so a `--context kind-...` next to
+    it names a context the file doesn't have and kubectl fails. Without the file, pin the slot's
+    context (kind-verdict, kind-verdict-2, ...) instead of whatever the default kubeconfig uses.
+    """
     kubeconfig = os.environ.get("VERDICT_READER_KUBECONFIG") or str(
         REPO_ROOT / ".secrets" / "reader.kubeconfig"
     )
-    cmd = ["kubectl", "--context", "kind-verdict", f"--request-timeout={KUBECTL_TIMEOUT_S}s"]
+    cmd = ["kubectl", f"--request-timeout={KUBECTL_TIMEOUT_S}s"]
     if Path(kubeconfig).is_file():
-        cmd += ["--kubeconfig", kubeconfig]
+        return cmd + ["--kubeconfig", kubeconfig]
+    return cmd + ["--context", kube_context()]
+
+
+def _kubectl(ptr: dict[str, Any]) -> str | None:
+    try:
+        cmd = _kubectl_base()
+    except ValueError:  # VERDICT_CLUSTER is not a valid slot name
+        return None
     cmd += [
         "logs",
         "-n",
