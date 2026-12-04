@@ -1710,7 +1710,7 @@ window.VERDICT = {
   "run": "Pre-registered held-out eval, Dec 3 2026. Faults Verdict never saw during development.",
   "note": "An earlier run had a test-harness bug that stopped Verdict's fixes from reaching the cluster; we fixed it, reran Verdict, and publish both.",
   "variants": 29,
-  "variants_source": "claude/results/heldout-2026-12-03.md (29 variants, paired head-to-head)",
+  "variants_source": "corrected eval report, 2026-12-03 (29 variants, paired head-to-head)",
   "rows": [
    {
     "key": "cause",
