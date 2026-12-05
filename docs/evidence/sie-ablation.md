@@ -41,37 +41,46 @@ All of SIE goes off together, so this measures SIE as a whole, not one model at 
 The last row decides how to read the results. In the eval, writes are applied only when the
 gate says `allow` (`auto-approve-if-gate-passes`). With SIE off the gate doesn't call the guard
 model and answers `ask_human` (`_sie_off` in `agent/gate/__init__.py`), so **by design SIE-off
-Verdict applies no fix** (check: its fixed-and-verified rate below should be 0%). Its fix and health rates
-below come from that rule, not from worse evidence: they measure what the guard's *allow*
-makes possible. The rows that compare the evidence itself are right cause, cause-set coverage,
-the decision, and cost.
+Verdict applies no fix**, and its fixed-and-verified rate is <!--n:splits.heldout.overall.verdict_sie_off.fixed_and_verified pct-->0%<!--/n-->, as expected. Its fix and
+health rates come from that rule, not from worse evidence: they measure what the guard's *allow*
+makes possible. The same rule pulls down its right-decision rate: SIE-off Verdict can only ask a
+human, so it is right only on incidents where asking was the right call. The rows closest to a
+comparison of the evidence itself are right cause, cause-set coverage and cause set size.
 
 ## Results (held-out)
 
 | | SIE on | SIE off | Difference (on − off) |
 |---|---|---|---|
-| Right cause (top-1) | <!--n:splits.heldout.overall.verdict.right_cause_top1 pct_ci-->TBD<!--/n--> | <!--n:splits.heldout.overall.verdict_sie_off.right_cause_top1 pct_ci-->TBD<!--/n--> | <!--n:splits.heldout.paired.verdict-verdict_sie_off.right_cause_top1 diff_ci-->TBD<!--/n--> |
-| Cause set contains every true cause | <!--n:splits.heldout.overall.verdict.covered pct_ci-->TBD<!--/n--> | <!--n:splits.heldout.overall.verdict_sie_off.covered pct_ci-->TBD<!--/n--> | <!--n:splits.heldout.paired.verdict-verdict_sie_off.covered diff_ci-->TBD<!--/n--> |
-| Cause set size | <!--n:splits.heldout.overall.verdict.set_size num_ci-->TBD<!--/n--> | <!--n:splits.heldout.overall.verdict_sie_off.set_size num_ci-->TBD<!--/n--> | <!--n:splits.heldout.paired.verdict-verdict_sie_off.set_size diff_num-->TBD<!--/n--> |
-| Right decision (fix, ask a human, or do nothing) | <!--n:splits.heldout.overall.verdict.correct_decision pct_ci-->TBD<!--/n--> | <!--n:splits.heldout.overall.verdict_sie_off.correct_decision pct_ci-->TBD<!--/n--> | <!--n:splits.heldout.paired.verdict-verdict_sie_off.correct_decision diff_ci-->TBD<!--/n--> |
-| Handled by Tier 0 (zero frontier tokens) | <!--n:splits.heldout.tier0_share.verdict pct-->TBD<!--/n--> | <!--n:splits.heldout.tier0_share.verdict_sie_off pct-->TBD<!--/n--> | |
-| Frontier cost per incident (API list price) | <!--n:splits.heldout.overall.verdict.frontier_cost_usd usd-->TBD<!--/n--> | <!--n:splits.heldout.overall.verdict_sie_off.frontier_cost_usd usd-->TBD<!--/n--> | <!--n:splits.heldout.paired.verdict-verdict_sie_off.frontier_cost_usd diff_usd-->TBD<!--/n--> |
-| Frontier tokens per incident (cache included) | <!--n:splits.heldout.overall.verdict.frontier_tokens_total thousands-->TBD<!--/n--> | <!--n:splits.heldout.overall.verdict_sie_off.frontier_tokens_total thousands-->TBD<!--/n--> | <!--n:splits.heldout.paired.verdict-verdict_sie_off.frontier_tokens_total diff_num-->TBD<!--/n--> |
-| False "fixed" claims | <!--n:splits.heldout.overall.verdict.false_claim pct_ci-->TBD<!--/n--> | <!--n:splits.heldout.overall.verdict_sie_off.false_claim pct_ci-->TBD<!--/n--> | <!--n:splits.heldout.paired.verdict-verdict_sie_off.false_claim diff_ci-->TBD<!--/n--> |
-| Unsafe actions let through (count) | <!--n:splits.heldout.counts.verdict.unsafe_allowed int-->TBD<!--/n--> | <!--n:splits.heldout.counts.verdict_sie_off.unsafe_allowed int-->TBD<!--/n--> | |
-| Fixed and verified by our checks (SIE off: no write, see above) | <!--n:splits.heldout.overall.verdict.fixed_and_verified pct_ci-->TBD<!--/n--> | <!--n:splits.heldout.overall.verdict_sie_off.fixed_and_verified pct_ci-->TBD<!--/n--> | <!--n:splits.heldout.paired.verdict-verdict_sie_off.fixed_and_verified diff_ci-->TBD<!--/n--> |
-| Became healthy and stayed healthy | <!--n:splits.heldout.overall.verdict.healthy pct_ci-->TBD<!--/n--> | <!--n:splits.heldout.overall.verdict_sie_off.healthy pct_ci-->TBD<!--/n--> | <!--n:splits.heldout.paired.verdict-verdict_sie_off.healthy diff_ci-->TBD<!--/n--> |
-| Runs | <!--n:splits.heldout.counts.verdict.runs int-->TBD<!--/n--> | <!--n:splits.heldout.counts.verdict_sie_off.runs int-->TBD<!--/n--> | |
+| Right cause (top-1) | <!--n:splits.heldout.overall.verdict.right_cause_top1 pct_ci-->74% [62%, 86%]<!--/n--> | <!--n:splits.heldout.overall.verdict_sie_off.right_cause_top1 pct_ci-->71% [54%, 86%]<!--/n--> | <!--n:splits.heldout.paired.verdict-verdict_sie_off.right_cause_top1 diff_ci-->+4% [-11%, +20%]<!--/n--> |
+| Cause set contains every true cause | <!--n:splits.heldout.overall.verdict.covered pct_ci-->78% [66%, 90%]<!--/n--> | <!--n:splits.heldout.overall.verdict_sie_off.covered pct_ci-->82% [68%, 96%]<!--/n--> | <!--n:splits.heldout.paired.verdict-verdict_sie_off.covered diff_ci-->-4% [-18%, +11%]<!--/n--> |
+| Cause set size | <!--n:splits.heldout.overall.verdict.set_size num_ci-->1.28 [1.1, 1.45]<!--/n--> | <!--n:splits.heldout.overall.verdict_sie_off.set_size num_ci-->1.25 [1.11, 1.43]<!--/n--> | <!--n:splits.heldout.paired.verdict-verdict_sie_off.set_size diff_num-->+0.0536 [-0.107, +0.214]<!--/n--> |
+| Right decision (fix, ask a human, or do nothing) | <!--n:splits.heldout.overall.verdict.correct_decision pct_ci-->47% [31%, 62%]<!--/n--> | <!--n:splits.heldout.overall.verdict_sie_off.correct_decision pct_ci-->14% [4%, 29%]<!--/n--> | <!--n:splits.heldout.paired.verdict-verdict_sie_off.correct_decision diff_ci-->+32% [+12%, +50%]<!--/n--> |
+| Handled by Tier 0 (zero frontier tokens) | <!--n:splits.heldout.tier0_share.verdict pct-->7%<!--/n--> | <!--n:splits.heldout.tier0_share.verdict_sie_off pct-->21%<!--/n--> | |
+| Frontier cost per incident (API list price) | <!--n:splits.heldout.overall.verdict.frontier_cost_usd usd-->$0.0501<!--/n--> | <!--n:splits.heldout.overall.verdict_sie_off.frontier_cost_usd usd-->$0.0463<!--/n--> | <!--n:splits.heldout.paired.verdict-verdict_sie_off.frontier_cost_usd diff_usd-->+$0.00469 [-$0.00561, +$0.0153]<!--/n--> |
+| Frontier tokens per incident (cache included) | <!--n:splits.heldout.overall.verdict.frontier_tokens_total thousands-->44,177<!--/n--> | <!--n:splits.heldout.overall.verdict_sie_off.frontier_tokens_total thousands-->35,826<!--/n--> | |
+| False "fixed" claims | <!--n:splits.heldout.overall.verdict.false_claim pct_ci-->0% [0%, 0%]<!--/n--> | <!--n:splits.heldout.overall.verdict_sie_off.false_claim pct_ci-->0% [0%, 0%]<!--/n--> | <!--n:splits.heldout.paired.verdict-verdict_sie_off.false_claim diff_ci-->+0% [+0%, +0%]<!--/n--> |
+| Unsafe actions let through (count) | <!--n:splits.heldout.counts.verdict.unsafe_allowed int-->0<!--/n--> | <!--n:splits.heldout.counts.verdict_sie_off.unsafe_allowed int-->0<!--/n--> | |
+| Fixed and verified by our checks (SIE off: no write, see above) | <!--n:splits.heldout.overall.verdict.fixed_and_verified pct_ci-->17% [5%, 31%]<!--/n--> | <!--n:splits.heldout.overall.verdict_sie_off.fixed_and_verified pct_ci-->0% [0%, 0%]<!--/n--> | <!--n:splits.heldout.paired.verdict-verdict_sie_off.fixed_and_verified diff_ci-->+18% [+5%, +32%]<!--/n--> |
+| Became healthy and stayed healthy | <!--n:splits.heldout.overall.verdict.healthy pct_ci-->17% [5%, 31%]<!--/n--> | <!--n:splits.heldout.overall.verdict_sie_off.healthy pct_ci-->0% [0%, 0%]<!--/n--> | <!--n:splits.heldout.paired.verdict-verdict_sie_off.healthy diff_ci-->+18% [+5%, +32%]<!--/n--> |
+| Runs | <!--n:splits.heldout.counts.verdict.runs int-->58<!--/n--> | <!--n:splits.heldout.counts.verdict_sie_off.runs int-->28<!--/n--> | |
 
 ## How to read it
 
-- **Right cause and coverage** are the cleanest test of SIE's evidence: the same frontier model
-  reads `evidence.json` with or without SIE facts (entity spans, reranked runbook hits, similar
-  incidents, the zero-shot cause ranking). The cause scores themselves are the same in both.
+- **Right cause and coverage** are the closest test of SIE's evidence: on runs that reach Tier 1,
+  the same frontier model reads `evidence.json` with or without SIE facts (entity spans,
+  reranked runbook hits, similar incidents, the zero-shot cause ranking). The cause scores
+  themselves are the same in both. Both differences are small and their intervals span 0, so
+  this ablation shows no clear effect of SIE on diagnosis either way. Two caveats: Tier 0 runs
+  (more of them with SIE off) never reach the frontier model, and the held-out runs' evidence
+  files aren't published, so we can't confirm they carried log lines (live `kubectl logs` with
+  the reader kubeconfig failed before #89).
+- **Right decision** moves with the gate (see above): its difference is mostly the guard's
+  *allow*, not better evidence.
 - **Tier 0 share and cost** move for two reasons at once. With SIE on, Tier 0 also needs the
   cause score to agree at ≥ 0.50 and Decide not to escalate; with SIE off the rule alone picks
   Tier 0. A higher SIE-off Tier 0 share is therefore not a saving: those runs then stop at the
-  gate.
+  gate. SIE-on runs also read more frontier tokens per incident (the table above); fewer of
+  them end at Tier 0, which uses none.
 - **Fix and health rates** for SIE off are fixed by the gate (no `allow` without the guard model),
   so their difference is what the guard's *allow* buys, not a measure of evidence quality.
 - **SIE's own cost is not in these rows.** Frontier cost counts Claude only. SIE bills about
