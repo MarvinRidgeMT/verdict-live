@@ -1,0 +1,83 @@
+{
+ "alerting": [
+  "frontend"
+ ],
+ "n_evidence": 50,
+ "candidates": [
+  {
+   "cause_label": "networkpolicy_blocks_dependency",
+   "target": "NetworkPolicy/boutique/productcatalogservice",
+   "service": "productcatalogservice",
+   "supporting": [
+    "ev-07220d22d779",
+    "ev-0be13ddbbe55",
+    "ev-3582e4ac5a49",
+    "ev-3e3aff5bfc19",
+    "ev-65509c76f2cb",
+    "ev-8a3c15346b9b",
+    "ev-ad13aa56cbe1",
+    "ev-c16fa08d43fc"
+   ],
+   "contradicting": [
+    "ev-a9406ff9f0a9"
+   ],
+   "checks": [
+    "true",
+    "true",
+    "true",
+    "true"
+   ],
+   "decide_score": null,
+   "source": "hypothesis"
+  },
+  {
+   "cause_label": "missing_env_var",
+   "target": "Deployment/boutique/frontend",
+   "service": "frontend",
+   "supporting": [
+    "ev-1049f238e20d",
+    "ev-a9406ff9f0a9",
+    "ev-eea8c54db97d"
+   ],
+   "contradicting": [
+    "ev-07220d22d779",
+    "ev-c16fa08d43fc"
+   ],
+   "checks": [
+    "false"
+   ],
+   "decide_score": 0.53294,
+   "source": "hypothesis"
+  },
+  {
+   "cause_label": "probe_misconfigured",
+   "target": "Deployment/boutique/productcatalogservice",
+   "service": "productcatalogservice",
+   "supporting": [],
+   "contradicting": [],
+   "checks": [],
+   "decide_score": 0.435803,
+   "source": "decide"
+  },
+  {
+   "cause_label": "wrong_env_value",
+   "target": "Deployment/boutique/frontend",
+   "service": "frontend",
+   "supporting": [],
+   "contradicting": [],
+   "checks": [],
+   "decide_score": 0.196058,
+   "source": "decide"
+  },
+  {
+   "cause_label": "injected_latency",
+   "target": "Deployment/boutique/checkoutservice",
+   "service": "checkoutservice",
+   "supporting": [],
+   "contradicting": [],
+   "checks": [],
+   "decide_score": 0.055724,
+   "source": "decide"
+  }
+ ]
+}

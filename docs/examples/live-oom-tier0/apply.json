@@ -1,0 +1,37 @@
+{
+  "schema_version": "0.1",
+  "incident_id": "inc-dfd12a5aca93",
+  "contract": "oom",
+  "identity": "patcher",
+  "outcome": "verified",
+  "applied": true,
+  "verified": true,
+  "reverted": false,
+  "back_to_prefix_state": null,
+  "commit": "da9e4dbf8e4cdfdec64e088b7578c6840c22fa67",
+  "revert_commit": null,
+  "changed_objects": [
+    "Deployment/boutique/cartservice"
+  ],
+  "restart_bumped": [],
+  "refusals": [],
+  "apply_errors": [],
+  "verify": {
+    "contract": "oom",
+    "pass": true,
+    "failed_checks": [],
+    "reason": null,
+    "path": "./runs/inc-dfd12a5aca93/verify.json"
+  },
+  "undo": null,
+  "patch_sha256": "3182cd262dbc022b727784d80304a1048b23cdd45c92f2730750726dcf69faf6",
+  "started": "2026-12-05T02:53:58.336Z",
+  "ended": "2026-12-05T02:55:29.732Z",
+  "adopted_objects": [],
+  "doc_type": "apply",
+  "signature": {
+    "alg": "HMAC-SHA256",
+    "key_id": "22645ed9b4a8f00a",
+    "value": "e5d9c94a822da019ec15ad27835acf8fb2ccbf65ebfcfef3074f72d3c644468e"
+  }
+}

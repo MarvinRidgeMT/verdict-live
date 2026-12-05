@@ -1,0 +1,9 @@
+{
+ "probs": {
+  "networkpolicy_blocks_dependency@NetworkPolicy/boutique/productcatalogservice": 0.952926,
+  "missing_env_var@Deployment/boutique/frontend": 0.021877,
+  "probe_misconfigured@Deployment/boutique/productcatalogservice": 0.012075,
+  "wrong_env_value@Deployment/boutique/frontend": 0.007476,
+  "injected_latency@Deployment/boutique/checkoutservice": 0.005646
+ }
+}

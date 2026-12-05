@@ -92,6 +92,30 @@ CASES = [
         ),
         "outcome": "reverted",
     },
+    {
+        "id": "live-oom",
+        "tab": "Live: out of memory",
+        "broke": "We ran the demo on a laptop. A code change cut the shopping cart's memory limit to 24 MiB, so it kept crashing.",
+        "did": "It recognised the problem, raised the limit to 256 MiB, and all 14 health checks passed. The shop was healthy 4 min 35 s after the alert.",
+        "matters": "A real run end to end with the SIE models on, not a recording from an older build.",
+        "dir": "live-oom-tier0",
+        "title": "Live run: out-of-memory crash fixed without calling Claude",
+        "summary": "",
+        "outcome": "fixed",
+        "note": "Live run with make demo on an M4 Pro Mac, Dec 4, SIE models on. Run files: docs/examples/live-oom-tier0.",
+    },
+    {
+        "id": "live-netpol",
+        "tab": "Live: blocked, asked a person",
+        "broke": "A network rule cut the product catalogue off from the rest of the shop. 81% of front-page requests failed.",
+        "did": "Claude traced it to that rule (score 0.95) and proposed a corrected rule. One of the safety gate's checks crashed while reading the live rule, so the gate blocked the change and handed it to a person. In the same run, Claude with plain kubectl fixed it.",
+        "matters": "A broken safety check stops the change instead of letting it through. Here that cost a fix the baseline made, and the test counts it against Verdict.",
+        "dir": "live-netpol-ask-human",
+        "title": "Live run: network rule found, change blocked by a crashed check",
+        "summary": "",
+        "outcome": "blocked",
+        "note": "Live run with make demo on an M4 Pro Mac, Dec 4, SIE models on. Run files: docs/examples/live-netpol-ask-human.",
+    },
 ]
 
 STAGES = ["alert", "evidence", "diagnosis", "gate", "approval", "verify"]
@@ -296,6 +320,7 @@ def build_case(spec: dict) -> dict:
         k: spec[k] for k in ("id", "title", "summary", "outcome", "tab", "broke", "did", "matters")
     }
     case["summary"] = " ".join([spec["broke"], spec["did"], spec["matters"]])
+    case["note"] = spec.get("note")
     case["source"] = f"docs/examples/{spec['dir']}"
     case["alerts"] = alerts_of(inc)
     case["commits"] = commits_of(inc)
@@ -337,7 +362,10 @@ def build_case(spec: dict) -> dict:
     case["coverage"] = (verdict or {}).get("coverage_level")
     case["causes"] = candidates(d, verdict)
     case["claude_tokens"] = (
-        sum(r["tokens"] for r in log if r["model"]) or (verdict or {}).get("frontier_tokens") or 0
+        # Claude only: SIE small-model calls also log a model and tokens.
+        sum(r["tokens"] for r in log if r["model"] and not r["who"].startswith("sie"))
+        or (verdict or {}).get("frontier_tokens")
+        or 0
     )
     case["cost"] = round(sum(r["cost"] for r in log), 4)
     case["seconds"] = log[-1]["t"] if log else None

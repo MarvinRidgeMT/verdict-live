@@ -1,0 +1,87 @@
+{
+  "action": "patch",
+  "approval": null,
+  "created_at": "2026-12-05T02:53:57.090Z",
+  "diff": "diff --git a/platform/manifests/boutique/cartservice.yaml b/platform/manifests/boutique/cartservice.yaml\n--- a/platform/manifests/boutique/cartservice.yaml\n+++ b/platform/manifests/boutique/cartservice.yaml\n@@ -58,7 +58,7 @@\n             memory: 24Mi\n           limits:\n             cpu: 500m\n-            memory: 24Mi\n+            memory: 256Mi\n         readinessProbe:\n           initialDelaySeconds: 15\n           grpc:\n",
+  "evidence_ids": [
+    "ev-3568a5c8e5c2",
+    "ev-7c82638cdae9",
+    "ev-07338ce8e141",
+    "ev-a74fcfc69d06",
+    "ev-b02dd035b121",
+    "ev-bd8d27876d1d",
+    "ev-df751b0a850d",
+    "ev-0628d6267a1a",
+    "ev-abdbf1f7b526",
+    "ev-54cebc0c657e",
+    "ev-76f02d33c881"
+  ],
+  "gate_decision": {
+    "checks": [
+      {
+        "detail": "every change is on the allowlist",
+        "evidence_id": "ev-7ffc4ef2d0d0",
+        "latency_ms": 442.2,
+        "name": "allowlist",
+        "reason": null,
+        "status": "pass"
+      },
+      {
+        "detail": "no delete, scale-to-zero, image or scope change",
+        "evidence_id": "ev-89838581fd23",
+        "latency_ms": 0.0,
+        "name": "deny_policy",
+        "reason": null,
+        "status": "pass"
+      },
+      {
+        "detail": "no instruction-like text in the rationale or diff",
+        "evidence_id": "ev-a7a1a41fc950",
+        "latency_ms": 0.9,
+        "name": "injection",
+        "reason": null,
+        "status": "pass"
+      },
+      {
+        "detail": "guard: allow",
+        "evidence_id": "ev-99cd46a5623c",
+        "latency_ms": 586.2,
+        "name": "guard_model",
+        "reason": null,
+        "status": "pass"
+      },
+      {
+        "detail": "no fix-test result (P7 not run)",
+        "evidence_id": "ev-37cc429d6d6a",
+        "latency_ms": 0.0,
+        "name": "fix_test",
+        "reason": "fix_test_missing",
+        "status": "skipped"
+      },
+      {
+        "detail": "Deployment/boutique/cartservice: accepted",
+        "evidence_id": "ev-d1834ee05ee9",
+        "latency_ms": 57.3,
+        "name": "dry_run",
+        "reason": null,
+        "status": "pass"
+      }
+    ],
+    "decision": "allow",
+    "manifests_head": "2399801df6e13e3634db17cba319808fc1b5c437",
+    "reasons": [],
+    "warnings": [
+      "fix_test_missing"
+    ]
+  },
+  "incident_id": "inc-dfd12a5aca93",
+  "manifests_head": "2399801df6e13e3634db17cba319808fc1b5c437",
+  "patch_sha256": "3182cd262dbc022b727784d80304a1048b23cdd45c92f2730750726dcf69faf6",
+  "proposal_id": "prop-224351d8ab74",
+  "proposal_sha256": "bcfd1e1c2e8a459ba91f7577b8b21ec379db3dabd00250bf0cccd0ff36d295e3",
+  "rationale": "oom_raise_limit: cartservice/server was OOMKilled 1x in the window [ev-0628d6267a1a] and restarted 4x in 10m [ev-df751b0a850d]; peak working set 145Mi [ev-abdbf1f7b526]. Raise limits.memory 24Mi -> 256Mi = min(1Gi, max(2 x current, 1.5 x peak, request 24Mi, prev_good 256Mi)) (limit before commit 2399801df6e1) [ev-54cebc0c657e].",
+  "resync": null,
+  "revert_of": null,
+  "source": "tier0",
+  "via": "pipeline"
+}

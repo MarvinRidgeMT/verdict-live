@@ -1,0 +1,996 @@
+{
+  "schema_version": "1.0",
+  "incident_id": "inc-8dd26fc1775d",
+  "run_id": "run-e4043e37e16d",
+  "producer": "sie.evidence",
+  "created_at": "2026-12-05T03:29:06.915Z",
+  "sie": "on",
+  "facts": [
+    {
+      "evidence_id": "ev-45f930c4dd7c",
+      "kind": "event.killing",
+      "subject": {
+        "kind": "Pod",
+        "name": "productcatalogservice-79599bb55f-nncfp",
+        "namespace": "boutique"
+      },
+      "text": "Killing x1 on Pod/productcatalogservice-79599bb55f-nncfp: Stopping container server",
+      "value": {
+        "reason": "Killing",
+        "count": 1,
+        "message": "Stopping container server"
+      },
+      "score": 1.0
+    },
+    {
+      "evidence_id": "ev-3e3aff5bfc19",
+      "kind": "event.probe_failed",
+      "subject": {
+        "kind": "Pod",
+        "name": "productcatalogservice-8474c67f97-vw45n",
+        "namespace": "boutique"
+      },
+      "text": "Unhealthy x1 on Pod/productcatalogservice-8474c67f97-vw45n: Readiness probe failed: timeout: failed to connect service \"10.244.0.33:3550\" within 1s: context deadline exceeded",
+      "value": {
+        "reason": "Unhealthy",
+        "count": 1,
+        "message": "Readiness probe failed: timeout: failed to connect service \"10.244.0.33:3550\" within 1s: context deadline exceeded"
+      },
+      "score": 1.0
+    },
+    {
+      "evidence_id": "ev-65509c76f2cb",
+      "kind": "alert.firing",
+      "subject": {
+        "kind": "Alert",
+        "name": "HighErrorRate",
+        "namespace": "boutique"
+      },
+      "text": "Alert HighErrorRate (critical) firing since 2026-12-05T03:28:02.492Z: frontend: 81.03% of requests ended in error over the last 2 minutes (threshold 5%).",
+      "value": {
+        "severity": "critical",
+        "starts_at": "2026-12-05T03:28:02.492Z",
+        "service": "frontend"
+      },
+      "score": 1.0
+    },
+    {
+      "evidence_id": "ev-f0cab4a9daac",
+      "kind": "change.commit",
+      "subject": {
+        "kind": "Commit",
+        "name": "1418f0f42477",
+        "namespace": null
+      },
+      "text": "Manifest change 1418f0f42477 at 2026-12-05T03:10:57.000Z touched platform/manifests/boutique/checkoutservice.yaml: tidy checkoutservice manifest comments",
+      "value": {
+        "files": [
+          "platform/manifests/boutique/checkoutservice.yaml"
+        ],
+        "ts": "2026-12-05T03:10:57.000Z"
+      },
+      "score": 1.0
+    },
+    {
+      "evidence_id": "ev-88b7bce7ea02",
+      "kind": "change.commit",
+      "subject": {
+        "kind": "Commit",
+        "name": "3dc1e8818659",
+        "namespace": null
+      },
+      "text": "Manifest change 3dc1e8818659 at 2026-12-05T03:06:17.000Z touched platform/manifests/boutique/paymentservice.yaml: docs: clarify paymentservice port comment",
+      "value": {
+        "files": [
+          "platform/manifests/boutique/paymentservice.yaml"
+        ],
+        "ts": "2026-12-05T03:06:17.000Z"
+      },
+      "score": 1.0
+    },
+    {
+      "evidence_id": "ev-e4e267cbfc0a",
+      "kind": "change.commit",
+      "subject": {
+        "kind": "Commit",
+        "name": "05872dda7417",
+        "namespace": null
+      },
+      "text": "Manifest change 05872dda7417 at 2026-12-05T03:04:52.000Z touched platform/manifests/boutique/paymentservice.yaml: note owner for paymentservice",
+      "value": {
+        "files": [
+          "platform/manifests/boutique/paymentservice.yaml"
+        ],
+        "ts": "2026-12-05T03:04:52.000Z"
+      },
+      "score": 1.0
+    },
+    {
+      "evidence_id": "ev-3097f0013daa",
+      "kind": "change.commit",
+      "subject": {
+        "kind": "Commit",
+        "name": "bb410f6bdb0f",
+        "namespace": null
+      },
+      "text": "Manifest change bb410f6bdb0f at 2026-12-05T03:03:32.000Z touched platform/manifests/boutique/recommendationservice.yaml: docs: clarify recommendationservice port comment",
+      "value": {
+        "files": [
+          "platform/manifests/boutique/recommendationservice.yaml"
+        ],
+        "ts": "2026-12-05T03:03:32.000Z"
+      },
+      "score": 1.0
+    },
+    {
+      "evidence_id": "ev-b3a74d8f21c3",
+      "kind": "change.commit",
+      "subject": {
+        "kind": "Commit",
+        "name": "c6ba9e5a0263",
+        "namespace": null
+      },
+      "text": "Manifest change c6ba9e5a0263 at 2026-12-05T02:59:40.000Z touched platform/manifests/boutique/recommendationservice.yaml: note owner for recommendationservice",
+      "value": {
+        "files": [
+          "platform/manifests/boutique/recommendationservice.yaml"
+        ],
+        "ts": "2026-12-05T02:59:40.000Z"
+      },
+      "score": 1.0
+    },
+    {
+      "evidence_id": "ev-1049f238e20d",
+      "kind": "log.first_error_line",
+      "subject": {
+        "kind": "Pod",
+        "name": "frontend-598f86f67b-lstb6",
+        "namespace": "boutique",
+        "container": "server"
+      },
+      "text": "First error line in frontend-598f86f67b-lstb6/server: env platform is either empty or invalid",
+      "value": {
+        "line": "env platform is either empty or invalid",
+        "entities": []
+      }
+    },
+    {
+      "evidence_id": "ev-0be13ddbbe55",
+      "kind": "log.error_template",
+      "subject": {
+        "kind": "Pod",
+        "name": "frontend-598f86f67b-lstb6",
+        "namespace": "boutique",
+        "container": "server"
+      },
+      "text": "frontend logged x9: {\"error\":\"failed to complete the order: rpc error: code = Internal desc = failed to prepare order: failed to get product <*> error\",\"session\":\"<UUID>\",\"severity\":\"error\",\"timestamp\":\"<TS>\"}",
+      "value": {
+        "template_id": "tpl-35ac6bcadf94",
+        "template": "{\"error\":\"failed to complete the order: rpc error: code = Internal desc = failed to prepare order: failed to get product <*> error\",\"session\":\"<UUID>\",\"severity\":\"error\",\"timestamp\":\"<TS>\"}",
+        "count": 9,
+        "novelty": 0.791
+      }
+    },
+    {
+      "evidence_id": "ev-07220d22d779",
+      "kind": "log.error_template",
+      "subject": {
+        "kind": "Pod",
+        "name": "frontend-598f86f67b-lstb6",
+        "namespace": "boutique",
+        "container": "server"
+      },
+      "text": "frontend logged x36: {\"error\":\"could not retrieve product <*> rpc error: code = Unavailable desc = connection error: desc = \\\"transport: Error while dialing: dial tcp <IP>: i/o timeout\\\"\",\"http.req.id\":\"<UUID>\",\"http.req.method\":\"GET\",\"http.req.path\":\"/cart\",\"message\":\"request error\",\"session\":\"<UUID>\",\"severity\":\"error",
+      "value": {
+        "template_id": "tpl-fa80ebc52740",
+        "template": "{\"error\":\"could not retrieve product <*> rpc error: code = Unavailable desc = connection error: desc = \\\"transport: Error while dialing: dial tcp <IP>: i/o timeout\\\"\",\"http.req.id\":\"<UUID>\",\"http.req.method\":\"GET\",\"http.req.path\":\"/cart\",\"message\":\"request error\",\"session\":\"<UUID>\",\"severity\":\"error",
+        "count": 36,
+        "novelty": 0.639
+      }
+    },
+    {
+      "evidence_id": "ev-3582e4ac5a49",
+      "kind": "log.error_template",
+      "subject": {
+        "kind": "Pod",
+        "name": "frontend-598f86f67b-lstb6",
+        "namespace": "boutique",
+        "container": "server"
+      },
+      "text": "frontend logged x41: {\"error\":\"rpc error: code = Unknown desc = Exception calling application: \\u003c_InactiveRpcError of RPC that terminated with:\\n\\tstatus = StatusCode.UNAVAILABLE\\n\\tdetails = \\\"failed to connect to all addresses; last error: UNKNOWN: ipv4:<IP>: Failed to connect to remote host: Timeout occurred: FD",
+      "value": {
+        "template_id": "tpl-7bd7bceea96d",
+        "template": "{\"error\":\"rpc error: code = Unknown desc = Exception calling application: \\u003c_InactiveRpcError of RPC that terminated with:\\n\\tstatus = StatusCode.UNAVAILABLE\\n\\tdetails = \\\"failed to connect to all addresses; last error: UNKNOWN: ipv4:<IP>: Failed to connect to remote host: Timeout occurred: FD ",
+        "count": 41,
+        "novelty": 0.637
+      }
+    },
+    {
+      "evidence_id": "ev-ad13aa56cbe1",
+      "kind": "log.error_template",
+      "subject": {
+        "kind": "Pod",
+        "name": "frontend-598f86f67b-lstb6",
+        "namespace": "boutique",
+        "container": "server"
+      },
+      "text": "frontend logged x332: {\"error\":\"could not retrieve <*> rpc error: code = Unavailable desc = connection error: desc = \\\"transport: Error while dialing: dial tcp <IP>: i/o <*> error\",\"session\":\"<UUID>\",\"severity\":\"error\",\"timestamp\":\"<TS>\"}",
+      "value": {
+        "template_id": "tpl-535b960cd9c9",
+        "template": "{\"error\":\"could not retrieve <*> rpc error: code = Unavailable desc = connection error: desc = \\\"transport: Error while dialing: dial tcp <IP>: i/o <*> error\",\"session\":\"<UUID>\",\"severity\":\"error\",\"timestamp\":\"<TS>\"}",
+        "count": 332,
+        "novelty": 0.629
+      }
+    },
+    {
+      "evidence_id": "ev-ca08d70004a5",
+      "kind": "log.error_template",
+      "subject": {
+        "kind": "Pod",
+        "name": "frontend-598f86f67b-lstb6",
+        "namespace": "boutique",
+        "container": "server"
+      },
+      "text": "frontend logged x1: {\"error\":\"could not retrieve products: rpc error: code = Canceled desc = context canceled while waiting for connections to become ready\",\"http.req.id\":\"<UUID>\",\"http.req.method\":\"GET\",\"http.req.path\":\"/\",\"message\":\"request error\",\"session\":\"<UUID>\",\"severity\":\"error\",\"timestamp\":\"<TS>\"}",
+      "value": {
+        "template_id": "tpl-bcac8dcd2fbb",
+        "template": "{\"error\":\"could not retrieve products: rpc error: code = Canceled desc = context canceled while waiting for connections to become ready\",\"http.req.id\":\"<UUID>\",\"http.req.method\":\"GET\",\"http.req.path\":\"/\",\"message\":\"request error\",\"session\":\"<UUID>\",\"severity\":\"error\",\"timestamp\":\"<TS>\"}",
+        "count": 1,
+        "novelty": 0.627
+      }
+    },
+    {
+      "evidence_id": "ev-eea8c54db97d",
+      "kind": "log.error_template",
+      "subject": {
+        "kind": "Pod",
+        "name": "frontend-598f86f67b-lstb6",
+        "namespace": "boutique",
+        "container": "server"
+      },
+      "text": "frontend logged x7: env platform is either empty or invalid",
+      "value": {
+        "template_id": "tpl-99d1bd352efa",
+        "template": "env platform is either empty or invalid",
+        "count": 7,
+        "novelty": 0.517
+      }
+    },
+    {
+      "evidence_id": "ev-387445f86baf",
+      "kind": "log.entities",
+      "subject": {
+        "kind": "Pod",
+        "name": "frontend-598f86f67b-lstb6",
+        "namespace": "boutique",
+        "container": "server"
+      },
+      "text": "frontend: grpc_code=Unavailable; error_message=i/o timeout\\; grpc_code=connection; remote_port=tcp; http_status=http.req.path; error_message=request error",
+      "value": {
+        "line": "{\"error\":\"could not retrieve products: rpc error: code = Unavailable desc = connection error: desc = \\\"transport: Error while dialing: dial tcp 10.96.102.69:3550: i/o timeout\\\"\",\"http.req.id\":\"714b5116-ec9e-44db-a4fa-2704f858fd91\",\"http.req.method\":\"GET\",\"http.req.path\":\"/\",\"message\":\"request error\"",
+        "entities": [
+          {
+            "label": "grpc_code",
+            "text": "Unavailable",
+            "score": 0.9,
+            "source": "rules"
+          },
+          {
+            "label": "error_message",
+            "text": "i/o timeout\\",
+            "score": 0.9,
+            "source": "rules"
+          },
+          {
+            "label": "grpc_code",
+            "text": "connection",
+            "score": 0.6123046875,
+            "source": "sie"
+          },
+          {
+            "label": "remote_port",
+            "text": "tcp",
+            "score": 0.51318359375,
+            "source": "sie"
+          },
+          {
+            "label": "http_status",
+            "text": "http.req.path",
+            "score": 0.501953125,
+            "source": "sie"
+          },
+          {
+            "label": "error_message",
+            "text": "request error",
+            "score": 0.97412109375,
+            "source": "sie"
+          }
+        ],
+        "source": "rules+sie"
+      }
+    },
+    {
+      "evidence_id": "ev-102140707bad",
+      "kind": "log.entities",
+      "subject": {
+        "kind": "Pod",
+        "name": "frontend-598f86f67b-lstb6",
+        "namespace": "boutique",
+        "container": "server"
+      },
+      "text": "frontend: grpc_code=Unknown; remote_host=ipv4; remote_port=10; error_message=rpc error; exception_type=desc; exception_type=Exception",
+      "value": {
+        "line": "{\"error\":\"rpc error: code = Unknown desc = Exception calling application: \\u003c_InactiveRpcError of RPC that terminated with:\\n\\tstatus = StatusCode.UNAVAILABLE\\n\\tdetails = \\\"failed to connect to all addresses; last error: UNKNOWN: ipv4:10.96.102.69:3550: Failed to connect to remote host: Timeout",
+        "entities": [
+          {
+            "label": "grpc_code",
+            "text": "Unknown",
+            "score": 0.9,
+            "source": "rules"
+          },
+          {
+            "label": "remote_host",
+            "text": "ipv4",
+            "score": 0.9,
+            "source": "rules"
+          },
+          {
+            "label": "remote_port",
+            "text": "10",
+            "score": 0.9,
+            "source": "rules"
+          },
+          {
+            "label": "error_message",
+            "text": "rpc error",
+            "score": 0.7685546875,
+            "source": "sie"
+          },
+          {
+            "label": "exception_type",
+            "text": "desc",
+            "score": 0.5537109375,
+            "source": "sie"
+          },
+          {
+            "label": "exception_type",
+            "text": "Exception",
+            "score": 0.541015625,
+            "source": "sie"
+          },
+          {
+            "label": "grpc_code",
+            "text": "StatusCode.UNAVAILABLE",
+            "score": 0.67138671875,
+            "source": "sie"
+          },
+          {
+            "label": "error_message",
+            "text": "failed to connect to all addresses",
+            "score": 0.50537109375,
+            "source": "sie"
+          },
+          {
+            "label": "remote_port",
+            "text": "ipv4",
+            "score": 0.79638671875,
+            "source": "sie"
+          },
+          {
+            "label": "remote_host",
+            "text": "remote host",
+            "score": 0.78515625,
+            "source": "sie"
+          },
+          {
+            "label": "timeout_ms",
+            "text": "Timeout",
+            "score": 0.865234375,
+            "source": "sie"
+          }
+        ],
+        "source": "rules+sie"
+      }
+    },
+    {
+      "evidence_id": "ev-9daf45db177f",
+      "kind": "log.entities",
+      "subject": {
+        "kind": "Pod",
+        "name": "frontend-598f86f67b-lstb6",
+        "namespace": "boutique",
+        "container": "server"
+      },
+      "text": "frontend: grpc_code=Unavailable; error_message=i/o timeout\\; grpc_code=connection; timeout_ms=i/o timeout",
+      "value": {
+        "line": "{\"error\":\"could not retrieve product #LS4PSXUNUM: rpc error: code = Unavailable desc = connection error: desc = \\\"transport: Error while dialing: dial tcp 10.96.102.69:3550: i/o timeout\\\"\",\"http.req.id\":\"8b8696db-725f-457a-967e-0ebc3506601b\",\"http.req.method\":\"GET\",\"http.req.path\":\"/cart\",\"message\":",
+        "entities": [
+          {
+            "label": "grpc_code",
+            "text": "Unavailable",
+            "score": 0.9,
+            "source": "rules"
+          },
+          {
+            "label": "error_message",
+            "text": "i/o timeout\\",
+            "score": 0.9,
+            "source": "rules"
+          },
+          {
+            "label": "grpc_code",
+            "text": "connection",
+            "score": 0.55810546875,
+            "source": "sie"
+          },
+          {
+            "label": "timeout_ms",
+            "text": "i/o timeout",
+            "score": 0.64404296875,
+            "source": "sie"
+          }
+        ],
+        "source": "rules+sie"
+      }
+    },
+    {
+      "evidence_id": "ev-d50820b49f58",
+      "kind": "log.entities",
+      "subject": {
+        "kind": "Pod",
+        "name": "frontend-598f86f67b-lstb6",
+        "namespace": "boutique",
+        "container": "server"
+      },
+      "text": "frontend: grpc_code=Internal; http_status=http.req.id; http_status=http.req.method; http_status=http.req.path; error_message=request error",
+      "value": {
+        "line": "{\"error\":\"failed to complete the order: rpc error: code = Internal desc = failed to prepare order: failed to get product #\\\"LS4PSXUNUM\\\"\",\"http.req.id\":\"1cfa453b-67db-43f2-a138-3e5dfe070125\",\"http.req.method\":\"POST\",\"http.req.path\":\"/cart/checkout\",\"message\":\"request error\",\"session\":\"590db380-b286-",
+        "entities": [
+          {
+            "label": "grpc_code",
+            "text": "Internal",
+            "score": 0.9,
+            "source": "rules"
+          },
+          {
+            "label": "http_status",
+            "text": "http.req.id",
+            "score": 0.60791015625,
+            "source": "sie"
+          },
+          {
+            "label": "http_status",
+            "text": "http.req.method",
+            "score": 0.56982421875,
+            "source": "sie"
+          },
+          {
+            "label": "http_status",
+            "text": "http.req.path",
+            "score": 0.6123046875,
+            "source": "sie"
+          },
+          {
+            "label": "error_message",
+            "text": "request error",
+            "score": 0.9658203125,
+            "source": "sie"
+          }
+        ],
+        "source": "rules+sie"
+      }
+    },
+    {
+      "evidence_id": "ev-ffa88567282f",
+      "kind": "log.entities",
+      "subject": {
+        "kind": "Pod",
+        "name": "frontend-598f86f67b-lstb6",
+        "namespace": "boutique",
+        "container": "server"
+      },
+      "text": "frontend: grpc_code=Canceled; http_status=http.req.id; error_message=request error",
+      "value": {
+        "line": "{\"error\":\"could not retrieve products: rpc error: code = Canceled desc = context canceled while waiting for connections to become ready\",\"http.req.id\":\"15b21743-9fab-4818-98f0-00a2e902f77c\",\"http.req.method\":\"GET\",\"http.req.path\":\"/\",\"message\":\"request error\",\"session\":\"13a20ea2-a7c7-4f7a-b0a1-95c51",
+        "entities": [
+          {
+            "label": "grpc_code",
+            "text": "Canceled",
+            "score": 0.9,
+            "source": "rules"
+          },
+          {
+            "label": "http_status",
+            "text": "http.req.id",
+            "score": 0.5,
+            "source": "sie"
+          },
+          {
+            "label": "error_message",
+            "text": "request error",
+            "score": 0.97314453125,
+            "source": "sie"
+          }
+        ],
+        "source": "rules+sie"
+      }
+    },
+    {
+      "evidence_id": "ev-a9406ff9f0a9",
+      "kind": "class.fault_cause",
+      "subject": {
+        "kind": "Deployment",
+        "name": "frontend",
+        "namespace": "boutique"
+      },
+      "text": "Most likely cause for frontend: missing_env_var (p=0.53, prior model).",
+      "value": {
+        "label": "missing_env_var",
+        "scores": {
+          "missing_env_var": 0.53294,
+          "wrong_env_value": 0.196058
+        },
+        "signals": {
+          "alerting": 1.0,
+          "missing_env_log": 1.0,
+          "bad_value_log": 1.0,
+          "conn_err_from": 1.0,
+          "timeout_from": 1.0,
+          "error_lines": 1.0,
+          "commit_any": 1.0,
+          "sie_error_lines": 0.529
+        },
+        "evidence_ids": [
+          "ev-1049f238e20d",
+          "ev-eea8c54db97d"
+        ]
+      },
+      "score": 0.53294
+    },
+    {
+      "evidence_id": "ev-1876f9296887",
+      "kind": "class.fault_cause",
+      "subject": {
+        "kind": "Deployment",
+        "name": "productcatalogservice",
+        "namespace": "boutique"
+      },
+      "text": "Most likely cause for productcatalogservice: probe_misconfigured (p=0.44, prior model).",
+      "value": {
+        "label": "probe_misconfigured",
+        "scores": {
+          "probe_misconfigured": 0.435803
+        },
+        "signals": {
+          "probe_failed": 1.0,
+          "commit_any": 1.0,
+          "upstream_errors": 1.0,
+          "downstream_of_alerting": 1.0
+        },
+        "evidence_ids": [
+          "ev-3e3aff5bfc19"
+        ]
+      },
+      "score": 0.435803
+    },
+    {
+      "evidence_id": "ev-737fa8eb9b11",
+      "kind": "class.fault_cause",
+      "subject": {
+        "kind": "Deployment",
+        "name": "checkoutservice",
+        "namespace": "boutique"
+      },
+      "text": "Most likely cause for checkoutservice: injected_latency (p=0.06, prior model).",
+      "value": {
+        "label": "injected_latency",
+        "scores": {
+          "injected_latency": 0.055724,
+          "rollout_strategy_blocks": 0.055724,
+          "service_selector_mismatch": 0.055724
+        },
+        "signals": {
+          "commit_touched": 1.0,
+          "commit_any": 1.0,
+          "upstream_errors": 1.0,
+          "downstream_of_alerting": 1.0,
+          "quiet": 1.0
+        },
+        "evidence_ids": [
+          "ev-f0cab4a9daac"
+        ]
+      },
+      "score": 0.055724
+    },
+    {
+      "evidence_id": "ev-0e4b4d6ffa3a",
+      "kind": "class.fault_cause",
+      "subject": {
+        "kind": "Deployment",
+        "name": "paymentservice",
+        "namespace": "boutique"
+      },
+      "text": "Most likely cause for paymentservice: injected_latency (p=0.06, prior model).",
+      "value": {
+        "label": "injected_latency",
+        "scores": {
+          "injected_latency": 0.055724,
+          "rollout_strategy_blocks": 0.055724,
+          "service_selector_mismatch": 0.055724
+        },
+        "signals": {
+          "commit_touched": 1.0,
+          "commit_any": 1.0,
+          "upstream_errors": 1.0,
+          "downstream_of_alerting": 1.0,
+          "quiet": 1.0
+        },
+        "evidence_ids": [
+          "ev-88b7bce7ea02",
+          "ev-e4e267cbfc0a"
+        ]
+      },
+      "score": 0.055724
+    },
+    {
+      "evidence_id": "ev-5d3069200b5f",
+      "kind": "class.fault_cause",
+      "subject": {
+        "kind": "Deployment",
+        "name": "recommendationservice",
+        "namespace": "boutique"
+      },
+      "text": "Most likely cause for recommendationservice: injected_latency (p=0.06, prior model).",
+      "value": {
+        "label": "injected_latency",
+        "scores": {
+          "injected_latency": 0.055724,
+          "rollout_strategy_blocks": 0.055724,
+          "service_selector_mismatch": 0.055724
+        },
+        "signals": {
+          "commit_touched": 1.0,
+          "commit_any": 1.0,
+          "upstream_errors": 1.0,
+          "downstream_of_alerting": 1.0,
+          "quiet": 1.0
+        },
+        "evidence_ids": [
+          "ev-3097f0013daa",
+          "ev-b3a74d8f21c3"
+        ]
+      },
+      "score": 0.055724
+    },
+    {
+      "evidence_id": "ev-6d5921a30636",
+      "kind": "class.decide",
+      "subject": {
+        "kind": "Deployment",
+        "namespace": "boutique",
+        "name": "frontend"
+      },
+      "text": "Route: escalate (rules+sie, p=0.47): top missing_env_var@Deployment/boutique/frontend p=0.53, runner-up p=0.44; needs p>=0.8 and margin>=0.3",
+      "value": {
+        "label": "escalate",
+        "answers": {
+          "q_single_known": 0.6645403126074702,
+          "q_multiple": 0.4259186001697075,
+          "q_noise": 0.2805178149976347
+        }
+      },
+      "score": 0.46706
+    },
+    {
+      "evidence_id": "ev-d6a5a003a9df",
+      "kind": "metric.error_rate",
+      "subject": {
+        "kind": "Deployment",
+        "name": "checkoutservice",
+        "namespace": "boutique"
+      },
+      "text": "checkoutservice error ratio of server spans peaked at 12.0% at 2026-12-05T03:27:17.492Z (spanmetrics).",
+      "value": {
+        "peak": 0.12,
+        "at": "2026-12-05T03:27:17.492Z"
+      },
+      "score": 1.0
+    },
+    {
+      "evidence_id": "ev-3a696d347e10",
+      "kind": "metric.latency_p95",
+      "subject": {
+        "kind": "Deployment",
+        "name": "checkoutservice",
+        "namespace": "boutique"
+      },
+      "text": "checkoutservice p95 latency of server spans peaked at 4250 ms at 2026-12-05T03:27:32.492Z (spanmetrics).",
+      "value": {
+        "peak_ms": 4250.0,
+        "at": "2026-12-05T03:27:32.492Z"
+      },
+      "score": 1.0
+    },
+    {
+      "evidence_id": "ev-393f52d4e699",
+      "kind": "metric.latency_p95",
+      "subject": {
+        "kind": "Deployment",
+        "name": "currencyservice",
+        "namespace": "boutique"
+      },
+      "text": "currencyservice p95 latency of server spans peaked at 2 ms at 2026-12-05T03:26:32.492Z (spanmetrics).",
+      "value": {
+        "peak_ms": 1.905,
+        "at": "2026-12-05T03:26:32.492Z"
+      },
+      "score": 1.0
+    },
+    {
+      "evidence_id": "ev-18aa80316cec",
+      "kind": "metric.latency_p95",
+      "subject": {
+        "kind": "Deployment",
+        "name": "emailservice",
+        "namespace": "boutique"
+      },
+      "text": "emailservice p95 latency of server spans peaked at 2 ms at 2026-12-05T03:25:32.492Z (spanmetrics).",
+      "value": {
+        "peak_ms": 1.9,
+        "at": "2026-12-05T03:25:32.492Z"
+      },
+      "score": 1.0
+    },
+    {
+      "evidence_id": "ev-c527cddb33f6",
+      "kind": "metric.error_rate",
+      "subject": {
+        "kind": "Deployment",
+        "name": "frontend",
+        "namespace": "boutique"
+      },
+      "text": "frontend error ratio of server spans peaked at 83.1% at 2026-12-05T03:27:32.492Z (spanmetrics).",
+      "value": {
+        "peak": 0.830918,
+        "at": "2026-12-05T03:27:32.492Z"
+      },
+      "score": 1.0
+    },
+    {
+      "evidence_id": "ev-27e6a5f89854",
+      "kind": "metric.latency_p95",
+      "subject": {
+        "kind": "Deployment",
+        "name": "frontend",
+        "namespace": "boutique"
+      },
+      "text": "frontend p95 latency of server spans peaked at 10000 ms at 2026-12-05T03:26:47.492Z (spanmetrics).",
+      "value": {
+        "peak_ms": 10000.0,
+        "at": "2026-12-05T03:26:47.492Z"
+      },
+      "score": 1.0
+    },
+    {
+      "evidence_id": "ev-9a7aeb036af1",
+      "kind": "metric.error_rate",
+      "subject": {
+        "kind": "Deployment",
+        "name": "paymentservice",
+        "namespace": "boutique"
+      },
+      "text": "paymentservice error ratio of server spans peaked at 0.0% at 2026-12-05T03:23:02.492Z (spanmetrics).",
+      "value": {
+        "peak": 0.0,
+        "at": "2026-12-05T03:23:02.492Z"
+      },
+      "score": 1.0
+    },
+    {
+      "evidence_id": "ev-b9ad7a0111ac",
+      "kind": "metric.latency_p95",
+      "subject": {
+        "kind": "Deployment",
+        "name": "paymentservice",
+        "namespace": "boutique"
+      },
+      "text": "paymentservice p95 latency of server spans peaked at 2 ms at 2026-12-05T03:23:32.492Z (spanmetrics).",
+      "value": {
+        "peak_ms": 1.9,
+        "at": "2026-12-05T03:23:32.492Z"
+      },
+      "score": 1.0
+    },
+    {
+      "evidence_id": "ev-506ca94f6f57",
+      "kind": "metric.latency_p95",
+      "subject": {
+        "kind": "Deployment",
+        "name": "productcatalogservice",
+        "namespace": "boutique"
+      },
+      "text": "productcatalogservice p95 latency of server spans peaked at 2 ms at 2026-12-05T03:27:02.492Z (spanmetrics).",
+      "value": {
+        "peak_ms": 1.912,
+        "at": "2026-12-05T03:27:02.492Z"
+      },
+      "score": 1.0
+    },
+    {
+      "evidence_id": "ev-ac3082543fd7",
+      "kind": "metric.latency_p95",
+      "subject": {
+        "kind": "Deployment",
+        "name": "recommendationservice",
+        "namespace": "boutique"
+      },
+      "text": "recommendationservice p95 latency of server spans peaked at 9 ms at 2026-12-05T03:27:17.492Z (spanmetrics).",
+      "value": {
+        "peak_ms": 9.438,
+        "at": "2026-12-05T03:27:17.492Z"
+      },
+      "score": 1.0
+    }
+  ],
+  "extra": {
+    "cause_scores": {
+      "missing_env_var@Deployment/boutique/frontend": 0.53294,
+      "probe_misconfigured@Deployment/boutique/productcatalogservice": 0.435803,
+      "wrong_env_value@Deployment/boutique/frontend": 0.196058,
+      "injected_latency@Deployment/boutique/checkoutservice": 0.055724,
+      "injected_latency@Deployment/boutique/paymentservice": 0.055724,
+      "injected_latency@Deployment/boutique/recommendationservice": 0.055724,
+      "rollout_strategy_blocks@Deployment/boutique/checkoutservice": 0.055724,
+      "rollout_strategy_blocks@Deployment/boutique/paymentservice": 0.055724,
+      "rollout_strategy_blocks@Deployment/boutique/recommendationservice": 0.055724,
+      "service_selector_mismatch@Deployment/boutique/checkoutservice": 0.055724,
+      "service_selector_mismatch@Deployment/boutique/paymentservice": 0.055724,
+      "service_selector_mismatch@Deployment/boutique/recommendationservice": 0.055724
+    },
+    "cause_model": "prior",
+    "decide": {
+      "label": "escalate",
+      "score": 0.46706,
+      "target": "Deployment/boutique/frontend",
+      "source": "rules+sie",
+      "answers": {
+        "q_single_known": 0.6645403126074702,
+        "q_multiple": 0.4259186001697075,
+        "q_noise": 0.2805178149976347
+      },
+      "why": [
+        "top missing_env_var@Deployment/boutique/frontend p=0.53, runner-up p=0.44",
+        "needs p>=0.8 and margin>=0.3"
+      ],
+      "fallback": null
+    },
+    "templates": [
+      {
+        "service": "frontend",
+        "pod": "frontend-598f86f67b-lstb6",
+        "container": "server",
+        "template_id": "tpl-35ac6bcadf94",
+        "template": "{\"error\":\"failed to complete the order: rpc error: code = Internal desc = failed to prepare order: failed to get product <*> error\",\"session\":\"<UUID>\",\"severity\":\"error\",\"timestamp\":\"<TS>\"}",
+        "count": 9,
+        "novelty": 0.791,
+        "example": "{\"error\":\"failed to complete the order: rpc error: code = Internal desc = failed to prepare order: failed to get product #\\\"LS4PSXUNUM\\\"\",\"http.req.id\":\"1cfa453b-67db-43f2-a138-3e5dfe070125\",\"http.req.method\":\"POST\",\"http.req.path\":\"/cart/checkout\",\"message\":\"request error\",\"session\":\"590db380-b286-"
+      },
+      {
+        "service": "frontend",
+        "pod": "frontend-598f86f67b-lstb6",
+        "container": "server",
+        "template_id": "tpl-fa80ebc52740",
+        "template": "{\"error\":\"could not retrieve product <*> rpc error: code = Unavailable desc = connection error: desc = \\\"transport: Error while dialing: dial tcp <IP>: i/o timeout\\\"\",\"http.req.id\":\"<UUID>\",\"http.req.method\":\"GET\",\"http.req.path\":\"/cart\",\"message\":\"request error\",\"session\":\"<UUID>\",\"severity\":\"error",
+        "count": 36,
+        "novelty": 0.639,
+        "example": "{\"error\":\"could not retrieve product #LS4PSXUNUM: rpc error: code = Unavailable desc = connection error: desc = \\\"transport: Error while dialing: dial tcp 10.96.102.69:3550: i/o timeout\\\"\",\"http.req.id\":\"8b8696db-725f-457a-967e-0ebc3506601b\",\"http.req.method\":\"GET\",\"http.req.path\":\"/cart\",\"message\":"
+      },
+      {
+        "service": "frontend",
+        "pod": "frontend-598f86f67b-lstb6",
+        "container": "server",
+        "template_id": "tpl-7bd7bceea96d",
+        "template": "{\"error\":\"rpc error: code = Unknown desc = Exception calling application: \\u003c_InactiveRpcError of RPC that terminated with:\\n\\tstatus = StatusCode.UNAVAILABLE\\n\\tdetails = \\\"failed to connect to all addresses; last error: UNKNOWN: ipv4:<IP>: Failed to connect to remote host: Timeout occurred: FD ",
+        "count": 41,
+        "novelty": 0.637,
+        "example": "{\"error\":\"rpc error: code = Unknown desc = Exception calling application: \\u003c_InactiveRpcError of RPC that terminated with:\\n\\tstatus = StatusCode.UNAVAILABLE\\n\\tdetails = \\\"failed to connect to all addresses; last error: UNKNOWN: ipv4:10.96.102.69:3550: Failed to connect to remote host: Timeout "
+      },
+      {
+        "service": "frontend",
+        "pod": "frontend-598f86f67b-lstb6",
+        "container": "server",
+        "template_id": "tpl-535b960cd9c9",
+        "template": "{\"error\":\"could not retrieve <*> rpc error: code = Unavailable desc = connection error: desc = \\\"transport: Error while dialing: dial tcp <IP>: i/o <*> error\",\"session\":\"<UUID>\",\"severity\":\"error\",\"timestamp\":\"<TS>\"}",
+        "count": 332,
+        "novelty": 0.629,
+        "example": "{\"error\":\"could not retrieve products: rpc error: code = Unavailable desc = connection error: desc = \\\"transport: Error while dialing: dial tcp 10.96.102.69:3550: i/o timeout\\\"\",\"http.req.id\":\"714b5116-ec9e-44db-a4fa-2704f858fd91\",\"http.req.method\":\"GET\",\"http.req.path\":\"/\",\"message\":\"request error\""
+      },
+      {
+        "service": "frontend",
+        "pod": "frontend-598f86f67b-lstb6",
+        "container": "server",
+        "template_id": "tpl-bcac8dcd2fbb",
+        "template": "{\"error\":\"could not retrieve products: rpc error: code = Canceled desc = context canceled while waiting for connections to become ready\",\"http.req.id\":\"<UUID>\",\"http.req.method\":\"GET\",\"http.req.path\":\"/\",\"message\":\"request error\",\"session\":\"<UUID>\",\"severity\":\"error\",\"timestamp\":\"<TS>\"}",
+        "count": 1,
+        "novelty": 0.627,
+        "example": "{\"error\":\"could not retrieve products: rpc error: code = Canceled desc = context canceled while waiting for connections to become ready\",\"http.req.id\":\"15b21743-9fab-4818-98f0-00a2e902f77c\",\"http.req.method\":\"GET\",\"http.req.path\":\"/\",\"message\":\"request error\",\"session\":\"13a20ea2-a7c7-4f7a-b0a1-95c51"
+      },
+      {
+        "service": "frontend",
+        "pod": "frontend-598f86f67b-lstb6",
+        "container": "server",
+        "template_id": "tpl-99d1bd352efa",
+        "template": "env platform is either empty or invalid",
+        "count": 7,
+        "novelty": 0.517,
+        "example": "env platform is either empty or invalid"
+      }
+    ],
+    "runbook_hits": [
+      {
+        "cause": "probe_misconfigured",
+        "section": "Symptoms",
+        "path": "runbooks/probe_misconfigured.md",
+        "score": 0.870439,
+        "text": "Readiness or liveness probe checks the wrong port/path or is too aggressive. Symptoms: - Events `Unhealthy` with `Readiness probe failed` or `Liveness probe failed`; pods not Ready. - Liveness failures cause restarts (`Killing ... failed liveness probe`) while the program logs look healthy. - Service endpoints drop to zero though containers run.",
+        "method": "hybrid+rerank"
+      },
+      {
+        "cause": "benign_noise",
+        "section": "Symptoms",
+        "path": "runbooks/benign_noise.md",
+        "score": 0.247362,
+        "text": "Alerts or error logs with no user impact. Symptoms: - Error-looking log lines or a short alert, but request success rate and latency stay normal. - No restarts, no pending pods, no recent manifest change linked to the service.",
+        "method": "hybrid+rerank"
+      },
+      {
+        "cause": "benign_noise",
+        "section": "Checks",
+        "path": "runbooks/benign_noise.md",
+        "score": 0.208678,
+        "text": "Alerts or error logs with no user impact. Checks: 1. Check golden signals (error rate, latency) for the service and its callers. 2. Check whether the lines also appear in a healthy baseline.",
+        "method": "hybrid+rerank"
+      }
+    ],
+    "similar_incidents": [],
+    "groups": [
+      {
+        "alerts": [
+          "HighErrorRate"
+        ],
+        "services": [
+          "frontend"
+        ],
+        "first_start": "2026-12-05T03:28:02.492Z"
+      }
+    ],
+    "sie_classify": [
+      {
+        "label": "A container's memory limit is below its working set, so it is OOMKilled.",
+        "score": 0.2392578125
+      },
+      {
+        "label": "An environment variable the program requires is absent (removed or misspelled).",
+        "score": 0.2174072265625
+      },
+      {
+        "label": "Alerts or error logs with no user impact; nothing should be changed.",
+        "score": 0.18017578125
+      },
+      {
+        "label": "Resource requests no node can satisfy, so new pods stay Pending.",
+        "score": 0.114013671875
+      },
+      {
+        "label": "A configured artificial delay (Online Boutique's EXTRA_LATENCY) slows a service.",
+        "score": 0.065185546875
+      }
+    ],
+    "entity_source": "rules+sie",
+    "sie_cost_usd_est": 0.000535,
+    "elapsed_ms": 2237.5,
+    "notes": [
+      "frontend-598f86f67b-lstb6/server: kept last 2000 lines"
+    ]
+  }
+}

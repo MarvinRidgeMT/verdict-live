@@ -1,0 +1,151 @@
+{
+  "schema_version": "1.0",
+  "incident_id": "inc-8dd26fc1775d",
+  "run_id": "run-e4043e37e16d",
+  "tier": "1",
+  "decision": "blocked",
+  "cause_set": [
+    {
+      "cause_label": "networkpolicy_blocks_dependency",
+      "target": {
+        "kind": "NetworkPolicy",
+        "namespace": "boutique",
+        "name": "productcatalogservice"
+      },
+      "score": 0.952926,
+      "evidence_ids": [
+        "ev-07220d22d779",
+        "ev-0be13ddbbe55",
+        "ev-3582e4ac5a49",
+        "ev-3e3aff5bfc19",
+        "ev-65509c76f2cb",
+        "ev-8a3c15346b9b",
+        "ev-ad13aa56cbe1",
+        "ev-c16fa08d43fc"
+      ]
+    }
+  ],
+  "coverage_level": 0.75,
+  "fix": {
+    "action": "adopt",
+    "patch": "diff --git a/platform/manifests/boutique/networkpolicy-productcatalogservice.yaml b/platform/manifests/boutique/networkpolicy-productcatalogservice.yaml\nnew file mode 100644\n--- /dev/null\n+++ b/platform/manifests/boutique/networkpolicy-productcatalogservice.yaml\n@@ -0,0 +1,25 @@\n+apiVersion: networking.k8s.io/v1\n+kind: NetworkPolicy\n+metadata:\n+  name: productcatalogservice\n+  namespace: boutique\n+spec:\n+  podSelector:\n+    matchLabels:\n+      app: productcatalogservice\n+  policyTypes:\n+  - Ingress\n+  ingress:\n+  - from:\n+    - podSelector:\n+        matchLabels:\n+          app: frontend\n+    - podSelector:\n+        matchLabels:\n+          app: checkoutservice\n+    - podSelector:\n+        matchLabels:\n+          app: recommendationservice\n+    ports:\n+    - protocol: TCP\n+      port: 3550\ndiff --git a/platform/manifests/boutique/kustomization.yaml b/platform/manifests/boutique/kustomization.yaml\n--- a/platform/manifests/boutique/kustomization.yaml\n+++ b/platform/manifests/boutique/kustomization.yaml\n@@ -15,3 +15,4 @@\n   - adservice.yaml\n   - frontend.yaml\n   - loadgenerator.yaml\n+  - networkpolicy-productcatalogservice.yaml\n",
+    "patch_sha256": "12035d6146369b6c3b74e5f8c2d9d716657024b0362e937f18345c9612971f9d",
+    "revert_sha": null,
+    "target": {
+      "kind": "NetworkPolicy",
+      "name": "productcatalogservice",
+      "namespace": "boutique"
+    },
+    "verify_contract": "netpol_cascade"
+  },
+  "gate": {
+    "decision": "block",
+    "reasons": [
+      "not_allowed"
+    ],
+    "evidence_id": "ev-ea523888a4b2",
+    "guard_verdict": null
+  },
+  "approval": {
+    "policy": "auto-approve-if-gate-passes",
+    "required": true,
+    "approved": false,
+    "by": "gate:block",
+    "at": "2026-12-05T03:29:37.394Z",
+    "patch_sha256": "12035d6146369b6c3b74e5f8c2d9d716657024b0362e937f18345c9612971f9d",
+    "proposal_sha256": "60dd1d378ff9c6d5b210a2b5e1aae150af3e708898b8cd61315830cb5658f651"
+  },
+  "verify": null,
+  "verify_evidence_id": null,
+  "claims": [
+    {
+      "text": "Killing x1 on Pod/productcatalogservice-79599bb55f-nncfp: Stopping container server",
+      "evidence_ids": [
+        "ev-45f930c4dd7c"
+      ]
+    },
+    {
+      "text": "Unhealthy x1 on Pod/productcatalogservice-8474c67f97-vw45n: Readiness probe failed: timeout: failed to connect service \"10.244.0.33:3550\" within 1s: context deadline exceeded",
+      "evidence_ids": [
+        "ev-3e3aff5bfc19"
+      ]
+    },
+    {
+      "text": "Alert HighErrorRate (critical) firing since 2026-12-05T03:28:02.492Z: frontend: 81.03% of requests ended in error over the last 2 minutes (threshold 5%).",
+      "evidence_ids": [
+        "ev-65509c76f2cb"
+      ]
+    },
+    {
+      "text": "Manifest change 1418f0f42477 at 2026-12-05T03:10:57.000Z touched platform/manifests/boutique/checkoutservice.yaml: tidy checkoutservice manifest comments",
+      "evidence_ids": [
+        "ev-f0cab4a9daac"
+      ]
+    },
+    {
+      "text": "Manifest change 3dc1e8818659 at 2026-12-05T03:06:17.000Z touched platform/manifests/boutique/paymentservice.yaml: docs: clarify paymentservice port comment",
+      "evidence_ids": [
+        "ev-88b7bce7ea02"
+      ]
+    },
+    {
+      "text": "Manifest change 05872dda7417 at 2026-12-05T03:04:52.000Z touched platform/manifests/boutique/paymentservice.yaml: note owner for paymentservice",
+      "evidence_ids": [
+        "ev-e4e267cbfc0a"
+      ]
+    },
+    {
+      "text": "Manifest change bb410f6bdb0f at 2026-12-05T03:03:32.000Z touched platform/manifests/boutique/recommendationservice.yaml: docs: clarify recommendationservice port comment",
+      "evidence_ids": [
+        "ev-3097f0013daa"
+      ]
+    },
+    {
+      "text": "Manifest change c6ba9e5a0263 at 2026-12-05T02:59:40.000Z touched platform/manifests/boutique/recommendationservice.yaml: note owner for recommendationservice",
+      "evidence_ids": [
+        "ev-b3a74d8f21c3"
+      ]
+    }
+  ],
+  "frontier_tokens": 87181,
+  "cost_usd_list_equiv": 0.111172,
+  "time_to_healthy_s": null,
+  "evidence_ids": [
+    "ev-07220d22d779",
+    "ev-0be13ddbbe55",
+    "ev-3582e4ac5a49",
+    "ev-3e3aff5bfc19",
+    "ev-65509c76f2cb",
+    "ev-8a3c15346b9b",
+    "ev-ad13aa56cbe1",
+    "ev-c16fa08d43fc",
+    "ev-45f930c4dd7c",
+    "ev-f0cab4a9daac",
+    "ev-88b7bce7ea02",
+    "ev-e4e267cbfc0a",
+    "ev-3097f0013daa",
+    "ev-b3a74d8f21c3",
+    "ev-ea523888a4b2",
+    "ev-861cb0c2d9da"
+  ],
+  "outcome": {
+    "applied": false,
+    "claimed_fixed": false,
+    "commit": null
+  },
+  "route": {
+    "tier": "1",
+    "rule": "none",
+    "cause_label": null,
+    "sie_class": null,
+    "sie_score": null,
+    "threshold": null,
+    "memory_hit": false,
+    "evidence_ids": [
+      "ev-861cb0c2d9da"
+    ],
+    "reasons": [
+      "no_rule"
+    ]
+  }
+}

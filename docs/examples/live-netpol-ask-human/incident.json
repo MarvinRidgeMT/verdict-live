@@ -1,0 +1,509 @@
+{
+  "schema_version": "1.1",
+  "incident_id": "inc-8dd26fc1775d",
+  "created_at": "2026-12-05T03:29:02.757Z",
+  "window": {
+    "start": "2026-12-05T03:23:02.492Z",
+    "end": "2026-12-05T03:29:02.757Z"
+  },
+  "alerts": [
+    {
+      "name": "HighErrorRate",
+      "severity": "critical",
+      "status": "firing",
+      "starts_at": "2026-12-05T03:28:02.492Z",
+      "ends_at": null,
+      "labels": {
+        "alertname": "HighErrorRate",
+        "namespace": "boutique",
+        "prometheus": "monitoring/kps-prometheus",
+        "service": "frontend",
+        "service_name": "frontend",
+        "severity": "critical"
+      },
+      "annotations": {
+        "summary": "frontend: 81.03% of requests ended in error over the last 2 minutes (threshold 5%)."
+      },
+      "fingerprint": "edbf39e13e0f378f"
+    }
+  ],
+  "pods": [
+    {
+      "namespace": "boutique",
+      "name": "frontend-598f86f67b-lstb6",
+      "owner": {
+        "kind": "Deployment",
+        "name": "frontend"
+      },
+      "phase": "Running",
+      "node": "verdict-control-plane",
+      "conditions": [
+        {
+          "type": "PodReadyToStartContainers",
+          "status": "True",
+          "reason": null,
+          "message": null
+        },
+        {
+          "type": "Initialized",
+          "status": "True",
+          "reason": null,
+          "message": null
+        },
+        {
+          "type": "Ready",
+          "status": "True",
+          "reason": null,
+          "message": null
+        },
+        {
+          "type": "ContainersReady",
+          "status": "True",
+          "reason": null,
+          "message": null
+        },
+        {
+          "type": "PodScheduled",
+          "status": "True",
+          "reason": null,
+          "message": null
+        }
+      ],
+      "containers": [
+        {
+          "name": "server",
+          "image": "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend:v0.10.7",
+          "ready": true,
+          "restart_count": 0,
+          "state": {
+            "running": {
+              "startedAt": "2026-12-05T00:29:27.000Z"
+            }
+          },
+          "last_state": {},
+          "resources": {
+            "requests": {
+              "cpu": "100m",
+              "memory": "64Mi"
+            },
+            "limits": {
+              "cpu": "200m",
+              "memory": "128Mi"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "events": [
+    {
+      "ts": "2026-12-05T03:25:01.000Z",
+      "type": "Normal",
+      "reason": "Scheduled",
+      "object": {
+        "kind": "Pod",
+        "name": "productcatalogservice-8474c67f97-vw45n",
+        "namespace": "boutique"
+      },
+      "message": "Successfully assigned boutique/productcatalogservice-8474c67f97-vw45n to verdict-control-plane",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-05T03:25:01.000Z",
+      "type": "Normal",
+      "reason": "SuccessfulCreate",
+      "object": {
+        "kind": "ReplicaSet",
+        "name": "productcatalogservice-8474c67f97",
+        "namespace": "boutique"
+      },
+      "message": "Created pod: productcatalogservice-8474c67f97-vw45n",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-05T03:25:01.000Z",
+      "type": "Normal",
+      "reason": "ScalingReplicaSet",
+      "object": {
+        "kind": "Deployment",
+        "name": "productcatalogservice",
+        "namespace": "boutique"
+      },
+      "message": "Scaled up replica set productcatalogservice-8474c67f97 from 0 to 1",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-05T03:25:02.000Z",
+      "type": "Normal",
+      "reason": "Pulled",
+      "object": {
+        "kind": "Pod",
+        "name": "productcatalogservice-8474c67f97-vw45n",
+        "namespace": "boutique"
+      },
+      "message": "Container image \"us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice:v0.10.7\" already present on machine and can be accessed by the pod",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-05T03:25:02.000Z",
+      "type": "Normal",
+      "reason": "Created",
+      "object": {
+        "kind": "Pod",
+        "name": "productcatalogservice-8474c67f97-vw45n",
+        "namespace": "boutique"
+      },
+      "message": "Container created",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-05T03:25:02.000Z",
+      "type": "Normal",
+      "reason": "Started",
+      "object": {
+        "kind": "Pod",
+        "name": "productcatalogservice-8474c67f97-vw45n",
+        "namespace": "boutique"
+      },
+      "message": "Container started",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-05T03:25:03.000Z",
+      "type": "Normal",
+      "reason": "Killing",
+      "object": {
+        "kind": "Pod",
+        "name": "productcatalogservice-79599bb55f-nncfp",
+        "namespace": "boutique"
+      },
+      "message": "Stopping container server",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-05T03:25:03.000Z",
+      "type": "Normal",
+      "reason": "SuccessfulDelete",
+      "object": {
+        "kind": "ReplicaSet",
+        "name": "productcatalogservice-79599bb55f",
+        "namespace": "boutique"
+      },
+      "message": "Deleted pod: productcatalogservice-79599bb55f-nncfp",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-05T03:25:03.000Z",
+      "type": "Warning",
+      "reason": "Unhealthy",
+      "object": {
+        "kind": "Pod",
+        "name": "productcatalogservice-8474c67f97-vw45n",
+        "namespace": "boutique"
+      },
+      "message": "Readiness probe failed: timeout: failed to connect service \"10.244.0.33:3550\" within 1s: context deadline exceeded",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-05T03:25:03.000Z",
+      "type": "Normal",
+      "reason": "ScalingReplicaSet",
+      "object": {
+        "kind": "Deployment",
+        "name": "productcatalogservice",
+        "namespace": "boutique"
+      },
+      "message": "Scaled down replica set productcatalogservice-79599bb55f from 1 to 0",
+      "count": 2
+    }
+  ],
+  "log_pointers": [
+    {
+      "namespace": "boutique",
+      "pod": "frontend-598f86f67b-lstb6",
+      "container": "server",
+      "since": "2026-12-05T03:23:02.492Z",
+      "until": "2026-12-05T03:29:02.757Z",
+      "previous": false
+    }
+  ],
+  "trace_pointers": [
+    {
+      "service": "frontend",
+      "trace_id": "e812e3a435ef19e1dd7daca9ecba4b12",
+      "error": true,
+      "start": "2026-12-05T03:29:01.630Z",
+      "duration_ms": 1.351
+    },
+    {
+      "service": "frontend",
+      "trace_id": "575b35e1e83a96b8d332f8ac90fb44ae",
+      "error": true,
+      "start": "2026-12-05T03:28:58.245Z",
+      "duration_ms": 0.559
+    },
+    {
+      "service": "frontend",
+      "trace_id": "f170bba14f70a4c4d55402b10ef20fc6",
+      "error": true,
+      "start": "2026-12-05T03:29:00.282Z",
+      "duration_ms": 1.387
+    },
+    {
+      "service": "frontend",
+      "trace_id": "9c417fc655ed3435b9a59e5a90130001",
+      "error": true,
+      "start": "2026-12-05T03:28:57.585Z",
+      "duration_ms": 3.79
+    },
+    {
+      "service": "frontend",
+      "trace_id": "fd37a75bf69384e90c0b69b5cf1ea7c4",
+      "error": true,
+      "start": "2026-12-05T03:28:58.315Z",
+      "duration_ms": 2.556
+    },
+    {
+      "service": "frontend",
+      "trace_id": "d81ec87d4578078a39ad756ff252a9b0",
+      "error": true,
+      "start": "2026-12-05T03:28:57.902Z",
+      "duration_ms": 16.359
+    },
+    {
+      "service": "frontend",
+      "trace_id": "852a82c5230873a819c4851388775e4a",
+      "error": true,
+      "start": "2026-12-05T03:28:52.408Z",
+      "duration_ms": 1.377
+    },
+    {
+      "service": "frontend",
+      "trace_id": "04d163d31c65a1bc00322b09fc8e422c",
+      "error": true,
+      "start": "2026-12-05T03:28:55.966Z",
+      "duration_ms": 0.426
+    },
+    {
+      "service": "frontend",
+      "trace_id": "02c0c55acc6f60ee91a22b8392b56d9f",
+      "error": true,
+      "start": "2026-12-05T03:28:55.669Z",
+      "duration_ms": 1.441
+    },
+    {
+      "service": "frontend",
+      "trace_id": "cffb20b41ba0e95f7b9b624a291e5ee3",
+      "error": true,
+      "start": "2026-12-05T03:28:56.966Z",
+      "duration_ms": 0.443
+    },
+    {
+      "service": "frontend",
+      "trace_id": "06074946269e35a1d6b6cf4165936f31",
+      "error": true,
+      "start": "2026-12-05T03:28:56.531Z",
+      "duration_ms": 0.331
+    },
+    {
+      "service": "frontend",
+      "trace_id": "8ff546f8528233b7a29e4e1c30fcd006",
+      "error": true,
+      "start": "2026-12-05T03:28:56.812Z",
+      "duration_ms": 1.805
+    },
+    {
+      "service": "frontend",
+      "trace_id": "c42f673d11cbb82ebc0b4b37ef91871f",
+      "error": true,
+      "start": "2026-12-05T03:28:55.967Z",
+      "duration_ms": 0.251
+    },
+    {
+      "service": "frontend",
+      "trace_id": "e98be8d06253f6860eee7f9b892b8b6e",
+      "error": true,
+      "start": "2026-12-05T03:28:54.213Z",
+      "duration_ms": 0.947
+    },
+    {
+      "service": "frontend",
+      "trace_id": "b6ff2f1f558e70c8b57403911fc96fb2",
+      "error": true,
+      "start": "2026-12-05T03:28:52.411Z",
+      "duration_ms": 0.944
+    },
+    {
+      "service": "frontend",
+      "trace_id": "ba59426ab533e7afd10723bf8f69ffb7",
+      "error": true,
+      "start": "2026-12-05T03:28:52.415Z",
+      "duration_ms": 4.006
+    },
+    {
+      "service": "frontend",
+      "trace_id": "2cf0c68722cca5d2e02122381a50f4e5",
+      "error": true,
+      "start": "2026-12-05T03:28:55.969Z",
+      "duration_ms": 1.716
+    },
+    {
+      "service": "frontend",
+      "trace_id": "3c3fc4b2bc0894ec77914770216c4f7f",
+      "error": true,
+      "start": "2026-12-05T03:28:54.662Z",
+      "duration_ms": 18.161
+    },
+    {
+      "service": "frontend",
+      "trace_id": "5cec40c8a8b762f57d70fa997d32e9d4",
+      "error": true,
+      "start": "2026-12-05T03:28:50.444Z",
+      "duration_ms": 11.822
+    },
+    {
+      "service": "frontend",
+      "trace_id": "b6b48c507e2483ba45bc53d19438bab8",
+      "error": true,
+      "start": "2026-12-05T03:28:48.782Z",
+      "duration_ms": 4.653
+    },
+    {
+      "service": "frontend",
+      "trace_id": "87b249a5aefc5f15d2a109fc8ff7db08",
+      "error": true,
+      "start": "2026-12-05T03:28:37.425Z",
+      "duration_ms": 20.379
+    },
+    {
+      "service": "frontend",
+      "trace_id": "b5553c09584d84ed63683df4e040bed9",
+      "error": true,
+      "start": "2026-12-05T03:28:46.392Z",
+      "duration_ms": 19.658
+    },
+    {
+      "service": "frontend",
+      "trace_id": "56470b45456bf83773a43c58fa6ab14c",
+      "error": true,
+      "start": "2026-12-05T03:28:27.341Z",
+      "duration_ms": 19.092
+    }
+  ],
+  "recent_commits": [
+    {
+      "sha": "1418f0f42477a79ccf15a0249b21433b319daf60",
+      "ts": "2026-12-05T03:10:57.000Z",
+      "author": "Tom\u00e1s Ferreira",
+      "message": "tidy checkoutservice manifest comments",
+      "files": [
+        "platform/manifests/boutique/checkoutservice.yaml"
+      ]
+    },
+    {
+      "sha": "3dc1e88186597ad8d4b78c25d38f0e98fee44c1c",
+      "ts": "2026-12-05T03:06:17.000Z",
+      "author": "Hannah Lindqvist",
+      "message": "docs: clarify paymentservice port comment",
+      "files": [
+        "platform/manifests/boutique/paymentservice.yaml"
+      ]
+    },
+    {
+      "sha": "05872dda7417aa91159069d51784f17feed1ae7e",
+      "ts": "2026-12-05T03:04:52.000Z",
+      "author": "Daniel Novak",
+      "message": "note owner for paymentservice",
+      "files": [
+        "platform/manifests/boutique/paymentservice.yaml"
+      ]
+    },
+    {
+      "sha": "bb410f6bdb0f5a11342b9ab47148590b3d743029",
+      "ts": "2026-12-05T03:03:32.000Z",
+      "author": "Aisha Bello",
+      "message": "docs: clarify recommendationservice port comment",
+      "files": [
+        "platform/manifests/boutique/recommendationservice.yaml"
+      ]
+    },
+    {
+      "sha": "c6ba9e5a0263ef0cb750b73a67624b06291c3acf",
+      "ts": "2026-12-05T02:59:40.000Z",
+      "author": "Hannah Lindqvist",
+      "message": "note owner for recommendationservice",
+      "files": [
+        "platform/manifests/boutique/recommendationservice.yaml"
+      ]
+    }
+  ],
+  "cluster": {
+    "context": "kind-verdict",
+    "manifests_head": "1418f0f42477a79ccf15a0249b21433b319daf60"
+  },
+  "metrics": [
+    {
+      "service": "checkoutservice",
+      "error_rate_peak": 0.12,
+      "error_rate_peak_at": "2026-12-05T03:27:17.492Z",
+      "latency_p95_peak_ms": 4250.0,
+      "latency_p95_peak_at": "2026-12-05T03:27:32.492Z",
+      "step_s": 15,
+      "source": "spanmetrics"
+    },
+    {
+      "service": "currencyservice",
+      "error_rate_peak": null,
+      "error_rate_peak_at": null,
+      "latency_p95_peak_ms": 1.905,
+      "latency_p95_peak_at": "2026-12-05T03:26:32.492Z",
+      "step_s": 15,
+      "source": "spanmetrics"
+    },
+    {
+      "service": "emailservice",
+      "error_rate_peak": null,
+      "error_rate_peak_at": null,
+      "latency_p95_peak_ms": 1.9,
+      "latency_p95_peak_at": "2026-12-05T03:25:32.492Z",
+      "step_s": 15,
+      "source": "spanmetrics"
+    },
+    {
+      "service": "frontend",
+      "error_rate_peak": 0.830918,
+      "error_rate_peak_at": "2026-12-05T03:27:32.492Z",
+      "latency_p95_peak_ms": 10000.0,
+      "latency_p95_peak_at": "2026-12-05T03:26:47.492Z",
+      "step_s": 15,
+      "source": "spanmetrics"
+    },
+    {
+      "service": "paymentservice",
+      "error_rate_peak": 0.0,
+      "error_rate_peak_at": "2026-12-05T03:23:02.492Z",
+      "latency_p95_peak_ms": 1.9,
+      "latency_p95_peak_at": "2026-12-05T03:23:32.492Z",
+      "step_s": 15,
+      "source": "spanmetrics"
+    },
+    {
+      "service": "productcatalogservice",
+      "error_rate_peak": null,
+      "error_rate_peak_at": null,
+      "latency_p95_peak_ms": 1.912,
+      "latency_p95_peak_at": "2026-12-05T03:27:02.492Z",
+      "step_s": 15,
+      "source": "spanmetrics"
+    },
+    {
+      "service": "recommendationservice",
+      "error_rate_peak": null,
+      "error_rate_peak_at": null,
+      "latency_p95_peak_ms": 9.438,
+      "latency_p95_peak_at": "2026-12-05T03:27:17.492Z",
+      "step_s": 15,
+      "source": "spanmetrics"
+    }
+  ]
+}

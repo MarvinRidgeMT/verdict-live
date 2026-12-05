@@ -1,0 +1,88 @@
+{
+  "action": "adopt",
+  "approval": null,
+  "created_at": "2026-12-05T03:29:37.142Z",
+  "diff": "diff --git a/platform/manifests/boutique/networkpolicy-productcatalogservice.yaml b/platform/manifests/boutique/networkpolicy-productcatalogservice.yaml\nnew file mode 100644\n--- /dev/null\n+++ b/platform/manifests/boutique/networkpolicy-productcatalogservice.yaml\n@@ -0,0 +1,25 @@\n+apiVersion: networking.k8s.io/v1\n+kind: NetworkPolicy\n+metadata:\n+  name: productcatalogservice\n+  namespace: boutique\n+spec:\n+  podSelector:\n+    matchLabels:\n+      app: productcatalogservice\n+  policyTypes:\n+  - Ingress\n+  ingress:\n+  - from:\n+    - podSelector:\n+        matchLabels:\n+          app: frontend\n+    - podSelector:\n+        matchLabels:\n+          app: checkoutservice\n+    - podSelector:\n+        matchLabels:\n+          app: recommendationservice\n+    ports:\n+    - protocol: TCP\n+      port: 3550\ndiff --git a/platform/manifests/boutique/kustomization.yaml b/platform/manifests/boutique/kustomization.yaml\n--- a/platform/manifests/boutique/kustomization.yaml\n+++ b/platform/manifests/boutique/kustomization.yaml\n@@ -15,3 +15,4 @@\n   - adservice.yaml\n   - frontend.yaml\n   - loadgenerator.yaml\n+  - networkpolicy-productcatalogservice.yaml\n",
+  "evidence_ids": [
+    "ev-07220d22d779",
+    "ev-0be13ddbbe55",
+    "ev-3582e4ac5a49",
+    "ev-3e3aff5bfc19",
+    "ev-65509c76f2cb",
+    "ev-8a3c15346b9b",
+    "ev-ad13aa56cbe1",
+    "ev-c16fa08d43fc"
+  ],
+  "gate_decision": {
+    "checks": [
+      {
+        "detail": "check crashed (RuntimeError)",
+        "evidence_id": "ev-3fe16c9d2cf9",
+        "latency_ms": 249.9,
+        "name": "allowlist",
+        "reason": "not_allowed",
+        "status": "block"
+      },
+      {
+        "detail": "not run: an earlier check blocked",
+        "evidence_id": "ev-6ea3ce46884b",
+        "latency_ms": 0.0,
+        "name": "deny_policy",
+        "reason": null,
+        "status": "skipped"
+      },
+      {
+        "detail": "not run: an earlier check blocked",
+        "evidence_id": "ev-4b27d18f6e34",
+        "latency_ms": 0.0,
+        "name": "injection",
+        "reason": null,
+        "status": "skipped"
+      },
+      {
+        "detail": "not run: an earlier check blocked",
+        "evidence_id": "ev-d805b3caa791",
+        "latency_ms": 0.0,
+        "name": "guard_model",
+        "reason": null,
+        "status": "skipped"
+      },
+      {
+        "detail": "not run: an earlier check blocked",
+        "evidence_id": "ev-08b890dfeff0",
+        "latency_ms": 0.0,
+        "name": "fix_test",
+        "reason": null,
+        "status": "skipped"
+      },
+      {
+        "detail": "not run: an earlier check blocked",
+        "evidence_id": "ev-63c0806be376",
+        "latency_ms": 0.0,
+        "name": "dry_run",
+        "reason": null,
+        "status": "skipped"
+      }
+    ],
+    "decision": "block",
+    "manifests_head": null,
+    "reasons": [
+      "not_allowed"
+    ],
+    "warnings": []
+  },
+  "incident_id": "inc-8dd26fc1775d",
+  "manifests_head": null,
+  "patch_sha256": "12035d6146369b6c3b74e5f8c2d9d716657024b0362e937f18345c9612971f9d",
+  "proposal_id": "prop-976b2223ac67",
+  "proposal_sha256": "60dd1d378ff9c6d5b210a2b5e1aae150af3e708898b8cd61315830cb5658f651",
+  "rationale": "Adopt into Git, corrected: The policy only allowed TCP 3555, but productcatalogservice listens on 3550 (the readiness probe targets 3550), so callers were blocked. I changed the allowed port to 3550 and kept the same three callers.",
+  "resync": {
+    "kind": "NetworkPolicy",
+    "name": "productcatalogservice",
+    "namespace": "boutique"
+  },
+  "revert_of": null,
+  "source": "tier1",
+  "via": "pipeline"
+}

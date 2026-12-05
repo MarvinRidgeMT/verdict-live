@@ -1,0 +1,438 @@
+{
+  "schema_version": "1.1",
+  "incident_id": "inc-dfd12a5aca93",
+  "created_at": "2026-12-05T02:51:56.886Z",
+  "window": {
+    "start": "2026-12-05T02:45:54.629Z",
+    "end": "2026-12-05T02:51:56.886Z"
+  },
+  "alerts": [
+    {
+      "name": "ContainerOOMKilled",
+      "severity": "warning",
+      "status": "firing",
+      "starts_at": "2026-12-05T02:50:54.629Z",
+      "ends_at": null,
+      "labels": {
+        "alertname": "ContainerOOMKilled",
+        "container": "server",
+        "label_app": "cartservice",
+        "namespace": "boutique",
+        "pod": "cartservice-55f67b59c7-7rtss",
+        "prometheus": "monitoring/kps-prometheus",
+        "service": "cartservice",
+        "severity": "warning"
+      },
+      "annotations": {
+        "summary": "Container server in pod boutique/cartservice-55f67b59c7-7rtss restarted in the last 5m; its last termination reason was OOMKilled."
+      },
+      "fingerprint": "26cb53708b22b5e6"
+    }
+  ],
+  "pods": [
+    {
+      "namespace": "boutique",
+      "name": "cartservice-549c7b5dbb-7mjdm",
+      "owner": {
+        "kind": "Deployment",
+        "name": "cartservice"
+      },
+      "phase": "Running",
+      "node": "verdict-control-plane",
+      "conditions": [
+        {
+          "type": "PodReadyToStartContainers",
+          "status": "True",
+          "reason": null,
+          "message": null
+        },
+        {
+          "type": "Initialized",
+          "status": "True",
+          "reason": null,
+          "message": null
+        },
+        {
+          "type": "Ready",
+          "status": "True",
+          "reason": null,
+          "message": null
+        },
+        {
+          "type": "ContainersReady",
+          "status": "True",
+          "reason": null,
+          "message": null
+        },
+        {
+          "type": "PodScheduled",
+          "status": "True",
+          "reason": null,
+          "message": null
+        }
+      ],
+      "containers": [
+        {
+          "name": "server",
+          "image": "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice:v0.10.7",
+          "ready": true,
+          "restart_count": 0,
+          "state": {
+            "running": {
+              "startedAt": "2026-12-05T01:29:31.000Z"
+            }
+          },
+          "last_state": {},
+          "resources": {
+            "requests": {
+              "cpu": "200m",
+              "memory": "64Mi"
+            },
+            "limits": {
+              "cpu": "500m",
+              "memory": "256Mi"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "namespace": "boutique",
+      "name": "cartservice-55f67b59c7-7rtss",
+      "owner": {
+        "kind": "Deployment",
+        "name": "cartservice"
+      },
+      "phase": "Running",
+      "node": "verdict-control-plane",
+      "conditions": [
+        {
+          "type": "PodReadyToStartContainers",
+          "status": "True",
+          "reason": null,
+          "message": null
+        },
+        {
+          "type": "Initialized",
+          "status": "True",
+          "reason": null,
+          "message": null
+        },
+        {
+          "type": "Ready",
+          "status": "False",
+          "reason": "ContainersNotReady",
+          "message": "containers with unready status: [server]"
+        },
+        {
+          "type": "ContainersReady",
+          "status": "False",
+          "reason": "ContainersNotReady",
+          "message": "containers with unready status: [server]"
+        },
+        {
+          "type": "PodScheduled",
+          "status": "True",
+          "reason": null,
+          "message": null
+        }
+      ],
+      "containers": [
+        {
+          "name": "server",
+          "image": "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice:v0.10.7",
+          "ready": false,
+          "restart_count": 4,
+          "state": {
+            "waiting": {
+              "reason": "CrashLoopBackOff",
+              "message": "back-off 1m20s restarting failed container=server pod=cartservice-55f67b59c7-7rtss_boutique(5ae3cff7-65e3-4424-b88d-37c727518150)"
+            }
+          },
+          "last_state": {
+            "terminated": {
+              "reason": "OOMKilled",
+              "exitCode": 137,
+              "startedAt": "2026-12-05T02:50:49.000Z",
+              "finishedAt": "2026-12-05T02:50:50.000Z"
+            }
+          },
+          "resources": {
+            "requests": {
+              "cpu": "200m",
+              "memory": "24Mi"
+            },
+            "limits": {
+              "cpu": "500m",
+              "memory": "24Mi"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "events": [
+    {
+      "ts": "2026-12-05T02:49:15.000Z",
+      "type": "Normal",
+      "reason": "Scheduled",
+      "object": {
+        "kind": "Pod",
+        "name": "cartservice-55f67b59c7-7rtss",
+        "namespace": "boutique"
+      },
+      "message": "Successfully assigned boutique/cartservice-55f67b59c7-7rtss to verdict-control-plane",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-05T02:49:15.000Z",
+      "type": "Normal",
+      "reason": "SuccessfulCreate",
+      "object": {
+        "kind": "ReplicaSet",
+        "name": "cartservice-55f67b59c7",
+        "namespace": "boutique"
+      },
+      "message": "Created pod: cartservice-55f67b59c7-7rtss",
+      "count": 1
+    },
+    {
+      "ts": "2026-12-05T02:49:15.000Z",
+      "type": "Normal",
+      "reason": "ScalingReplicaSet",
+      "object": {
+        "kind": "Deployment",
+        "name": "cartservice",
+        "namespace": "boutique"
+      },
+      "message": "Scaled up replica set cartservice-55f67b59c7 from 0 to 1",
+      "count": 4
+    },
+    {
+      "ts": "2026-12-05T02:50:49.000Z",
+      "type": "Normal",
+      "reason": "Pulled",
+      "object": {
+        "kind": "Pod",
+        "name": "cartservice-55f67b59c7-7rtss",
+        "namespace": "boutique"
+      },
+      "message": "Container image \"us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice:v0.10.7\" already present on machine and can be accessed by the pod",
+      "count": 5
+    },
+    {
+      "ts": "2026-12-05T02:50:49.000Z",
+      "type": "Normal",
+      "reason": "Created",
+      "object": {
+        "kind": "Pod",
+        "name": "cartservice-55f67b59c7-7rtss",
+        "namespace": "boutique"
+      },
+      "message": "Container created",
+      "count": 5
+    },
+    {
+      "ts": "2026-12-05T02:50:49.000Z",
+      "type": "Normal",
+      "reason": "Started",
+      "object": {
+        "kind": "Pod",
+        "name": "cartservice-55f67b59c7-7rtss",
+        "namespace": "boutique"
+      },
+      "message": "Container started",
+      "count": 5
+    },
+    {
+      "ts": "2026-12-05T02:50:55.000Z",
+      "type": "Warning",
+      "reason": "BackOff",
+      "object": {
+        "kind": "Pod",
+        "name": "cartservice-55f67b59c7-7rtss",
+        "namespace": "boutique"
+      },
+      "message": "Back-off restarting failed container server in pod cartservice-55f67b59c7-7rtss_boutique(5ae3cff7-65e3-4424-b88d-37c727518150)",
+      "count": 9
+    }
+  ],
+  "log_pointers": [
+    {
+      "namespace": "boutique",
+      "pod": "cartservice-549c7b5dbb-7mjdm",
+      "container": "server",
+      "since": "2026-12-05T02:45:54.629Z",
+      "until": "2026-12-05T02:51:56.886Z",
+      "previous": false
+    },
+    {
+      "namespace": "boutique",
+      "pod": "cartservice-55f67b59c7-7rtss",
+      "container": "server",
+      "since": "2026-12-05T02:45:54.629Z",
+      "until": "2026-12-05T02:51:56.886Z",
+      "previous": false
+    },
+    {
+      "namespace": "boutique",
+      "pod": "cartservice-55f67b59c7-7rtss",
+      "container": "server",
+      "since": "2026-12-05T02:45:54.629Z",
+      "until": "2026-12-05T02:51:56.886Z",
+      "previous": true
+    }
+  ],
+  "trace_pointers": [
+    {
+      "service": "checkoutservice",
+      "trace_id": "8a59ac0cb0719e9a820c796100eedd05",
+      "error": false,
+      "start": "2026-12-05T02:51:01.010Z",
+      "duration_ms": 18.185
+    },
+    {
+      "service": "checkoutservice",
+      "trace_id": "45253db15debaf413ba7ed18a1c0854c",
+      "error": false,
+      "start": "2026-12-05T02:50:09.892Z",
+      "duration_ms": 12.613
+    },
+    {
+      "service": "checkoutservice",
+      "trace_id": "f3c925c97ac046400707650f1f094dad",
+      "error": false,
+      "start": "2026-12-05T02:51:25.224Z",
+      "duration_ms": 11.876
+    },
+    {
+      "service": "checkoutservice",
+      "trace_id": "eaf7456d990654331383d518e61d08cb",
+      "error": false,
+      "start": "2026-12-05T02:50:35.273Z",
+      "duration_ms": 11.602
+    },
+    {
+      "service": "checkoutservice",
+      "trace_id": "f179e97789baa61596979c903eb083b4",
+      "error": false,
+      "start": "2026-12-05T02:51:08.241Z",
+      "duration_ms": 11.527
+    },
+    {
+      "service": "frontend",
+      "trace_id": "3453bb0c5b011ad210a0588bccdbbe59",
+      "error": false,
+      "start": "2026-12-05T02:51:52.446Z",
+      "duration_ms": 96.29
+    },
+    {
+      "service": "frontend",
+      "trace_id": "3f41e2aec81f8c7cfef5dfe08b29a498",
+      "error": false,
+      "start": "2026-12-05T02:51:29.355Z",
+      "duration_ms": 33.808
+    },
+    {
+      "service": "frontend",
+      "trace_id": "6fa4af6282e2a5f542a6f69b151dfc8c",
+      "error": false,
+      "start": "2026-12-05T02:51:37.322Z",
+      "duration_ms": 23.11
+    },
+    {
+      "service": "frontend",
+      "trace_id": "4803c93937582d2891e33ed61a1948e7",
+      "error": false,
+      "start": "2026-12-05T02:51:42.839Z",
+      "duration_ms": 20.329
+    },
+    {
+      "service": "frontend",
+      "trace_id": "0aeb954290ac0a9bffc872b0bb63736b",
+      "error": false,
+      "start": "2026-12-05T02:51:44.399Z",
+      "duration_ms": 19.828
+    }
+  ],
+  "recent_commits": [
+    {
+      "sha": "2399801df6e13e3634db17cba319808fc1b5c437",
+      "ts": "2026-12-05T02:49:14.000Z",
+      "author": "Kenji Watanabe",
+      "message": "tune cartservice memory for cost savings",
+      "files": [
+        "platform/manifests/boutique/cartservice.yaml"
+      ]
+    }
+  ],
+  "cluster": {
+    "context": "kind-verdict",
+    "manifests_head": "2399801df6e13e3634db17cba319808fc1b5c437"
+  },
+  "metrics": [
+    {
+      "service": "checkoutservice",
+      "error_rate_peak": 0.0,
+      "error_rate_peak_at": "2026-12-05T02:45:54.629Z",
+      "latency_p95_peak_ms": 23.312,
+      "latency_p95_peak_at": "2026-12-05T02:47:24.629Z",
+      "step_s": 15,
+      "source": "spanmetrics"
+    },
+    {
+      "service": "currencyservice",
+      "error_rate_peak": null,
+      "error_rate_peak_at": null,
+      "latency_p95_peak_ms": 1.9,
+      "latency_p95_peak_at": "2026-12-05T02:46:54.629Z",
+      "step_s": 15,
+      "source": "spanmetrics"
+    },
+    {
+      "service": "emailservice",
+      "error_rate_peak": null,
+      "error_rate_peak_at": null,
+      "latency_p95_peak_ms": 1.9,
+      "latency_p95_peak_at": "2026-12-05T02:45:54.629Z",
+      "step_s": 15,
+      "source": "spanmetrics"
+    },
+    {
+      "service": "frontend",
+      "error_rate_peak": 0.0,
+      "error_rate_peak_at": "2026-12-05T02:45:54.629Z",
+      "latency_p95_peak_ms": 24.478,
+      "latency_p95_peak_at": "2026-12-05T02:47:09.629Z",
+      "step_s": 15,
+      "source": "spanmetrics"
+    },
+    {
+      "service": "paymentservice",
+      "error_rate_peak": 0.0,
+      "error_rate_peak_at": "2026-12-05T02:45:54.629Z",
+      "latency_p95_peak_ms": 1.9,
+      "latency_p95_peak_at": "2026-12-05T02:46:24.629Z",
+      "step_s": 15,
+      "source": "spanmetrics"
+    },
+    {
+      "service": "productcatalogservice",
+      "error_rate_peak": null,
+      "error_rate_peak_at": null,
+      "latency_p95_peak_ms": 1.9,
+      "latency_p95_peak_at": "2026-12-05T02:46:54.629Z",
+      "step_s": 15,
+      "source": "spanmetrics"
+    },
+    {
+      "service": "recommendationservice",
+      "error_rate_peak": null,
+      "error_rate_peak_at": null,
+      "latency_p95_peak_ms": 4.513,
+      "latency_p95_peak_at": "2026-12-05T02:48:39.629Z",
+      "step_s": 15,
+      "source": "spanmetrics"
+    }
+  ]
+}
