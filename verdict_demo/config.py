@@ -75,6 +75,8 @@ EVAL_RUN_CMD: tuple[str, ...] = (
     "run",
     "--systems",
     "{systems}",
+    "--split",
+    "train",
     "--variants",
     "{variant}",
     "--n",
