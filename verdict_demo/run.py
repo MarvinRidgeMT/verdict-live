@@ -138,11 +138,16 @@ class Demo:
             raise StepError(f"unknown scenario(s) {unknown}; known: {sorted(known)}")
         return [s for s in config.SCENARIOS if s.id in self.opts.only]
 
-    def scenario_cmd(self, scenario: Scenario) -> list[str]:
+    def scenario_results_dir(self, scenario: Scenario) -> str:
+        """A fresh results dir per scenario run: the runner refuses to reuse one."""
+        stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+        return f"{config.DEMO_RESULTS_DIR}/{scenario.id}-{stamp}"
+
+    def scenario_cmd(self, scenario: Scenario, results_dir: str) -> list[str]:
         values = {
             "systems": ",".join(scenario.systems),
             "variant": scenario.variant,
-            "results_dir": config.DEMO_RESULTS_DIR,
+            "results_dir": results_dir,
             "approval_policy": self.opts.approval_policy,
         }
         return [part.format(**values) for part in config.EVAL_RUN_CMD]
@@ -173,13 +178,14 @@ class Demo:
                 (),
                 0.0,
             )
-        results_file = self.repo / config.DEMO_RESULTS_DIR / config.EVAL_RESULTS_FILE
+        results_dir = self.scenario_results_dir(scenario)
+        results_file = self.repo / results_dir / config.EVAL_RESULTS_FILE
         before = records.count_lines(results_file)
         if self.opts.interactive:
             self.open_approval_page()
         try:
             run_logged(
-                self.scenario_cmd(scenario),
+                self.scenario_cmd(scenario, results_dir),
                 self.log_dir / f"scenario-{scenario.id}.log",
                 self.env,
                 self.repo,
