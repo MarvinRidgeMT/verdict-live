@@ -121,6 +121,13 @@ def metric(score: Mapping[str, Any], name: str) -> Any:
         if all(part is None for part in parts):
             return None
         return sum(float(part or 0) for part in parts)
+    if name == "tier":
+        # The scorer writes the tier as a string ("0"); expectations use numbers.
+        tier = score.get("tier")
+        try:
+            return int(tier)
+        except (TypeError, ValueError):
+            return tier
     return score.get(name)
 
 
