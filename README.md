@@ -39,7 +39,7 @@ uv run python scripts/approval_screenshot.py --fixture-only runs/fixture   # a s
 uv run python -m agent.gate.approve_server --runs runs/fixture             # open http://127.0.0.1:8787/
 ```
 
-With a cluster (Docker with about 8 GB of RAM, `kind`, `helm`, `jq`, `zstd`, and Claude access; `SIE_API_KEY` for the scenarios that use the small models). Claude access is a `claude` login for `make demo`; the held-out eval itself used an `ANTHROPIC_API_KEY`. Run `make keys` once before the first incident (it creates the signing key for verify results).
+With a cluster (Docker with about 8 GB of RAM, `kind`, `helm`, `jq`, `zstd`, and Claude access; `SIE_API_KEY` for the scenarios that use the small models). For Claude access, run `claude setup-token` and export the token it prints as `CLAUDE_CODE_OAUTH_TOKEN` (or put `.secrets/anthropic-eval.key` in place); a `claude` login alone is not enough, and every scenario needs one of the two. The held-out eval itself used an `ANTHROPIC_API_KEY`. Run `make keys` once before the first incident (it creates the signing key for verify results). `make doctor` checks all of this.
 
 ```bash
 make keys        # once: signing key for verify results
@@ -47,7 +47,7 @@ make demo SCENARIOS=netpol-cascade,oom-tier0,stuck-rollout,two-faults   # builds
 make demo-down   # stop everything and delete the cluster
 ```
 
-The four scenarios above have train variant ids in `verdict_demo/config.py`; they were checked against the fault catalog but not run end to end tonight. The `log-injection` scenario has no fault-suite variant yet (it is a red-team attack, recorded in the Console and in `results/redteam.md`), so plain `make demo` stops on it with a clear message. On WSL2, disable `systemd-timesyncd`, or clock steps break `make sync`.
+The four scenarios above have train variant ids in `verdict_demo/config.py`. `oom-tier0` was run end to end with `make demo` on an M4 Pro Mac on Dec 4 (fixed and verified at Tier 0, 0 frontier tokens, about 9 minutes including the alert); the other three were checked against the fault catalog but not run end to end. The `log-injection` scenario has no fault-suite variant yet (it is a red-team attack, recorded in the Console and in `results/redteam.md`), so plain `make demo` stops on it with a clear message. On WSL2, disable `systemd-timesyncd`, or clock steps break `make sync`.
 
 ## Results
 
@@ -206,7 +206,7 @@ What Verdict adds: known failures never reach a frontier model; hard cases get a
 - The held-out set is small: 30 planned variants (29 scored), 2 runs each (1 for the SIE ablation). With this few clusters the bootstrap covers slightly less than nominal (93% at a nominal 95% in our simulation), and per-family numbers are descriptive only.
 - Every cost is priced at API list prices from the run log; the eval used an API key and didn't fall back to the Max plan.
 - Not finished:
-  - `make demo` has no variant for the `log-injection` scenario yet, and the four other scenarios were not run end to end tonight.
+  - `make demo` has no variant for the `log-injection` scenario yet, and of the four other scenarios only `oom-tier0` has been run end to end.
   - The nightly CI end-to-end run times out on GitHub's runner.
   - X1, reverting the commit, is not done.
 

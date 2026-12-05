@@ -427,6 +427,19 @@ def check_requirements(
                 "the repo root; it is gitignored)",
             )
         )
+    if envfile.key_present(env, config.CLAUDE_TOKEN) or Path(config.EVAL_API_KEY_FILE).is_file():
+        available.add(config.CLAUDE_TOKEN)
+        checks.append(Check(config.CLAUDE_TOKEN, "ok", "set (or the eval API key file exists)"))
+    else:
+        checks.append(
+            Check(
+                config.CLAUDE_TOKEN,
+                "warn",
+                f"not set. {_skipped_note(config.CLAUDE_TOKEN)}",
+                f"claude setup-token, copy the token, then: export {config.CLAUDE_TOKEN}="
+                "$(pbpaste | tr -d ' \\n')   (or put it in .env; it is gitignored)",
+            )
+        )
     return checks, frozenset(available)
 
 

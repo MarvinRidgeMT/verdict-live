@@ -36,3 +36,6 @@ platform/audit/verdict-*/
 .claude/worktrees/
 .claude/automerge.log
 .claude/settings.local.json
+
+# make demo summary output
+results/demo/
