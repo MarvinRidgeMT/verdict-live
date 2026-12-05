@@ -587,17 +587,17 @@
       <pre id="cmds" tabindex="0" aria-label="Commands to try Verdict Live"><code>git clone https://github.com/MarvinRidgeMT/verdict-live &amp;&amp; cd verdict-live
 make doctor &amp;&amp; uv sync     # checks your machine, installs Python packages
 make console               # this page, with the Ask helper
-make demo                  # builds a test cluster and runs the incidents for real (Docker, ~8 GB RAM) (live demo scenarios being finalised)</code></pre>
+make demo                  # builds a test cluster and runs the incidents for real (Docker, ~8 GB RAM)</code></pre>
       <p class="try-note">Needs Docker, kind and helm for the live demo. The first three commands need no cluster.</p>
     </div>
   </section>
 
   <section class="block" id="examples" aria-labelledby="h-examples">
     <h2 class="title" id="h-examples">Examples</h2>
-    <p class="lede wrap">Five incidents from our test system, a demo online shop. Pick one.</p>
+    <p class="lede wrap">Seven incidents from our test system, a demo online shop. Pick one.</p>
     <div class="tabs" id="tabs" role="tablist" aria-label="Recorded incidents"></div>
     <div id="story" role="tabpanel"></div>
-    <p class="eg-note">These are recordings from earlier development builds on practice problems, with the SIE models switched off. The test below used problems Verdict had never seen.</p>
+    <p class="eg-note">The first five are recordings from earlier development builds on practice problems, with the SIE models switched off. The two marked Live were run end to end with make demo on Dec 4, with SIE on. The test below used problems Verdict had never seen.</p>
   </section>
 
   <section class="block" id="results" aria-labelledby="h-results">
@@ -908,6 +908,7 @@ make demo                  # builds a test cluster and runs the incidents for re
       '<div class="part"><span class="k">What Verdict did</span><p>' + esc(c.did) + "</p></div>" +
       '<div class="part why"><span class="k">Why it matters</span><p>' + esc(c.matters) + "</p></div>" +
       statLine(c) +
+      (c.note ? '<p class="eg-note">' + esc(c.note) + "</p>" : "") +
       '<div class="steps-wrap"><div style="margin-top:20px">' + toggleHtml("steps-" + c.id, "See every step", "Hide every step") + "</div>" +
       drawerHtml("steps-" + c.id, steps) + "</div></div>";
   }

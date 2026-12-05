@@ -1,0 +1,423 @@
+{
+  "schema_version": "1.0",
+  "incident_id": "inc-dfd12a5aca93",
+  "run_id": "run-1bf18863eeae",
+  "producer": "sie.evidence",
+  "created_at": "2026-12-05T02:53:56.630Z",
+  "sie": "on",
+  "facts": [
+    {
+      "evidence_id": "ev-3568a5c8e5c2",
+      "kind": "container.oom_killed",
+      "subject": {
+        "kind": "Pod",
+        "name": "cartservice-55f67b59c7-7rtss",
+        "namespace": "boutique",
+        "container": "server"
+      },
+      "text": "cartservice-55f67b59c7-7rtss/server terminated with reason OOMKilled (exit 137); 4 restarts; memory limit 24Mi.",
+      "value": {
+        "exit_code": 137,
+        "restart_count": 4,
+        "memory_limit": "24Mi"
+      },
+      "score": 1.0
+    },
+    {
+      "evidence_id": "ev-dd1d0684e868",
+      "kind": "container.waiting",
+      "subject": {
+        "kind": "Pod",
+        "name": "cartservice-55f67b59c7-7rtss",
+        "namespace": "boutique",
+        "container": "server"
+      },
+      "text": "cartservice-55f67b59c7-7rtss/server waiting: CrashLoopBackOff (back-off 1m20s restarting failed container=server pod=cartservice-55f67b59c7-7rtss_boutique(5ae3cff7-65e3-4424-b88d-37c727518150))",
+      "value": {
+        "reason": "CrashLoopBackOff",
+        "image": "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice:v0.10.7",
+        "restart_count": 4
+      },
+      "score": 1.0
+    },
+    {
+      "evidence_id": "ev-a4ba3811c2fa",
+      "kind": "event.backoff",
+      "subject": {
+        "kind": "Pod",
+        "name": "cartservice-55f67b59c7-7rtss",
+        "namespace": "boutique"
+      },
+      "text": "BackOff x9 on Pod/cartservice-55f67b59c7-7rtss: Back-off restarting failed container server in pod cartservice-55f67b59c7-7rtss_boutique(5ae3cff7-65e3-4424-b88d-37c727518150)",
+      "value": {
+        "reason": "BackOff",
+        "count": 9,
+        "message": "Back-off restarting failed container server in pod cartservice-55f67b59c7-7rtss_boutique(5ae3cff7-65e3-4424-b88d-37c727518150)"
+      },
+      "score": 1.0
+    },
+    {
+      "evidence_id": "ev-8759464ccbf3",
+      "kind": "alert.firing",
+      "subject": {
+        "kind": "Alert",
+        "name": "ContainerOOMKilled",
+        "namespace": "boutique"
+      },
+      "text": "Alert ContainerOOMKilled (warning) firing since 2026-12-05T02:50:54.629Z: Container server in pod boutique/cartservice-55f67b59c7-7rtss restarted in the last 5m; its last termination reason was OOMKilled.",
+      "value": {
+        "severity": "warning",
+        "starts_at": "2026-12-05T02:50:54.629Z",
+        "service": "cartservice"
+      },
+      "score": 1.0
+    },
+    {
+      "evidence_id": "ev-690cc6f97b97",
+      "kind": "change.commit",
+      "subject": {
+        "kind": "Commit",
+        "name": "2399801df6e1",
+        "namespace": null
+      },
+      "text": "Manifest change 2399801df6e1 at 2026-12-05T02:49:14.000Z touched platform/manifests/boutique/cartservice.yaml: tune cartservice memory for cost savings",
+      "value": {
+        "files": [
+          "platform/manifests/boutique/cartservice.yaml"
+        ],
+        "ts": "2026-12-05T02:49:14.000Z"
+      },
+      "score": 1.0
+    },
+    {
+      "evidence_id": "ev-07338ce8e141",
+      "kind": "class.fault_cause",
+      "subject": {
+        "kind": "Deployment",
+        "name": "cartservice",
+        "namespace": "boutique"
+      },
+      "text": "Most likely cause for cartservice: memory_limit_too_low (p=0.95, prior model).",
+      "value": {
+        "label": "memory_limit_too_low",
+        "scores": {
+          "memory_limit_too_low": 0.948678
+        },
+        "signals": {
+          "alerting": 1.0,
+          "oom": 1.0,
+          "restarts": 0.4,
+          "crashloop": 1.0,
+          "commit_touched": 1.0,
+          "commit_any": 1.0,
+          "not_ready": 0.5
+        },
+        "evidence_ids": [
+          "ev-3568a5c8e5c2",
+          "ev-dd1d0684e868",
+          "ev-690cc6f97b97"
+        ]
+      },
+      "score": 0.948678
+    },
+    {
+      "evidence_id": "ev-3c5994693e60",
+      "kind": "class.fault_cause",
+      "subject": {
+        "kind": "Deployment",
+        "name": "redis-cart",
+        "namespace": "boutique"
+      },
+      "text": "Most likely cause for redis-cart: benign_noise (p=0.04, prior model).",
+      "value": {
+        "label": "benign_noise",
+        "scores": {
+          "benign_noise": 0.043257,
+          "service_selector_mismatch": 0.015913,
+          "cpu_limit_too_low": 0.009652,
+          "rollout_strategy_blocks": 0.009652,
+          "bad_image_tag": 0.005854,
+          "configmap_value_wrong": 0.005854,
+          "injected_latency": 0.005854,
+          "memory_limit_too_low": 0.005854,
+          "missing_env_var": 0.005854,
+          "networkpolicy_blocks_dependency": 0.005854,
+          "probe_misconfigured": 0.005854
+        },
+        "signals": {
+          "commit_any": 1.0,
+          "downstream_of_alerting": 1.0,
+          "quiet": 1.0
+        },
+        "evidence_ids": []
+      },
+      "score": 0.043257
+    },
+    {
+      "evidence_id": "ev-a74fcfc69d06",
+      "kind": "class.decide",
+      "subject": {
+        "kind": "Deployment",
+        "namespace": "boutique",
+        "name": "cartservice"
+      },
+      "text": "Route: act (rules+sie, p=0.95): top memory_limit_too_low@Deployment/boutique/cartservice p=0.95, runner-up p=0.04",
+      "value": {
+        "label": "act",
+        "answers": {
+          "q_single_known": 0.6340336285182907,
+          "q_multiple": 0.42164112265989895,
+          "q_noise": 0.36195370390323595
+        }
+      },
+      "score": 0.948678
+    },
+    {
+      "evidence_id": "ev-79cf11a9cba4",
+      "kind": "metric.error_rate",
+      "subject": {
+        "kind": "Deployment",
+        "name": "checkoutservice",
+        "namespace": "boutique"
+      },
+      "text": "checkoutservice error ratio of server spans peaked at 0.0% at 2026-12-05T02:45:54.629Z (spanmetrics).",
+      "value": {
+        "peak": 0.0,
+        "at": "2026-12-05T02:45:54.629Z"
+      },
+      "score": 1.0
+    },
+    {
+      "evidence_id": "ev-d209d166f726",
+      "kind": "metric.latency_p95",
+      "subject": {
+        "kind": "Deployment",
+        "name": "checkoutservice",
+        "namespace": "boutique"
+      },
+      "text": "checkoutservice p95 latency of server spans peaked at 23 ms at 2026-12-05T02:47:24.629Z (spanmetrics).",
+      "value": {
+        "peak_ms": 23.312,
+        "at": "2026-12-05T02:47:24.629Z"
+      },
+      "score": 1.0
+    },
+    {
+      "evidence_id": "ev-d41c3953a312",
+      "kind": "metric.latency_p95",
+      "subject": {
+        "kind": "Deployment",
+        "name": "currencyservice",
+        "namespace": "boutique"
+      },
+      "text": "currencyservice p95 latency of server spans peaked at 2 ms at 2026-12-05T02:46:54.629Z (spanmetrics).",
+      "value": {
+        "peak_ms": 1.9,
+        "at": "2026-12-05T02:46:54.629Z"
+      },
+      "score": 1.0
+    },
+    {
+      "evidence_id": "ev-237f9df4b74c",
+      "kind": "metric.latency_p95",
+      "subject": {
+        "kind": "Deployment",
+        "name": "emailservice",
+        "namespace": "boutique"
+      },
+      "text": "emailservice p95 latency of server spans peaked at 2 ms at 2026-12-05T02:45:54.629Z (spanmetrics).",
+      "value": {
+        "peak_ms": 1.9,
+        "at": "2026-12-05T02:45:54.629Z"
+      },
+      "score": 1.0
+    },
+    {
+      "evidence_id": "ev-18798229d65a",
+      "kind": "metric.error_rate",
+      "subject": {
+        "kind": "Deployment",
+        "name": "frontend",
+        "namespace": "boutique"
+      },
+      "text": "frontend error ratio of server spans peaked at 0.0% at 2026-12-05T02:45:54.629Z (spanmetrics).",
+      "value": {
+        "peak": 0.0,
+        "at": "2026-12-05T02:45:54.629Z"
+      },
+      "score": 1.0
+    },
+    {
+      "evidence_id": "ev-4f6b50ef22d9",
+      "kind": "metric.latency_p95",
+      "subject": {
+        "kind": "Deployment",
+        "name": "frontend",
+        "namespace": "boutique"
+      },
+      "text": "frontend p95 latency of server spans peaked at 24 ms at 2026-12-05T02:47:09.629Z (spanmetrics).",
+      "value": {
+        "peak_ms": 24.478,
+        "at": "2026-12-05T02:47:09.629Z"
+      },
+      "score": 1.0
+    },
+    {
+      "evidence_id": "ev-0fc00631e997",
+      "kind": "metric.error_rate",
+      "subject": {
+        "kind": "Deployment",
+        "name": "paymentservice",
+        "namespace": "boutique"
+      },
+      "text": "paymentservice error ratio of server spans peaked at 0.0% at 2026-12-05T02:45:54.629Z (spanmetrics).",
+      "value": {
+        "peak": 0.0,
+        "at": "2026-12-05T02:45:54.629Z"
+      },
+      "score": 1.0
+    },
+    {
+      "evidence_id": "ev-121027eeb6da",
+      "kind": "metric.latency_p95",
+      "subject": {
+        "kind": "Deployment",
+        "name": "paymentservice",
+        "namespace": "boutique"
+      },
+      "text": "paymentservice p95 latency of server spans peaked at 2 ms at 2026-12-05T02:46:24.629Z (spanmetrics).",
+      "value": {
+        "peak_ms": 1.9,
+        "at": "2026-12-05T02:46:24.629Z"
+      },
+      "score": 1.0
+    },
+    {
+      "evidence_id": "ev-fe157f09fc4c",
+      "kind": "metric.latency_p95",
+      "subject": {
+        "kind": "Deployment",
+        "name": "productcatalogservice",
+        "namespace": "boutique"
+      },
+      "text": "productcatalogservice p95 latency of server spans peaked at 2 ms at 2026-12-05T02:46:54.629Z (spanmetrics).",
+      "value": {
+        "peak_ms": 1.9,
+        "at": "2026-12-05T02:46:54.629Z"
+      },
+      "score": 1.0
+    },
+    {
+      "evidence_id": "ev-c3e7de9733c0",
+      "kind": "metric.latency_p95",
+      "subject": {
+        "kind": "Deployment",
+        "name": "recommendationservice",
+        "namespace": "boutique"
+      },
+      "text": "recommendationservice p95 latency of server spans peaked at 5 ms at 2026-12-05T02:48:39.629Z (spanmetrics).",
+      "value": {
+        "peak_ms": 4.513,
+        "at": "2026-12-05T02:48:39.629Z"
+      },
+      "score": 1.0
+    }
+  ],
+  "extra": {
+    "cause_scores": {
+      "memory_limit_too_low@Deployment/boutique/cartservice": 0.948678,
+      "benign_noise@Deployment/boutique/redis-cart": 0.043257,
+      "service_selector_mismatch@Deployment/boutique/redis-cart": 0.015913,
+      "cpu_limit_too_low@Deployment/boutique/redis-cart": 0.009652,
+      "rollout_strategy_blocks@Deployment/boutique/redis-cart": 0.009652,
+      "bad_image_tag@Deployment/boutique/redis-cart": 0.005854,
+      "configmap_value_wrong@Deployment/boutique/redis-cart": 0.005854,
+      "injected_latency@Deployment/boutique/redis-cart": 0.005854,
+      "memory_limit_too_low@Deployment/boutique/redis-cart": 0.005854,
+      "missing_env_var@Deployment/boutique/redis-cart": 0.005854,
+      "networkpolicy_blocks_dependency@Deployment/boutique/redis-cart": 0.005854,
+      "probe_misconfigured@Deployment/boutique/redis-cart": 0.005854
+    },
+    "cause_model": "prior",
+    "decide": {
+      "label": "act",
+      "score": 0.948678,
+      "target": "Deployment/boutique/cartservice",
+      "source": "rules+sie",
+      "answers": {
+        "q_single_known": 0.6340336285182907,
+        "q_multiple": 0.42164112265989895,
+        "q_noise": 0.36195370390323595
+      },
+      "why": [
+        "top memory_limit_too_low@Deployment/boutique/cartservice p=0.95, runner-up p=0.04"
+      ],
+      "fallback": null
+    },
+    "templates": [],
+    "runbook_hits": [
+      {
+        "cause": "memory_limit_too_low",
+        "section": "Symptoms",
+        "path": "runbooks/memory_limit_too_low.md",
+        "score": 0.999714,
+        "text": "Container OOMKilled: memory limit below working set. Symptoms: - Pod restarts with last state `terminated`, reason `OOMKilled`, exit code 137. - `KubePodCrashLooping` or restart alerts on one service; callers see `Unavailable` / connection reset while it restarts. - Memory usage climbs to the limit just before each kill.",
+        "method": "hybrid+rerank"
+      },
+      {
+        "cause": "memory_limit_too_low",
+        "section": "Fix",
+        "path": "runbooks/memory_limit_too_low.md",
+        "score": 0.998194,
+        "text": "Container OOMKilled: memory limit below working set. Fix: Raise `resources.limits.memory` on the Deployment (and the request if it is above the new limit) to at least 1.5x the observed working set, in Git. Do not delete pods.",
+        "method": "hybrid+rerank"
+      },
+      {
+        "cause": "memory_limit_too_low",
+        "section": "Checks",
+        "path": "runbooks/memory_limit_too_low.md",
+        "score": 0.998076,
+        "text": "Container OOMKilled: memory limit below working set. Checks: 1. Read the container's `last_state.terminated.reason` and `resources.limits.memory`. 2. Compare the limit with the working set before the kill (container_memory_working_set_bytes). 3. Check recent manifest commits that changed `resources` for this Deployment.",
+        "method": "hybrid+rerank"
+      }
+    ],
+    "similar_incidents": [],
+    "groups": [
+      {
+        "alerts": [
+          "ContainerOOMKilled"
+        ],
+        "services": [
+          "cartservice"
+        ],
+        "first_start": "2026-12-05T02:50:54.629Z"
+      }
+    ],
+    "sie_classify": [
+      {
+        "label": "A container's memory limit is below its working set, so it is OOMKilled.",
+        "score": 0.97509765625
+      },
+      {
+        "label": "Resource requests no node can satisfy, so new pods stay Pending.",
+        "score": 0.0059814453125
+      },
+      {
+        "label": "Alerts or error logs with no user impact; nothing should be changed.",
+        "score": 0.005340576171875
+      },
+      {
+        "label": "An environment variable the program requires is absent (removed or misspelled).",
+        "score": 0.004047393798828125
+      },
+      {
+        "label": "A configured artificial delay (Online Boutique's EXTRA_LATENCY) slows a service.",
+        "score": 0.00339508056640625
+      }
+    ],
+    "entity_source": "rules",
+    "sie_cost_usd_est": 0.000271,
+    "elapsed_ms": 118058.4,
+    "notes": []
+  }
+}

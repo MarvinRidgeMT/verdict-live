@@ -17,7 +17,7 @@ Infer-a-Thon, Track 2 (Agentic Engineering). Team: Anish, Abhinav, Sid. License:
 ## Demo
 
 - **Verdict Console.** A self-explaining page with five recorded cases and an Ask helper. Run it locally with `make console` (http://127.0.0.1:8800, no cluster) or open the public site: https://verdict-live-six.vercel.app.
-- The five console cases are recorded runs from earlier builds on train faults, with SIE mocked, so they don't show what the SIE models do. The held-out results below are the evidence.
+- Five of the console cases are recorded runs from earlier builds on train faults, with SIE mocked, so they don't show what the SIE models do. Two more, marked Live, are real `make demo` runs from Dec 4 with SIE on (files in `docs/examples/live-*`): the OOM fixed at Tier 0 with no Claude call, and the network-policy case where a safety-gate check crashed, so the gate blocked Verdict's fix while plain Claude fixed it. The held-out results below are the evidence.
 - **Demo video:** link added before Dec 7.
 
 ## Quickstart
