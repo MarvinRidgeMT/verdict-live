@@ -75,6 +75,8 @@ EVAL_RUN_CMD: tuple[str, ...] = (
     "run",
     "--systems",
     "{systems}",
+    "--split",
+    "train",
     "--variants",
     "{variant}",
     "--n",
@@ -84,7 +86,7 @@ EVAL_RUN_CMD: tuple[str, ...] = (
     "--approval-policy",
     "{approval_policy}",
 )
-EVAL_RESULTS_FILE = "runs.jsonl"  # one line per finished run, inside the results dir
+EVAL_RESULTS_FILE = "raw/runs.jsonl"  # one line per finished run, inside the results dir
 RUN_FOLDER_ROOT = "runs"  # runs/<run_id>/score.json, verdict.json
 
 # `make results`: rebuilds tables/figures from published raw data, offline. CONTRACT (P5).

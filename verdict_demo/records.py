@@ -1,7 +1,7 @@
 """Read the eval runner's per-run output and pull out the numbers the demo reports.
 
 Inputs (written by P5's runner, see docs/demo/contracts.md):
-- `<results_dir>/runs.jsonl`: one JSON line per finished run (`run_id`, `system`, scores...).
+- `<results_dir>/raw/runs.jsonl`: one JSON line per finished run (`run_id`, `system`, scores...).
 - `runs/<run_id>/score.json`: the run's full score (overrides the line where both exist).
 - `runs/<run_id>/verdict.json`: the system's answer; used for cause/decision if not scored.
 """
