@@ -150,7 +150,13 @@ class Demo:
             "results_dir": results_dir,
             "approval_policy": self.opts.approval_policy,
         }
-        return [part.format(**values) for part in config.EVAL_RUN_CMD]
+        cmd = [part.format(**values) for part in config.EVAL_RUN_CMD]
+        # The runner's default route needs this machine's eval API key file. Without it, fall
+        # back to the Max-plan route when a `claude setup-token` token is exported.
+        key_file = self.repo / ".secrets" / "anthropic-eval.key"
+        if not key_file.is_file() and self.env.get("CLAUDE_CODE_OAUTH_TOKEN"):
+            cmd += ["--model-route", "plan"]
+        return cmd
 
     def open_approval_page(self) -> None:
         urls = [s.ui_url for s in config.SERVICES if s.ui_url]
