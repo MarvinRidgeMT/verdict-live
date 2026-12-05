@@ -19,6 +19,7 @@ Infer-a-Thon, Track 2 (Agentic Engineering). Team: Anish, Abhinav, Sid. License:
 - **Verdict Console.** A self-explaining page with five recorded cases and an Ask helper. Run it locally with `make console` (http://127.0.0.1:8800, no cluster) or open the public site: https://verdict-live-six.vercel.app.
 - The five console cases are recorded runs from earlier builds on train faults, with SIE mocked, so they don't show what the SIE models do. The held-out results below are the evidence.
 - **Demo video:** link added before Dec 7.
+- **Run it yourself in the browser.** [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/MarvinRidgeMT/verdict-live) opens a 4-core, 16 GB cloud machine with Docker, kind, helm, kubectl, uv and the `claude` CLI installed. Add two [Codespaces secrets](https://github.com/settings/codespaces) first: `SIE_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN` (run `claude setup-token` on a Claude Pro or Max account; paste the token as one line). Then run `make doctor`, `make keys` and `make demo SCENARIOS=oom-tier0`: it builds the cluster, breaks the cart service and lets Verdict fix it, about 12 minutes. The shop, Jaeger and Prometheus open from the Ports tab. `make demo-down` deletes the cluster.
 
 ## Quickstart
 

@@ -1,0 +1,27 @@
+{
+  "name": "Verdict Live (kind cluster + agent)",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12-bookworm",
+  "hostRequirements": { "cpus": 4, "memory": "16gb", "storage": "32gb" },
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {},
+    "ghcr.io/devcontainers/features/kubectl-helm-minikube:1": { "minikube": "none" },
+    "ghcr.io/devcontainers/features/node:1": { "version": "22" }
+  },
+  "secrets": {
+    "SIE_API_KEY": {
+      "description": "Superlinked SIE API key: the small models (extraction, grouping, Decide, rerank, guard).",
+      "documentationUrl": "https://github.com/MarvinRidgeMT/verdict-live#demo"
+    },
+    "CLAUDE_CODE_OAUTH_TOKEN": {
+      "description": "From `claude setup-token` on a Claude Pro/Max account (one line, starts with sk-ant-oat). Used for Tier 1 and the baseline.",
+      "documentationUrl": "https://github.com/MarvinRidgeMT/verdict-live#demo"
+    }
+  },
+  "forwardPorts": [8080, 16686, 9090],
+  "portsAttributes": {
+    "8080": { "label": "Online Boutique (the shop Verdict fixes)" },
+    "16686": { "label": "Jaeger traces" },
+    "9090": { "label": "Prometheus" }
+  },
+  "postCreateCommand": "bash .devcontainer/post-create.sh"
+}
