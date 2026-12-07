@@ -57,6 +57,7 @@ HEADLINE_PREFIX = f"splits.{HEADLINE_SPLIT}."
 FAILURES_SOURCE = f"{HEADLINE_PREFIX}failures"
 FAILURE_SYSTEM = "verdict"
 NO_FAILURES = "None: Verdict had no held-out miss."
+RAW_RUNS_PATH = "raw/runs.jsonl"
 # Failure rows come from report.py; anything outside these shapes is refused, not escaped.
 RUN_ID_RE = re.compile(r"run-[0-9a-f]{12}")  # verdict_common.ids.new_id("run")
 NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")  # variant ids and family names
@@ -222,7 +223,29 @@ def _shaped(value: Any, pattern: re.Pattern[str], name: str) -> str:
     return value
 
 
-def _failure_line(f: dict[str, Any]) -> str:
+def _raw_run_lines(results_dir: Path) -> dict[str, int]:
+    """Published run id -> one-based line in raw/runs.jsonl, for durable GitHub evidence links."""
+    raw_path = results_dir / RAW_RUNS_PATH
+    try:
+        rows = raw_path.read_text().splitlines()
+    except (OSError, UnicodeError) as exc:
+        raise NumberError(f"cannot read {raw_path}: {exc}") from exc
+    found: dict[str, int] = {}
+    for lineno, raw in enumerate(rows, start=1):
+        try:
+            row = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise NumberError(f"{RAW_RUNS_PATH}:{lineno}: invalid JSON: {exc}") from exc
+        run_id = row.get("run_id") if isinstance(row, dict) else None
+        if not isinstance(run_id, str):
+            raise NumberError(f"{RAW_RUNS_PATH}:{lineno}: missing string run_id")
+        if run_id in found:
+            raise NumberError(f"{RAW_RUNS_PATH}:{lineno}: duplicate run_id {run_id}")
+        found[run_id] = lineno
+    return found
+
+
+def _failure_line(f: dict[str, Any], raw_lines: dict[str, int]) -> str:
     run_id = _shaped(f["run_id"], RUN_ID_RE, "run_id")
     why = f["why"]
     if not isinstance(why, list):
@@ -230,16 +253,20 @@ def _failure_line(f: dict[str, Any]) -> str:
     variant = _shaped(f["variant_id"], NAME_RE, "variant_id")
     family = _shaped(f["family"], NAME_RE, "family")
     reasons = ", ".join(_shaped(w, WHY_RE, "why") for w in why)
-    # The link is derived from the run id (as report.py makes it), never taken from the row.
-    return f"- [{run_id}](results/runs/{run_id}/) on `{variant}` ({family}): {reasons}"
+    if run_id not in raw_lines:
+        raise NumberError(f"{FAILURES_SOURCE}: {run_id} has no row in {RAW_RUNS_PATH}")
+    # The link is derived from the published raw row, never taken from summary.json.
+    evidence = f"results/{RAW_RUNS_PATH}#L{raw_lines[run_id]}"
+    return f"- [{run_id}]({evidence}) on `{variant}` ({family}): {reasons}"
 
 
-def render_failures(failures: Any) -> str:
+def render_failures(failures: Any, results_dir: Path) -> str:
     """The published list of Verdict's held-out misses, one linked line per run."""
     if not isinstance(failures, list):
         raise NumberError(f"{FAILURES_SOURCE} is {type(failures).__name__}, not a list")
+    raw_lines = _raw_run_lines(results_dir)
     try:
-        lines = [_failure_line(f) for f in failures if f.get("system") == FAILURE_SYSTEM]
+        lines = [_failure_line(f, raw_lines) for f in failures if f.get("system") == FAILURE_SYSTEM]
     except (KeyError, TypeError, AttributeError) as exc:
         raise NumberError(f"{FAILURES_SOURCE}: malformed row ({exc!r})") from exc
     return "\n".join(lines) if lines else NO_FAILURES
@@ -263,7 +290,7 @@ def fill(text: str, results_dir: Path) -> str:
 
     text = MARKER_RE.sub(repl, text)
     if FAILURES_RE.search(text):
-        body = render_failures(resolve(FAILURES_SOURCE, results_dir, cache))
+        body = render_failures(resolve(FAILURES_SOURCE, results_dir, cache), results_dir)
         text = FAILURES_RE.sub(lambda _: _block(body), text)
     return text
 
@@ -307,7 +334,7 @@ def _check_failures(
                 problems.append(f"{where}: still {PLACEHOLDER}")
             continue
         try:
-            expected = render_failures(resolve(FAILURES_SOURCE, results_dir, cache))
+            expected = render_failures(resolve(FAILURES_SOURCE, results_dir, cache), results_dir)
         except NumberError as exc:
             problems.append(f"{where}: {exc}")
             continue

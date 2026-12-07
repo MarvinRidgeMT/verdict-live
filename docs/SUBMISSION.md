@@ -15,7 +15,7 @@ and reading its output. Owner is who does it; "all" means the whole team checks.
 | 6 | Held-out revealed and hashes verified | `make reveal-heldout` (on/after Dec 6) and `make heldout-verify` both pass | Anish | [ ] |
 | 7 | Pre-registration commit is linked from the README, and it predates the first baseline run | README Proof line and Results section carry the SHA; `git log --format='%h %ci' <sha> -1` is earlier than the first run in `results/raw/manifest.jsonl` | Anish | [ ] |
 | 8 | Every README number comes from results/ | `make readme-check` exits 0 (README and storyboard) | Anish | [ ] |
-| 9 | Failures section complete, every link opens | failures block filled; `results/runs/` published (it's gitignored today, see `docs/README-sources.md`); click three links on GitHub | Anish | [ ] |
+| 9 | Failures section complete, every link opens | failures block links every miss to its exact published `results/raw/runs.jsonl` row; `make readme-check` passes; click three links on GitHub | Anish | [ ] |
 | 10 | Results regenerate | `make results-check` from a fresh clone exits 0 | Anish | [ ] |
 | 11 | Demo runs from a fresh clone | `git clone` into a new folder, then `make demo`; exit 0 (or 3 with the reason written down) | Anish | [ ] |
 | 12 | README humanized and plain | humanizer pass done on the final text; four lines readable in 20 seconds by someone outside the team | Anish | [ ] |

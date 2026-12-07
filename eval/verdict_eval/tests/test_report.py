@@ -99,6 +99,19 @@ def test_report_writes_every_output_and_pairs_systems(tmp_path):
     assert json.loads((tmp_path / "summary.json").read_text())["n_scored"] == 20
 
 
+def test_svg_figures_are_reproducible(tmp_path):
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    build_report(rows(), CFG, first)
+    build_report(rows(), CFG, second)
+    for name in ("right_cause.svg", "cost_per_incident.svg", "time_to_healthy.svg"):
+        a = (first / "figures" / name).read_bytes()
+        b = (second / "figures" / name).read_bytes()
+        assert a == b
+        assert b"<dc:date>" not in a
+        assert all(line == line.rstrip() for line in a.decode().splitlines())
+
+
 def test_failures_listed_with_links_and_hypotheses_evaluated(tmp_path):
     s = build_report(rows(), CFG, tmp_path, figures=False)
     assert len(s["failures"]) == 1 and s["failures"][0]["link"].startswith("runs/run-")

@@ -82,6 +82,15 @@ def results(tmp_path: Path) -> Path:
     d.mkdir()
     (d / "summary.json").write_text(json.dumps(SUMMARY))
     (d / "redteam.json").write_text(json.dumps(REDTEAM))
+    raw = d / "raw"
+    raw.mkdir()
+    (raw / "runs.jsonl").write_text(
+        "\n".join(
+            json.dumps({"run_id": row["run_id"]})
+            for row in SUMMARY["splits"]["heldout"]["failures"]
+        )
+        + "\n"
+    )
     return d
 
 
@@ -214,7 +223,7 @@ FAILURES = "<!--block:failures-->\nTBD\n<!--/block-->"
 
 def test_failures_block_lists_verdict_misses_only(results: Path):
     out = rn.fill(f"{_m(RC, 'pct')}\n## Failures\n\n{FAILURES}\n\nafter\n", results)
-    assert "[run-3f9a1c0b7e2d](results/runs/run-3f9a1c0b7e2d/)" in out
+    assert "[run-3f9a1c0b7e2d](results/raw/runs.jsonl#L1)" in out
     assert "`hx-aaaaaa` (netpol_cascade): wrong cause" in out
     assert "run-000000000001" not in out
     assert out.endswith("<!--/block-->\n\nafter\n")
@@ -327,8 +336,14 @@ def test_failure_link_is_derived_from_run_id(results: Path):
     row["link"] = "../README.md"
     (results / "summary.json").write_text(json.dumps(summary))
     out = rn.fill(FAILURES, results)
-    assert "(results/runs/run-3f9a1c0b7e2d/)" in out
+    assert "(results/raw/runs.jsonl#L1)" in out
     assert "README.md" not in out
+
+
+def test_failure_requires_published_raw_evidence(results: Path):
+    (results / "raw" / "runs.jsonl").write_text('{"run_id":"run-000000000001"}\n')
+    with pytest.raises(rn.NumberError, match="has no row"):
+        rn.fill(FAILURES, results)
 
 
 @pytest.mark.parametrize(
