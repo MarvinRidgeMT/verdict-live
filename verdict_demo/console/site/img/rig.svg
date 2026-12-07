@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="640" viewBox="0 0 1024 640" role="img" aria-label="A desktop computer mid-incident: its screen lists alert, evidence, cause, gate, approval and verify, with five ticked and verify green; the tower beside it shows six matching status lights.">
+  <defs>
+    <radialGradient id="panel" cx="28%" cy="0%" r="120%">
+      <stop offset="0%" stop-color="#0B0E14"/>
+      <stop offset="58%" stop-color="#0B0E14"/>
+      <stop offset="100%" stop-color="#0B0E14"/>
+    </radialGradient>
+    <radialGradient id="shadow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#03060d" stop-opacity=".8"/>
+      <stop offset="100%" stop-color="#03060d" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bezel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2f3b4f"/>
+      <stop offset="100%" stop-color="#151d2b"/>
+    </linearGradient>
+    <linearGradient id="tower" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#2a3547"/>
+      <stop offset="100%" stop-color="#141c29"/>
+    </linearGradient>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="18"/>
+    </filter>
+  </defs>
+
+  <rect width="1024" height="640" fill="url(#panel)"/>
+
+  <!-- floor grid -->
+  <g stroke="#37445a" stroke-width="1" opacity=".38">
+    <path d="M90 556 H934 M124 584 H900 M166 612 H858"/>
+    <path d="M126 556 L30 640 M302 556 L218 640 M478 556 L406 640 M654 556 L594 640 M830 556 L782 640"/>
+  </g>
+
+  <!-- contact shadow on the floor -->
+  <ellipse cx="470" cy="524" rx="300" ry="30" fill="url(#shadow)" filter="url(#soft)"/>
+
+  <!-- monitor -->
+  <rect x="196" y="112" width="556" height="356" rx="16" fill="url(#bezel)"/>
+  <rect x="196" y="112" width="556" height="356" rx="16" fill="none" stroke="#2c3545" stroke-width="2"/>
+  <rect x="210" y="126" width="528" height="328" rx="4" fill="#ffffff"/>
+
+  <text x="234" y="168" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="25" font-weight="600" fill="#232c3a">verdict</text>
+  <text x="234" y="194" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" fill="#9AA3B2">inc-3f9a1c0b7e2d</text>
+  <text x="712" y="168" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" fill="#9AA3B2">tier 0</text>
+  <path d="M234 210 H712" stroke="#E5E7EB" stroke-width="2"/>
+
+  <g font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="18">
+    <circle cx="246" cy="240" r="6" fill="#B91C1C"/>
+    <text x="266" y="246" fill="#6B7280">Alert</text>
+    <text x="360" y="246" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#232c3a">cartservice crash loop</text>
+
+    <circle cx="246" cy="278" r="6" fill="#6B7280"/>
+    <text x="266" y="284" fill="#6B7280">Evidence</text>
+    <text x="360" y="284" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#232c3a">3 logs / 12 metrics</text>
+
+    <circle cx="246" cy="316" r="6" fill="#232c3a"/>
+    <text x="266" y="322" fill="#6B7280">Cause</text>
+    <text x="360" y="322" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#232c3a">memory limit 24Mi</text>
+
+    <circle cx="246" cy="354" r="6" fill="#232c3a"/>
+    <text x="266" y="360" fill="#6B7280">Gate</text>
+    <text x="360" y="360" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#232c3a">6 checks passed</text>
+
+    <circle cx="246" cy="392" r="6" fill="#B45309"/>
+    <text x="266" y="398" fill="#6B7280">Approval</text>
+    <text x="360" y="398" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#232c3a">automatic</text>
+
+    <circle cx="246" cy="430" r="11" fill="#15803D" opacity=".16"/>
+    <circle cx="246" cy="430" r="6" fill="#15803D"/>
+    <text x="266" y="436" fill="#15803D">Verify</text>
+    <text x="360" y="436" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#15803D">healthy 120s, fixed</text>
+  </g>
+
+  <!-- stand -->
+  <rect x="452" y="468" width="44" height="34" fill="#131b28"/>
+  <rect x="404" y="500" width="140" height="14" rx="7" fill="#1b2432"/>
+
+  <!-- tower -->
+  <path d="M800 232 H936 L918 246 H816 Z" fill="#33405a"/>
+  <rect x="800" y="232" width="138" height="278" rx="8" fill="url(#tower)"/>
+  <rect x="800" y="232" width="138" height="278" rx="8" fill="none" stroke="#2c3545" stroke-width="2"/>
+  <rect x="812" y="246" width="114" height="6" rx="3" fill="#3d4a60"/>
+  <g>
+    <rect x="822" y="282" width="44" height="9" rx="4.5" fill="#B91C1C"/>
+    <rect x="822" y="316" width="44" height="9" rx="4.5" fill="#6B7280"/>
+    <rect x="822" y="350" width="44" height="9" rx="4.5" fill="#232c3a"/>
+    <rect x="822" y="384" width="44" height="9" rx="4.5" fill="#232c3a"/>
+    <rect x="822" y="418" width="44" height="9" rx="4.5" fill="#B45309"/>
+    <rect x="822" y="452" width="44" height="9" rx="4.5" fill="#15803D"/>
+  </g>
+</svg>
