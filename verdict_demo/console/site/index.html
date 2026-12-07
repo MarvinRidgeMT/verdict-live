@@ -401,6 +401,7 @@
   .results-extra { margin: 24px 0 0; max-width: 76ch; }
   .results-extra p { margin: 0 0 10px; font-size: 14px; line-height: 1.7; color: var(--muted); }
   .caveat { margin: 10px 0 0; font-size: 12.5px; line-height: 1.7; color: var(--dim); }
+  .caveat code { font: 12px/1.7 var(--mono); color: var(--muted); }
 
   table { width: 100%; border-collapse: collapse; margin-top: 14px; }
   th {
@@ -888,13 +889,22 @@ make demo                  # builds a test cluster and runs the incidents for re
     return fact ? factSentence(fact) : "No evidence was recorded.";
   }
 
+  function diagnosisMeta(c) {
+    if (String(c.tier) !== "1" || !c.causes.length) return "";
+    var inside = c.causes.filter(function (k) { return k.in_set; }).length;
+    var bits = ["cause set holds " + inside + " of " + c.causes.length + " candidates"];
+    if (typeof c.coverage === "number") bits.push("coverage guarantee " + Math.round(c.coverage * 100) + "%");
+    if (c.decision) bits.push("decision " + c.decision);
+    return " (" + bits.join(" · ") + ")";
+  }
+
   function diagnosisSentence(c) {
     if (!c.causes.length) return "No cause recorded. A change was proposed.";
     var inSet = c.causes.filter(function (k) { return k.in_set; });
     var picked = (inSet.length ? inSet : c.causes.slice(0, 1)).map(function (k) { return humanCause(k.label); });
     if (String(c.tier) === "0") return cap(picked[0]) + ". Known pattern, handled by code (Tier 0).";
-    if (picked.length === 1) return "Claude (Tier 1) answered: " + picked[0] + ".";
-    return "Claude (Tier 1) found " + picked.length + " possible causes, the cause set: " + picked.join("; ") + ".";
+    if (picked.length === 1) return "Claude (Tier 1) answered: " + picked[0] + "." + diagnosisMeta(c);
+    return "Claude (Tier 1) found " + picked.length + " possible causes, the cause set: " + picked.join("; ") + "." + diagnosisMeta(c);
   }
 
   function safetySentence(c) {
@@ -1088,6 +1098,7 @@ make demo                  # builds a test cluster and runs the incidents for re
       }).join("") + "</div>" + barsHtml() +
       '<div class="results-extra"><p>Switching off the small models (SIE) dropped its fix rate from ' + esc(fixed.verdict) + " to 0%.</p>" +
       '<p class="caveat" style="margin:0">An earlier run had a bug in our test harness that stopped Verdict’s fixes from reaching the system. We fixed it, reran Verdict, and publish both runs.</p></div>' +
+      '<p class="caveat" style="margin-top:18px">Every number here is generated from the recorded runs, not typed in. The raw log is <a href="https://github.com/MarvinRidgeMT/verdict-live/blob/main/results/raw/runs.jsonl" target="_blank" rel="noopener">results/raw/runs.jsonl</a>; <code>make results-check</code> rebuilds the tables from it and fails if a number differs.</p>' +
       '<div style="margin-top:20px">' + toggleHtml("table", "See the full table", "Hide the full table") + "</div>" + drawerHtml("table", inner);
   }
 
