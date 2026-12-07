@@ -11,6 +11,7 @@ from typing import Any
 import matplotlib
 
 matplotlib.use("Agg")
+matplotlib.rcParams["svg.hashsalt"] = "verdict-live"
 import matplotlib.pyplot as plt  # noqa: E402
 
 SURFACE = "#fcfcfb"
@@ -48,7 +49,14 @@ def _save(fig: Any, out_dir: Path, name: str) -> list[str]:
     paths = []
     for ext in ("png", "svg"):
         p = out_dir / f"{name}.{ext}"
-        fig.savefig(p, facecolor=SURFACE)
+        # Matplotlib otherwise writes the current time and random element ids into every SVG,
+        # leaving a clean checkout dirty after `make results-check`.
+        metadata = {"Date": None} if ext == "svg" else None
+        fig.savefig(p, facecolor=SURFACE, metadata=metadata)
+        if ext == "svg":
+            # The SVG backend leaves spaces at wrapped path-data line endings.  Normalise them
+            # so the generated artifact also passes `git diff --check`.
+            p.write_text("\n".join(line.rstrip() for line in p.read_text().splitlines()) + "\n")
         paths.append(str(p))
     plt.close(fig)
     return paths

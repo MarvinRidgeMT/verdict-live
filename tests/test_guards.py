@@ -282,6 +282,40 @@ def test_real_branch_false_positives_stay_allowed() -> None:
         assert _check(entry) == [], entry.path
 
 
+def test_historical_gt_path_exceptions_allow_only_the_exact_safe_line() -> None:
+    cases = {
+        "verdict_demo/console/scoreboard.json": (
+            '"variants_source": "claude/results/heldout-2026-12-03.md '
+            '(29 variants, paired head-to-head)",'
+        ),
+        "verdict_demo/console/site/data.js": (
+            '"variants_source": "claude/results/heldout-2026-12-03.md '
+            '(29 variants, paired head-to-head)",'
+        ),
+        "postmortem/load.py": (
+            "Only this folder is read: never results/, faults/ground_truth/, faults/heldout/ or "
+            "faults/.runs/."
+        ),
+        "agent/llm.py": (
+            "Bash so the model can't open repo files such as faults/ground_truth/; `--restricted` "
+            "and"
+        ),
+    }
+    dangerous = 'GT = open("faults/ground_truth/oom.json").read()'
+    for path, safe_line in cases.items():
+        assert _check(FileEntry(path, f"{safe_line}\n".encode())) == [], path
+        findings = _check(FileEntry(path, f"{safe_line}\n{dangerous}\n".encode()))
+        assert _guards(findings) == {"gt-path"}, path
+
+    forbidden_tuple = (
+        'REPO_ROOT / p for p in ("faults/ground_truth", "faults/heldout", "faults/.runs", '
+        '"results")'
+    )
+    assert _check(FileEntry("postmortem/load.py", f"{forbidden_tuple}\n".encode())) == []
+    findings = _check(FileEntry("postmortem/load.py", f"{forbidden_tuple}\n{dangerous}\n".encode()))
+    assert _guards(findings) == {"gt-path"}
+
+
 def test_heldout_directory_still_flags_code_inside_it() -> None:
     assert "heldout" in _guards(_check(FileEntry("faults/heldout/variant_b.py", b"x = 1\n")))
     assert "heldout" in _guards(_check(FileEntry("faults/heldout_b.yaml", b"x: 1\n")))

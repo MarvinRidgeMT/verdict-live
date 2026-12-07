@@ -79,6 +79,38 @@ _GT_PATTERNS = tuple(
         r"\bfaults/\*",
     )
 )
+# Narrow exceptions for historical false positives found by `make prepublic-scan`.  These are
+# exact, non-executable statements that describe data the program cannot read, or point at the
+# published results write-up rather than a fault definition.  Matching both path and stripped
+# line keeps every other line in these files (and every future edit) under the normal guard.
+_GT_SAFE_LINES = {
+    "verdict_demo/console/scoreboard.json": frozenset(
+        {
+            '"variants_source": "claude/results/heldout-2026-12-03.md '
+            '(29 variants, paired head-to-head)",'
+        }
+    ),
+    "verdict_demo/console/site/data.js": frozenset(
+        {
+            '"variants_source": "claude/results/heldout-2026-12-03.md '
+            '(29 variants, paired head-to-head)",'
+        }
+    ),
+    "postmortem/load.py": frozenset(
+        {
+            "Only this folder is read: never results/, faults/ground_truth/, faults/heldout/ or "
+            "faults/.runs/.",
+            'REPO_ROOT / p for p in ("faults/ground_truth", "faults/heldout", "faults/.runs", '
+            '"results")',
+        }
+    ),
+    "agent/llm.py": frozenset(
+        {
+            "Bash so the model can't open repo files such as faults/ground_truth/; `--restricted` "
+            "and",
+        }
+    ),
+}
 # Plain words like "heldout" or "ground_truth" on their own are eval vocabulary (a split name,
 # a field) and are allowed; only path-like uses are flagged.
 # A symlink whose target reaches the faults dir or its protected parts (target text, any depth).
@@ -269,6 +301,8 @@ def _gt_findings(f: FileEntry) -> list[Finding]:
     if text is None:
         return []
     for lineno, line in enumerate(text.splitlines(), start=1):
+        if line.strip() in _GT_SAFE_LINES.get(f.path, ()):
+            continue
         for pattern in _GT_PATTERNS:
             if pattern.search(line):
                 return [
