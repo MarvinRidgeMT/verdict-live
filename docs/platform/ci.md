@@ -95,11 +95,11 @@ The weak spot is the guards themselves: a PR runs *its own* copy of `scripts/gua
 **RAM decision.** GitHub's runner docs (checked 2026-11-30, https://docs.github.com/en/actions/reference/runners/github-hosted-runners) list `ubuntu-latest` at **2 vCPU / 8 GB RAM for private repos** and **4 vCPU / 16 GB for public repos**. Our stack is budgeted at about 8 GB, the Docker Desktop limit on the laptop (see `docs/platform/ram.md` from P1). An 8 GB runner leaves roughly 6.5 GB after the OS and runner agent, which isn't enough for the full stack plus an injected OOM fault. So `scripts/ci/e2e.sh` reads `/proc/meminfo`:
 
 - **15 GiB or more (public repo):** full run. `make cluster-up` → `make status` → inject one OOM **train** variant → wait for a new `runs/**/incident.json` (10 min max) → clear the fault → verify.
-- **Less (private repo, today):** lite run. `VERDICT_PROFILE=lite make cluster-up && make status`, then stop. P1: please honour `VERDICT_PROFILE=lite` with a trimmed profile (for example no Jaeger and a smaller Prometheus retention); until then it builds the normal stack, which may not fit.
+- **Less than 15 GiB:** lite run. `VERDICT_PROFILE=lite make cluster-up && make status`, then stop. The runner exposes only two allocatable CPUs; the lite sync transform caps existing workload CPU requests at 20m so every pod can schedule. Runtime limits and committed manifests are unchanged, and normal demo/evaluation runs do not use the transform.
 
 Measured on 2026-12-01: the private-repo runner reports 7 GiB in `/proc/meminfo` and picks `lite` (run https://github.com/MarvinRidgeMT/verdict-live/actions/runs/46572171355).
 
-So until the repo goes public, nightly e2e is a smoke test of cluster bring-up, not the OOM loop. The job summary says exactly which stages ran and which were skipped. Today `make cluster-up` is still a P0 stub, so the job reports "e2e did not run" instead of pretending.
+On a small runner, nightly e2e is a smoke test of cluster bring-up, not the OOM loop. The job summary says exactly which stages ran and which were skipped. On a public 16 GiB runner, `auto` selects the full OOM path.
 
 Interfaces e2e expects (override with env vars in the workflow if yours differ):
 

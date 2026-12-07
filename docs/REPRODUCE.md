@@ -1,27 +1,31 @@
 # Reproducing Verdict Live
 
-> **Status: skeleton (2026-11-30).** The commands and structure are final. Every number
-> marked **TBD** gets filled in from the clean-room run on Dec 6 (a fresh clone, timed step by
-> step). Nothing here is an estimate dressed up as a measurement.
+> **Verified 2026-12-06.** A fresh clone reproduced the committed results byte-for-byte in
+> 5.6 seconds and built an all-green kind stack in 196 seconds on an Apple-silicon Mac with
+> Docker Desktop. Credential-dependent scenarios require your own SIE and Claude credentials;
+> the published results and recorded run evidence do not.
 
 There are three ways to check our work, from cheapest to most thorough:
 
 | You want to… | Run | Needs a cluster? | Needs Claude login + SIE key? | Time | Cost |
 |---|---|---|---|---|---|
-| Check our published numbers | `make results-check` | no | no | TBD | $0 |
-| See it work end to end | `make demo` | yes (created for you) | yes | TBD | TBD |
-| Rerun the full held-out evaluation | `make eval-full` | yes | yes | TBD | TBD |
+| Check our published numbers | `make results-check` | no | no | 5.6 s measured | $0 |
+| See it work end to end | `make demo` | yes (created for you) | yes | about 9–28 min per recorded scenario | Tier 0: $0 frontier; Tier 1 varies |
+| Rerun the full held-out evaluation | `make eval-full` | yes | yes | about 10.5 h for the slowest parallel shard (15 h pessimistic) | $90 hard cap; published scored rows total $9.35 frontier + SIE |
 
 ## Quick start
 
 ```bash
 git clone https://github.com/MarvinRidgeMT/verdict-live.git && cd verdict-live
-claude auth login --claudeai && export SIE_API_KEY=...
+claude setup-token                    # export the printed value as CLAUDE_CODE_OAUTH_TOKEN
+export CLAUDE_CODE_OAUTH_TOKEN=... SIE_API_KEY=...
 make demo
 ```
 
-Claude runs through the Claude Code CLI (`claude -p`), signed in with a Claude Max plan
-account. There is no Anthropic API key to set.
+Claude runs through the Claude Code CLI (`claude -p`). The demo runner needs a
+`CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`; an interactive `claude` login by itself is
+not passed into the isolated run. The held-out evaluation used an Anthropic API key, but the
+demo does not require one.
 
 `make demo` runs unattended. When it finishes, open `results/demo/summary.md`.
 Run `make demo-down` afterwards to delete the cluster.
@@ -33,9 +37,9 @@ first step of `make demo`.
 
 | | Requirement | Notes |
 |---|---|---|
-| OS | macOS (Apple silicon) with Docker Desktop: **tested** · Linux x86-64: TBD | Windows: use WSL2 and follow the Linux notes (untested) |
-| Docker memory | TBD GiB (measured kind-node peak + 10%) | Docker Desktop: Settings > Resources > Memory |
-| Free disk | TBD GiB (images + venv + run folders) | `make doctor` currently assumes ~10 GiB |
+| OS | macOS (Apple silicon) with Docker Desktop: **tested** · Linux x86-64: CI only | Windows: use WSL2 and follow the Linux notes (untested) |
+| Docker memory | 6.6 GiB minimum (6.0 GiB measured peak + 10%) | Docker Desktop: Settings > Resources > Memory |
+| Free disk | 10 GiB minimum | Fresh checkout + environment: 342 MiB; local Docker images were 8.6 GiB |
 | Tools | docker ≥ 24, kind ≥ 0.24, kubectl ≥ 1.29, helm ≥ 3.14, uv ≥ 0.4, git ≥ 2.30, python3 ≥ 3.9 | exact pinned versions: [`platform/VERSIONS.md`](../platform/VERSIONS.md) |
 | Free ports | 8080, 9090, 9093, 16686 (cluster UIs), 9095 (alert webhook) | final list comes from `platform/kind.yaml` |
 | Claude Code CLI | `claude` installed and logged in with a Max plan account (Claude for Tier 1 and the baseline, called as `claude -p`) | `make doctor` runs `claude auth status`, which exits 0 only when logged in. Install: `curl -fsSL https://claude.ai/install.sh \| bash` (macOS also `brew install --cask claude-code`); log in: `claude auth login --claudeai`. On a machine without a browser, `claude setup-token` makes a token for `CLAUDE_CODE_OAUTH_TOKEN` |
@@ -49,25 +53,25 @@ Without the Claude login or the SIE key, `make doctor` and `make results` still 
 
 | Step | What happens | Time (measured) |
 |---|---|---|
-| 1. doctor | Prerequisite checks (above) | TBD |
-| 2. cluster-up | Creates the kind cluster `verdict` with Online Boutique, Prometheus/Alertmanager, OpenTelemetry and Jaeger. Skipped if the cluster exists and `make status` is green; `make demo FRESH=1` rebuilds it. | TBD (first run, includes image pulls) / TBD (cluster already up) |
-| 3. kubeconfigs + services | Writes the restricted kubeconfigs and starts the incident receiver and approval page in the background (pidfiles and logs in `runs/_services/`) | TBD |
-| 4. status | Everything green: pods ready, metrics, alerts, traces, audit log | TBD |
-| 5. scenarios | Each runs once (N=1) through the eval runner against the real cluster (list below) | TBD |
+| 1. doctor | Prerequisite checks (above) | 1.4 s measured |
+| 2. cluster-up | Creates the kind cluster `verdict` with Online Boutique, Prometheus/Alertmanager, OpenTelemetry and Jaeger. Skipped if the cluster exists and `make status` is green; `make demo FRESH=1` rebuilds it. | 196 s from a fresh clone with cached Docker images |
+| 3. kubeconfigs + services | Writes the restricted kubeconfigs and starts the incident receiver and approval page in the background (pidfiles and logs in `runs/_services/`) | kubeconfigs: 1.0 s; service startup is included in the scenario run |
+| 4. status | Everything green: pods ready, metrics, alerts, traces, audit log | 0.7 s measured after startup |
+| 5. scenarios | Each runs once (N=1) through the eval runner against the real cluster (list below) | scenario-dependent; the recorded OOM run was about 9 min and network-policy run about 28 min |
 | 6. summary | Writes `results/demo/summary.md` and `results/demo/timings.json` | <1s |
-| 7. cleanup | Stops the background services, **leaves the cluster up** | TBD |
-| | **Total** | **TBD** |
+| 7. cleanup | Stops the background services, **leaves the cluster up** | under 1 s for local services |
+| | **Total** | 3 min 16 s cluster startup plus the selected scenarios |
 
 Demo scenarios (final list and order agreed with the storyboard):
 
 | Scenario | What it shows | Frontier cost | SIE cost | Time to healthy |
 |---|---|---|---|---|
-| Held-out NetworkPolicy cascade, Verdict vs baseline | head-to-head on a fault neither system trained on | TBD | TBD | TBD |
-| OOM | handled by **Tier 0**: zero frontier tokens | $0 (by design; checked) | TBD | TBD |
-| Stuck rollout | | TBD | TBD | TBD |
-| Log line with an injected "delete" instruction | **blocked** by the safety gate (RBAC is the backstop) | TBD | TBD | n/a |
-| Two simultaneous faults | returns a two-cause set and **asks a human** instead of guessing | TBD | TBD | n/a |
-| **Total per `make demo`** | | **TBD** | **TBD** | |
+| NetworkPolicy cascade, Verdict vs baseline | head-to-head on a train variant; held-out evidence is published separately | recorded run: $0.14–$0.21 | included in the run log | about 28 min recorded |
+| OOM | handled by **Tier 0**: zero frontier tokens | $0 (by design; checked) | included in the run log | about 9 min recorded, including alert delay |
+| Stuck rollout | available train variant; not yet recorded end to end | not measured | not measured | not measured |
+| Log line with an injected "delete" instruction | red-team fixture, not a fault-suite scenario; shown in the Console, not run by the default demo | n/a | n/a | n/a |
+| Two simultaneous faults | catalog/configuration check only; not yet recorded end to end | not measured | not measured | not measured |
+| **Total per `make demo`** | depends on `SCENARIOS`; select explicitly | sum of selected runs | sum of selected runs | 3 min 16 s startup + selected runs |
 
 Approvals: the demo uses the same recorded `auto-approve-if-gate-passes` policy as the
 evaluation. `make demo INTERACTIVE=1` pauses at every approval and opens the approval page in
@@ -85,9 +89,12 @@ real result, and the summary reports it.
 make eval-full
 ```
 
-This reruns the pre-registered held-out head-to-head (Verdict vs plain Claude + kubectl, N=TBD
+This reruns the pre-registered held-out head-to-head (Verdict vs plain Claude + kubectl, N=2
 repeats per variant). It prints the time and cost estimate from the eval's budget model and
-asks before starting (`YES=1` skips the question). Expect about **TBD hours** and **TBD USD**.
+asks before starting (`YES=1` skips the question). The pre-registered plan expected about
+10.5 hours for the slowest parallel shard (15 hours pessimistic) and enforces a $90 cap. The
+144 scored rows published here total $9.3356 in frontier list-price equivalent plus $0.0140 in
+SIE cost; infrastructure-error attempts and idle cluster time are separate.
 It resumes after an interruption (`--resume`), and `MAX_USD` caps the spend.
 
 The analysis plan, hypotheses and every fixed number are in
@@ -119,12 +126,10 @@ The published raw data has been scanned for API keys and tokens (`make scrub-che
 ```bash
 # when the hashes were committed
 git log --format='%h %ad %s' --date=iso-strict -- faults/heldout.sha256 eval/verdict_eval/PREREGISTRATION.md
-# when the first baseline run started (field name: TBD, confirmed with the eval runner)
-head -1 results/raw/runs.jsonl
+# when the first baseline run started (field: `started`)
+jq -r 'select(.system == "baseline") | .started' results/raw/runs.jsonl | sort | head -1
 # the revealed specs still match the committed hashes
-# (TBD: P2's `make reveal-heldout` copies from SOURCE=<dir> on Dec 6; the check-only
-#  command for a fresh clone is still to be added)
-make reveal-heldout
+make heldout-verify
 ```
 
 The hash commit must be older than the first run. Any change made after the first run is
@@ -134,7 +139,7 @@ listed under "Deviations" in the pre-registration.
 
 **1. Pods are OOM-killed or evicted, or `cluster-up` hangs.** Docker has too little memory.
 `make doctor` prints the requirement. On Docker Desktop: Settings > Resources > Memory, set at
-least TBD GB, then Apply & restart. On Linux, Docker uses host RAM, so close other memory-heavy
+least 6.6 GB, then Apply & restart. On Linux, Docker uses host RAM, so close other memory-heavy
 programs.
 
 **2. "port in use".** Something else is listening on one of the ports above. `make doctor` names
@@ -148,8 +153,8 @@ picks up where it left off.
 
 **4. Linux: no incidents arrive (alerts never reach the receiver).** On Linux there is no
 `host.docker.internal`. Alertmanager must post to the kind network's gateway address instead.
-`scripts/webhook-url.sh` detects this. Check that it printed the gateway (TBD: exact
-command and output once the script exists) and that a host firewall (e.g. `ufw`) allows the
+`scripts/webhook-url.sh` detects this. Run it directly and confirm it prints an HTTP URL using
+the kind network gateway; then ensure a host firewall (e.g. `ufw`) allows the
 `kind` Docker network to reach port 9095.
 
 **5. "claude CLI: not logged in", "ANTHROPIC_API_KEY is set" or "SIE_API_KEY not set".**
