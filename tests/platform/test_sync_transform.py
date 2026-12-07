@@ -85,3 +85,32 @@ def test_split_puts_namespaces_first() -> None:
     namespaces, rest = sync_transform.split_namespaces([_deploy("a"), ns])
     assert namespaces == [ns]
     assert [d["kind"] for d in rest] == ["Deployment"]
+
+
+def test_lite_profile_caps_existing_cpu_requests_only() -> None:
+    deployment = _deploy("app")
+    container = deployment["spec"]["template"]["spec"]["containers"][0]
+    container["resources"] = {
+        "requests": {"cpu": "200m", "memory": "64Mi"},
+        "limits": {"cpu": "500m", "memory": "128Mi"},
+    }
+    small = _deploy("small")
+    small["spec"]["template"]["spec"]["containers"][0]["resources"] = {"requests": {"cpu": "10m"}}
+    missing = _deploy("missing")
+
+    capped = sync_transform.cap_lite_cpu_requests([deployment, small, missing])
+    by_name = {d["metadata"]["name"]: d for d in capped}
+    app_resources = by_name["app"]["spec"]["template"]["spec"]["containers"][0]["resources"]
+    assert app_resources["requests"] == {"cpu": "20m", "memory": "64Mi"}
+    assert app_resources["limits"] == {"cpu": "500m", "memory": "128Mi"}
+    assert (
+        by_name["small"]["spec"]["template"]["spec"]["containers"][0]["resources"]["requests"][
+            "cpu"
+        ]
+        == "10m"
+    )
+    assert "resources" not in by_name["missing"]["spec"]["template"]["spec"]["containers"][0]
+    assert (
+        deployment["spec"]["template"]["spec"]["containers"][0]["resources"]["requests"]["cpu"]
+        == "200m"
+    )

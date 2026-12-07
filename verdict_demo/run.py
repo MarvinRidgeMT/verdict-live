@@ -131,7 +131,7 @@ class Demo:
 
     def selected_scenarios(self) -> list[Scenario]:
         if not self.opts.only:
-            return list(config.SCENARIOS)
+            return [scenario for scenario in config.SCENARIOS if scenario.default]
         known = {s.id for s in config.SCENARIOS}
         unknown = sorted(set(self.opts.only) - known)
         if unknown:
@@ -256,7 +256,7 @@ class Demo:
         try:
             selected = self.selected_scenarios()
         except StepError:
-            selected = list(config.SCENARIOS)
+            selected = [scenario for scenario in config.SCENARIOS if scenario.default]
         done = {o.scenario.id for o in self.outcomes}
         note = f"demo stopped at step {self.aborted_at}"
         return [ScenarioOutcome(s, "skip", note, (), 0.0) for s in selected if s.id not in done]
