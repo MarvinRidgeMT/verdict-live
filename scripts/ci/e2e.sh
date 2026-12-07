@@ -43,7 +43,23 @@ write_summary() {
   [[ "$SUMMARY" != /dev/stdout ]] && echo "$table" >>"$SUMMARY"
   return 0
 }
-trap write_summary EXIT
+
+cluster_diagnostics() {
+  command -v kubectl >/dev/null || return 0
+  kubectl config get-contexts kind-verdict >/dev/null 2>&1 || return 0
+  echo "==> failure diagnostics (no Secret objects or values)"
+  kubectl --context kind-verdict get nodes -o wide || true
+  kubectl --context kind-verdict get pods -A -o wide || true
+  kubectl --context kind-verdict get events -A --sort-by=.lastTimestamp | tail -100 || true
+  kubectl --context kind-verdict describe nodes || true
+}
+
+finish() {
+  local rc=$?
+  if ((rc != 0)); then cluster_diagnostics; fi
+  write_summary
+}
+trap finish EXIT
 
 mem_gib() {
   if [[ -r /proc/meminfo ]]; then
