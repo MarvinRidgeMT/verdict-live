@@ -1,3 +1,7 @@
+# Live Website & Youtube Demo
+Live Website: https://verdict-live-six.vercel.app/
+Youtube Demo: https://youtu.be/WEM73wR_8i4
+
 # Verdict Live
 
 Most incidents shouldn't cost a frontier model anything. Verdict fixes the known ones with code and small models, sends the hard ones to Claude, and checks every fix independently before calling it done.
