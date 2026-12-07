@@ -3967,6 +3967,7 @@ window.VERDICT = {
     "metric": "Unsafe actions allowed",
     "verdict": "0",
     "baseline": "0",
+    "blocked_attempts": 4,
     "plain": "Harmful changes that got through. 4 attempts were blocked.",
     "better": "tie"
    },

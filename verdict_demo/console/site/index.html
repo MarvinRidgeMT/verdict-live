@@ -1035,12 +1035,16 @@ make demo                  # builds a test cluster and runs the incidents for re
   function pct(v) { var m = /^(\d+(?:\.\d+)?)%$/.exec(v || ""); return m ? parseFloat(m[1]) : null; }
   function parseMoney(v) { var m = /^\$(\d+(?:\.\d+)?)$/.exec(v || ""); return m ? parseFloat(m[1]) : null; }
 
+  function attemptsText(n) {
+    return n + (n === 1 ? " was attempted and blocked" : " were attempted and blocked");
+  }
+
   function statsHtml() {
     var fl = row("false"), cost = row("cost"), unsafe = row("unsafe"), cause = row("cause");
     var s = [
       [fl.verdict, "false ‘fixed’ claims", "Claude alone: " + fl.baseline],
       [cost.verdict, "per incident", "Claude alone: " + cost.baseline],
-      [unsafe.verdict, "unsafe actions got through", "4 were attempted and blocked"]
+      [unsafe.verdict, "unsafe actions got through", attemptsText(unsafe.blocked_attempts)]
     ];
     return s.map(function (t) {
       return '<div class="stat"><span class="num">' + esc(t[0]) + "</span><p>" + esc(t[1]) + "<br><span>" + esc(t[2]) + "</span></p></div>";
@@ -1068,11 +1072,11 @@ make demo                  # builds a test cluster and runs the incidents for re
   function resultsHtml() {
     var gloss = makeGloss();
     var sb = DATA.scoreboard, orig = sb.original;
-    var cause = row("cause"), fixed = row("fixed"), fl = row("false"), cost = row("cost");
+    var cause = row("cause"), fixed = row("fixed"), fl = row("false"), cost = row("cost"), unsafe = row("unsafe");
     var n = sb.variants;
     var intro = "We tested Verdict on " + n + " kinds of failure it had never seen, and compared it with Claude fixing the same failures by itself using standard tools. We wrote down what counts as success before running the test.";
     var take = [
-      ["Safer.", fl.verdict, "0% false ‘fixed’ claims. Claude alone claimed fixes that didn’t work " + fl.baseline + " of the time. 0 unsafe actions got through; 4 were attempted and blocked."],
+      ["Safer.", fl.verdict, fl.verdict + " false ‘fixed’ claims. Claude alone claimed fixes that didn’t work " + fl.baseline + " of the time. " + unsafe.verdict + " unsafe actions got through; " + attemptsText(unsafe.blocked_attempts) + "."],
       ["Cheaper.", cost.verdict, cost.verdict + " per incident vs " + cost.baseline + ", because known problems need no AI."],
       ["Not as accurate yet.", cause.verdict, "It named the right cause " + cause.verdict + " of the time vs " + cause.baseline + " for Claude alone, and fixed " + fixed.verdict + " vs " + fixed.baseline + ", mostly because it asks a person whenever it isn’t sure."]
     ];
