@@ -35,7 +35,7 @@ JSON Schemas (draft 2020-12) for the data passed between components, plus one re
 - `evidence`: promoted from `integration/schemas/` with strict id prefixes (`inc-`, `run-`, `ev-`) and an optional `sie: on|off`.
 
 **Additive (0.1 documents stay valid until Dec 6; new writers use `"1.0"`):**
-- `runlog`: optional `prev_hash` / `hash` (ADD-06 tamper-evident chain).
+- `runlog`: optional `prev_hash` / `hash` / `mac` (ADD-06 tamper-evident chain, keyed since EF-06).
 - `verify`: optional `durable`, `scope_ok` (ADD-02), `doc_type`, `signature` (ADD-06).
 - `incident`: version only.
 
@@ -66,7 +66,7 @@ Tier 0 routing reads `class.fault_cause` and `class.decide` through one adapter 
 - Timestamps are UTC ISO-8601. Run-log `ts` always has milliseconds and a `Z` suffix.
 - `tier` is a string everywhere: `"0"`, `"1"` (plus `"baseline"`, `"platform"` in the run log).
 - Nothing in any contract may reveal ground truth: no fault names in IDs, labels, annotations, commit messages or summaries.
-- **Signatures and chains (ADD-06, non-breaking):** `verify`, `undo`, `apply` and `resync` documents may carry an optional `signature: {alg: "HMAC-SHA256", key_id, value}` added by the platform (`verdict_common.signing`). Consumers treat unsigned or bad documents as **not verified** (`verified_pass(doc, incident_id=...)`). Run-log lines may carry optional `prev_hash` and `hash` fields, set only by `append_runlog`. See `docs/platform/audit-chain.md`.
+- **Signatures and chains (ADD-06, non-breaking):** `verify`, `undo`, `apply` and `resync` documents may carry an optional `signature: {alg: "HMAC-SHA256", key_id, value}` added by the platform (`verdict_common.signing`). Consumers treat unsigned or bad documents as **not verified** (`verified_pass(doc, incident_id=...)`). Run-log lines may carry optional `prev_hash`, `hash` and `mac` fields, set only by `append_runlog`. See `docs/platform/audit-chain.md`.
 
 ## The rule
 **Bump `schema_version` on any breaking change and tell the team** (renamed or removed fields, new required fields, narrower types or enums). Adding an optional field is not breaking. Update the example and run `make test` in the same commit.

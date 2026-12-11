@@ -224,6 +224,8 @@ def test_verdict_cause_uses_cause_label() -> None:
         ("runlog", "prev_hash", "0" * 64, True),
         ("runlog", "hash", "f" * 64, True),
         ("runlog", "hash", "xyz", False),
+        ("runlog", "mac", "a" * 64, True),
+        ("runlog", "mac", "not-a-mac", False),
         ("verify", "durable", True, True),
         ("verify", "scope_ok", False, True),
         ("verify", "durable", "yes", False),
