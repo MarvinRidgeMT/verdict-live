@@ -136,10 +136,13 @@ def check(
 
 def kubectl_live_get(kind: str, namespace: str, name: str) -> dict[str, Any] | None:
     """The live object as verdict-reader sees it (for `adopt`); None if it doesn't exist.
-    Any other failure raises, and the gate's rule checks block on it (fail closed)."""
-    user = config.SERVICE_ACCOUNT_USERS["reader"]
-    argv = ["kubectl", "--context", config.ADMIN_CONTEXT, f"--as={user}", "get", kind.lower(),
-            name, "-n", namespace, "-o", "json"]  # fmt: skip
+    Any other failure raises, and the gate's rule checks block on it (fail closed).
+
+    Reads like every other gate call: with the reader's own kubeconfig when it exists, else by
+    impersonating verdict-reader from the admin context. (It used to always use the admin
+    context, which a process given only the scoped kubeconfigs, as in the eval and
+    `make demo`, does not have; every `adopt` then failed closed.)"""
+    argv = [*kubectl_base("reader"), "get", kind.lower(), name, "-n", namespace, "-o", "json"]
     proc = run_kubectl(argv, None)
     if proc.returncode != 0:
         if "notfound" in (proc.stderr or "").lower().replace(" ", ""):
