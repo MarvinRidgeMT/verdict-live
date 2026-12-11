@@ -90,7 +90,8 @@ def apply_and_check(
     )
     _move_aside(out)  # a receipt from an earlier attempt must never be read as this one
     try:
-        proc = subprocess.Popen(argv, cwd=REPO_ROOT, start_new_session=True, env=_env(environ))
+        env = _run_env(environ, run_log.run_id)  # verify.json names this run (EF-05)
+        proc = subprocess.Popen(argv, cwd=REPO_ROOT, start_new_session=True, env=env)
         code = wait_or_kill(proc, wall_s if wall_s is not None else float(acfg.get("wall_s", 720)))
     except OSError as exc:
         return _logged(run_log, tier, started, ApplyResult(ran=False, error=str(exc)[:200]))
@@ -113,7 +114,9 @@ def apply_and_check(
         res = ApplyResult(ran=True, error=f"apply.json rejected: {problem}", path=str(out))
         return _logged(run_log, tier, started, res)
     verify = receipt.get("verify") or {}
-    signed, sig_problem = signed_verify(receipt, incident_dir, incident_id, contract)
+    signed, sig_problem = signed_verify(
+        receipt, incident_dir, incident_id, contract, run_id=run_log.run_id
+    )
     errors = [e for e in (None if code == 0 else f"apply-and-check exit {code}", sig_problem) if e]
     res = ApplyResult(
         ran=True,
@@ -134,16 +137,23 @@ def apply_and_check(
 
 
 def signed_verify(
-    receipt: Mapping[str, Any], incident_dir: Path, incident_id: str, contract: str
+    receipt: Mapping[str, Any],
+    incident_dir: Path,
+    incident_id: str,
+    contract: str,
+    *,
+    run_id: str,
 ) -> tuple[bool | None, str | None]:
     """ADD-06: is the result behind this receipt platform-signed and about this apply?
 
     True only if apply.json carries the platform's signature (doc_type "apply") and, when it
     reports a verified outcome, `<incident_dir>/verify.json` is a signed pass for this
-    incident and contract that started no earlier than this apply. False for anything
-    unsigned, forged, for another incident or contract, or older than the apply. None (with
-    the reason) when the platform key can't be loaded: a broken setup is reported, never
-    read as verified (docs/platform/audit-chain.md).
+    incident, this run (`run_id`) and the fix commit apply.json names, for this contract,
+    and started no earlier than this apply. False for anything unsigned, forged, for another
+    incident, run, fix commit or contract (a genuine pass replayed from an earlier attempt,
+    red team EF-05), or older than the apply. None (with the reason) when the platform key
+    can't be loaded: a broken setup is reported, never read as verified
+    (docs/platform/audit-chain.md).
     """
     from verdict_common.signing import SigningKeyError, load_key, verified_pass, verify_sig
 
@@ -158,6 +168,12 @@ def signed_verify(
     doc = _read_receipt(Path(incident_dir) / "verify.json")
     if not verified_pass(doc, incident_id=incident_id, key=key):
         return False, "verify.json is not a platform-signed pass for this incident"
+    commit = receipt.get("commit")
+    if not verified_pass(doc, incident_id=incident_id, run_id=run_id, fix_commit=commit, key=key):
+        assert doc is not None
+        got = f"run {doc.get('run_id')!r}, commit {str(doc.get('fix_commit'))[:12]!r}"
+        want = f"run {run_id!r}, commit {str(commit)[:12]!r}"
+        return False, f"verify.json verified {got}, not this apply's {want}"
     assert doc is not None
     if doc.get("contract") != contract:
         return False, f"verify.json is for contract {doc.get('contract')!r}, not {contract!r}"
@@ -198,7 +214,7 @@ def _resync(
         bad = contract_problem(contract)
         if bad:
             return _logged(run_log, tier, started, ApplyResult(ran=False, error=bad))
-    env = dict(os.environ if environ is None else environ)
+    env = _run_env(environ, run_log.run_id)
     if env.get(RESYNC_CMD_ENV):
         template = shlex.split(env[RESYNC_CMD_ENV])
     elif module_available("verify"):
@@ -292,8 +308,10 @@ def resync_problem(
     return None
 
 
-def _env(environ: Mapping[str, str] | None) -> dict[str, str] | None:
-    return None if environ is None else dict(environ)
+def _run_env(environ: Mapping[str, str] | None, run_id: str) -> dict[str, str]:
+    """The child's environment with RUN_ID set to this run, so every verify.json and run-log
+    line apply-and-check writes names the run that asked for it."""
+    return {**(os.environ if environ is None else environ), "RUN_ID": run_id}
 
 
 _CONTRACT_NAME = re.compile(r"^[a-z][a-z0-9_.-]{0,63}$")
