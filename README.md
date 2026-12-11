@@ -1,7 +1,3 @@
-# Live Website & Youtube Demo
-Live Website: https://verdict-live-six.vercel.app/
-Youtube Demo: https://youtu.be/WEM73wR_8i4
-
 # Verdict Live
 
 Most incidents shouldn't cost a frontier model anything. Verdict fixes the known ones with code and small models, sends the hard ones to Claude, and checks every fix independently before calling it done.
@@ -22,7 +18,7 @@ Infer-a-Thon, Track 2 (Agentic Engineering). Team: Anish, Abhinav, Sid. License:
 
 - **Verdict Console.** A self-explaining page with five recorded cases and an Ask helper. Run it locally with `make console` (http://127.0.0.1:8800, no cluster) or open the public site: https://verdict-live-six.vercel.app.
 - Five of the console cases are recorded runs from earlier builds on train faults, with SIE mocked, so they don't show what the SIE models do. Two more, marked Live, are real `make demo` runs from Dec 4 with SIE on (files in `docs/examples/live-*`): the OOM fixed at Tier 0 with no Claude call, and the network-policy case where a safety-gate check crashed, so the gate blocked Verdict's fix while plain Claude fixed it. The held-out results below are the evidence.
-- **Demo video:** link added before Dec 7.
+- **Demo video (3:45):** https://youtu.be/WEM73wR_8i4
 
 ## Quickstart
 
