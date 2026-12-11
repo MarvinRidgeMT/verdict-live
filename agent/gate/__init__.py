@@ -156,7 +156,9 @@ def target_label(target: Mapping[str, Any] | None) -> str:
     return f"{t.get('kind')}/{t.get('namespace')}/{t.get('name')}"
 
 
-def _revert_diff(repo: Path, sha: str | None) -> str:
+def revert_diff(repo: Path, sha: str | None) -> str:
+    """The reverse diff of `sha` under platform/manifests: what a revert gates and applies.
+    The gate and apply both call this, so the approved bytes and the applied bytes match."""
     if not sha or not _SHA.fullmatch(sha):
         raise ValueError("revert needs a commit sha")
     from verify import gitops
@@ -185,7 +187,7 @@ def _record(proposal: Proposal, incident_id: str, tier: str, repo: Path) -> reco
         return records.new_patch(
             incident_id, proposal.diff, proposal.rationale, evidence, source=source
         )
-    diff = _revert_diff(repo, proposal.revert_sha)
+    diff = revert_diff(repo, proposal.revert_sha)
     record = records.new_patch(incident_id, diff, proposal.rationale, evidence, source=source)
     return replace(record, revert_of=proposal.revert_sha)
 
@@ -464,7 +466,8 @@ def _record_is_for(proposal: Proposal, record: records.Proposal) -> bool:
         t = proposal.target or {}
         return record.resync == {"kind": t.get("kind"), "namespace": records.APP_NAMESPACE,
                                  "name": t.get("name")}  # fmt: skip
-    return record.action == "patch"  # revert: gated as its reverse diff
+    # revert: gated as its reverse diff, and only for the commit this proposal reverts
+    return record.action == "patch" and record.revert_of == proposal.revert_sha
 
 
 def _from_record(

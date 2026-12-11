@@ -10,6 +10,7 @@ is applied and the result is a stub.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -61,9 +62,20 @@ def apply_and_check(
             proposal, incident_id=incident_id, incident_dir=incident_dir, config=config,
             run_log=run_log, tier=tier, environ=environ, wall_s=wall_s, started=started,
         )  # fmt: skip
-    if proposal.action not in ("patch", "adopt"):  # adopt = a patch apply-and-check adopts
+    if proposal.action not in ("patch", "adopt", "revert"):  # adopt/revert ride a patch
         msg = f"{proposal.action} is not wired yet (P3 has no {proposal.action} entry point)"
         return _logged(run_log, tier, started, ApplyResult(ran=False, stub=True, error=msg))
+    diff, patch_sha = proposal.diff, approval.patch_sha256
+    if proposal.action == "revert":
+        # A revert is applied as its reverse diff: a new commit on the run branch, verified,
+        # and itself reverted if verify fails. The approval binds revert_sha and base_rev
+        # (proposal_sha256), and the reverse diff of one commit is fixed by Git.
+        try:
+            diff = _revert_patch(proposal.revert_sha, environ)
+        except (ValueError, RuntimeError, OSError) as exc:  # RuntimeError: verify GitError
+            err = f"revert {proposal.revert_sha}: {str(exc)[:160]}"
+            return _logged(run_log, tier, started, ApplyResult(ran=False, error=err))
+        patch_sha = hashlib.sha256(diff.encode("utf-8")).hexdigest()
     try:
         _, template = resolve_mode(load_integration_config(), "verify_apply", "real", env=environ)
     except ComponentUnavailable as exc:
@@ -75,7 +87,7 @@ def apply_and_check(
     if bad:
         return _logged(run_log, tier, started, ApplyResult(ran=False, error=bad))
     patch_file = run_dir / "fix.patch"
-    patch_file.write_text(proposal.diff, encoding="utf-8")
+    patch_file.write_text(diff, encoding="utf-8")
     out = incident_dir / "apply.json"
     argv = render(
         template,
@@ -106,9 +118,7 @@ def apply_and_check(
         else:
             res = ApplyResult(ran=True, error=f"apply-and-check exit {code}, no new apply.json")
         return _logged(run_log, tier, started, res)
-    problem = receipt_problem(
-        receipt, incident_id, approval.patch_sha256, contract, _adopted_target(proposal)
-    )
+    problem = receipt_problem(receipt, incident_id, patch_sha, contract, _adopted_target(proposal))
     if problem:
         res = ApplyResult(ran=True, error=f"apply.json rejected: {problem}", path=str(out))
         return _logged(run_log, tier, started, res)
@@ -131,6 +141,19 @@ def apply_and_check(
         error="; ".join(errors) or None,
     )
     return _logged(run_log, tier, started, res)
+
+
+def _revert_patch(sha: str | None, environ: Mapping[str, str] | None) -> str:
+    """The reverse diff of `sha`, from the manifests checkout P3 commits to (as the gate)."""
+    from agent.gate import revert_diff
+    from verify import config as p3_config
+
+    explicit = (environ or {}).get("VERDICT_MANIFESTS_REPO")
+    repo = Path(explicit).expanduser().resolve() if explicit else p3_config.manifests_repo()
+    diff = revert_diff(repo, sha)
+    if not diff.strip():
+        raise ValueError("the commit changed nothing under platform/manifests")
+    return diff
 
 
 def signed_verify(
