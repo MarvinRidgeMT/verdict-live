@@ -251,7 +251,8 @@ def jaeger_trace(b: Backends, trace_id: str) -> str:
 
 
 def _deployed_ref(b: Backends) -> str:
-    """Resolve the commit the cluster runs (sync stamp), falling back like GitReader does."""
+    """Resolve the commit the cluster runs: the sync stamp, honoured only inside the Git-resolved
+    run branch history (GitReader.resolve_ref), else that branch tip."""
     try:
         stamp = k.deployed_commit(b.kube, [b.default_namespace])
     except (k.KubeError, ValueError, OSError, RuntimeError):
@@ -268,7 +269,7 @@ def git_log(b: Backends, path: str, since_minutes: int, limit: int) -> str:
         return f"no commits touching {path} in the last {minutes} min (at {ref[:12]})"
     lines = [
         f"{len(commits)} commits touching {path}, last {minutes} min, newest first "
-        f"(deployed ref {ref[:12]})"
+        f"(deployed ref {ref})"
     ]
     for c in commits:
         msg = c["message"].splitlines()[0] if c["message"] else ""
@@ -278,7 +279,9 @@ def git_log(b: Backends, path: str, since_minutes: int, limit: int) -> str:
 
 
 def git_show(b: Backends, sha: str, path: str | None) -> str:
-    shown = b.git.show(sha.strip(), path)
+    # Only commits reachable from the ref git_log reads, so git_show sees what git_log lists.
+    sha = sha.strip() if isinstance(sha, str) else sha
+    shown = b.git.show(sha, path, ref=_deployed_ref(b))
     if shown is None:
         return f"commit {sha}: not available (no readable files in this commit)"
     return shown
