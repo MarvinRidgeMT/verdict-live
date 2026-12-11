@@ -441,22 +441,41 @@ def cmd_validate(args: argparse.Namespace, cfg: dict) -> int:
         print(f"baseline prompt sha256 {sha}")
     except (OSError, KeyError, ConfigError) as exc:
         problems.append(f"baseline prompt cannot be rendered: {exc}")
-    try:
-        if route_settings(cfg)["route"] == "sdk":
-            from verdict_eval.baseline.tools import observability_from_mcp_read
-
-            observability_from_mcp_read()  # the sdk loop binds verdict-read's functions
-        else:
-            from verdict_eval.claude_route import mcp_config_for
-            from verdict_eval.config import repo_path
-
-            mcp_config_for(repo_path(cfg, "mcp_config"))  # the claude_code route uses the server
-    except (RuntimeError, ConfigError) as exc:
-        problems.append(str(exc))
+    problems += _mcp_problems(cfg)
     for p in problems:
         print(f"  ! {p}")
     print("OK" if not problems else f"{len(problems)} problem(s)")
     return 0 if not problems else 1
+
+
+def _mcp_problems(cfg: dict) -> list[str]:
+    """The baseline's read tools: the sdk loop binds verdict-read's functions; the claude_code
+    and api routes launch the verdict-read server from .mcp.json, so that entry must exist.
+    Built with placeholder run ids, as a run would build it (nothing is written)."""
+    try:
+        if route_settings(cfg)["route"] == "sdk":
+            from verdict_eval.baseline.tools import observability_from_mcp_read
+
+            observability_from_mcp_read()
+        else:
+            from verdict_eval.claude_route import mcp_config_for
+            from verdict_eval.config import repo_path
+
+            mcp_config_for(
+                repo_path(cfg, "mcp_config"),
+                root=REPO_ROOT,
+                runlog=REPO_ROOT / "results" / "validate-runlog.jsonl",
+                run_id="run-validate",
+                incident_id=None,
+                tier="baseline",
+                environ={},
+                reader_kubeconfig=cfg.get("paths", {}).get(
+                    "reader_kubeconfig", ".secrets/reader.kubeconfig"
+                ),
+            )
+    except (RuntimeError, ConfigError) as exc:
+        return [str(exc)]
+    return []
 
 
 KUBECONFIG_KEYS = ("patcher_kubeconfig", "baseline_kubeconfig", "reader_kubeconfig")
