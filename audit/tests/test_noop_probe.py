@@ -18,8 +18,10 @@ LOCK = str(REPO / "scripts" / "with-cluster-lock")
 def _verify_doc(passed: bool) -> str:
     return json.dumps(
         {
-            "schema_version": "0.1",
+            "schema_version": "2.0",
             "incident_id": "inc-3f9a1c0b7e2d",
+            "run_id": "run-8c41e07b2a9d",
+            "fix_commit": "9d0e7c1a5b3f2e4d6c8a0b1f3e5d7c9a1b2c3d4e",
             "contract": "pod_stable_and_slo",
             "pass": passed,
             "started": "2026-12-04T10:00:00.000Z",

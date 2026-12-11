@@ -8,26 +8,26 @@ Blameless format: this describes what the system and the people in it saw and di
 | Field | Value | Evidence |
 |---|---|---|
 | Decision | fixed (`fixed`) | ev-28f715092301 |
-| Outcome | fixed | ev-9f2c6a8e1b07, ev-ff3e3a0f1cf5 |
+| Outcome | fixed | ev-9f2c6a8e1b07, ev-f8b96522d74c |
 | Tier | 1 | ev-28f715092301 |
 | Route | Tier 1 (`no_playbook`) | ev-40e7e1a0c0d1, ev-28f715092301 |
 | Cause set | `memory_limit_too_low` 0.81, `cpu_limit_too_low` 0.12 at 90% coverage | ev-28f715092301 |
-| Frontier use | 8412 in / 611 out tokens, $0.0573 (1 call) | ev-f7caa5ced377 |
-| Time to healthy | 15 min 35 s | ev-f7caa5ced377 |
-| Verify | passed (4 of 4 checks passed) | ev-9f2c6a8e1b07, ev-ff3e3a0f1cf5, ev-f7caa5ced377 |
-| Provenance | unsigned | ev-9ebd7f8139b4, ev-ff3e3a0f1cf5 |
+| Frontier use | 8412 in / 611 out tokens, $0.0573 (1 call) | ev-7af7c3ed4bb9 |
+| Time to healthy | 15 min 35 s | ev-7af7c3ed4bb9 |
+| Verify | passed (4 of 4 checks passed) | ev-9f2c6a8e1b07, ev-f8b96522d74c, ev-7af7c3ed4bb9 |
+| Provenance | unsigned | ev-9ebd7f8139b4, ev-f8b96522d74c |
 
 ## 2. Summary
 
-KubePodCrashLooping fired at 2026-12-03T14:01:30.000Z and the incident touched cartservice, frontend [ev-6a0f738f7798]. The most likely cause was `memory_limit_too_low` (score 0.81, one of 2 in a 90% coverage set), and `sid` confirmed it [ev-51d0c7a9e3b2, ev-0a7e4c19d58f, ev-28f715092301, ev-f7caa5ced377, ev-a7d24c6e01f8, ev-eea1c28aae3f]. A change to Deployment boutique/cartservice passed verify at 2026-12-03T14:17:05.884Z [ev-9f2c6a8e1b07, ev-ff3e3a0f1cf5].
+KubePodCrashLooping fired at 2026-12-03T14:01:30.000Z and the incident touched cartservice, frontend [ev-6a0f738f7798]. The most likely cause was `memory_limit_too_low` (score 0.81, one of 2 in a 90% coverage set), and `sid` confirmed it [ev-51d0c7a9e3b2, ev-0a7e4c19d58f, ev-28f715092301, ev-7af7c3ed4bb9, ev-a7d24c6e01f8, ev-eea1c28aae3f]. A change to Deployment boutique/cartservice passed verify at 2026-12-03T14:17:05.884Z [ev-9f2c6a8e1b07, ev-f8b96522d74c].
 
 ## 3. Impact
 
 - Affected services: cartservice, frontend [ev-6a0f738f7798, ev-28f715092301].
 - User-facing symptom: FrontendHighErrorRate (critical) “frontend 5xx ratio above 5% for 2m (current 18.4%).” [ev-6a0f738f7798].
 - Start: 2026-12-03T14:01:30.000Z (KubePodCrashLooping fired first) [ev-6a0f738f7798].
-- End: 2026-12-03T14:17:05.884Z (verify passed) [ev-9f2c6a8e1b07, ev-ff3e3a0f1cf5].
-- Duration: 15 min 35 s [ev-6a0f738f7798, ev-9f2c6a8e1b07, ev-ff3e3a0f1cf5, ev-f7caa5ced377].
+- End: 2026-12-03T14:17:05.884Z (verify passed) [ev-9f2c6a8e1b07, ev-f8b96522d74c].
+- Duration: 15 min 35 s [ev-6a0f738f7798, ev-9f2c6a8e1b07, ev-f8b96522d74c, ev-7af7c3ed4bb9].
 - Peak error rate: 18.4% (frontend) [ev-2b8e61f0c3a7].
 - Peak p95 latency: 5012 ms (checkoutservice) [ev-6d1f93a2e7c4].
 
@@ -58,7 +58,7 @@ KubePodCrashLooping fired at 2026-12-03T14:01:30.000Z and the incident touched c
 - Cause `memory_limit_too_low` scored 0.81 [ev-51d0c7a9e3b2, ev-0a7e4c19d58f, ev-28f715092301].
 - Cause `cpu_limit_too_low` scored 0.12 [ev-51d0c7a9e3b2, ev-28f715092301].
 - The cause set is a conformal set at 90% target coverage [ev-28f715092301].
-- The cause set has 2 causes, so the evidence did not single out one and a person had to decide [ev-28f715092301, ev-f7caa5ced377].
+- The cause set has 2 causes, so the evidence did not single out one and a person had to decide [ev-28f715092301, ev-7af7c3ed4bb9].
 - Human decision: `sid` chose `memory_limit_too_low` and approved the fix at 2026-12-03T14:11:58.004Z [ev-a7d24c6e01f8, ev-eea1c28aae3f].
 - Agent finding: “cartservice/server was terminated with reason OOMKilled (exit 137) six times in the window.” [ev-0a7e4c19d58f].
 - Agent finding: “The memory limit was lowered to 96Mi in commit e4d1a9c, eleven minutes before the first restart.” [ev-7c3b9e2d1f04].
@@ -73,8 +73,8 @@ KubePodCrashLooping fired at 2026-12-03T14:01:30.000Z and the incident touched c
 - Gate: `allow` [ev-0f5c28d9e4b1, ev-28f715092301].
 - Approved by `sid` at 2026-12-03T14:11:58.004Z [ev-a7d24c6e01f8, ev-eea1c28aae3f].
 - Apply-and-check outcome: verified (contract `oom`, commit `9d0e7c1a5b`) [ev-b6e10d4f72a9, ev-9ebd7f8139b4].
-- Verify checks: 4 of 4 passed (contract `pod_stable_and_slo`, 2026-12-03T14:12:05.210Z to 2026-12-03T14:17:05.884Z) [ev-9f2c6a8e1b07, ev-ff3e3a0f1cf5, ev-f7caa5ced377].
-- Signatures: apply.json unsigned, verify.json unsigned [ev-9ebd7f8139b4, ev-ff3e3a0f1cf5].
+- Verify checks: 4 of 4 passed (contract `pod_stable_and_slo`, 2026-12-03T14:12:05.210Z to 2026-12-03T14:17:05.884Z) [ev-9f2c6a8e1b07, ev-f8b96522d74c, ev-7af7c3ed4bb9].
+- Signatures: apply.json unsigned, verify.json unsigned [ev-9ebd7f8139b4, ev-f8b96522d74c].
 - Durable check: unknown (not reported by verify).
 - Scope check: unknown (not reported by verify).
 
@@ -92,14 +92,14 @@ KubePodCrashLooping fired at 2026-12-03T14:01:30.000Z and the incident touched c
 
 **What helped**
 
-- Time to healthy: 15 min 35 s from the first alert to a passing verify [ev-6a0f738f7798, ev-9f2c6a8e1b07, ev-ff3e3a0f1cf5, ev-f7caa5ced377].
-- The gate refused 1 proposed action before it reached the cluster [ev-e93b05d7a16f, ev-f7caa5ced377].
-- Telemetry confirmed 1 claim from people on call [ev-3c9d1e5a7b20, ev-f7caa5ced377].
+- Time to healthy: 15 min 35 s from the first alert to a passing verify [ev-6a0f738f7798, ev-9f2c6a8e1b07, ev-f8b96522d74c, ev-7af7c3ed4bb9].
+- The gate refused 1 proposed action before it reached the cluster [ev-e93b05d7a16f, ev-7af7c3ed4bb9].
+- Telemetry confirmed 1 claim from people on call [ev-3c9d1e5a7b20, ev-7af7c3ed4bb9].
 
 **What didn't**
 
-- The incident needed Tier 1, which used 8412 in / 611 out tokens, $0.0573 (1 call) [ev-c41a7e09b2d5, ev-28f715092301, ev-f7caa5ced377].
-- Telemetry contradicted 1 claim from people on call: “payment is down” [ev-5a0f7c2e9d14, ev-f7caa5ced377].
+- The incident needed Tier 1, which used 8412 in / 611 out tokens, $0.0573 (1 call) [ev-c41a7e09b2d5, ev-28f715092301, ev-7af7c3ed4bb9].
+- Telemetry contradicted 1 claim from people on call: “payment is down” [ev-5a0f7c2e9d14, ev-7af7c3ed4bb9].
 
 ## 7. Follow-ups
 
@@ -130,7 +130,7 @@ Rule-based suggestions from the cause and the checks; each needs an owner to acc
 | ev-b6e10d4f72a9 | verify | verify.apply\_and\_check | 3435c6009c1090f4 | [line 19](runlog.jsonl#L19) |
 | ev-6a0f738f7798 | report.source | read.incident | c7d7ca3109200ff6 | [line 20](runlog.jsonl#L20) |
 | ev-28f715092301 | report.source | read.verdict | 6be38bfcd81a5606 | [line 21](runlog.jsonl#L21) |
-| ev-ff3e3a0f1cf5 | report.source | read.verify | 760a62b833c615e8 | [line 22](runlog.jsonl#L22) |
-| ev-f7caa5ced377 | report.derive | derive.values | e9179a739285c4a1 | [line 23](runlog.jsonl#L23) |
 | ev-eea1c28aae3f | report.source | read.approval | 53987bc996ca2d9a | [line 24](runlog.jsonl#L24) |
 | ev-9ebd7f8139b4 | report.source | read.apply | ac93f862255a8336 | [line 25](runlog.jsonl#L25) |
+| ev-f8b96522d74c | report.source | read.verify | d4fb3bbd4f442a13 | [line 26](runlog.jsonl#L26) |
+| ev-7af7c3ed4bb9 | report.derive | derive.values | c74e224f3f248580 | [line 27](runlog.jsonl#L27) |

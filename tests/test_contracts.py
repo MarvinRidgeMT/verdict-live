@@ -11,6 +11,7 @@ SCHEMAS = sorted(CONTRACTS.glob("*.schema.json"))
 EXAMPLES = sorted((CONTRACTS / "examples").glob("*.json"))
 EXPECTED = {"incident", "evidence", "runlog", "verdict", "verify"}
 V1_MAJOR = "1."  # final v1; additive minor bumps (incident 1.1) keep it
+FINAL_MAJOR = {"verify": "2."}  # breaking bumps since v1.0: verify 2.0 (run_id, fix_commit)
 
 
 def _load(path: Path) -> dict:
@@ -38,11 +39,12 @@ def test_schema_is_valid_draft_2020_12(schema_path: Path) -> None:
 
 @pytest.mark.parametrize("name", sorted(EXPECTED))
 def test_core_contracts_are_final_v1(name: str) -> None:
-    """The five core contracts are v1.x (later additions may start as drafts)."""
+    """The five core contracts are final, v1.x unless bumped since (later additions may start
+    as drafts)."""
     schema = _load(CONTRACTS / f"{name}.schema.json")
     version = _load(CONTRACTS / "examples" / f"{name}.example.json")["schema_version"]
     assert schema["$comment"].startswith(f"v{version} ")
-    assert version.startswith(V1_MAJOR)
+    assert version.startswith(FINAL_MAJOR.get(name, V1_MAJOR))
     assert "DRAFT" not in json.dumps(schema)
     accepted = schema["properties"]["schema_version"]
     assert accepted.get("const", (accepted.get("enum") or [None])[0]) == version  # newest first
@@ -127,9 +129,9 @@ def _verdict(**changes) -> dict:
     return {**_load(CONTRACTS / "examples" / "verdict.example.json"), **changes}
 
 
-@pytest.mark.parametrize("name", ["incident", "runlog", "verify"])
+@pytest.mark.parametrize("name", ["incident", "runlog"])
 def test_additive_contracts_still_accept_v0_1_documents(name: str) -> None:
-    """incident/runlog/verify only gained optional fields: 0.1 producers stay valid."""
+    """incident/runlog only gained optional fields: 0.1 producers stay valid."""
     doc = {**_load(CONTRACTS / "examples" / f"{name}.example.json"), "schema_version": "0.1"}
     assert _validator(name).is_valid(doc)
 
@@ -138,6 +140,22 @@ def test_additive_contracts_still_accept_v0_1_documents(name: str) -> None:
 def test_breaking_contracts_require_v1(name: str) -> None:
     doc = {**_load(CONTRACTS / "examples" / f"{name}.example.json"), "schema_version": "0.1"}
     assert not _validator(name).is_valid(doc)
+
+
+@pytest.mark.parametrize("version", ["0.1", "1.0"])
+def test_verify_requires_v2(version: str) -> None:
+    """verify 2.0 (breaking): a result must say which run and fix commit it verified."""
+    doc = {**_load(CONTRACTS / "examples" / "verify.example.json"), "schema_version": version}
+    assert not _validator("verify").is_valid(doc)
+
+
+@pytest.mark.parametrize("field", ["run_id", "fix_commit"])
+def test_verify_binds_run_and_fix_commit(field: str) -> None:
+    doc = _load(CONTRACTS / "examples" / "verify.example.json")
+    assert _validator("verify").is_valid(doc)
+    assert not _validator("verify").is_valid({k: v for k, v in doc.items() if k != field})
+    assert not _validator("verify").is_valid({**doc, field: "abc123"})
+    assert _validator("verify").is_valid({**doc, "fix_commit": None})
 
 
 def test_verdict_example_is_fixed_and_backed_by_verify() -> None:
