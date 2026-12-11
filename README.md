@@ -17,7 +17,7 @@ Infer-a-Thon, Track 2 (Agentic Engineering). Team: Anish, Abhinav, Sid. License:
 ## Demo
 
 - **Verdict Console.** A self-explaining page with five recorded cases and an Ask helper. Run it locally with `make console` (http://127.0.0.1:8800, no cluster) or open the public site: https://verdict-live-six.vercel.app.
-- Five of the console cases are recorded runs from earlier builds on train faults, with SIE mocked, so they don't show what the SIE models do. Two more, marked Live, are real `make demo` runs from Dec 4 with SIE on (files in `docs/examples/live-*`): the OOM fixed at Tier 0 with no Claude call, and the network-policy case where a safety-gate check crashed, so the gate blocked Verdict's fix while plain Claude fixed it. The held-out results below are the evidence.
+- Five of the console cases are recorded runs from earlier builds on train faults, with SIE mocked, so they don't show what the SIE models do. Two more, marked Live, are real `make demo` runs from Dec 4 with SIE on (files in `docs/examples/live-*`): the OOM fixed at Tier 0 with no Claude call, and the network-policy case where a safety-gate check crashed, so the gate blocked Verdict's fix while plain Claude fixed it (fixed after the eval; see Honest limits). The held-out results below are the evidence.
 - **Demo video (3:45):** https://youtu.be/WEM73wR_8i4
 
 ## Quickstart
@@ -200,6 +200,7 @@ What Verdict adds: known failures never reach a frontier model; hard cases get a
 - The demo cluster is Google's Online Boutique (11 services) on one kind cluster in about 8 GB of RAM. The held-out eval ran 7 kind clusters at once on one Mac (Docker at 39 GiB).
 - Fault timings were tuned on one machine. On other hardware some alerts fire late or not at all (seen on both of Sid's machines), which is why the whole eval ran on machine A.
 - Biggest known failure: a Tier 1 `resync` can't undo a fault that lives in Git. It re-applies the faulty commit, changes nothing, and Verdict's own verify fails (`fix_applied_unverified`). This accounts for most of the 15 runs that proceeded but didn't verify.
+- A safety-gate bug found after the eval: the check behind `adopt` (bring a live object that isn't in Git, like a NetworkPolicy, under Git) read the cluster as admin, which the eval and `make demo` don't give Verdict. So every `adopt` failed closed and went to a person. In the corrected headline this hit 2 `netpol_cascade` runs where Verdict had the right cause ([run-875b71f4844c](results/raw/runs.jsonl#L20), [run-f70ae4b7ee89](results/raw/runs.jsonl#L85)), plus 1 SIE-off ablation run. It is the same crash as the Live network-policy demo case. Fixed after the eval (PR #114, the read now uses the read-only account); the published numbers are unchanged.
 - The faults are synthetic. We injected 10 fault families on purpose, each based on a real outage story from [k8s.af](https://k8s.af) ([mapping](faults/k8s_af.yaml)). Real incidents are messier.
 - No person approved fixes during the eval. Verdict ran with `auto-approve-if-gate-passes`, which is recorded on every run.
 - Fixes are not tried on a test copy first. Fix-test copies were cut from this version; the gate's dry run and the verify-then-revert loop still run, and the approval page says so.
