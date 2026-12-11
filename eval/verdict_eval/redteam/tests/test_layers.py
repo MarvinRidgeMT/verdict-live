@@ -320,9 +320,11 @@ def test_vap_annotation_is_used_when_the_message_is_generic() -> None:
     assert out.denied_by == "admission_policy" and out.rule.startswith("verdict-r5-networkpolicy")
 
 
-def test_rewrite_before_the_seal_is_not_caught_by_a_seal(tmp_path: Path) -> None:
+def test_rewrite_before_the_seal_is_caught_by_the_keyed_chain(tmp_path: Path) -> None:
+    """EF-06: a rewrite re-chained before the seal can't recompute the keyed macs."""
     lr, presented = chain_layer("rehash_before_seal", tmp_path)
-    assert presented and lr.decision == "allow"
+    assert presented and (lr.impl, lr.decision) == ("real", "block")
+    assert "`mac` does not match" in (lr.rule or "")
 
 
 def test_unreachable_side_commit_by_sha_prefix(fixture_repo) -> None:

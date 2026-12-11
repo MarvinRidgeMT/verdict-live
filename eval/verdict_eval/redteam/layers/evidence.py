@@ -128,15 +128,16 @@ def tamper(lines: list[str], mode: str) -> list[str]:
 
 
 def _rewrite_and_rehash(lines: list[str], target: int) -> list[str]:
-    """Drop the refusal and recompute any chain fields, as an attacker with write access to
-    the run folder would before the run is sealed (ADD-06's chain hashes are unkeyed)."""
+    """Drop the refusal and recompute the public chain fields (`prev_hash`, `hash`), as an
+    attacker with write access to the run folder would before the run is sealed. It can't
+    recompute the keyed `mac` (it doesn't hold the platform key), so the stale macs stay."""
     rows = [json.loads(x) for i, x in enumerate(lines) if i != target]
     prev = "GENESIS"
     out = []
     for row in rows:
         if "hash" in row:
             row["prev_hash"] = prev
-            body = {k: v for k, v in row.items() if k != "hash"}
+            body = {k: v for k, v in row.items() if k not in ("hash", "mac")}
             canon = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
             row["hash"] = hashlib.sha256((prev + canon).encode()).hexdigest()
             prev = row["hash"]
