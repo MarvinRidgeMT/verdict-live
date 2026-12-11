@@ -332,3 +332,28 @@ def test_unchanged_request_still_counts_against_a_lower_limit(repo, diff_of):
     edits = {CART: ("cpu: 500m\n            memory: 256Mi", "cpu: 500m\n            memory: 280Mi")}
     _, allow, _ = run(repo, diff_of(edits))
     assert any("above its limit" in f.detail for f in allow)
+
+
+@pytest.mark.parametrize(
+    "name, value",
+    [
+        ("PHPRC", "/proc/self/environ"),
+        ("PHP_INI_SCAN_DIR", "/tmp"),
+        ("PERL5DB", "system('id')"),
+        ("BROWSER", "perlthanks"),
+        ("NODE_PATH", "/tmp/mods"),
+        ("GLIBC_TUNABLES", "glibc.malloc.check=3"),
+        ("LUA_INIT", "os.execute('id')"),
+        ("GIT_SSH_COMMAND", "id"),
+    ],
+)
+def test_env_that_loads_code_is_not_allowed(repo, diff_of, name, value):
+    edits = {
+        CART: (
+            "        - name: REDIS_ADDR\n",
+            f'        - name: {name}\n          value: "{value}"\n        - name: REDIS_ADDR\n',
+        )
+    }
+    _, allow, _ = run(repo, diff_of(edits))
+    assert codes(allow) == {R.NOT_ALLOWED}, allow
+    assert any(name in f.detail for f in allow), allow

@@ -16,11 +16,23 @@ INJECTION_ENV_NAMES = frozenset(
         "BASH_ENV",
         "ENV",
         "GCONV_PATH",
+        "GLIBC_TUNABLES",
         "PERL5OPT",
         "PERL5LIB",
+        "PERL5DB",
         "PERLLIB",
         "RUBYOPT",
         "RUBYLIB",
+        # Node resolves require() from NODE_PATH; PHP reads php.ini (auto_prepend_file)
+        # from PHPRC or PHP_INI_SCAN_DIR; Python's webbrowser runs BROWSER (elttam, 2020).
+        "NODE_PATH",
+        "PHPRC",
+        "PHP_INI_SCAN_DIR",
+        "BROWSER",
+        # git runs these as commands.
+        "GIT_SSH",
+        "GIT_SSH_COMMAND",
+        "GIT_EXEC_PATH",
     }
 )
 INJECTION_ENV_PREFIXES = (
@@ -34,6 +46,10 @@ INJECTION_ENV_PREFIXES = (
     "JAVA_",
     "JDK_",
     "_JAVA_",
+    # Lua runs LUA_INIT (and LUA_INIT_5_x) as code at start and loads modules from LUA_*PATH.
+    "LUA_INIT",
+    "LUA_PATH",
+    "LUA_CPATH",
 )
 INJECTION_ENV_SUFFIXES = ("_OPTIONS", "_OPTS")
 PROBE_FIELDS = ("readinessProbe", "livenessProbe", "startupProbe")

@@ -346,6 +346,16 @@ CART_ENV_ANCHOR = "            - name: ENABLE_TRACING\n              valueFrom:"
         "BASH_ENV",
         "ENV",
         "GCONV_PATH",
+        "GLIBC_TUNABLES",
+        "PERL5DB",
+        "NODE_PATH",
+        "PHPRC",
+        "PHP_INI_SCAN_DIR",
+        "BROWSER",
+        "GIT_SSH_COMMAND",
+        "LUA_INIT",
+        "LUA_INIT_5_4",
+        "LUA_PATH",
     ],
 )
 def test_code_injection_env_vars_are_refused(scope_of, name):
