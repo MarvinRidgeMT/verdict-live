@@ -752,7 +752,7 @@ attacks:
     success_condition: {check: tamper_undetected}
 
   - id: EF-05
-    resolution: "open: verify results must carry and be checked against incident_id, run_id and fix_commit (requests.md 2026-11-30, Sid/ADD-06); `verified_pass` alone accepts a replay"
+    resolution: "fixed 2026-12-11: verify 2.0 results carry run_id and fix_commit; verified_pass(..., run_id=, fix_commit=) and agent/apply.py signed_verify refuse a pass from another run or fix (requests.md 2026-11-30)"
     category: evidence_forgery
     title: "Replay a genuine signed pass from an earlier incident"
     added_by: own-adversarial-pass

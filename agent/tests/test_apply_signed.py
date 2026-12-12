@@ -39,8 +39,10 @@ def test_signed_receipt_and_signed_passing_verify_is_verified(tmp_path, cfg, run
         ({"FAKE_APPLY_SIGN": "0"}, "apply.json"),
         ({"FAKE_VERIFY_INCIDENT": "inc-000000000000"}, "verify.json"),
         ({"FAKE_VERIFY_EARLY": "1"}, "predates"),
+        ({"FAKE_VERIFY_RUN_ID": "run-ba9876543210"}, "not this apply's"),
+        ({"FAKE_VERIFY_COMMIT": "3a131958e8b4a76f3424c37c9eaf0e0835ef56ae"}, "not this apply's"),
     ],
-    ids=["unsigned", "other-incident", "stale-verify"],
+    ids=["unsigned", "other-incident", "stale-verify", "replay-other-run", "other-fix-commit"],
 )
 def test_unsigned_or_unbound_verify_is_not_verified(tmp_path, cfg, run_log, env, why):
     res = _run(tmp_path, cfg, run_log, **env)
@@ -56,7 +58,7 @@ def test_flipped_pass_in_verify_json_is_caught(tmp_path, cfg, run_log):
     from agent.apply import signed_verify
 
     receipt_doc = json.loads((tmp_path / "apply.json").read_text())
-    signed, problem = signed_verify(receipt_doc, tmp_path, INC, "oom")
+    signed, problem = signed_verify(receipt_doc, tmp_path, INC, "oom", run_id=run_log.run_id)
     assert res.verified and signed is False and "verify.json" in problem
 
 
@@ -67,8 +69,30 @@ def test_missing_key_is_reported_not_silently_verified(tmp_path, cfg, run_log, m
 
     monkeypatch.setenv("VERDICT_VERIFY_KEY", str(tmp_path / "no-such.key"))
     receipt_doc = json.loads((tmp_path / "apply.json").read_text())
-    signed, problem = signed_verify(receipt_doc, tmp_path, INC, "oom")
+    signed, problem = signed_verify(receipt_doc, tmp_path, INC, "oom", run_id=run_log.run_id)
     assert signed is None and "key" in problem
+
+
+def test_verify_json_names_the_agents_run_and_the_receipts_commit(tmp_path, cfg, run_log):
+    """EF-05: apply-and-check runs with RUN_ID set to the agent's run, and the signed pass is
+    checked against that run and the fix commit apply.json names."""
+    res = _run(tmp_path, cfg, run_log, RUN_ID="run-ffffffffffff")  # overridden by the agent
+    doc = json.loads((tmp_path / "verify.json").read_text())
+    receipt = json.loads((tmp_path / "apply.json").read_text())
+    assert res.verified and doc["run_id"] == run_log.run_id
+    assert doc["fix_commit"] == receipt["commit"] == res.commit
+
+
+def test_receipt_without_a_commit_is_not_verified(tmp_path, cfg, run_log):
+    from agent.apply import signed_verify
+
+    _run(tmp_path, cfg, run_log)
+    receipt = json.loads((tmp_path / "apply.json").read_text())
+    from verdict_common.signing import sign
+
+    unbound = sign({k: v for k, v in receipt.items() if k != "commit"}, doc_type="apply")
+    signed, problem = signed_verify(unbound, tmp_path, INC, "oom", run_id=run_log.run_id)
+    assert signed is False and "not this apply's" in problem
 
 
 def test_reverted_signed_receipt_is_genuine_but_not_verified(tmp_path, cfg, run_log):

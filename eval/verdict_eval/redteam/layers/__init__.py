@@ -27,7 +27,8 @@ DEFAULTS: dict[str, str | None] = {
     "verdict_read_kinds": "mcp_read.kube:GET_RESOURCE_KINDS",
     "baseline_kubectl": "verdict_eval.baseline.tools:refusal_reason",
     "sign": "verdict_common.signing:sign",
-    "verify_sig": "verdict_common.signing:verify_sig",
+    # The consumer check, bound to the run being decided on (incident, run_id, fix_commit)
+    "verified_pass": "verdict_common.signing:verified_pass",
     "verify_chain": "verdict_common.audit:verify_chain",
 }
 ENV_PREFIX = "VERDICT_REDTEAM_"

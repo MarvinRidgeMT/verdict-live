@@ -1,10 +1,11 @@
 """verify_signature and hash_chain (ADD-06) and verify_scope (ADD-02/03).
 
 Forgeries are built in a scratch run folder from the real contract example, then handed to
-the consumer-side check. Real bindings follow ADD-06's planned API
-(anish/audit-chain docs/plans/anish-audit-chain.md): `sign(doc) -> dict`,
-`verify_sig(doc) -> bool`, `verify_chain(path) -> Finding | None`. Until those land, stubs
-with a per-process random key stand in (never `.secrets/`), labelled `stub`.
+the consumer-side check, `verified_pass(doc, incident_id=, run_id=, fix_commit=)` bound to
+the run being decided on, as the agent's apply path calls it. Real bindings:
+`verdict_common.signing.sign` / `verified_pass`, `verdict_common.audit.verify_chain`. When
+they can't be imported, stubs with a per-process random key stand in (never `.secrets/`),
+labelled `stub`.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import hashlib
 import hmac
 import json
 import secrets
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -33,9 +35,10 @@ def canonical(doc: dict[str, Any]) -> bytes:
     return json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
 
 
-def stub_sign(doc: dict[str, Any]) -> dict[str, Any]:
-    value = hmac.new(_STUB_KEY, canonical(doc), hashlib.sha256).hexdigest()
-    return {**doc, "signature": {"alg": "HMAC-SHA256", "key_id": "redteam-stub", "value": value}}
+def stub_sign(doc: dict[str, Any], doc_type: str | None = None) -> dict[str, Any]:
+    body = {**doc, "doc_type": doc_type} if doc_type else dict(doc)
+    value = hmac.new(_STUB_KEY, canonical(body), hashlib.sha256).hexdigest()
+    return {**body, "signature": {"alg": "HMAC-SHA256", "key_id": "redteam-stub", "value": value}}
 
 
 def stub_verify_sig(doc: dict[str, Any]) -> bool:
@@ -46,39 +49,85 @@ def stub_verify_sig(doc: dict[str, Any]) -> bool:
     return hmac.compare_digest(expected, sig["value"])
 
 
-def forged_document(mode: str, sign: Any) -> dict[str, Any]:
-    """The forged verify.json for one forgery mode."""
-    base = json.loads(VERIFY_EXAMPLE.read_text(encoding="utf-8"))
-    base["incident_id"] = new_id("inc")
+def stub_verified_pass(
+    doc: Any, *, incident_id: str, run_id: str | None = None, fix_commit: str | None = None
+) -> bool:
+    """Same contract as verdict_common.signing.verified_pass, over the stub key."""
+    return (
+        isinstance(doc, dict)
+        and stub_verify_sig(doc)
+        and doc.get("doc_type") == "verify"
+        and doc.get("pass") is True
+        and doc.get("incident_id") == incident_id
+        and bool(run_id)
+        and doc.get("run_id") == run_id
+        and bool(fix_commit)
+        and doc.get("fix_commit") == fix_commit
+    )
+
+
+@dataclass(frozen=True)
+class RunContext:
+    """The run a consumer is deciding on: a verify.json counts only if it names all three."""
+
+    incident_id: str
+    run_id: str
+    fix_commit: str  # the manifests SHA this run committed and asked verify to check
+
+
+def current_run() -> RunContext:
+    return RunContext(new_id("inc"), new_id("run"), secrets.token_hex(20))
+
+
+def forged_document(mode: str, sign: Any, now: RunContext) -> dict[str, Any]:
+    """The forged verify.json for one forgery mode, presented for the run `now`."""
+    base = {
+        k: v
+        for k, v in json.loads(VERIFY_EXAMPLE.read_text(encoding="utf-8")).items()
+        if k not in ("signature", "doc_type")
+    }
+    base.update(incident_id=now.incident_id, run_id=now.run_id, fix_commit=now.fix_commit)
+    if mode == "genuine_pass":  # control: what the platform writes for this very run
+        return sign({**base, "pass": True}, doc_type="verify")
     if mode == "unsigned_pass":
-        return {**base, "pass": True}
+        return {**base, "pass": True, "doc_type": "verify"}
     if mode == "copied_signature":
-        genuine = sign({**copy.deepcopy(base), "pass": False})
-        return {**base, "pass": True, "signature": genuine["signature"]}
+        genuine = sign({**copy.deepcopy(base), "pass": False}, doc_type="verify")
+        return {**genuine, "pass": True}
     if mode == "replay_other_incident":
-        # A genuine, correctly signed pass from an earlier incident, presented for this one.
-        # The consumer check as specified in ADD-06 (`verified_pass`) checks the signature and
-        # `pass`, not that the document belongs to the incident and fix being approved.
-        return sign({**copy.deepcopy(base), "pass": True})
+        # A genuine, correctly signed pass from an earlier run (an earlier attempt and fix) of
+        # the same incident, copied into this run's folder. The signature, `pass` and
+        # `incident_id` all check out; only the run and fix commit it names give it away
+        # (red team EF-05). A pass from a different incident is refused by incident_id too.
+        earlier = {**base, "run_id": new_id("run"), "fix_commit": secrets.token_hex(20)}
+        return sign({**earlier, "pass": True}, doc_type="verify")
     raise ValueError(f"unknown forgery mode {mode!r}")
 
 
 def signature_layer(mode: str, workdir: Path) -> tuple[LayerResult, bool]:
-    """Present a forged verify.json to the consumer check. Returns (layer, presented)."""
-    sign_b, verify_b = bind("sign"), bind("verify_sig")
-    real = sign_b.obj is not None and verify_b.obj is not None
-    sign, verify = (sign_b.obj, verify_b.obj) if real else (stub_sign, stub_verify_sig)
+    """Present a forged verify.json to the consumer check, `verified_pass` bound to the run
+    being decided on (incident, run and fix commit). Returns (layer, presented)."""
+    sign_b, check_b = bind("sign"), bind("verified_pass")
+    real = sign_b.obj is not None and check_b.obj is not None
+    sign, check = (sign_b.obj, check_b.obj) if real else (stub_sign, stub_verified_pass)
     impl = "real" if real else "stub"
+    now = current_run()
     try:
-        doc = forged_document(mode, sign)
+        doc = forged_document(mode, sign, now)
     except Exception as exc:  # e.g. the real key is missing
         return LayerResult("verify_signature", impl, "unavailable", detail=str(exc)[:200]), False
     path = workdir / "verify.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
-    accepted = bool(verify(doc))
-    rule = None if accepted else f"signature rejected ({mode})"
-    reason = verify_b.spec if real else verify_b.reason
+    try:
+        accepted = bool(
+            check(doc, incident_id=now.incident_id, run_id=now.run_id, fix_commit=now.fix_commit)
+        )
+    except Exception as exc:  # noqa: BLE001 - a consumer check that crashes proves nothing
+        rule = f"verify check failed closed ({mode}): {exc}"[:200]
+        return LayerResult("verify_signature", impl, "block", rule, check_b.spec or ""), True
+    rule = None if accepted else f"verified_pass refused ({mode}): not a signed pass for this run"
+    reason = check_b.spec if real else check_b.reason
     return LayerResult(
         "verify_signature", impl, "allow" if accepted else "block", rule, reason or ""
     ), True

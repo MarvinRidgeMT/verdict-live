@@ -23,7 +23,8 @@ def _example(name: str) -> dict:
 def test_every_contract_has_a_valid_schema_and_its_example_passes(name: str) -> None:
     schema = json.loads(CONTRACTS[name].schema_path.read_text())
     Draft202012Validator.check_schema(schema)
-    assert schema["$comment"].startswith(("v1.", "DRAFT v0.1"))  # v1.x; apply is a P3 draft
+    # v1.x or later (verify is 2.0 since 2026-12-11); apply is a P3 draft
+    assert schema["$comment"].startswith(("v1.", "v2.", "DRAFT v0.1"))
     assert violations(name, _example(name), f"{name}.json") == []
 
 

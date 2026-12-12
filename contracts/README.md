@@ -8,9 +8,13 @@ JSON Schemas (draft 2020-12) for the data passed between components, plus one re
 | `evidence.schema.json` | Abhinav (SIE evidence) → agent | Facts extracted from one incident. Each fact has an `evidence_id` that matches the run-log line written when it was extracted. Classifier output is carried as facts (below). |
 | `runlog.schema.json` | everyone → eval harness (`eval/`) | One JSON line per tool or model call that matters for evaluation: tokens, cost, latency, args digest, result summary, and an `evidence_id` that verdicts cite. Write it with `verdict_common.runlog.append_runlog`. |
 | `verdict.schema.json` | Anish (`agent/`) → gate, verify, eval, report | The agent's answer: a cause set (labels from `faults/causes.yaml`) at a coverage level, a `decision` computed from receipts, the fix, gate/approval/verify summaries, cited claims, frontier tokens and list-price cost. |
-| `verify.schema.json` | Anish (`verify/`) → gate, undo, eval | Result of the independent health checks after a fix. `pass: false` means revert. |
+| `verify.schema.json` | Anish (`verify/`) → gate, undo, eval | Result of the independent health checks after a fix, bound to its `run_id` and `fix_commit` (2.0). `pass: false` means revert. |
 | `report.schema.json` | Anish (`postmortem/`, S4; extends ADD-08) → incident memory, approval page, eval | `runs/<incident_id>/report.json` (new, 0.1): the same data as `report.md`. Every fact carries the run-log `evidence_ids` it rests on, and passed the claim check (ids in this run's log, numbers in the cited payload) unless `generated_by` is `code_fallback`. Verdict box fields separate `outcome` from `provenance` (signatures). |
 | `guard.schema.json` | Abhinav (`guard/`) → Sid (safety gate), eval | SIE policy-guard verdict for one proposed write: opir scores per label, which deterministic rules fired, `decision` allow / block / ask_human, `threshold_version`, `reason` (`policy_match`, `guard_unavailable` when it failed closed). Carried in the run-log line's `extra.guard_verdict`; that line's `evidence_id` equals the verdict's. |
+
+## What changed in verify 2.0 (2026-12-11, breaking)
+
+- `verify`: new required `run_id` (`run-<12 hex>`, the run that asked for the verify) and `fix_commit` (full 40-hex SHA of the `platform/manifests` commit that was verified: the fix commit for apply-and-check, the synced HEAD for resync and plain runs; `null` only when no commit could be resolved). `schema_version` is `"2.0"`; 1.0 and 0.1 documents are no longer valid. Why: a result that names only the incident could be replayed from an earlier attempt (requests.md 2026-11-30; red team EF-05). Consumers pass both to `verified_pass(doc, incident_id=..., run_id=..., fix_commit=...)`; a mismatch, a missing field or `null` counts as not verified. `verify.runner.run` fills them in (`run_id` defaults to `$RUN_ID`).
 
 ## What changed in incident 1.1 (2026-12-02, additive)
 
@@ -66,7 +70,7 @@ Tier 0 routing reads `class.fault_cause` and `class.decide` through one adapter 
 - Timestamps are UTC ISO-8601. Run-log `ts` always has milliseconds and a `Z` suffix.
 - `tier` is a string everywhere: `"0"`, `"1"` (plus `"baseline"`, `"platform"` in the run log).
 - Nothing in any contract may reveal ground truth: no fault names in IDs, labels, annotations, commit messages or summaries.
-- **Signatures and chains (ADD-06, non-breaking):** `verify`, `undo`, `apply` and `resync` documents may carry an optional `signature: {alg: "HMAC-SHA256", key_id, value}` added by the platform (`verdict_common.signing`). Consumers treat unsigned or bad documents as **not verified** (`verified_pass(doc, incident_id=...)`). Run-log lines may carry optional `prev_hash` and `hash` fields, set only by `append_runlog`. See `docs/platform/audit-chain.md`.
+- **Signatures and chains (ADD-06, non-breaking):** `verify`, `undo`, `apply` and `resync` documents may carry an optional `signature: {alg: "HMAC-SHA256", key_id, value}` added by the platform (`verdict_common.signing`). Consumers treat unsigned or bad documents as **not verified** (`verified_pass(doc, incident_id=..., run_id=..., fix_commit=...)`). Run-log lines may carry optional `prev_hash` and `hash` fields, set only by `append_runlog`. See `docs/platform/audit-chain.md`.
 
 ## The rule
 **Bump `schema_version` on any breaking change and tell the team** (renamed or removed fields, new required fields, narrower types or enums). Adding an optional field is not breaking. Update the example and run `make test` in the same commit.

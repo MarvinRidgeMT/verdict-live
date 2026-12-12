@@ -8,26 +8,26 @@ Blameless format: this describes what the system and the people in it saw and di
 | Field | Value | Evidence |
 |---|---|---|
 | Decision | fixed (`fixed`) | ev-6162a5cd4f54 |
-| Outcome | fixed | ev-9f2c6a8e1b07, ev-9f8d60756088 |
+| Outcome | fixed | ev-9f2c6a8e1b07, ev-a4d341c02511 |
 | Tier | 0 | ev-6162a5cd4f54 |
 | Route | Tier 0 (`playbook`) | ev-40e7e1a0c0d1, ev-6162a5cd4f54 |
 | Cause set | `memory_limit_too_low` 0.81 at 90% coverage | ev-6162a5cd4f54 |
-| Frontier use | 0 in / 0 out tokens, $0.0000 (0 calls) | ev-37a64fa13b24 |
-| Time to healthy | 15 min 35 s | ev-37a64fa13b24 |
-| Verify | passed (4 of 4 checks passed) | ev-9f2c6a8e1b07, ev-9f8d60756088, ev-37a64fa13b24 |
-| Provenance | unsigned | ev-84cf0c4106de, ev-9f8d60756088 |
+| Frontier use | 0 in / 0 out tokens, $0.0000 (0 calls) | ev-070b526ba256 |
+| Time to healthy | 15 min 35 s | ev-070b526ba256 |
+| Verify | passed (4 of 4 checks passed) | ev-9f2c6a8e1b07, ev-a4d341c02511, ev-070b526ba256 |
+| Provenance | unsigned | ev-84cf0c4106de, ev-a4d341c02511 |
 
 ## 2. Summary
 
-KubePodCrashLooping fired at 2026-12-03T14:01:30.000Z and the incident touched cartservice, frontend [ev-5e08a229598f]. The most likely cause was `memory_limit_too_low` (score 0.81, the only cause in a 90% coverage set) [ev-51d0c7a9e3b2, ev-0a7e4c19d58f, ev-6162a5cd4f54, ev-37a64fa13b24]. A change to Deployment boutique/cartservice passed verify at 2026-12-03T14:17:05.884Z [ev-9f2c6a8e1b07, ev-9f8d60756088].
+KubePodCrashLooping fired at 2026-12-03T14:01:30.000Z and the incident touched cartservice, frontend [ev-5e08a229598f]. The most likely cause was `memory_limit_too_low` (score 0.81, the only cause in a 90% coverage set) [ev-51d0c7a9e3b2, ev-0a7e4c19d58f, ev-6162a5cd4f54, ev-070b526ba256]. A change to Deployment boutique/cartservice passed verify at 2026-12-03T14:17:05.884Z [ev-9f2c6a8e1b07, ev-a4d341c02511].
 
 ## 3. Impact
 
 - Affected services: cartservice, frontend [ev-5e08a229598f, ev-6162a5cd4f54].
 - User-facing symptom: FrontendHighErrorRate (critical) “frontend 5xx ratio above 5% for 2m (current 18.4%).” [ev-5e08a229598f].
 - Start: 2026-12-03T14:01:30.000Z (KubePodCrashLooping fired first) [ev-5e08a229598f].
-- End: 2026-12-03T14:17:05.884Z (verify passed) [ev-9f2c6a8e1b07, ev-9f8d60756088].
-- Duration: 15 min 35 s [ev-5e08a229598f, ev-9f2c6a8e1b07, ev-9f8d60756088, ev-37a64fa13b24].
+- End: 2026-12-03T14:17:05.884Z (verify passed) [ev-9f2c6a8e1b07, ev-a4d341c02511].
+- Duration: 15 min 35 s [ev-5e08a229598f, ev-9f2c6a8e1b07, ev-a4d341c02511, ev-070b526ba256].
 - Peak error rate: 18.4% (frontend) [ev-2b8e61f0c3a7].
 - Peak p95 latency: 5012 ms (checkoutservice) [ev-6d1f93a2e7c4].
 
@@ -58,8 +58,8 @@ KubePodCrashLooping fired at 2026-12-03T14:01:30.000Z and the incident touched c
 - Gate: `allow` [ev-0f5c28d9e4b1, ev-6162a5cd4f54].
 - Approved by `policy:auto-approve-if-gate-passes` at 2026-12-03T14:08:01.120Z [ev-6162a5cd4f54].
 - Apply-and-check outcome: verified (contract `oom`, commit `9d0e7c1a5b`) [ev-b6e10d4f72a9, ev-84cf0c4106de].
-- Verify checks: 4 of 4 passed (contract `pod_stable_and_slo`, 2026-12-03T14:12:05.210Z to 2026-12-03T14:17:05.884Z) [ev-9f2c6a8e1b07, ev-9f8d60756088, ev-37a64fa13b24].
-- Signatures: apply.json unsigned, verify.json unsigned [ev-84cf0c4106de, ev-9f8d60756088].
+- Verify checks: 4 of 4 passed (contract `pod_stable_and_slo`, 2026-12-03T14:12:05.210Z to 2026-12-03T14:17:05.884Z) [ev-9f2c6a8e1b07, ev-a4d341c02511, ev-070b526ba256].
+- Signatures: apply.json unsigned, verify.json unsigned [ev-84cf0c4106de, ev-a4d341c02511].
 - Durable check: unknown (not reported by verify).
 - Scope check: unknown (not reported by verify).
 
@@ -78,7 +78,7 @@ KubePodCrashLooping fired at 2026-12-03T14:01:30.000Z and the incident touched c
 **What helped**
 
 - Tier 0 handled the incident with zero frontier-model tokens [ev-6162a5cd4f54].
-- Time to healthy: 15 min 35 s from the first alert to a passing verify [ev-5e08a229598f, ev-9f2c6a8e1b07, ev-9f8d60756088, ev-37a64fa13b24].
+- Time to healthy: 15 min 35 s from the first alert to a passing verify [ev-5e08a229598f, ev-9f2c6a8e1b07, ev-a4d341c02511, ev-070b526ba256].
 
 **What didn't**
 
@@ -106,6 +106,6 @@ Rule-based suggestions from the cause and the checks; each needs an owner to acc
 | ev-b6e10d4f72a9 | verify | verify.apply\_and\_check | 3435c6009c1090f4 | [line 11](runlog.jsonl#L11) |
 | ev-5e08a229598f | report.source | read.incident | c7d7ca3109200ff6 | [line 12](runlog.jsonl#L12) |
 | ev-6162a5cd4f54 | report.source | read.verdict | 1dfc0cf76ec7ac77 | [line 13](runlog.jsonl#L13) |
-| ev-9f8d60756088 | report.source | read.verify | 760a62b833c615e8 | [line 14](runlog.jsonl#L14) |
-| ev-37a64fa13b24 | report.derive | derive.values | 8a029b792869df0b | [line 15](runlog.jsonl#L15) |
 | ev-84cf0c4106de | report.source | read.apply | ac93f862255a8336 | [line 16](runlog.jsonl#L16) |
+| ev-a4d341c02511 | report.source | read.verify | d4fb3bbd4f442a13 | [line 17](runlog.jsonl#L17) |
+| ev-070b526ba256 | report.derive | derive.values | 9f1d07f7fdb799f3 | [line 18](runlog.jsonl#L18) |

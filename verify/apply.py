@@ -450,6 +450,7 @@ def apply_and_check(
                     env=env,
                     clock=clock,
                     sleep=sleep,
+                    fix_commit=commit,  # bind the signed result to this fix (EF-05)
                 )
         except Exception as exc:  # noqa: BLE001 - anything after the commit must roll back
             errors.append(f"{type(exc).__name__}: {exc}")

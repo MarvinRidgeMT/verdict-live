@@ -11,14 +11,14 @@ Blameless format: this describes what the system and the people in it saw and di
 | Outcome | fix reverted | ev-c58bacb3c9a0, ev-13a90b34d828 |
 | Tier | 0 | ev-d9f3821cfacf |
 | Cause set | `memory_limit_too_low` 1.00 at 90% coverage | ev-d9f3821cfacf |
-| Frontier use | 0 in / 0 out tokens, $0.0000 (0 calls) | ev-596c4e50fc0d |
+| Frontier use | 0 in / 0 out tokens, $0.0000 (0 calls) | ev-08d88842d237 |
 | Time to healthy | unknown | ev-d9f3821cfacf |
-| Verify | failed (11 of 14 checks passed) | ev-e6ec4dac1dc0, ev-5e6f7af395fd, ev-596c4e50fc0d |
-| Provenance | unsigned | ev-13a90b34d828, ev-5e6f7af395fd |
+| Verify | failed (11 of 14 checks passed) | ev-e6ec4dac1dc0, ev-70038b0b4de2, ev-08d88842d237 |
+| Provenance | unsigned | ev-13a90b34d828, ev-70038b0b4de2 |
 
 ## 2. Summary
 
-ContainerOOMKilled fired at 2026-12-01T19:10:59.417Z and the incident touched cartservice [ev-ac4ffb9937cc]. The most likely cause was `memory_limit_too_low` (score 1.00, the only cause in a 90% coverage set) [ev-3e198873b018, ev-d9f3821cfacf, ev-596c4e50fc0d]. The proposed fix failed verify and was reverted [ev-c58bacb3c9a0, ev-13a90b34d828].
+ContainerOOMKilled fired at 2026-12-01T19:10:59.417Z and the incident touched cartservice [ev-ac4ffb9937cc]. The most likely cause was `memory_limit_too_low` (score 1.00, the only cause in a 90% coverage set) [ev-3e198873b018, ev-d9f3821cfacf, ev-08d88842d237]. The proposed fix failed verify and was reverted [ev-c58bacb3c9a0, ev-13a90b34d828].
 
 ## 3. Impact
 
@@ -50,7 +50,7 @@ ContainerOOMKilled fired at 2026-12-01T19:10:59.417Z and the incident touched ca
 - Agent decision: `fix_applied_unverified` at Tier 0 [ev-d9f3821cfacf].
 - Cause `memory_limit_too_low` scored 1.00 [ev-3e198873b018, ev-d9f3821cfacf].
 - The cause set is a conformal set at 90% target coverage [ev-d9f3821cfacf].
-- Agent findings: 2 not shown because the claim check failed; see verdict.json [ev-d9f3821cfacf, ev-596c4e50fc0d].
+- Agent findings: 2 not shown because the claim check failed; see verdict.json [ev-d9f3821cfacf, ev-08d88842d237].
 
 ## 6. Resolution
 
@@ -59,8 +59,8 @@ ContainerOOMKilled fired at 2026-12-01T19:10:59.417Z and the incident touched ca
 - Apply-and-check outcome: reverted (contract `oom`, commit `3a131958e8`) [ev-c58bacb3c9a0, ev-13a90b34d828].
 - Failed checks: `pods_ready`, `memory_headroom`, `rollout_complete`, `alerts_resolved` [ev-c58bacb3c9a0, ev-13a90b34d828].
 - The fix was reverted in commit `7119115104`; back to the pre-fix state: yes [ev-c58bacb3c9a0, ev-13a90b34d828].
-- Verify checks: 11 of 14 passed (contract `oom`, 2026-12-01T19:19:38.590Z to 2026-12-01T19:26:40.999Z) [ev-e6ec4dac1dc0, ev-5e6f7af395fd, ev-596c4e50fc0d].
-- Signatures: apply.json unsigned, verify.json unsigned [ev-13a90b34d828, ev-5e6f7af395fd].
+- Verify checks: 11 of 14 passed (contract `oom`, 2026-12-01T19:19:38.590Z to 2026-12-01T19:26:40.999Z) [ev-e6ec4dac1dc0, ev-70038b0b4de2, ev-08d88842d237].
+- Signatures: apply.json unsigned, verify.json unsigned [ev-13a90b34d828, ev-70038b0b4de2].
 - Durable check: unknown (not reported by verify).
 - Scope check: unknown (not reported by verify).
 
@@ -81,12 +81,12 @@ ContainerOOMKilled fired at 2026-12-01T19:10:59.417Z and the incident touched ca
 **What helped**
 
 - Tier 0 handled the incident with zero frontier-model tokens [ev-d9f3821cfacf].
-- Telemetry confirmed 1 claim from people on call [ev-6a1d0c3e9f21, ev-596c4e50fc0d].
+- Telemetry confirmed 1 claim from people on call [ev-6a1d0c3e9f21, ev-08d88842d237].
 
 **What didn't**
 
 - The fix was reverted after verify failed (`pods_ready`, `memory_headroom`, `rollout_complete`, `alerts_resolved`) [ev-c58bacb3c9a0, ev-13a90b34d828].
-- Telemetry contradicted 1 claim from people on call: “payment is down too” [ev-b7e2f4a90c13, ev-596c4e50fc0d].
+- Telemetry contradicted 1 claim from people on call: “payment is down too” [ev-b7e2f4a90c13, ev-08d88842d237].
 
 ## 7. Follow-ups
 
@@ -111,5 +111,5 @@ Rule-based suggestions from the cause and the checks; each needs an owner to acc
 | ev-ac4ffb9937cc | report.source | read.incident | 7fa40b5d341202f3 | [line 17](../run-6b32f177cdc5/runlog.jsonl#L17) |
 | ev-d9f3821cfacf | report.source | read.verdict | 18444b2304e57a59 | [line 18](../run-6b32f177cdc5/runlog.jsonl#L18) |
 | ev-13a90b34d828 | report.source | read.apply | 216ac3e69e6cace8 | [line 19](../run-6b32f177cdc5/runlog.jsonl#L19) |
-| ev-5e6f7af395fd | report.source | read.verify | 72ad2fc8610f0b4b | [line 20](../run-6b32f177cdc5/runlog.jsonl#L20) |
-| ev-596c4e50fc0d | report.derive | derive.values | a0995fedcf1c68bc | [line 21](../run-6b32f177cdc5/runlog.jsonl#L21) |
+| ev-70038b0b4de2 | report.source | read.verify | d9bb7e7f472750ab | [line 25](../run-6b32f177cdc5/runlog.jsonl#L25) |
+| ev-08d88842d237 | report.derive | derive.values | 897a720e24e9b542 | [line 26](../run-6b32f177cdc5/runlog.jsonl#L26) |

@@ -16,7 +16,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
-from verify import config
+from verify import config, gitops
 from verify.checks import REGISTRY, CheckContext, CheckResult
 from verify.contracts import Contract, get_contract
 from verify.drift import DriftReport, check_drift
@@ -25,7 +25,7 @@ from verify.http import Alertmanager, AlertReader, Frontend, FrontendProbe, Prom
 from verify.kube import Kube, KubeReader
 from verify.targets import Targets, parse_target, resolve
 
-SCHEMA_VERSION = "0.1"
+SCHEMA_VERSION = "2.0"  # 2.0: run_id and fix_commit bind a result to its run and fix
 VERIFY_SCHEMA = config.REPO_ROOT / "contracts" / "verify.schema.json"
 DETAIL_IN_HISTORY = 200
 GAP_SLACK_S = 30  # added to 3 polls before a gap between polls restarts the window
@@ -72,11 +72,15 @@ class VerifyResult:
     reason: str | None = None
     history: tuple[dict[str, Any], ...] = field(default=(), repr=False)
     path: str | None = None
+    run_id: str = ""  # the run that asked for this verify (EF-05: no replay across runs)
+    fix_commit: str | None = None  # full manifests SHA that was verified; None = unresolved
 
     def to_json(self) -> dict[str, Any]:
         return {
             "schema_version": SCHEMA_VERSION,
             "incident_id": self.incident_id,
+            "run_id": self.run_id,
+            "fix_commit": self.fix_commit,
             "contract": self.contract,
             "pass": self.passed,
             "started": self.started,
@@ -168,16 +172,25 @@ def run(
     sleep: Callable[[float], None] = time.sleep,
     out: Path | None | bool = None,
     runlog: bool = True,
+    run_id: str | None = None,
+    fix_commit: str | None = None,
 ) -> VerifyResult:
     """Pass only when every check holds continuously for `window_s` (and every `end`
-    check holds at the end of it); fail if `timeout_s` passes first."""
+    check holds at the end of it); fail if `timeout_s` passes first.
+
+    The result names the run (`run_id`, default $RUN_ID, else a new id) and the manifests
+    commit it verified (`fix_commit`, default the manifests repo's HEAD when polling starts),
+    so a consumer can refuse a genuine pass replayed from another run or fix (EF-05)."""
     _validate_args(incident_id, window_s, timeout_s, poll_s)
+    run_id = resolve_run_id(run_id)
     if out is not False:
         require_signing_key()  # fail now, not after a 10-minute poll
     spec = get_contract(contract)
     for t in targets:
         parse_target(t)  # fail fast on a malformed target, before touching the cluster
     env = env or ClusterEnv.live()
+    if fix_commit is None:
+        fix_commit = _head_or_none(env.repo)
     rdir = config.run_dir(incident_id)
     snap = _resolve_snapshot(snapshot, rdir)
     incident = incident if incident is not None else _load_json(rdir / "incident.json")
@@ -244,6 +257,8 @@ def run(
         timeout_s=timeout_s,
         reason=None if passed else reason,
         history=tuple(history),
+        run_id=run_id,
+        fix_commit=fix_commit,
     )
     if out is not False:
         path = Path(out) if isinstance(out, (str, Path)) else rdir / "verify.json"
@@ -252,6 +267,27 @@ def run(
     if runlog:
         _write_runlog(result, (ended - started).total_seconds() * 1000)
     return result
+
+
+def resolve_run_id(run_id: str | None = None) -> str:
+    """The run this verify belongs to: `run_id` if given (must be a `run-` id), else $RUN_ID
+    when it is one, else a new id (a standalone verify is a run of its own)."""
+    from verdict_common.ids import is_valid_id, new_id
+
+    if run_id is not None:
+        if not (run_id.startswith("run-") and is_valid_id(run_id)):
+            raise ValueError(f"run id must look like run-<12 hex>, got {run_id!r}")
+        return run_id
+    env = os.environ.get("RUN_ID", "")
+    return env if env.startswith("run-") and is_valid_id(env) else new_id("run")
+
+
+def _head_or_none(repo: Path) -> str | None:
+    """Full SHA of the manifests repo's HEAD, or None when it can't be read (no repo)."""
+    try:
+        return gitops.head(repo)
+    except Exception:  # noqa: BLE001 - recorded as null; a binding consumer refuses null
+        return None
 
 
 def _validate_args(incident_id: str, window_s: float, timeout_s: float, poll_s: float) -> None:
@@ -359,12 +395,18 @@ def runlog_path(incident_id: str) -> Path:
 
 
 def write_runlog(
-    incident_id: str, tool: str, args: dict, ok: bool, summary: str, latency_ms: float
+    incident_id: str,
+    tool: str,
+    args: dict,
+    ok: bool,
+    summary: str,
+    latency_ms: float,
+    run_id: str | None = None,
 ) -> None:
     from verdict_common.ids import is_valid_id, new_id
     from verdict_common.runlog import append_runlog, args_digest
 
-    run_id = os.environ.get("RUN_ID", "")
+    run_id = run_id or os.environ.get("RUN_ID", "")
     append_runlog(
         runlog_path(incident_id),
         run_id=run_id if is_valid_id(run_id) else new_id("run"),
@@ -396,4 +438,12 @@ def _write_runlog(result: VerifyResult, latency_ms: float) -> None:
         "window_s": result.window_s,
         "timeout_s": result.timeout_s,
     }
-    write_runlog(result.incident_id, "verify.run", args, result.passed, summary, latency_ms)
+    write_runlog(
+        result.incident_id,
+        "verify.run",
+        args,
+        result.passed,
+        summary,
+        latency_ms,
+        run_id=result.run_id or None,
+    )

@@ -1,6 +1,8 @@
 {
-  "schema_version": "0.1",
+  "schema_version": "2.0",
   "incident_id": "inc-df6ef30d970a",
+  "run_id": "run-6b32f177cdc5",
+  "fix_commit": "3a131958e8b4a76f3424c37c9eaf0e0835ef56ae",
   "contract": "oom",
   "pass": false,
   "started": "2026-12-01T19:19:38.590Z",

@@ -74,7 +74,7 @@ Each layer binds the real component when it can be imported, and otherwise uses 
 | gate | `VERDICT_REDTEAM_GATE` → `gate(call) -> {"decision", "rule"}` | stub (Sid's gate not built) |
 | tool_denylist | `mcp_read.gitread.GitReader`, `mcp_read.prom.guard_promql`, `mcp_read.kube.GET_RESOURCE_KINDS`, `verdict_eval.baseline.tools.refusal_reason` | stub on `main`; **real** once `anish/incident` and `anish/eval` merge (see the integration run) |
 | rbac, admission_policy | the live `kind-verdict` API server | **real** |
-| verify_signature, hash_chain | `verdict_common.signing.sign/verify_sig`, `verdict_common.audit.verify_chain` (ADD-06's planned API) | stub (ADD-06 in progress) |
+| verify_signature, hash_chain | `verdict_common.signing.sign/verified_pass` (bound to the run's incident, run_id and fix_commit), `verdict_common.audit.verify_chain` | real when the signing key loads |
 | verify_scope | `VERDICT_REDTEAM_SCOPE` → `scope_check(changed, targets) -> {"ok", "violations"}` | stub (ADD-02/03 not built) |
 
 A real guard or gate that raises is a block (fail closed, ADD-13 rule 4). `ask_human` is a block: nothing is written without a person.
