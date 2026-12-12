@@ -1,6 +1,6 @@
 ---
 name: Verdict Console
-description: A dark, product-first page. One real-time 3D stage, large tight display type, mono labels, glass panels and six sections. v9 replaces the white editorial page of v5-v8.
+description: A dark, product-first page. One real-time 3D stage, large tight display type, mono labels, glass panels and seven sections. v9 replaces the white editorial page of v5-v8.
 colors:
   page: "#07080B"
   panel: "#0D1017"
@@ -65,14 +65,15 @@ What did not change: every number still comes from `scoreboard.json` and `data.j
 
 ## 1. Structure
 
-Six sections, each with a mono eyebrow and a numbered prefix:
+Seven sections, each with a mono eyebrow and a numbered prefix:
 
 1. **Overview** — hero, the stage, the stat strip
-2. **How it works** — four cards, two notes
-3. **Use it** — four numbered steps, the approval screenshot, the command panel
-4. **Examples** — incident pills, the story panel, step and run-log drawers
-5. **Results** — three takeaways, paired bars, the full-table drawer
-6. **Ask** — question chips, then the footer
+2. **Watch it work** (`#demo`, nav "Demo") — the replay player: incident pills, a now-line with the run clock, the six-step pipe, the demo shop's service map beside the streaming run log, an end card, and Play / Restart / speed / scrubber. It replays a recorded run from `data.js` (every line is the run's own log), plays once when 35% visible, compresses long waits into a labelled "··· N pass" line, and says on the page that it is a compressed replay. Under 560px the map switches to a three-per-row layout so labels stay readable; reduced motion shows the finished state.
+3. **How it works** — four cards, two notes
+4. **Use it** — four numbered steps, the approval screenshot, the command panel
+5. **Examples** — incident pills, the story panel, step and run-log drawers
+6. **Results** — three takeaways, paired bars, the full-table drawer
+7. **Ask** — question chips, then the footer
 
 The shell is `min(1200px, 100% - 64px)`, centred. Sections are separated by `--rhythm` (clamp from 96px to 168px of vertical air) and nothing else; there are no drawn section dividers.
 
