@@ -112,7 +112,7 @@ def _commit_texts(incident: dict[str, Any], services: frozenset[str]):
     for c in incident.get("recent_commits", []):
         files = ", ".join(c.get("files", [])[:5])
         yield (
-            f"commit {str(c.get('sha'))[:12]} at {c.get('ts')}: {c.get('message')} ({files})",
+            f"commit {c.get('sha')} at {c.get('ts')}: {c.get('message')} ({files})",
             None,
         )
 

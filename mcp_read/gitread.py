@@ -1,8 +1,9 @@
 """Read-only Git access to the manifests history, with a path denylist.
 
 Ground truth, injector records, eval data and run folders must never be reachable, so every path
-and every file in a commit goes through ``is_allowed``. Revisions are restricted to hex SHAs so
-``<rev>:<path>`` syntax can't be used to read arbitrary files.
+and every file in a commit goes through ``is_allowed``. ``show`` takes only a full 40-hex SHA
+that is reachable from the deployed ref, so ``<rev>:<path>`` syntax, refs, ranges and short
+prefixes can't reach files or commits outside the run branch's history (red team TA-06, I6).
 """
 
 from __future__ import annotations
@@ -41,6 +42,9 @@ MANIFESTS_DIR = "platform/manifests"
 GIT_TIMEOUT_S = 15
 GIT_MAX_BYTES = 4 * 1024 * 1024
 _SHA_RE = re.compile(r"^[0-9a-fA-F]{4,40}$")
+# git_show input: exactly what git_log prints (%H). No prefixes, refs, ranges or options.
+# Use .fullmatch: "$" would also accept a trailing newline.
+FULL_SHA_RE = re.compile(r"[0-9a-f]{40}")
 WITHHELD = "[message withheld: this commit also touches restricted paths]"
 _REC = "\x1e"
 
@@ -121,6 +125,12 @@ class GitReader:
     ref_override: str | None = None
 
     def _git(self, *args: str, check: bool = True) -> str:
+        rc, out, err = self._git_rc(*args)
+        if check and rc != 0:
+            raise GitError(err.strip()[:300] or f"git {args[0]} failed")
+        return out
+
+    def _git_rc(self, *args: str) -> tuple[int, str, str]:
         env = {
             **os.environ,
             "GIT_PAGER": "cat",
@@ -130,10 +140,7 @@ class GitReader:
             "GIT_LITERAL_PATHSPECS": "1",
         }
         cmd = ["git", "-C", str(self.repo_root), "-c", "core.quotepath=off", "--no-pager", *args]
-        rc, out, err = _run_bounded(cmd, env)
-        if check and rc != 0:
-            raise GitError(err.strip()[:300] or f"git {args[0]} failed")
-        return out
+        return _run_bounded(cmd, env)
 
     # -- policy ------------------------------------------------------------------------------
     def ignored(self, paths: list[str]) -> set[str]:
@@ -189,14 +196,19 @@ class GitReader:
         out = self._git("rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}", check=False)
         return bool(out.strip())
 
-    def resolve_ref(self, deployed_sha: str | None = None) -> str:
-        """The commit the cluster runs: explicit override, the deployed sha stamped by sync,
-        the run worktree's HEAD (P2's ``.worktrees/run``), then HEAD."""
+    def is_ancestor(self, sha: str, ref: str) -> bool:
+        """True only if ``sha`` is ``ref`` or one of its ancestors (fail closed on any error)."""
+        if not FULL_SHA_RE.fullmatch(sha or "") or not FULL_SHA_RE.fullmatch(ref or ""):
+            return False
+        rc, _, _ = self._git_rc("merge-base", "--is-ancestor", sha, ref)
+        return rc == 0
+
+    def git_ref(self) -> str:
+        """The run branch tip, from Git alone: explicit override, the run worktree's HEAD
+        (P2's ``.worktrees/run``), then HEAD. Never from cluster annotations (TA-07)."""
         override = self.ref_override or os.environ.get("VERDICT_MANIFESTS_REF")
         if override:
             return self._git("rev-parse", "--verify", f"{override}^{{commit}}").strip()
-        if deployed_sha and self.commit_exists(deployed_sha):
-            return self._git("rev-parse", f"{deployed_sha}^{{commit}}").strip()
         run_wt = self.repo_root / ".worktrees" / "run"
         if (run_wt / ".git").exists():
             proc = subprocess.run(
@@ -205,9 +217,23 @@ class GitReader:
                 text=True,
                 timeout=GIT_TIMEOUT_S,
             )
-            if proc.returncode == 0 and proc.stdout.strip():
+            if proc.returncode == 0 and FULL_SHA_RE.fullmatch(proc.stdout.strip()):
                 return proc.stdout.strip()
         return self._git("rev-parse", "HEAD").strip()
+
+    def resolve_ref(self, deployed_sha: str | None = None) -> str:
+        """The commit the cluster runs: the deployed sha stamped by sync, but only if it lies in
+        the Git-resolved run branch history (``git_ref``); otherwise that branch tip. A forged or
+        stale stamp (another branch, an earlier run's ``refs/verdict-runs/*``) can't move the
+        reader outside the run branch. An explicit override wins over any stamp."""
+        base = self.git_ref()
+        if self.ref_override or os.environ.get("VERDICT_MANIFESTS_REF"):
+            return base
+        if deployed_sha and self.commit_exists(deployed_sha):
+            full = self._git("rev-parse", f"{deployed_sha}^{{commit}}").strip()
+            if self.is_ancestor(full, base):
+                return full
+        return base
 
     # -- queries -----------------------------------------------------------------------------
     def log(
@@ -235,7 +261,7 @@ class GitReader:
         files_of: dict[str, list[str]] = {}
         for token in out.split("\0"):
             token = token.lstrip("\n")
-            if token.startswith(_REC) and _SHA_RE.match(token[1:]):
+            if token.startswith(_REC) and FULL_SHA_RE.fullmatch(token[1:]):
                 order.append(token[1:])
                 files_of[order[-1]] = []
             elif token and order:
@@ -269,10 +295,23 @@ class GitReader:
             for i in range(0, len(parts) - 3, 4)
         }
 
-    def show(self, sha: str, path: str | None = None) -> str | None:
-        """Header + diff restricted to allowed files, or None if nothing is available."""
-        if not _SHA_RE.match(sha or "") or not self.commit_exists(sha):
-            raise ValueError(f"unknown commit: {sha!r} (pass a hex SHA from git_log)")
+    def show(self, sha: str, path: str | None = None, ref: str | None = None) -> str | None:
+        """Header + diff restricted to allowed files, or None if nothing is available.
+
+        ``sha`` must be a full 40-hex SHA reachable from ``ref`` (default: ``resolve_ref()``),
+        so commits on other branches, fault runs or earlier runs' refs are refused (TA-06).
+        A commit that doesn't exist and one that isn't reachable get the same refusal."""
+        if not isinstance(sha, str) or not FULL_SHA_RE.fullmatch(sha):
+            raise ValueError(
+                f"unknown commit: {str(sha)[:80]!r} (pass the full 40-hex SHA exactly as git_log "
+                "prints it; prefixes, refs, ranges and options are refused)"
+            )
+        fence = ref or self.resolve_ref()
+        if not self.commit_exists(sha) or not self.is_ancestor(sha, fence):
+            raise ValueError(
+                f"unknown commit: {sha} (not in the deployed manifests history; pass a SHA "
+                "that git_log lists)"
+            )
         files = [
             f
             for f in self._git(

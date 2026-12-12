@@ -102,20 +102,26 @@ be written, the call returns an error and withholds the result (no uncitable evi
 | `jaeger_search` | `(service, errors_only=True, lookback_minutes=30, limit=10)` | trace id, root op, start, duration, span and error counts, services, first error |
 | `jaeger_trace` | `(trace_id)` | span tree with status and error messages (≤150 spans) |
 | `git_log` | `(path="platform/manifests", since_minutes=120, limit=20)` | sha, time, author, message, files at the deployed commit |
-| `git_show` | `(sha, path=None)` | header + diff of readable files only |
+| `git_show` | `(sha, path=None)` | header + diff of readable files only; `sha` is a full 40-hex SHA from `git_log` |
 | `git_diff_live` | `(kind, name, namespace="boutique")` | Git-vs-live diff of declared fields (drift); defaults ignored |
 
 **Guards.**
 - PromQL: no `#` comments, ranges and subqueries ≤ 6 h (compound durations like `1h30m` and `ms` parsed),
   subquery steps ≥ 1 s and ≤ 5,000 points, no `__name__` regex, and a selector without a
   metric name needs an exact label match (`{job="x"}`). 10 s timeout.
-- Git: only hex SHAs (no `rev:path`). Paths go through an **allowlist** (`platform/` only), then
+- Git: `git_show` takes only a full 40-hex SHA (no prefixes, refs, ranges, `rev:path` or
+  options) that is reachable from the deployed ref (`git merge-base --is-ancestor`), so other
+  branches, fault runs and `refs/verdict-runs/*` are refused like an unknown commit (red team
+  TA-06, review I6). Paths go through an **allowlist** (`platform/` only), then
   a denylist (`faults/`, `.secrets/`, `eval/`, `verdict_eval/`, `data/`, `runs/`, `results/`,
   `.worktrees/`, `.git/`) and `git check-ignore` (fails closed), after normalizing traversal like
   `platform/../faults/x`. A commit that also touches other paths shows only its `platform/`
   files, with the message withheld.
-- `git_log` and `git_diff_live` use the commit the cluster runs (the `verdict/commit` stamp),
-  not the checkout's HEAD.
+- `git_log`, `git_show` and `git_diff_live` use the commit the cluster runs (the `verdict/commit`
+  stamp), not the checkout's HEAD, but the stamp is honoured only if it lies in the history of
+  the Git-resolved run branch (`VERDICT_MANIFESTS_REF`, else `.worktrees/run` HEAD, else HEAD);
+  otherwise that branch tip is used, so a forged or stale stamp can't widen what is readable
+  (TA-07).
 - Self-check (`mcp_read/selfcheck.py`), fail-closed: (1) `can-i` probes for 29 dangerous
   verb/resource pairs, cluster-wide **and** in `VERDICT_NAMESPACE` (`--all-namespaces` alone
   misses RoleBinding grants); (2) `can-i --list` in every namespace (the account must be able to

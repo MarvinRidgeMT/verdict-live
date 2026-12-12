@@ -240,8 +240,9 @@ def build_server(b: t.Backends, **fastmcp_kwargs: Any) -> FastMCP:
 
     @mcp.tool()
     def git_show(sha: str, path: str | None = None) -> str:
-        """Header and diff of one commit (hex sha from git_log), optionally limited to `path`.
-        Only readable repository paths are shown."""
+        """Header and diff of one commit, optionally limited to `path`. `sha` must be the full
+        40-hex SHA exactly as git_log prints it; prefixes, refs and commits outside the deployed
+        manifests history are refused. Only readable repository paths are shown."""
         return call(
             "git_show",
             {"sha": sha, "path": path},
