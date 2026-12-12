@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import json
 import multiprocessing as mp
 from pathlib import Path
@@ -11,9 +12,11 @@ from verdict_common.runlog import (
     RunlogValidationError,
     append_runlog,
     args_digest,
+    chain_key,
     line_hash,
+    line_mac,
 )
-from verdict_common.signing import canonical_json
+from verdict_common.signing import canonical_json, load_key
 
 WRITERS = 4
 LINES_PER_WRITER = 500
@@ -51,9 +54,28 @@ def test_first_line_is_genesis(tmp_path: Path) -> None:
 
 def test_hash_definition(tmp_path: Path) -> None:
     line = append_runlog(tmp_path / "runlog.jsonl", **_fields())
-    body = {k: v for k, v in line.items() if k != "hash"}
+    body = {k: v for k, v in line.items() if k not in ("hash", "mac")}
     expected = hashlib.sha256(GENESIS.encode() + canonical_json(body)).hexdigest()
     assert line["hash"] == expected == line_hash(line)
+
+
+def test_mac_definition(tmp_path: Path) -> None:
+    """mac = HMAC(chain_key, canonical_json(line without mac)), chain_key derived from the
+    platform key with its own label, so it is never the document-signing key itself."""
+    line = append_runlog(tmp_path / "runlog.jsonl", **_fields())
+    key = load_key()
+    body = {k: v for k, v in line.items() if k != "mac"}
+    expected = hmac.new(chain_key(key), canonical_json(body), hashlib.sha256).hexdigest()
+    assert line["mac"] == expected == line_mac(line, key)
+    assert chain_key(key) != key
+
+
+def test_no_key_still_writes_unkeyed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A missing key must never block a platform writer; the line goes out without `mac`
+    and `make audit-verify` fails it as unkeyed."""
+    monkeypatch.setenv("VERDICT_VERIFY_KEY", str(tmp_path / "missing.key"))
+    line = append_runlog(tmp_path / "runlog.jsonl", **_fields())
+    assert "mac" not in line and line["hash"] == line_hash(line)
 
 
 def test_lines_link(tmp_path: Path) -> None:
@@ -70,7 +92,7 @@ def test_separate_files_are_separate_chains(tmp_path: Path) -> None:
     assert b["prev_hash"] == GENESIS
 
 
-@pytest.mark.parametrize("field", ["hash", "prev_hash"])
+@pytest.mark.parametrize("field", ["hash", "prev_hash", "mac"])
 def test_caller_cannot_supply_chain_fields(tmp_path: Path, field: str) -> None:
     with pytest.raises(RunlogValidationError, match=field):
         append_runlog(tmp_path / "runlog.jsonl", **_fields(**{field: "0" * 64}))

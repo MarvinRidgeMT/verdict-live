@@ -1,4 +1,5 @@
 import json
+import secrets
 from pathlib import Path
 
 import pytest
@@ -7,8 +8,8 @@ from verdict_common import audit
 from verdict_common.audit import audit as run_audit
 from verdict_common.audit import seal_runlog, verify_chain, verify_document
 from verdict_common.audit_testkit import LINES_PER_RUN, make_run, verify_doc
-from verdict_common.runlog import line_hash
-from verdict_common.signing import write_signed_json
+from verdict_common.runlog import line_hash, line_mac
+from verdict_common.signing import load_key, write_signed_json
 
 
 def _rows(path: Path) -> list[str]:
@@ -35,7 +36,8 @@ def test_edit_detected_at_exact_line(runs: Path) -> None:
     assert "edited" in finding.reason
 
 
-def test_edit_with_rehash_of_that_line_detected_on_next_line(runs: Path) -> None:
+def test_edit_with_rehash_of_that_line_detected_at_that_line(runs: Path) -> None:
+    """Recomputing the public sha256 isn't enough: the line's `mac` needs the key."""
     log = make_run(runs, "run-a")
     rows = _rows(log)
     line = json.loads(rows[2])
@@ -43,7 +45,86 @@ def test_edit_with_rehash_of_that_line_detected_on_next_line(runs: Path) -> None
     line["hash"] = line_hash(line)
     rows[2] = json.dumps(line) + "\n"
     _write(log, rows)
-    assert verify_chain(log).line == 4
+    finding = verify_chain(log)
+    assert finding.line == 3
+    assert "`mac` does not match" in finding.reason
+
+
+def _rechain(rows: list[dict], mac: bytes | str = "keep") -> list[str]:
+    """What an attacker with write access does: recompute every prev_hash and hash, then
+    keep the old macs ("keep"), drop them ("strip"), or recompute them under a key."""
+    prev = "GENESIS"
+    out = []
+    for row in rows:
+        row["prev_hash"] = prev
+        row["hash"] = prev = line_hash(row)
+        if mac == "strip":
+            row.pop("mac", None)
+        elif isinstance(mac, bytes):
+            row["mac"] = line_mac(row, mac)
+        out.append(json.dumps(row) + "\n")
+    return out
+
+
+@pytest.mark.parametrize(
+    ("mac", "line", "reason"),
+    [
+        ("keep", 2, "`mac` does not match"),
+        ("strip", 1, "unkeyed line"),
+        (secrets.token_bytes(32), 1, "`mac` does not match"),
+    ],
+    ids=["stale-macs", "stripped-macs", "guessed-key"],
+)
+def test_rewrite_and_rechain_before_seal_rejected(
+    runs: Path, mac: bytes | str, line: int, reason: str
+) -> None:
+    """Red team EF-06: drop a line and re-chain the whole log before it is sealed. Without
+    the platform key the macs can't be recomputed, so the chain check rejects it and
+    seal_runlog refuses to seal it."""
+    log = make_run(runs, "run-a")
+    rows = [json.loads(r) for i, r in enumerate(_rows(log)) if i != 1]
+    _write(log, _rechain(rows, mac))
+    finding = verify_chain(log)
+    assert (finding.line, reason in finding.reason) == (line, True), finding
+    with pytest.raises(ValueError, match="refusing to seal"):
+        seal_runlog(log)
+    assert not run_audit().ok
+
+
+def test_untouched_keyed_log_passes(runs: Path) -> None:
+    log = make_run(runs, "run-a")
+    assert all("mac" in json.loads(r) for r in _rows(log))
+    assert verify_chain(log) is None
+    seal_runlog(log)
+    report = run_audit()
+    assert report.ok and not any("unkeyed" in n for n in report.notes)
+
+
+def test_legacy_unkeyed_log_is_labelled_not_trusted(runs: Path) -> None:
+    """A log written before the chain was keyed (no `mac` anywhere) fails by default and,
+    with allow_unkeyed, passes only with an "unkeyed (legacy)" note."""
+    log = make_run(runs, "run-a")
+    _write(log, _rechain([json.loads(r) for r in _rows(log)], "strip"))
+    finding = verify_chain(log)
+    assert (finding.line, "unkeyed line" in finding.reason) == (1, True)
+    assert not run_audit().ok
+    assert verify_chain(log, allow_unkeyed=True) is None
+    report = run_audit(allow_unkeyed=True)
+    assert report.ok
+    assert any("run-a/runlog.jsonl: unkeyed (legacy)" in n for n in report.notes)
+
+
+def test_mixed_keyed_and_unkeyed_lines_rejected(runs: Path) -> None:
+    """Stripping macs from part of a log can't pass it off as legacy."""
+    log = make_run(runs, "run-a")
+    rows = [json.loads(r) for r in _rows(log)]
+    for keyed_first in (True, False):
+        mixed = [dict(r) for r in rows]
+        victim = mixed[3] if keyed_first else mixed[0]
+        del victim["mac"]
+        _write(log, [json.dumps(r) + "\n" for r in mixed])
+        finding = verify_chain(log, allow_unkeyed=True)
+        assert finding is not None and finding.line == (4 if keyed_first else 2)
 
 
 def test_delete_detected(runs: Path) -> None:
@@ -124,16 +205,14 @@ def test_seal_and_truncated_tail_caught_by_seal(runs: Path) -> None:
     assert "sealed with 6 lines" in str(report.findings[0])
 
 
-def test_rehashed_rewrite_caught_by_seal(runs: Path) -> None:
+def test_rehashed_rewrite_after_seal_caught(runs: Path) -> None:
+    """Even with the key (an insider re-MACing every line), a rewrite after the seal still
+    fails on the sealed final hash."""
     log = make_run(runs, "run-a")
     seal_runlog(log)
     rows = [json.loads(r) for r in _rows(log)]
     rows[1]["ok"] = False
-    prev = "GENESIS"
-    for row in rows:
-        row["prev_hash"] = prev
-        row["hash"] = prev = line_hash(row)
-    _write(log, [json.dumps(r) + "\n" for r in rows])
+    _write(log, _rechain(rows, load_key()))
     assert verify_chain(log) is None
     finding = run_audit().findings[0]
     assert finding.line == LINES_PER_RUN

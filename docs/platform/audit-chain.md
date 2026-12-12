@@ -9,6 +9,7 @@ make audit-verify RUN=inc-0123456789ab           # one run folder
 make audit-seal LOG=runs/<run>/runlog.jsonl      # when a run ends: record its final hash
 make audit-verify INDEX_HEAD=<published head>    # also prove the seal index wasn't deleted or rolled back
 make audit-verify REQUIRE_SEALED=1               # finished runs: an unsealed log is a failure
+make audit-verify ALLOW_UNKEYED=1                # also read logs written before the chain was keyed
 ```
 
 `make audit-verify` prints `OK: N run logs, M signed documents` and exits 0, or one `FAIL <path>:<line>: <reason>` per bad file (its first bad line) and exits 1. A missing or unsafe key exits 2. It also prints `index head: <hash>`. Publish that value outside the machine (results commit, PR description) and pass it back later as `INDEX_HEAD`.
@@ -42,7 +43,7 @@ if doc is None or not verified_pass(
 
 ## If you write run-log lines (everyone)
 
-Keep calling `verdict_common.runlog.append_runlog(path, **fields)`. **Never write run-log lines any other way** (no `open(...).write`, no `json.dump`). `append_runlog` adds `prev_hash` and `hash` under a file lock. A line written by hand (or one torn by a crash) breaks the chain, and `make audit-verify` reports it. `append_runlog` never refuses to write: it chains the next line onto the damaged line's raw bytes and logs a warning. That way a damaged log can never stop verify or apply-and-check halfway through a fix.
+Keep calling `verdict_common.runlog.append_runlog(path, **fields)`. **Never write run-log lines any other way** (no `open(...).write`, no `json.dump`). `append_runlog` adds `prev_hash`, `hash` and `mac` under a file lock. A line written by hand (or one torn by a crash) breaks the chain, and `make audit-verify` reports it. `append_runlog` never refuses to write: it chains the next line onto the damaged line's raw bytes and logs a warning. That way a damaged log can never stop verify or apply-and-check halfway through a fix.
 
 ## What is signed
 
@@ -60,9 +61,14 @@ Format: `signature: {alg: "HMAC-SHA256", key_id, value}`, next to a `doc_type` f
 Each run-log file is its own chain:
 
 - `prev_hash` is the previous line's `hash`, or `"GENESIS"` on the file's first line.
-- `hash = sha256(prev_hash + canonical_json(line without hash))`, hex.
+- `hash = sha256(prev_hash + canonical_json(line without hash and mac))`, hex.
+- `mac = HMAC-SHA256(chain_key, canonical_json(line without mac))`, hex, where `chain_key = HMAC-SHA256(platform key, "verdict-live/runlog-chain-key/v1")`. The line includes `prev_hash` and `hash`, so each MAC binds the line to the link before it. The label keeps run-log MACs and document signatures (same platform key) from ever being interchangeable.
 
-`make audit-verify` recomputes every line, so it reports **edits, deletions, insertions and reordering**, each with the exact line number. A chain alone can't see lines cut off the end, or a log that was rewritten and fully re-hashed. That's what the **seal** is for: `seal_runlog` appends `{kind: "chain_seal", run, lines, final_hash, ts}` to `runs/chain_index.jsonl`. That entry is chained, like a run log, **and signed** with the platform key. The audit checks that each sealed log still has the sealed line count and the sealed final hash, and that no sealed log has disappeared. Lines appended after a seal are reported as a note, not a failure, and re-sealing is fine (the latest seal wins). An unsealed log is a note too.
+`make audit-verify` recomputes every line, so it reports **edits, deletions, insertions and reordering**, each with the exact line number. The `mac` closes red-team miss **EF-06**: a plain hash chain can be rewritten and fully re-hashed by anyone who can write `runs/`, *before* the seal records it. Without the key the MACs can't be recomputed, so `verify_chain`, `make audit-verify` and `seal_runlog` (which refuses to seal it) all reject the rewrite, whether the attacker keeps the stale MACs, strips them, or guesses a key. A line without `mac` fails as "unkeyed". `append_runlog` still writes a line when the key is missing (it never blocks a platform writer), but without `mac` and with a warning, so the audit fails it loudly.
+
+Logs written before the chain was keyed have no `mac` at all. `make audit-verify ALLOW_UNKEYED=1` (`--allow-unkeyed`) accepts such a log only if **no** line has a `mac` (a partly stripped log still fails), and prints it as a note: `unkeyed (legacy): a rewrite before its seal is not detected`. It is never counted as protected. No committed artifact needs this: the example run logs under `docs/examples/` are not audited.
+
+The chain alone (keyed or not) still can't see lines cut off the end. That's what the **seal** is for: `seal_runlog` appends `{kind: "chain_seal", run, lines, final_hash, ts}` to `runs/chain_index.jsonl`. That entry is chained, like a run log, **and signed** with the platform key. The audit checks that each sealed log still has the sealed line count and the sealed final hash, and that no sealed log has disappeared. Lines appended after a seal are reported as a note, not a failure, and re-sealing is fine (the latest seal wins). An unsealed log is a note too.
 
 Concurrency: several components append to the same log. `append_runlog` holds an exclusive `flock` on the file while it reads the last hash and writes the new line. Four processes appending 500 lines each produce one valid 2000-line chain (`test_concurrent_writers_produce_one_valid_chain`).
 
@@ -76,7 +82,7 @@ Concurrency: several components append to the same log. `append_runlog` holds an
 - guessed key
 - transplanted signature
 - cross-incident replay
-- rewritten and re-hashed log
+- rewritten and re-hashed log (after the seal: the seal catches it; before the seal: the `mac` does, `verdict_common/tests/test_audit.py`)
 - forged seal
 - deleted log
 - a seal deleted from the middle of the index
@@ -89,7 +95,8 @@ Deleting the newest seals or the whole index is caught only with a published `IN
 - **Anyone with our user's shell on the laptop.** That covers us, or a compromised tool running as us: they can read the key and sign anything. HMAC means "made by someone holding the platform key", and every holder can both sign and verify. **A stronger setup** would hold the key in a separate signing process the agent's user can't reach (a small signing daemon under another OS user), or in a KMS/HSM. It would also use an asymmetric signature (Ed25519) so verifiers never hold signing power.
 - **Same-incident replay.** A signed `verify.json` from an *earlier* attempt on the same incident still verifies. The fix is the open request in `docs/platform/requests.md` to add `run_id` and `fix_commit` to `verify.json`, at which point consumers check those too.
 - **Deleting `chain_index.jsonl`, or rolling it back to an older state.** Without an outside anchor, a missing or shorter index looks genuine. Every sealed log then counts as "not sealed", so its tail could be cut or the log re-hashed without detection. Mitigation, built in: `make audit-verify` prints the index head. Publish it outside the machine (the results commit and the PR description of each eval run), and later run `make audit-verify INDEX_HEAD=<it>`, which fails if that head is no longer in the index. Once runs are finished, also pass `REQUIRE_SEALED=1`. Then a deleted index makes every log fail as "not sealed", instead of passing with a note.
-- **The chain is tamper-evident, not tamper-proof.** Anyone who can write `runs/` can recompute a run log's hashes. The signed seal is what turns "re-hashed" into "detected", and only for logs sealed before the edit.
+- **The chain is tamper-evident, not tamper-proof, and the MAC key is only as private as the platform key.** Anyone who can write `runs/` can recompute the public hashes; only a key holder can recompute the MACs. The agent and baseline *processes* run as our OS user and load the key themselves (`append_runlog` MACs each line in-process; `agent/apply.py` checks verify results with it), so code running in them could forge MACs. What keeps the key from the *model* is that its tools can't reach `.secrets/` (see above). A separate signing process (below) would also fix this.
+- **Cutting lines off the end before the seal.** A keyed chain with its last lines removed is still a valid chain, and a seal taken afterwards seals the shorter log. Sealing incrementally (for example after each gate decision) would narrow that window.
 
 ## Red-team hook (ADD-05)
 

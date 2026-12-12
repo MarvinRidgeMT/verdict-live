@@ -56,7 +56,12 @@
       "pattern": "^(GENESIS|[0-9a-f]{64})$"
     },
     "hash": {
-      "description": "Optional (ADD-06): sha256(prev_hash + canonical_json(line without hash)), hex. Set by append_runlog.",
+      "description": "Optional (ADD-06): sha256(prev_hash + canonical_json(line without hash and mac)), hex. Set by append_runlog.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "mac": {
+      "description": "Optional (ADD-06, red team EF-06): HMAC-SHA256 under a key derived from the platform key, over canonical_json(line without mac), hex. Set by append_runlog; a rewrite without the key can't recompute it.",
       "type": "string",
       "pattern": "^[0-9a-f]{64}$"
     },

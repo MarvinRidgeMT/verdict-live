@@ -6,6 +6,12 @@
 What `verify` checks under runs/ (or $VERDICT_RUNS_DIR):
 - every `*.jsonl` run log: each line's `hash` recomputes, line 1 has `prev_hash` GENESIS
   and every later `prev_hash` equals the line before it's `hash`;
+- every run-log line's `mac` (HMAC under a key derived from the platform key, see
+  verdict_common.runlog) recomputes. This is what catches a log rewritten and fully
+  re-hashed *before* it was sealed (red team EF-06). A line without `mac` fails; with
+  `--allow-unkeyed` (ALLOW_UNKEYED=1), a log with no `mac` on any line (written before the
+  chain was keyed) passes with an "unkeyed (legacy)" note instead, since a rewrite of it
+  before its seal can't be detected;
 - the seal in runs/chain_index.jsonl (latest entry per log): the log still has at least the
   sealed number of lines and the sealed line's hash is the sealed final hash. This is what
   catches a cut-off tail, a whole log deleted, or a log rewritten and fully re-hashed;
@@ -32,7 +38,15 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
-from verdict_common.runlog import GENESIS, chained_append, is_hex_hash, line_hash, utc_now_iso
+from verdict_common.runlog import (
+    GENESIS,
+    MAC_FIELD,
+    chained_append,
+    is_hex_hash,
+    line_hash,
+    mac_matches,
+    utc_now_iso,
+)
 from verdict_common.signing import (
     DOC_TYPE_FIELD,
     SIGNATURE_FIELD,
@@ -78,6 +92,7 @@ class _Scan:
     hashes: tuple[str, ...]
     finding: Finding | None
     lines: tuple[dict[str, Any], ...] = ()
+    unkeyed: bool = False  # a legacy log with no `mac` on any line (only with allow_unkeyed)
 
 
 def runs_dir() -> Path:
@@ -97,9 +112,17 @@ def _display(path: Path, base: Path | None = None) -> str:
 
 
 def _scan_chain(
-    path: Path, hash_of: Callable[[dict[str, Any]], str] = line_hash, base: Path | None = None
+    path: Path,
+    hash_of: Callable[[dict[str, Any]], str] = line_hash,
+    base: Path | None = None,
+    mac_key: bytes | None = None,
+    allow_unkeyed: bool = False,
 ) -> _Scan:
-    """Walk the chain; stop at the first bad line. Returns every good line's hash."""
+    """Walk the chain; stop at the first bad line. Returns every good line's hash.
+
+    With `mac_key` (run logs; the seal index is signed instead), every line's `mac` must
+    recompute. With `allow_unkeyed` too, a log whose *first* line has no `mac` is read as a
+    legacy unkeyed log: then no line may have one, and the scan is marked `unkeyed`."""
     shown = _display(path, base)
     try:
         with path.open("rb") as fh:
@@ -115,14 +138,38 @@ def _scan_chain(
     hashes: list[str] = []
     lines: list[dict[str, Any]] = []
     prev = GENESIS
+    keyed: bool | None = None if mac_key is not None else False
     for n, row in enumerate(rows, start=1):
         reason = _check_line(row, n, prev, hash_of)
+        if not reason and mac_key is not None:
+            line = json.loads(row)
+            if keyed is None:
+                keyed = MAC_FIELD in line or not allow_unkeyed
+            reason = _check_mac(line, mac_key, keyed)
         if reason:
             return _Scan(tuple(hashes), Finding(shown, n, reason), tuple(lines))
         lines.append(json.loads(row))
         prev = lines[-1]["hash"]
         hashes.append(prev)
-    return _Scan(tuple(hashes), None, tuple(lines))
+    return _Scan(tuple(hashes), None, tuple(lines), unkeyed=keyed is False and mac_key is not None)
+
+
+def _check_mac(line: dict[str, Any], key: bytes, keyed: bool) -> str | None:
+    if not keyed:
+        if MAC_FIELD in line:
+            return "has a `mac` but the log's first line has none (mixed keyed and unkeyed)"
+        return None
+    if MAC_FIELD not in line:
+        return "unkeyed line: no `mac` (not written by append_runlog with the platform key)"
+    if not is_hex_hash(line[MAC_FIELD]):
+        return "malformed `mac`"
+    try:
+        ok = mac_matches(line, key)
+    except (TypeError, ValueError):
+        return "line can't be canonicalised"
+    if not ok:
+        return "`mac` does not match (line rewritten or re-chained without the platform key)"
+    return None
 
 
 def _check_line(
@@ -151,9 +198,15 @@ def _check_line(
     return None
 
 
-def verify_chain(path: str | Path) -> Finding | None:
-    """The first bad line of one chained run log (1-based), or None."""
-    return _scan_chain(Path(path)).finding
+def verify_chain(
+    path: str | Path, key: bytes | None = None, allow_unkeyed: bool = False
+) -> Finding | None:
+    """The first bad line of one chained run log (1-based), or None. Checks the hash chain
+    and every line's `mac` under the platform key (`load_key()` unless `key` is given), so a
+    log rewritten and re-chained without the key fails. A missing key raises
+    SigningKeyError. `allow_unkeyed`: accept a legacy log with no `mac` on any line."""
+    key = key if key is not None else load_key()
+    return _scan_chain(Path(path), mac_key=key, allow_unkeyed=allow_unkeyed).finding
 
 
 # --- documents ---------------------------------------------------------------------------
@@ -203,12 +256,12 @@ def seal_runlog(
         rel = log.relative_to(runs)
     except ValueError as exc:
         raise ValueError(f"{path} is not under the runs folder {runs}") from exc
-    scan = _scan_chain(log)
+    key = key if key is not None else load_key()
+    scan = _scan_chain(log, mac_key=key)  # never seal an unkeyed or re-chained log
     if scan.finding:
         raise ValueError(f"refusing to seal a broken chain: {scan.finding}")
     if not scan.hashes:
         raise ValueError(f"refusing to seal an empty run log: {path}")
-    key = key if key is not None else load_key()
     body = {
         "kind": SEAL_KIND,  # never mistaken for a verify document (no `pass` field either)
         "run": rel.as_posix(),
@@ -300,15 +353,18 @@ def audit(
     key: bytes | None = None,
     expect_index_head: str | None = None,
     require_sealed: bool = False,
+    allow_unkeyed: bool = False,
 ) -> AuditReport:
     """`require_sealed` (for finished runs): an unsealed log is a failure, not a note, so
-    deleting the seal index can't make cut or re-hashed logs pass."""
+    deleting the seal index can't make cut or re-hashed logs pass. `allow_unkeyed`: a log
+    with no `mac` on any line (written before the chain was keyed) is a note, labelled
+    "unkeyed (legacy)", instead of a failure."""
     runs = (runs or runs_dir()).resolve()
     roots = _selected(runs, run) if runs.exists() or run is not None else []
     files = list(_walk(roots, runs))
     logs = [p for p in files if p.suffix == ".jsonl"]
     docs = [p for p in files if p.name in SIGNED_DOCUMENTS]
-    needs_key = bool(docs) or (runs / INDEX_NAME).exists() or bool(expect_index_head)
+    needs_key = bool(logs or docs) or (runs / INDEX_NAME).exists() or bool(expect_index_head)
     key = key if key is not None else (load_key() if needs_key else None)
 
     findings: list[Finding] = []
@@ -319,10 +375,13 @@ def audit(
     if index_finding:
         findings.append(index_finding)
     for log in logs:
-        scan = _scan_chain(log, base=runs.parent)
+        scan = _scan_chain(log, base=runs.parent, mac_key=key, allow_unkeyed=allow_unkeyed)
         if scan.finding:
             findings.append(scan.finding)
             continue
+        if scan.unkeyed:
+            shown = _display(log, runs.parent)
+            notes.append(f"{shown}: unkeyed (legacy): a rewrite before its seal is not detected")
         if index_finding:
             continue
         finding, note = _check_seal(
@@ -371,6 +430,11 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="fail on any run log that is not sealed (use once runs are finished)",
     )
+    check.add_argument(
+        "--allow-unkeyed",
+        action="store_true",
+        help="accept run logs written before the chain was keyed, labelled unkeyed (legacy)",
+    )
     seal = sub.add_parser("seal", help="record a run log's final hash in chain_index.jsonl")
     seal.add_argument("log", type=Path)
     seal.add_argument("--runs-dir", type=Path, default=None)
@@ -389,6 +453,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             run=args.run,
             expect_index_head=args.expect_index_head,
             require_sealed=args.require_sealed,
+            allow_unkeyed=args.allow_unkeyed,
         )
     except SigningKeyError as exc:
         print(f"error: {exc}", file=sys.stderr)

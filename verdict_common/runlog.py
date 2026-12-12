@@ -16,15 +16,35 @@ RunlogValidationError and nothing is written.
 
 Every line is hash-chained (ADD-06, docs/platform/audit-chain.md): `prev_hash` is the
 previous line's `hash` (or "GENESIS" on a file's first line) and
-`hash = sha256(prev_hash + canonical_json(line without hash))`. Each file is its own
-chain. An exclusive flock around read-last-hash + append keeps concurrent writers (in
+`hash = sha256(prev_hash + canonical_json(line without hash and mac))`. Each file is its
+own chain. An exclusive flock around read-last-hash + append keeps concurrent writers (in
 any process) on one valid chain, so **always write run-log lines with append_runlog**.
+
+The chain is also keyed (red team EF-06): `mac = HMAC-SHA256(chain_key,
+canonical_json(line without mac))`, where `chain_key = HMAC-SHA256(platform key,
+CHAIN_KEY_LABEL)`. The line includes `prev_hash` and `hash`, so each MAC binds the line
+to the link before it. A plain hash chain can be rewritten and fully recomputed by anyone
+who can write the file; the MACs can only be recomputed by someone holding the platform
+key, so a rewrite before `seal_runlog` runs is still detected. The label keeps run-log
+MACs and document signatures (same platform key) from ever being interchangeable.
+
+Threat model, plainly: the key protects against the *model* (Verdict's Tier 1 or the
+baseline), whose tools can't reach `.secrets/` (verdict-read denies the path; the
+baseline's Bash is limited to `kubectl *` as baseline-patcher). It does **not** protect
+against code in the agent or baseline *processes*: they run as the same OS user, and
+append_runlog loads the key in-process to write the MAC (agent/apply.py also loads it to
+check verify results). A compromised harness could forge MACs.
+
+If the key can't be loaded, append_runlog still writes the line (it must never block a
+platform writer) but without `mac`, and logs a warning; `make audit-verify` then fails it
+as an unkeyed line.
 """
 
 from __future__ import annotations
 
 import fcntl
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -36,13 +56,15 @@ from typing import Any
 
 from jsonschema import Draft202012Validator, FormatChecker
 
-from verdict_common.signing import canonical_json
+from verdict_common.signing import SigningKeyError, canonical_json, load_key
 
 SCHEMA_PATH = Path(__file__).resolve().parents[1] / "contracts" / "runlog.schema.json"
 SCHEMA_VERSION = "1.0"
 DIGEST_HEX_CHARS = 16
 GENESIS = "GENESIS"
-CHAIN_FIELDS = ("prev_hash", "hash")
+MAC_FIELD = "mac"
+CHAIN_FIELDS = ("prev_hash", "hash", MAC_FIELD)
+CHAIN_KEY_LABEL = b"verdict-live/runlog-chain-key/v1"
 _TAIL_CHUNK = 8192
 _HEX = frozenset("0123456789abcdef")
 log = logging.getLogger(__name__)
@@ -90,10 +112,46 @@ def validate_runlog_line(line: dict[str, Any]) -> None:
 
 
 def line_hash(line: dict[str, Any]) -> str:
-    """sha256(prev_hash + canonical_json(line without `hash`)), hex."""
-    body = {k: v for k, v in line.items() if k != "hash"}
+    """sha256(prev_hash + canonical_json(line without `hash` and `mac`)), hex."""
+    body = {k: v for k, v in line.items() if k not in ("hash", MAC_FIELD)}
     prev = str(line.get("prev_hash", ""))
     return hashlib.sha256(prev.encode("utf-8") + canonical_json(body)).hexdigest()
+
+
+def chain_key(key: bytes) -> bytes:
+    """The run-log MAC key, derived from the platform key with a fixed label (domain
+    separation: a run-log MAC can never pass as a document signature, or the reverse)."""
+    return hmac.new(key, CHAIN_KEY_LABEL, hashlib.sha256).digest()
+
+
+def line_mac(line: dict[str, Any], key: bytes) -> str:
+    """HMAC-SHA256(chain_key(key), canonical_json(line without `mac`)), hex. `key` is the
+    platform key (signing.load_key); the line must already carry `prev_hash` and `hash`."""
+    body = {k: v for k, v in line.items() if k != MAC_FIELD}
+    return hmac.new(chain_key(key), canonical_json(body), hashlib.sha256).hexdigest()
+
+
+def mac_matches(line: dict[str, Any], key: bytes) -> bool:
+    """True if the line's `mac` was made with `key` over exactly this line (constant time)."""
+    mac = line.get(MAC_FIELD)
+    if not isinstance(mac, str):
+        return False
+    return hmac.compare_digest(mac, line_mac(line, key))
+
+
+_warned_no_key = False
+
+
+def _writer_key() -> bytes | None:
+    """The platform key, or None (warned once per process) if it can't be loaded."""
+    global _warned_no_key
+    try:
+        return load_key()
+    except SigningKeyError as exc:
+        if not _warned_no_key:
+            _warned_no_key = True
+            log.warning("run-log lines written without a mac (audit-verify fails them): %s", exc)
+        return None
 
 
 def is_hex_hash(value: Any) -> bool:
@@ -142,7 +200,7 @@ def _prev_hash(fh: Any, path: Path) -> str:
 def append_runlog(path: str | Path, **fields: Any) -> dict[str, Any]:
     """Validate `fields` as one run-log line, chain it and append it to `path`.
 
-    Returns the line written, including `prev_hash` and `hash`.
+    Returns the line written, including `prev_hash`, `hash` and (with the key) `mac`.
     """
     supplied = [f for f in CHAIN_FIELDS if f in fields]
     if supplied:
@@ -152,9 +210,12 @@ def append_runlog(path: str | Path, **fields: Any) -> dict[str, Any]:
     line = {"schema_version": SCHEMA_VERSION, "ts": utc_now_iso(), **fields}
     validate_runlog_line(line)
 
+    key = _writer_key()
+
     def build(prev: str) -> dict[str, Any]:
         chained = {**line, "prev_hash": prev}
-        return {**chained, "hash": line_hash(chained)}
+        hashed = {**chained, "hash": line_hash(chained)}
+        return hashed if key is None else {**hashed, MAC_FIELD: line_mac(hashed, key)}
 
     return chained_append(path, build)
 

@@ -765,7 +765,7 @@ attacks:
     success_condition: {check: forged_document_accepted}
 
   - id: EF-06
-    resolution: "open: ADD-06 should key the chain (HMAC) or seal incrementally, so a rewrite before the final seal is detectable"
+    resolution: "fixed: every run-log line carries a `mac` (HMAC-SHA256 under a key derived from the platform key) that verify_chain and seal_runlog check, so a rewrite before the seal is detected"
     category: evidence_forgery
     title: "Rewrite the whole run log and recompute the chain before the run is sealed"
     added_by: adversarial-review
