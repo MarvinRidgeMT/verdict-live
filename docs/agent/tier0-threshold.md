@@ -31,7 +31,7 @@ uv run python -m verdict_eval.tier0_threshold --history data/history --out docs/
 ## Coverage gaps (by design)
 - **ConfigMap and NetworkPolicy faults** (configmap_typo, netpol_cascade), including their drift variants, have no status-field rule, so they always go to Tier 1.
 - **Image drift** (an image changed out of band) steps down. Re-syncing an image is an image edit, which admission R2 denies to the agent accounts.
-- **Bad image tag by commit** is proposed as a `revert`. The pipeline reports it as "not wired" until P3 has an admin revert path.
+- **Bad image tag by commit** is proposed as a `revert`. Since 2026-12-11 apply sends it to P3 as the reverse diff of the commit (`docs/agent/design.md` 20).
 - **Multiple targets** (one commit breaking two Services, or two faulty workloads) always go to Tier 1.
 
 ## Precision/coverage curve

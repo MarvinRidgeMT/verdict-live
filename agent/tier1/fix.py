@@ -19,7 +19,7 @@ from typing import Any
 import yaml
 from pydantic import ValidationError
 
-from agent.tier1 import adopt, evidence_facts, patch_scope, prompts
+from agent.tier1 import adopt, evidence_facts, git_fault, patch_scope, prompts
 from agent.tier1.cause_search import Candidate
 from agent.tier1.clock import Tier1Clock
 from agent.tier1.drift import Drift, compare, touches_cause
@@ -335,6 +335,58 @@ def _resync(cause: Candidate, drift: Drift, evidence_id: str) -> Proposal:
     )  # fmt: skip
 
 
+def _revert(cause: Candidate, found: git_fault.Revert, evidence_id: str) -> Proposal:
+    kind, namespace, name = cause.target.split("/")
+    cited = tuple(sorted(cause.supporting)) or (evidence_id,)
+    return Proposal(
+        diff="",
+        rationale=f"Live {cause.target} matches the deployed manifest, so the fault is in Git: "
+        f"commit {found.sha[:12]} changed only {', '.join(found.paths[:5])} of it; "
+        f"git revert that commit [{evidence_id}].",
+        evidence_ids=cited, cause_label=cause.cause_label,
+        target={"kind": kind, "name": name, "namespace": namespace},
+        verify_contract=VERIFY_CONTRACT.get(cause.cause_label, FALLBACK_CONTRACT),
+        action="revert", revert_sha=found.sha,
+    )  # fmt: skip
+
+
+def _git_fault(
+    ctx: Tier1Context, cause: Candidate, repo_root: Path, live: Lookup
+) -> Proposal | AskHuman | None:
+    """Compare live with the manifest the cluster deploys. None when the deployed commit is
+    unknown (then the agent's own checkout is the only Git there is, as before)."""
+    kind, _, name = cause.target.split("/")
+    try:
+        head = git_fault.deployed_doc(repo_root, ctx.incident, kind, name)
+    except git_fault.GitFaultError:
+        return None
+    drift = compare(head.obj, live, kind)
+    ev = ctx.gatelog.event(
+        "tier1.fix", tool="drift_deployed", args={"target": cause.target, "rev": head.rev},
+        ok=True, summary=f"{drift.state}: {', '.join(drift.paths)[:200]}",
+        extra={"state": drift.state, "paths": list(drift.paths[:20]), "rev": head.rev},
+    )  # fmt: skip
+    if touches_cause(drift, cause.cause_label):
+        return _resync(cause, drift, ev)  # live drifted from what's deployed: resync fixes it
+    try:
+        found = git_fault.find_revert(repo_root, ctx.incident, head, cause.cause_label)
+    except git_fault.GitFaultError as exc:
+        ctx.gatelog.event(
+            "tier1.fix", tool="git_revert", args={"target": cause.target}, ok=False,
+            summary=str(exc)[:200],
+        )  # fmt: skip
+        return AskHuman(
+            "fault_in_git",
+            f"live {cause.target} matches the deployed commit {head.rev[:12]}, so a resync "
+            f"changes nothing, and there is no single commit to revert ({exc})",
+        )
+    rev_ev = ctx.gatelog.event(
+        "tier1.fix", tool="git_revert", args={"target": cause.target, "sha": found.sha},
+        ok=True, summary=f"revert {found.sha[:12]}: {', '.join(found.paths)[:160]}",
+    )  # fmt: skip
+    return _revert(cause, found, rev_ev)
+
+
 def _git_doc(files: list[Path], kind: str, name: str) -> dict[str, Any] | None:
     for f in files:
         for d in yaml.safe_load_all(f.read_text(encoding="utf-8")):
@@ -356,8 +408,9 @@ def propose(
     runbook_hits: tuple[str, ...] = (),
     telemetry: Telemetry | None = None,
 ) -> Proposal | AskHuman:
-    """Resync when the cause's fields drifted from a correct Git; adopt an object that exists
-    only in the cluster; otherwise patch the manifest."""
+    """Resync when the cause's fields drifted from a correct Git; revert the one commit that
+    put a fault in the deployed Git; adopt an object that exists only in the cluster; otherwise
+    patch the manifest."""
     kind, namespace, name = cause.target.split("/")
     files = manifest_files_for(cause.target, repo_root)
     live = telemetry.get_object(kind, name, namespace) if telemetry else Lookup("error", None)
@@ -368,7 +421,10 @@ def propose(
         extra={"state": drift.state, "paths": list(drift.paths[:20])},
     )  # fmt: skip
     if touches_cause(drift, cause.cause_label):
-        return _resync(cause, drift, ev)
+        # Only re-apply Git if Git as deployed differs from live: when the fault is the
+        # deployed commit itself, revert it instead (or ask), never a no-op resync.
+        deployed = _git_fault(ctx, cause, repo_root, live)
+        return deployed if deployed is not None else _resync(cause, drift, ev)
     if not files:
         if drift.state == "not_in_git" and live.obj is not None:
             return _adopt(ctx, llm, clock, cause, repo_root, live.obj)

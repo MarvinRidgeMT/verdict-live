@@ -103,7 +103,11 @@ Superlinked's rule: use the agent only for what varies. Every row that can be de
     - `apply.py` runs P3's `python -m verify resync --incident <id> --targets Kind/ns/name --as patcher [--contract c]`, or `$VERDICT_VERIFY_RESYNC_CMD` as an override.
     - It reads `runs/<incident>/resync.json` (an earlier one is moved aside first) and binds it: same incident, identity `patcher`, exactly the approved target, the requested contract.
     - A passing resync is `fixed`; a re-applied target that fails verify is `fix_applied_unverified`. Nothing is committed and nothing can be reverted.
-    - `revert` is still not wired.
+    - `revert` is wired too (2026-12-11, X1): see 20.
+20. **`revert` is wired (2026-12-11, X1).**
+    - `apply.py` applies a revert as the reverse diff of its commit (`agent.gate.revert_diff`, `git diff <sha> <sha>^ -- platform/manifests` in P3's manifests checkout), through the same `verify apply-and-check` as a patch. The gate gated exactly those bytes, so P3 commits it on the run branch, verifies it and reverts it if verify fails.
+    - The approval binds `revert_sha` and `base_rev` (`proposal_sha256`); apply.json must carry the sha256 of the reverse diff. A sha that isn't a commit, or a commit that changed nothing under `platform/manifests/`, is refused before anything runs.
+    - Tier 1 proposes a revert when the fault lives in the deployed Git (see `docs/agent/tier1.md`, "Drift faults"). Tier 0's `revert_commit` playbook now reaches P3 instead of stopping at "not wired".
     - **`adopt` (Anish approved, P3 PR #43, S3 PR #33)** adds a live-only object to Git.
         - It's applied by apply-and-check as a patch, never a create.
         - The floor allows exactly one new `platform/manifests/<ns>/<kind>-<name>.yaml` plus an edit of that dir's `kustomization.yaml`. S3's gate and P3 judge the content against the live object.
