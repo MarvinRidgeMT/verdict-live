@@ -1,6 +1,8 @@
 {
-  "schema_version": "0.1",
+  "schema_version": "2.0",
   "incident_id": "inc-3f9a1c0b7e2d",
+  "run_id": "run-5d2e8a1c4f70",
+  "fix_commit": "9f1c2e7a4b30d5e8c6a1f0b2d4e6c8a0b1c3d5e7",
   "contract": "pod_stable_and_slo",
   "pass": true,
   "started": "2026-12-03T14:12:05.210Z",

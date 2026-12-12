@@ -150,6 +150,56 @@ def test_writes_schema_valid_verify_json_and_runlog(scripted, tmp_path):
     assert verified_pass(doc, incident_id=INCIDENT)  # ADD-06: signed by the platform
     line = json.loads((tmp_path / "runs" / INCIDENT / "runlog.jsonl").read_text())
     assert line["component"] == "verify" and line["tool"] == "verify.run" and line["ok"]
+    assert line["run_id"] == doc["run_id"]  # the receipt and its run-log line name one run
+
+
+RUN = "run-0123456789ab"
+FIX = "9d0e7c1a5b3f2e4d6c8a0b1f3e5d7c9a1b2c3d4e"
+
+
+def test_verify_json_is_bound_to_its_run_and_fix_commit(scripted, tmp_path):
+    """EF-05: the signed pass names the run and the fix commit it verified, so it can't be
+    replayed into a later run or attempt of the same incident."""
+    scripted({"a": ("continuous", lambda t: True)})
+    go(tmp_path, Clock(), run_id=RUN, fix_commit=FIX)
+    doc = json.loads((tmp_path / "runs" / INCIDENT / "verify.json").read_text())
+    runner.validate_against(doc, runner.VERIFY_SCHEMA)
+    assert doc["schema_version"] == "2.0" and (doc["run_id"], doc["fix_commit"]) == (RUN, FIX)
+    assert verified_pass(doc, incident_id=INCIDENT, run_id=RUN, fix_commit=FIX)
+    assert not verified_pass(doc, incident_id=INCIDENT, run_id="run-ba9876543210")
+    assert not verified_pass(doc, incident_id=INCIDENT, fix_commit="0" * 40)
+
+
+def test_run_id_defaults_to_the_env_and_fix_commit_to_the_repo_head(
+    scripted, tmp_path, monkeypatch
+):
+    import subprocess
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "base"], check=True)
+    head = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True)
+    monkeypatch.setenv("RUN_ID", RUN)
+    scripted({"a": ("continuous", lambda t: True)})
+    result = go(repo, Clock())
+    assert (result.run_id, result.fix_commit) == (RUN, head.stdout.strip())
+
+
+def test_without_a_repo_fix_commit_is_null_and_never_binds(scripted, tmp_path, monkeypatch):
+    monkeypatch.delenv("RUN_ID", raising=False)
+    scripted({"a": ("continuous", lambda t: True)})
+    result = go(tmp_path, Clock())
+    doc = json.loads(Path(result.path).read_text())
+    runner.validate_against(doc, runner.VERIFY_SCHEMA)
+    assert doc["fix_commit"] is None and doc["run_id"].startswith("run-")
+    assert not verified_pass(doc, incident_id=INCIDENT, fix_commit=FIX)
+
+
+def test_rejects_a_malformed_run_id(tmp_path):
+    with pytest.raises(ValueError, match="run id"):
+        runner.run("oom", INCIDENT, env=env(tmp_path), out=False, runlog=False, run_id="oom-1")
 
 
 def test_rejects_non_opaque_incident_id(tmp_path):

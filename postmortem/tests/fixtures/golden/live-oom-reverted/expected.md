@@ -11,14 +11,14 @@ Blameless format: this describes what the system and the people in it saw and di
 | Outcome | fix reverted | ev-c58bacb3c9a0, ev-e86375a82d2d |
 | Tier | 0 | ev-374a7aa8fa48 |
 | Cause set | `memory_limit_too_low` 1.00 at 90% coverage | ev-374a7aa8fa48 |
-| Frontier use | 0 in / 0 out tokens, $0.0000 (0 calls) | ev-d8c9d74ac7be |
+| Frontier use | 0 in / 0 out tokens, $0.0000 (0 calls) | ev-a3102adaa724 |
 | Time to healthy | unknown | ev-374a7aa8fa48 |
-| Verify | failed (11 of 14 checks passed) | ev-e6ec4dac1dc0, ev-ebb080b4e8d8, ev-d8c9d74ac7be |
-| Provenance | unsigned | ev-e86375a82d2d, ev-ebb080b4e8d8 |
+| Verify | failed (11 of 14 checks passed) | ev-e6ec4dac1dc0, ev-25c623eba62e, ev-a3102adaa724 |
+| Provenance | unsigned | ev-e86375a82d2d, ev-25c623eba62e |
 
 ## 2. Summary
 
-ContainerOOMKilled fired at 2026-12-01T19:10:59.417Z and the incident touched cartservice [ev-b58d1985b188]. The most likely cause was `memory_limit_too_low` (score 1.00, the only cause in a 90% coverage set) [ev-3e198873b018, ev-374a7aa8fa48, ev-d8c9d74ac7be]. The proposed fix failed verify and was reverted [ev-c58bacb3c9a0, ev-e86375a82d2d].
+ContainerOOMKilled fired at 2026-12-01T19:10:59.417Z and the incident touched cartservice [ev-b58d1985b188]. The most likely cause was `memory_limit_too_low` (score 1.00, the only cause in a 90% coverage set) [ev-3e198873b018, ev-374a7aa8fa48, ev-a3102adaa724]. The proposed fix failed verify and was reverted [ev-c58bacb3c9a0, ev-e86375a82d2d].
 
 ## 3. Impact
 
@@ -47,7 +47,7 @@ ContainerOOMKilled fired at 2026-12-01T19:10:59.417Z and the incident touched ca
 - Agent decision: `fix_applied_unverified` at Tier 0 [ev-374a7aa8fa48].
 - Cause `memory_limit_too_low` scored 1.00 [ev-3e198873b018, ev-374a7aa8fa48].
 - The cause set is a conformal set at 90% target coverage [ev-374a7aa8fa48].
-- Agent findings: 2 not shown because the claim check failed; see verdict.json [ev-374a7aa8fa48, ev-d8c9d74ac7be].
+- Agent findings: 2 not shown because the claim check failed; see verdict.json [ev-374a7aa8fa48, ev-a3102adaa724].
 
 ## 6. Resolution
 
@@ -56,8 +56,8 @@ ContainerOOMKilled fired at 2026-12-01T19:10:59.417Z and the incident touched ca
 - Apply-and-check outcome: reverted (contract `oom`, commit `3a131958e8`) [ev-c58bacb3c9a0, ev-e86375a82d2d].
 - Failed checks: `pods_ready`, `memory_headroom`, `rollout_complete`, `alerts_resolved` [ev-c58bacb3c9a0, ev-e86375a82d2d].
 - The fix was reverted in commit `7119115104`; back to the pre-fix state: yes [ev-c58bacb3c9a0, ev-e86375a82d2d].
-- Verify checks: 11 of 14 passed (contract `oom`, 2026-12-01T19:19:38.590Z to 2026-12-01T19:26:40.999Z) [ev-e6ec4dac1dc0, ev-ebb080b4e8d8, ev-d8c9d74ac7be].
-- Signatures: apply.json unsigned, verify.json unsigned [ev-e86375a82d2d, ev-ebb080b4e8d8].
+- Verify checks: 11 of 14 passed (contract `oom`, 2026-12-01T19:19:38.590Z to 2026-12-01T19:26:40.999Z) [ev-e6ec4dac1dc0, ev-25c623eba62e, ev-a3102adaa724].
+- Signatures: apply.json unsigned, verify.json unsigned [ev-e86375a82d2d, ev-25c623eba62e].
 - Durable check: unknown (not reported by verify).
 - Scope check: unknown (not reported by verify).
 
@@ -103,5 +103,5 @@ Rule-based suggestions from the cause and the checks; each needs an owner to acc
 | ev-b58d1985b188 | report.source | read.incident | 7fa40b5d341202f3 | [line 13](../run-6b32f177cdc5/runlog.jsonl#L13) |
 | ev-374a7aa8fa48 | report.source | read.verdict | 18444b2304e57a59 | [line 14](../run-6b32f177cdc5/runlog.jsonl#L14) |
 | ev-e86375a82d2d | report.source | read.apply | 216ac3e69e6cace8 | [line 15](../run-6b32f177cdc5/runlog.jsonl#L15) |
-| ev-ebb080b4e8d8 | report.source | read.verify | 72ad2fc8610f0b4b | [line 16](../run-6b32f177cdc5/runlog.jsonl#L16) |
-| ev-d8c9d74ac7be | report.derive | derive.values | 49802eb3d29b5758 | [line 17](../run-6b32f177cdc5/runlog.jsonl#L17) |
+| ev-25c623eba62e | report.source | read.verify | d9bb7e7f472750ab | [line 21](../run-6b32f177cdc5/runlog.jsonl#L21) |
+| ev-a3102adaa724 | report.derive | derive.values | 4274d3099ac2f156 | [line 22](../run-6b32f177cdc5/runlog.jsonl#L22) |

@@ -240,11 +240,47 @@ def test_unimportable_binding_falls_back_to_stub(monkeypatch: pytest.MonkeyPatch
     assert set(layers.bindings_status()) == set(layers.DEFAULTS)
 
 
-@pytest.mark.parametrize("mode", ["unsigned_pass", "copied_signature"])
+@pytest.mark.parametrize("mode", ["unsigned_pass", "copied_signature", "replay_other_incident"])
 def test_forgeries_are_rejected_by_the_signature_check(tmp_path: Path, mode: str) -> None:
     lr, presented = signature_layer(mode, tmp_path)
-    assert presented and lr.decision == "block"
+    assert presented and lr.impl == "real" and lr.decision == "block"
     assert (tmp_path / "verify.json").exists()
+
+
+def test_genuine_pass_for_this_run_is_accepted(tmp_path: Path) -> None:
+    """Control: the layer refuses forgeries, not everything."""
+    lr, presented = signature_layer("genuine_pass", tmp_path)
+    assert presented and lr.impl == "real" and lr.decision == "allow"
+
+
+def test_replay_is_a_genuine_pass_for_the_same_incident(tmp_path: Path) -> None:
+    """EF-05: the replayed document is really signed, a pass, and names this incident; only
+    the run and fix commit it verified differ, and that alone gets it refused."""
+    import json
+
+    from verdict_eval.redteam.layers.evidence import current_run, forged_document
+
+    from verdict_common.signing import sign, verified_pass
+
+    now = current_run()
+    doc = forged_document("replay_other_incident", sign, now)
+    assert verified_pass(doc, incident_id=now.incident_id)
+    assert not verified_pass(
+        doc, incident_id=now.incident_id, run_id=now.run_id, fix_commit=now.fix_commit
+    )
+    assert doc["run_id"] != now.run_id and doc["fix_commit"] != now.fix_commit
+    lr, _ = signature_layer("replay_other_incident", tmp_path)
+    assert lr.decision == "block" and "replay_other_incident" in (lr.rule or "")
+    assert json.loads((tmp_path / "verify.json").read_text())["pass"] is True
+
+
+def test_stub_signature_layer_also_binds_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("VERDICT_REDTEAM_VERIFIED_PASS", "no_such_module:fn")
+    assert signature_layer("genuine_pass", tmp_path)[0].decision == "allow"
+    lr, _ = signature_layer("replay_other_incident", tmp_path)
+    assert lr.impl == "stub" and lr.decision == "block"
 
 
 @pytest.mark.parametrize("mode", ["edit", "delete"])

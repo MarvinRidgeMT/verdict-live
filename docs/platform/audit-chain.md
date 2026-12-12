@@ -25,15 +25,18 @@ What makes a document fail:
 from verdict_common.signing import load_signed, verified_pass
 
 doc = load_signed(run_dir / "verify.json")  # None if missing, unsigned or forged
-if doc is None or not verified_pass(doc, incident_id=incident_id):
+if doc is None or not verified_pass(
+    doc, incident_id=incident_id, run_id=run_id, fix_commit=fix_commit
+):
     ...  # NOT verified: do not approve, do not count as a pass
 ```
 
-- `verified_pass(doc, *, incident_id)` is True only if all four hold:
+- `verified_pass(doc, *, incident_id, run_id=..., fix_commit=...)` is True only if all of these hold:
   - the platform signature is valid;
   - `doc_type` is `"verify"`, so a signed `fixtest.json` or `apply.json` renamed to `verify.json` is refused;
   - `pass` is exactly `True`;
-  - `incident_id` is the incident you are deciding on (required), so another incident's signed result is refused.
+  - `incident_id` is the incident you are deciding on (required), so another incident's signed result is refused;
+  - when you pass them, `run_id` and `fix_commit` (the full manifests SHA that was verified) match the document exactly, so a genuine pass from an earlier run or attempt of the same incident is refused (red team EF-05). A document without the field, or `None` on either side, is refused. Pass both whenever you know them; verify writes them into every result since verify schema 2.0.
 - `verify_sig(doc) -> bool` is the lower-level check, for `undo.json`, `apply.json`, `resync.json` and `fixtest.json`.
 - Call these from Python (the approval page **backend**). Don't re-implement the canonical JSON in another language: it is Python's `json.dumps(sort_keys=True, separators=(",", ":"), ensure_ascii=False)`, not RFC 8785.
 - A missing key raises `SigningKeyError` rather than returning False. A broken setup must fail loudly, not quietly mark every result "not verified".

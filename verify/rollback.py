@@ -406,6 +406,7 @@ def resync(
             env=env,
             clock=clock,
             sleep=sleep,
+            fix_commit=rendered.ref,  # the HEAD that was synced and is being verified
         )
         verify_summary = summarize(result)
         passed = result.passed and not errors

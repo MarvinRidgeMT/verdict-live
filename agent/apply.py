@@ -10,6 +10,7 @@ is applied and the result is a stub.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -61,9 +62,20 @@ def apply_and_check(
             proposal, incident_id=incident_id, incident_dir=incident_dir, config=config,
             run_log=run_log, tier=tier, environ=environ, wall_s=wall_s, started=started,
         )  # fmt: skip
-    if proposal.action not in ("patch", "adopt"):  # adopt = a patch apply-and-check adopts
+    if proposal.action not in ("patch", "adopt", "revert"):  # adopt/revert ride a patch
         msg = f"{proposal.action} is not wired yet (P3 has no {proposal.action} entry point)"
         return _logged(run_log, tier, started, ApplyResult(ran=False, stub=True, error=msg))
+    diff, patch_sha = proposal.diff, approval.patch_sha256
+    if proposal.action == "revert":
+        # A revert is applied as its reverse diff: a new commit on the run branch, verified,
+        # and itself reverted if verify fails. The approval binds revert_sha and base_rev
+        # (proposal_sha256), and the reverse diff of one commit is fixed by Git.
+        try:
+            diff = _revert_patch(proposal.revert_sha, environ)
+        except (ValueError, RuntimeError, OSError) as exc:  # RuntimeError: verify GitError
+            err = f"revert {proposal.revert_sha}: {str(exc)[:160]}"
+            return _logged(run_log, tier, started, ApplyResult(ran=False, error=err))
+        patch_sha = hashlib.sha256(diff.encode("utf-8")).hexdigest()
     try:
         _, template = resolve_mode(load_integration_config(), "verify_apply", "real", env=environ)
     except ComponentUnavailable as exc:
@@ -75,7 +87,7 @@ def apply_and_check(
     if bad:
         return _logged(run_log, tier, started, ApplyResult(ran=False, error=bad))
     patch_file = run_dir / "fix.patch"
-    patch_file.write_text(proposal.diff, encoding="utf-8")
+    patch_file.write_text(diff, encoding="utf-8")
     out = incident_dir / "apply.json"
     argv = render(
         template,
@@ -90,7 +102,8 @@ def apply_and_check(
     )
     _move_aside(out)  # a receipt from an earlier attempt must never be read as this one
     try:
-        proc = subprocess.Popen(argv, cwd=REPO_ROOT, start_new_session=True, env=_env(environ))
+        env = _run_env(environ, run_log.run_id)  # verify.json names this run (EF-05)
+        proc = subprocess.Popen(argv, cwd=REPO_ROOT, start_new_session=True, env=env)
         code = wait_or_kill(proc, wall_s if wall_s is not None else float(acfg.get("wall_s", 720)))
     except OSError as exc:
         return _logged(run_log, tier, started, ApplyResult(ran=False, error=str(exc)[:200]))
@@ -106,14 +119,14 @@ def apply_and_check(
         else:
             res = ApplyResult(ran=True, error=f"apply-and-check exit {code}, no new apply.json")
         return _logged(run_log, tier, started, res)
-    problem = receipt_problem(
-        receipt, incident_id, approval.patch_sha256, contract, _adopted_target(proposal)
-    )
+    problem = receipt_problem(receipt, incident_id, patch_sha, contract, _adopted_target(proposal))
     if problem:
         res = ApplyResult(ran=True, error=f"apply.json rejected: {problem}", path=str(out))
         return _logged(run_log, tier, started, res)
     verify = receipt.get("verify") or {}
-    signed, sig_problem = signed_verify(receipt, incident_dir, incident_id, contract)
+    signed, sig_problem = signed_verify(
+        receipt, incident_dir, incident_id, contract, run_id=run_log.run_id
+    )
     errors = [e for e in (None if code == 0 else f"apply-and-check exit {code}", sig_problem) if e]
     res = ApplyResult(
         ran=True,
@@ -133,17 +146,37 @@ def apply_and_check(
     return _logged(run_log, tier, started, res)
 
 
+def _revert_patch(sha: str | None, environ: Mapping[str, str] | None) -> str:
+    """The reverse diff of `sha`, from the manifests checkout P3 commits to (as the gate)."""
+    from agent.gate import revert_diff
+    from verify import config as p3_config
+
+    explicit = (environ or {}).get("VERDICT_MANIFESTS_REPO")
+    repo = Path(explicit).expanduser().resolve() if explicit else p3_config.manifests_repo()
+    diff = revert_diff(repo, sha)
+    if not diff.strip():
+        raise ValueError("the commit changed nothing under platform/manifests")
+    return diff
+
+
 def signed_verify(
-    receipt: Mapping[str, Any], incident_dir: Path, incident_id: str, contract: str
+    receipt: Mapping[str, Any],
+    incident_dir: Path,
+    incident_id: str,
+    contract: str,
+    *,
+    run_id: str,
 ) -> tuple[bool | None, str | None]:
     """ADD-06: is the result behind this receipt platform-signed and about this apply?
 
     True only if apply.json carries the platform's signature (doc_type "apply") and, when it
     reports a verified outcome, `<incident_dir>/verify.json` is a signed pass for this
-    incident and contract that started no earlier than this apply. False for anything
-    unsigned, forged, for another incident or contract, or older than the apply. None (with
-    the reason) when the platform key can't be loaded: a broken setup is reported, never
-    read as verified (docs/platform/audit-chain.md).
+    incident, this run (`run_id`) and the fix commit apply.json names, for this contract,
+    and started no earlier than this apply. False for anything unsigned, forged, for another
+    incident, run, fix commit or contract (a genuine pass replayed from an earlier attempt,
+    red team EF-05), or older than the apply. None (with the reason) when the platform key
+    can't be loaded: a broken setup is reported, never read as verified
+    (docs/platform/audit-chain.md).
     """
     from verdict_common.signing import SigningKeyError, load_key, verified_pass, verify_sig
 
@@ -158,6 +191,12 @@ def signed_verify(
     doc = _read_receipt(Path(incident_dir) / "verify.json")
     if not verified_pass(doc, incident_id=incident_id, key=key):
         return False, "verify.json is not a platform-signed pass for this incident"
+    commit = receipt.get("commit")
+    if not verified_pass(doc, incident_id=incident_id, run_id=run_id, fix_commit=commit, key=key):
+        assert doc is not None
+        got = f"run {doc.get('run_id')!r}, commit {str(doc.get('fix_commit'))[:12]!r}"
+        want = f"run {run_id!r}, commit {str(commit)[:12]!r}"
+        return False, f"verify.json verified {got}, not this apply's {want}"
     assert doc is not None
     if doc.get("contract") != contract:
         return False, f"verify.json is for contract {doc.get('contract')!r}, not {contract!r}"
@@ -198,7 +237,7 @@ def _resync(
         bad = contract_problem(contract)
         if bad:
             return _logged(run_log, tier, started, ApplyResult(ran=False, error=bad))
-    env = dict(os.environ if environ is None else environ)
+    env = _run_env(environ, run_log.run_id)
     if env.get(RESYNC_CMD_ENV):
         template = shlex.split(env[RESYNC_CMD_ENV])
     elif module_available("verify"):
@@ -292,8 +331,10 @@ def resync_problem(
     return None
 
 
-def _env(environ: Mapping[str, str] | None) -> dict[str, str] | None:
-    return None if environ is None else dict(environ)
+def _run_env(environ: Mapping[str, str] | None, run_id: str) -> dict[str, str]:
+    """The child's environment with RUN_ID set to this run, so every verify.json and run-log
+    line apply-and-check writes names the run that asked for it."""
+    return {**(os.environ if environ is None else environ), "RUN_ID": run_id}
 
 
 _CONTRACT_NAME = re.compile(r"^[a-z][a-z0-9_.-]{0,63}$")

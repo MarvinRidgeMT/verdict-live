@@ -5,6 +5,9 @@ verify, verify.json next to it), signed with the platform key the way verify/ si
 
 $FAKE_APPLY_SIGN=0 writes unsigned documents; $FAKE_VERIFY_INCIDENT writes verify.json for
 another incident; $FAKE_VERIFY_EARLY=1 dates verify.json before this apply started.
+verify.json names the run in $RUN_ID and the receipt's `commit` (a fixed SHA unless the
+receipt gives one); $FAKE_VERIFY_RUN_ID / $FAKE_VERIFY_COMMIT replace them, to replay a
+genuine pass from another run or fix (red team EF-05).
 """
 
 import hashlib
@@ -16,6 +19,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from verdict_common.signing import sign, write_json_atomic
+
+FIX_COMMIT = "9d0e7c1a5b3f2e4d6c8a0b1f3e5d7c9a1b2c3d4e"
 
 
 def iso(t: datetime) -> str:
@@ -30,13 +35,16 @@ def main() -> int:
     signed = os.environ.get("FAKE_APPLY_SIGN", "1") == "1"
     now = datetime.now(UTC)
     receipt = json.loads(doc)
+    receipt.setdefault("commit", FIX_COMMIT)
     receipt.update(incident_id=inc, patch_sha256=hashlib.sha256(Path(patch).read_bytes()).hexdigest(),  # noqa: E501
                    started=iso(now))  # fmt: skip
     write_json_atomic(Path(out), sign(receipt, doc_type="apply") if signed else receipt)
     verify = receipt.get("verify") or {}
     if verify.get("pass") is True:
         started = now - timedelta(hours=1) if os.environ.get("FAKE_VERIFY_EARLY") == "1" else now
-        vdoc = {"schema_version": "0.1", "incident_id": os.environ.get("FAKE_VERIFY_INCIDENT", inc),
+        vdoc = {"schema_version": "2.0", "incident_id": os.environ.get("FAKE_VERIFY_INCIDENT", inc),
+                "run_id": os.environ.get("FAKE_VERIFY_RUN_ID", os.environ.get("RUN_ID")),
+                "fix_commit": os.environ.get("FAKE_VERIFY_COMMIT", receipt["commit"]),
                 "contract": verify.get("contract") or receipt.get("contract") or requested or "oom",
                 "pass": True, "started": iso(started + timedelta(seconds=1)),
                 "ended": iso(started + timedelta(seconds=2)), "checks": []}  # fmt: skip

@@ -4,7 +4,7 @@
 
     write_signed_json(run_dir / "verify.json", doc, "verify")   # verify/ (platform) only
     doc = load_signed(run_dir / "verify.json")                   # None if unsigned or forged
-    if doc is not None and verified_pass(doc, incident_id=inc): ...  # scorer, approval page
+    if doc is not None and verified_pass(doc, incident_id=inc, run_id=run, fix_commit=sha): ...
 
 The signature is HMAC-SHA256 over the canonical JSON (sorted keys, no whitespace,
 UTF-8) of the document without its `signature` field, stored as
@@ -197,17 +197,41 @@ def verify_sig(doc: Any, key: bytes | None = None) -> bool:
     return hmac.compare_digest(value, expected)
 
 
-def verified_pass(doc: Any, *, incident_id: str, key: bytes | None = None) -> bool:
+_UNCHECKED: Any = object()  # verified_pass: the caller didn't ask for this binding
+
+
+def verified_pass(
+    doc: Any,
+    *,
+    incident_id: str,
+    run_id: str | None = _UNCHECKED,
+    fix_commit: str | None = _UNCHECKED,
+    key: bytes | None = None,
+) -> bool:
     """The scorer/approval-page helper. True only if the platform signed it, it is a verify
     result (`doc_type` "verify"), `pass` is exactly True, and it is about `incident_id`, the
     incident you are deciding on (so a signed result from another incident, or a signed
-    fixtest.json renamed to verify.json, is refused)."""
-    return (
+    fixtest.json renamed to verify.json, is refused).
+
+    Pass `run_id` and `fix_commit` (the manifests SHA you expect was verified) whenever you
+    know them: the document must then name exactly that run and commit, so a genuine pass
+    from an earlier run or attempt of the same incident can't be replayed (red team EF-05).
+    A document without the field, or a None/empty value on either side, is refused.
+    """
+    if not (
         verify_sig(doc, key=key)
         and doc.get(DOC_TYPE_FIELD) == VERIFY_DOC_TYPE
         and doc.get("pass") is True
         and doc.get("incident_id") == incident_id
-    )
+    ):
+        return False
+    for field, expected in (("run_id", run_id), ("fix_commit", fix_commit)):
+        if expected is _UNCHECKED:
+            continue
+        actual = doc.get(field)
+        if not isinstance(expected, str) or not expected or actual != expected:
+            return False
+    return True
 
 
 def load_signed(path: str | Path, key: bytes | None = None) -> dict[str, Any] | None:

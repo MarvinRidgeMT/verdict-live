@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://verdict-live.local/contracts/verify.schema.json",
-  "$comment": "v1.0 (2026-12-01), owner Anish (verify/); finalized by Anish for the team. Additive over 0.1.",
+  "$comment": "v2.0 (2026-12-11), owner Anish (verify/). Breaking over 1.0: required run_id and fix_commit bind a result to the run and the manifests commit it verified (requests.md 2026-11-30; red team EF-05).",
   "title": "Verify result",
   "description": "Outcome of independent health checks after a fix (verify/ -> gate, undo, eval). pass=false triggers automatic revert.",
   "type": "object",
@@ -9,6 +9,8 @@
   "required": [
     "schema_version",
     "incident_id",
+    "run_id",
+    "fix_commit",
     "contract",
     "pass",
     "started",
@@ -37,11 +39,21 @@
       }
     },
     "schema_version": {
-      "description": "1.0 since 2026-12-01. 0.1 is still accepted: v1.0 only added optional fields here, so 0.1 documents from branches that predate the bump stay valid (drop 0.1 after Dec 6).",
-      "type": "string", "enum": ["1.0", "0.1"]
+      "description": "2.0 since 2026-12-11 (breaking: run_id and fix_commit are required). 1.0 and 0.1 documents are no longer valid: they don't say which run or fix they verified.",
+      "const": "2.0"
     },
     "incident_id": {
       "$ref": "#/$defs/incident_id"
+    },
+    "run_id": {
+      "description": "The run that asked for this verify (new_id(\"run\")). Consumers that know their run (verified_pass(..., run_id=...)) treat a mismatch as not verified, so a genuine pass from an earlier run of the same incident can't be replayed.",
+      "type": "string",
+      "pattern": "^run-[0-9a-f]{12}$"
+    },
+    "fix_commit": {
+      "description": "Full SHA of the platform/manifests commit that was verified (the fix commit for apply-and-check, the synced HEAD for resync and plain runs); null only when no commit could be resolved. Consumers that know the fix commit (verified_pass(..., fix_commit=...)) treat a mismatch or null as not verified.",
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{40}$"
     },
     "contract": {
       "description": "Name of the verify contract applied, e.g. pod_stable_and_slo.",
