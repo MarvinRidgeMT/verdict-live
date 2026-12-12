@@ -502,6 +502,99 @@
   #tip.show { opacity: 1; transform: none; }
   .term { text-decoration: underline dotted; text-decoration-color: rgba(255, 255, 255, .28); text-underline-offset: 3px; cursor: help; }
 
+  /* ---------- watch it work: replay player ---------- */
+  .player {
+    border: 1px solid var(--line); border-radius: var(--radius);
+    background: var(--panel-fill); box-shadow: 0 1px 0 rgba(255, 255, 255, .06) inset;
+    padding: 22px 24px 20px;
+  }
+  .player .tabs { margin-bottom: 20px; }
+  .p-now {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 16px;
+    padding: 0 0 16px; border-bottom: 1px solid var(--line);
+  }
+  .p-now .said { margin: 0; font-size: 16px; line-height: 1.55; min-height: 3.1em; max-width: 70ch; }
+  .p-now .said b { font-weight: 600; }
+  .p-clock { flex: 0 0 auto; font: 500 12.5px/1.6 var(--mono); color: var(--muted); white-space: nowrap; }
+  .p-clock span { color: var(--dim); }
+  .pipe { list-style: none; margin: 18px 0; padding: 0; display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+  .pipe li {
+    padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px;
+    font: 500 11px/1.3 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--dim);
+    display: flex; align-items: center; gap: 8px;
+    transition: color 200ms ease-out, border-color 200ms ease-out, background-color 200ms ease-out;
+  }
+  .pipe li::before {
+    content: ""; flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%;
+    border: 1.5px solid rgba(255, 255, 255, .28); box-sizing: border-box;
+  }
+  .pipe li.active { color: var(--ink); border-color: rgba(255, 255, 255, .42); background: rgba(255, 255, 255, .06); }
+  .pipe li.active::before { border-color: var(--accent); background: var(--accent); animation: p-pulse 1.1s ease-in-out infinite; }
+  .pipe li.done { color: var(--muted); }
+  .pipe li.done::before { border-color: var(--muted); background: var(--muted); }
+  .pipe li.fixed::before { border-color: var(--ok); background: var(--ok); }
+  .pipe li.asked::before { border-color: var(--asked); background: var(--asked); }
+  .pipe li.blocked::before { border-color: var(--blocked); background: var(--blocked); }
+  .pipe li.reverted::before { border-color: var(--reverted); background: var(--reverted); }
+  .pipe li.fixed, .pipe li.asked, .pipe li.blocked, .pipe li.reverted { color: var(--ink); border-color: var(--line-2); }
+  .pipe li.skip { opacity: .45; }
+  @keyframes p-pulse { 50% { opacity: .35; } }
+  .p-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 16px; }
+  .p-pane { border: 1px solid var(--line); border-radius: 14px; background: rgba(0, 0, 0, .28); min-width: 0; }
+  .p-pane h3 {
+    margin: 0; padding: 12px 14px; border-bottom: 1px solid var(--line);
+    font: 500 11px/1 var(--mono); letter-spacing: var(--label); text-transform: uppercase; color: var(--dim);
+    display: flex; justify-content: space-between; gap: 12px;
+  }
+  .p-map svg { display: block; width: 100%; height: auto; }
+  .p-map .edge { stroke: rgba(255, 255, 255, .10); stroke-width: 1; fill: none; transition: stroke 300ms ease-out; }
+  .p-map .edge.hot { stroke: rgba(255, 100, 112, .45); }
+  .p-map .node rect { fill: #0B0E14; stroke: rgba(255, 255, 255, .16); stroke-width: 1; transition: stroke 300ms ease-out, fill 300ms ease-out; }
+  .p-map .node text { font: 500 11px var(--mono); fill: var(--muted); }
+  .p-map .node circle { fill: rgba(255, 255, 255, .25); transition: fill 300ms ease-out; }
+  .p-map .node .tag { font: 500 9.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+  .p-map .node.down rect { stroke: var(--blocked); fill: rgba(255, 100, 112, .08); }
+  .p-map .node.down circle { fill: var(--blocked); animation: p-pulse 1.1s ease-in-out infinite; }
+  .p-map .node.down text { fill: var(--ink); }
+  .p-map .node.cause rect { stroke: var(--accent); stroke-width: 1.5; }
+  .p-map .node.ok rect { stroke: var(--ok); fill: rgba(70, 211, 154, .08); }
+  .p-map .node.ok circle { fill: var(--ok); animation: none; }
+  .p-map .node.ok text { fill: var(--ink); }
+  .p-map .tag.down { fill: var(--blocked); }
+  .p-map .tag.cause { fill: var(--accent); }
+  .p-map .tag.ok { fill: var(--ok); }
+  .p-map .tag.asked { fill: var(--asked); }
+  .p-map .tag.blocked { fill: var(--blocked); }
+  .p-map .tag.reverted { fill: var(--reverted); }
+  .p-key { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 0 14px 12px; font: 11px/1.4 var(--mono); color: var(--dim); }
+  .p-key i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
+  .p-term ol {
+    list-style: none; margin: 0; padding: 10px 14px; height: 360px; overflow-y: auto;
+    font: 12px/1.65 var(--mono); color: var(--muted); scrollbar-width: thin;
+  }
+  .p-term li { display: grid; grid-template-columns: 58px 1fr; gap: 10px; padding: 2px 0; animation: p-in 180ms var(--ease); }
+  .p-term li .t { color: var(--dim); }
+  .p-term li .w { color: #C3CBD8; }
+  .p-term li .m { color: var(--accent); }
+  .p-term li.bad .w, .p-term li.bad .s { color: var(--blocked); }
+  .p-term li.gap { color: var(--dim); font-style: italic; }
+  .p-term li.gap .s { color: var(--dim); }
+  .p-term li .s { overflow-wrap: anywhere; }
+  @keyframes p-in { from { opacity: 0; transform: translateY(3px); } }
+  .p-bar { display: flex; align-items: center; gap: 12px; margin-top: 18px; }
+  .p-bar .btn { min-width: 112px; justify-content: center; }
+  .p-bar input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); }
+  .p-speed { font: 500 12px/1 var(--mono); color: var(--muted); padding: 10px 12px; }
+  .p-end {
+    margin-top: 16px; padding: 16px 18px; border-radius: 12px; border: 1px solid var(--line-2);
+    background: rgba(0, 0, 0, .3); display: none;
+  }
+  .p-end.show { display: block; animation: p-in 220ms var(--ease); }
+  .p-end p { margin: 0; font-size: 15px; line-height: 1.6; }
+  .p-end .facts { margin-top: 8px; font: 12.5px/1.6 var(--mono); color: var(--muted); }
+  .p-end .text-button { margin-top: 10px; }
+  .p-note { margin: 16px 0 0; font-size: 13px; line-height: 1.65; color: var(--dim); max-width: 80ch; }
+
   @media (max-width: 1080px) {
     .bar-cta { display: none; }
   }
@@ -570,6 +663,21 @@
     .hero .buttons { flex-direction: column; align-items: stretch; }
     .hero .buttons .btn { justify-content: center; }
   }
+  @media (max-width: 900px) {
+    .p-main { grid-template-columns: 1fr; }
+    .pipe { grid-template-columns: repeat(3, 1fr); }
+    .p-term ol { height: 300px; }
+  }
+  @media (max-width: 720px) {
+    .player { padding: 16px 14px 14px; }
+    .player .tabs { margin: 0 -14px 16px; padding: 0 14px 2px; }
+    .p-now { flex-direction: column; gap: 6px; }
+    .pipe li { padding: 8px 9px; font-size: 10px; letter-spacing: .04em; }
+    .p-term li { grid-template-columns: 50px 1fr; gap: 8px; }
+
+    .p-bar { flex-wrap: wrap; }
+    .p-bar input[type="range"] { order: 5; flex-basis: 100%; }
+  }
   @media (prefers-reduced-motion: reduce) {
     html { scroll-behavior: auto; }
     *, *::before, *::after { transition-duration: .01ms !important; transition-delay: 0s !important; animation: none !important; }
@@ -583,7 +691,7 @@
   <div class="shell bar-inner">
     <a class="brand" href="#overview"><span class="mark" aria-hidden="true"></span>Verdict <span class="brand-live">Live</span></a>
     <nav id="nav" aria-label="Sections">
-      <a href="#overview" data-id="overview">Overview</a>
+      <a href="#demo" data-id="demo">Demo</a>
       <a href="#how" data-id="how">How it works</a>
       <a href="#use" data-id="use">Use it</a>
       <a href="#examples" data-id="examples">Examples</a>
@@ -591,7 +699,7 @@
       <a href="#ask" data-id="ask">Ask</a>
       <span class="ink" id="ink" aria-hidden="true"></span>
     </nav>
-    <a class="bar-cta" href="#examples">See it work</a>
+    <a class="bar-cta" href="#demo">See it work</a>
   </div>
 </header>
 
@@ -603,7 +711,7 @@
         <h1 class="hero-title" id="h-overview">An AI on-call engineer that fixes outages safely, and proves it.</h1>
         <p class="hero-sub">When a website breaks at 3 AM, someone gets woken up to fix it. Verdict Live answers that call: it finds the cause, proposes a fix, and only applies it when safety checks pass. Then it checks the fix worked, and undoes it if it didn’t.</p>
         <div class="buttons">
-          <a class="btn primary" href="#examples">See it handle an outage</a>
+          <a class="btn primary" href="#demo">Watch it handle an outage</a>
           <a class="btn ghost" href="#results">How we tested it</a>
         </div>
       </div>
@@ -628,10 +736,49 @@
     </div>
   </section>
 
+  <section class="block" id="demo" aria-labelledby="h-demo">
+    <div class="shell">
+      <div class="sec-head">
+        <p class="eyebrow">02 — Watch it work</p>
+        <h2 class="title" id="h-demo">Watch it handle an outage</h2>
+        <p class="lede">Pick an incident and press Play. You’ll see which part of the shop breaks, each step Verdict takes, and the run’s own log as it happened.</p>
+      </div>
+      <div class="player">
+        <div class="tabs" id="demo-tabs" role="tablist" aria-label="Incidents to replay"></div>
+        <div id="player" role="tabpanel">
+          <div class="p-now">
+            <p class="said" id="p-said" aria-live="polite"></p>
+            <span class="p-clock" id="p-clock"></span>
+          </div>
+          <ol class="pipe" id="p-pipe" aria-label="Steps"></ol>
+          <div class="p-main">
+            <div class="p-pane p-map">
+              <h3><span>The demo shop</span><span>11 services</span></h3>
+              <svg id="p-svg" viewBox="0 0 540 268" role="img" aria-label="The demo shop’s services; broken ones are marked red, fixed ones green."></svg>
+              <p class="p-key"><span><i style="background:var(--blocked)"></i>broken</span><span><i style="background:var(--accent)"></i>named as the cause</span><span><i style="background:var(--ok)"></i>healthy again</span></p>
+            </div>
+            <div class="p-pane p-term">
+              <h3><span>Run log</span><span>real timestamps</span></h3>
+              <ol id="p-term" tabindex="0" aria-label="Run log"></ol>
+            </div>
+          </div>
+          <div class="p-end" id="p-end"></div>
+          <div class="p-bar">
+            <button class="btn primary" id="p-play" type="button">Play</button>
+            <button class="btn ghost" id="p-restart" type="button">Restart</button>
+            <button class="text-button p-speed" id="p-speed" type="button" aria-label="Playback speed 1 times">1×</button>
+            <input type="range" id="p-scrub" min="0" max="1" value="0" step="1" aria-label="Position in the replay">
+          </div>
+          <p class="p-note" id="p-note"></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section class="block" id="how" aria-labelledby="h-how">
     <div class="shell">
       <div class="sec-head">
-        <p class="eyebrow">02 — How it works</p>
+        <p class="eyebrow">03 — How it works</p>
         <h2 class="title" id="h-how">How it works</h2>
       </div>
       <ol class="flow">
@@ -650,7 +797,7 @@
   <section class="block" id="use" aria-labelledby="h-use">
     <div class="shell">
       <div class="sec-head">
-        <p class="eyebrow">03 — Use it</p>
+        <p class="eyebrow">04 — Use it</p>
         <h2 class="title" id="h-use">Use it on your own system</h2>
         <p class="lede">Here’s what using Verdict looks like for a team running a website on Kubernetes.</p>
       </div>
@@ -679,7 +826,7 @@ make demo                  # builds a test cluster and runs the incidents for re
   <section class="block" id="examples" aria-labelledby="h-examples">
     <div class="shell">
       <div class="sec-head">
-        <p class="eyebrow">04 — Examples</p>
+        <p class="eyebrow">05 — Examples</p>
         <h2 class="title" id="h-examples">Examples</h2>
         <p class="lede">Seven incidents from our test system, a demo online shop. Pick one.</p>
       </div>
@@ -692,7 +839,7 @@ make demo                  # builds a test cluster and runs the incidents for re
   <section class="block" id="results" aria-labelledby="h-results">
     <div class="shell">
       <div class="sec-head">
-        <p class="eyebrow">05 — Results</p>
+        <p class="eyebrow">06 — Results</p>
         <h2 class="title" id="h-results">Results: how we tested it</h2>
       </div>
       <div id="results-body"></div>
@@ -702,7 +849,7 @@ make demo                  # builds a test cluster and runs the incidents for re
   <section class="block" id="ask" aria-labelledby="h-ask">
     <div class="shell">
       <div class="ask-block">
-        <p class="eyebrow">06 — Ask</p>
+        <p class="eyebrow">07 — Ask</p>
         <h2 class="title" id="h-ask">Questions? Ask Verdict.</h2>
         <p class="lede">It answers from this page.</p>
         <div class="chips" id="chips"></div>
@@ -1207,6 +1354,317 @@ make demo                  # builds a test cluster and runs the incidents for re
     t.setAttribute("aria-expanded", String(open));
     t.textContent = open ? t.dataset.open : t.dataset.closed;
   });
+
+  /* ---------- watch it work: replay a recorded run ---------- */
+  (function () {
+    var root = document.getElementById("player");
+    if (!root) return;
+    var ORDER = STAGES.map(function (s) { return s[0]; });
+    var LABEL = {};
+    STAGES.forEach(function (s) { LABEL[s[0]] = s[1]; });
+    /* the demo shop's services: x, y and a short label */
+    var NODES = {
+      frontend: [270, 34, "frontend"],
+      ad: [58, 128, "ads"], recommendation: [164, 128, "recommend"], catalog: [270, 128, "catalog"],
+      checkout: [376, 128, "checkout"], cart: [482, 128, "cart"],
+      currency: [64, 228, "currency"], shipping: [170, 228, "shipping"], payment: [276, 228, "payment"],
+      email: [382, 228, "email"], redis: [482, 228, "redis-cart"]
+    };
+    /* narrow screens: the same shop, three services to a row, so labels stay readable */
+    var NARROW = {
+      frontend: [170, 30], ad: [58, 98], recommendation: [170, 98], catalog: [282, 98],
+      checkout: [58, 166], currency: [170, 166], cart: [282, 166],
+      shipping: [58, 234], payment: [170, 234], redis: [282, 234], email: [170, 296]
+    };
+    var narrowMq = window.matchMedia ? window.matchMedia("(max-width: 560px)") : null;
+    function pos(k) {
+      var n = NODES[k];
+      return narrowMq && narrowMq.matches ? NARROW[k] : n;
+    }
+    var EDGES = [["frontend", "ad"], ["frontend", "recommendation"], ["frontend", "catalog"], ["frontend", "checkout"],
+      ["frontend", "cart"], ["frontend", "currency"], ["frontend", "shipping"], ["recommendation", "catalog"],
+      ["checkout", "catalog"], ["checkout", "cart"], ["checkout", "currency"], ["checkout", "shipping"],
+      ["checkout", "payment"], ["checkout", "email"], ["cart", "redis"]];
+    var KEYS = [["redis-cart", "redis"], ["productcatalog", "catalog"], ["recommendation", "recommendation"],
+      ["checkout", "checkout"], ["currency", "currency"], ["shipping", "shipping"], ["payment", "payment"],
+      ["email", "email"], ["cartservice", "cart"], ["frontend", "frontend"], ["adservice", "ad"]];
+    function nodeOf(s) {
+      s = String(s || "").toLowerCase();
+      for (var i = 0; i < KEYS.length; i++) if (s.indexOf(KEYS[i][0]) >= 0) return KEYS[i][1];
+      return null;
+    }
+    function addTo(list, k) { if (k && list.indexOf(k) < 0) list.push(k); }
+    function symptomTag(c) {
+      var n = (c.alerts[0] || {}).name || "";
+      if (/OOM/.test(n)) return "out of memory";
+      if (/Crash/.test(n)) return "crashing";
+      if (/Error/.test(n)) return "errors";
+      return "alert";
+    }
+    /* which services break, which are named as the cause, and what happens to them at the end */
+    function model(c) {
+      var down = [], cause = [], target = [];
+      c.alerts.forEach(function (a) { addTo(down, nodeOf(alertService(a) || a.summary)); });
+      c.causes.forEach(function (k) { if (k.in_set) { addTo(cause, nodeOf(k.target)); } });
+      (c.injections || []).forEach(function (j) { var m = (j.line || "").match(/service=([\w-]+)/); if (m) { addTo(down, nodeOf(m[1])); addTo(target, nodeOf(m[1])); } });
+      if (c.undo && c.undo.objects) c.undo.objects.forEach(function (o) { addTo(down, nodeOf(o)); addTo(target, nodeOf(o)); });
+      cause.forEach(function (k) { addTo(down, k); });
+      return { down: down, cause: cause, target: target };
+    }
+    var END_TAG = { fixed: "fixed", asked: "needs a person", blocked: "change blocked", reverted: "fix undone" };
+    var DOING = {
+      evidence: "Reading logs, metrics and recent changes.",
+      gate: "Running the safety checks before anything changes.",
+      approval: "Getting approval for the change.",
+      verify: "Change applied. Independent health checks are watching the shop."
+    };
+    function doing(c, key) {
+      if (key === "alert") return plainNames(alertSentence(c));
+      if (key === "diagnosis") return String(c.tier) === "1" ? "Claude is investigating with read-only tools." : "Matching the evidence against known problems.";
+      return DOING[key] || "";
+    }
+    function stageOf(l) {
+      if (/^sie\.guard/.test(l.who) || /^gate/.test(l.who)) return "gate";
+      if (l.stage === "outcome" || l.stage === "harness") return null;
+      return ORDER.indexOf(l.stage) >= 0 ? l.stage : null;
+    }
+    function events(c) {
+      var log = c.log.filter(function (l) {
+        return !/^report\./.test(l.who) && !(l.stage === "harness" && /restores/i.test(l.summary));
+      });
+      var ev = [], inject = log.filter(function (l) { return l.stage === "harness"; })[0];
+      var rest = log.filter(function (l) { return l.stage !== "harness"; });
+      if (inject) ev.push({ t: inject.t, l: inject, stage: null });
+      if (c.alerts.length && c.stages.alert !== "elsewhere") ev.push({ t: rest.length ? rest[0].t : 0, stage: "alert", alert: true });
+      rest.forEach(function (l) { ev.push({ t: l.t, l: l, stage: stageOf(l) }); });
+      ev.push({ t: ev.length ? ev[ev.length - 1].t : 0, end: true });
+      return ev;
+    }
+    function pause(dt) { return Math.min(2.4, 0.16 + 0.5 * Math.log(1 + Math.max(0, dt)) / Math.LN10); }
+    function clock(t) {
+      var s = Math.max(0, Math.round(t)), m = Math.floor(s / 60);
+      return "T+" + (m < 10 ? "0" : "") + m + ":" + (s % 60 < 10 ? "0" : "") + (s % 60);
+    }
+
+    var tabs = document.getElementById("demo-tabs");
+    var said = document.getElementById("p-said"), clk = document.getElementById("p-clock");
+    var pipe = document.getElementById("p-pipe"), term = document.getElementById("p-term");
+    var svg = document.getElementById("p-svg"), endBox = document.getElementById("p-end");
+    var playBtn = document.getElementById("p-play"), scrub = document.getElementById("p-scrub");
+    var speedBtn = document.getElementById("p-speed"), note = document.getElementById("p-note");
+    var ns = "http://www.w3.org/2000/svg";
+    var S = { c: null, ev: [], i: 0, timer: null, playing: false, speed: 1, cur: -1, m: null, t0: 0 };
+
+    var ids = ["live-oom", "live-netpol"].concat(DATA.cases.map(function (k) { return k.id; }).filter(function (id) { return id.indexOf("live-") !== 0; }));
+    ids.forEach(function (id) {
+      var c = DATA.cases.filter(function (k) { return k.id === id; })[0];
+      if (!c) return;
+      var b = document.createElement("button");
+      b.type = "button"; b.setAttribute("role", "tab"); b.id = "demo-tab-" + c.id; b.dataset.id = c.id;
+      b.textContent = c.tab;
+      tabs.appendChild(b);
+    });
+    pipe.innerHTML = STAGES.map(function (s) { return '<li data-k="' + s[0] + '">' + esc(s[1]) + "</li>"; }).join("");
+
+    function drawMap() {
+      var html = "";
+      EDGES.forEach(function (e) {
+        var a = pos(e[0]), b = pos(e[1]);
+        html += '<path class="edge" data-a="' + e[0] + '" data-b="' + e[1] + '" d="M' + a[0] + " " + (a[1] + 15) + " L" + b[0] + " " + (b[1] - 15) + '"/>';
+      });
+      Object.keys(NODES).forEach(function (k) {
+        var n = NODES[k], p = pos(k);
+        html += '<g class="node" data-k="' + k + '" transform="translate(' + p[0] + " " + p[1] + ')">' +
+          '<rect x="-48" y="-15" width="96" height="30" rx="9"/><circle cx="-34" cy="0" r="3.5"/>' +
+          '<text x="-24" y="4">' + n[2] + '</text><text class="tag" x="0" y="31" text-anchor="middle"></text></g>';
+      });
+      svg.setAttribute("viewBox", narrowMq && narrowMq.matches ? "0 0 340 330" : "0 0 540 268");
+      svg.innerHTML = html;
+    }
+    function mark(k, cls, tag, tagCls) {
+      var g = svg.querySelector('.node[data-k="' + k + '"]');
+      if (!g) return;
+      ["down", "cause", "ok"].forEach(function (x) { g.classList.toggle(x, cls.indexOf(x) >= 0); });
+      var t = g.querySelector(".tag");
+      t.textContent = tag || "";
+      t.setAttribute("class", "tag " + (tagCls || ""));
+    }
+    function heat() {
+      Array.prototype.forEach.call(svg.querySelectorAll(".edge"), function (e) {
+        var hot = [e.dataset.a, e.dataset.b].some(function (k) { var g = svg.querySelector('.node[data-k="' + k + '"]'); return g && g.classList.contains("down"); });
+        e.classList.toggle("hot", hot);
+      });
+    }
+    function setStage(k) {
+      var idx = ORDER.indexOf(k);
+      if (idx <= S.cur) return;
+      Array.prototype.forEach.call(pipe.children, function (li, j) {
+        li.classList.toggle("done", j < idx);
+        li.classList.toggle("active", j === idx);
+      });
+      if (S.cur >= 0) summary(ORDER[S.cur]);
+      S.cur = idx;
+      said.innerHTML = "<b>" + esc(LABEL[k]) + ".</b> " + esc(doing(S.c, k));
+      if (k === "diagnosis") S.m.down.forEach(function (n) { if (S.m.cause.indexOf(n) < 0) mark(n, ["down"], symptomTag(S.c), "down"); });
+    }
+    function line(t, w, s, cls) {
+      var li = document.createElement("li");
+      if (cls) li.className = cls;
+      li.innerHTML = '<span class="t">' + esc(t) + '</span><span class="s"><span class="w">' + w + "</span> " + esc(s) + "</span>";
+      term.appendChild(li);
+      term.scrollTop = term.scrollHeight;
+    }
+    function summary(k) {
+      if (!SENTENCE[k] || S.c.stages[k] !== "done") return;
+      line("", "→ " + esc(LABEL[k]) + ":", plainNames(SENTENCE[k](S.c)), "");
+      if (k === "diagnosis") S.m.cause.forEach(function (n) { mark(n, ["down", "cause"], "cause", "cause"); });
+    }
+    function apply(e, prev) {
+      if (prev && e.t - prev.t >= 45) {
+        var phase = e.alert || S.cur < 0 ? "the fault takes hold and the alert fires." :
+          (e.stage === "verify" || ORDER[S.cur] === "verify") ? "the health checks watch the shop." : "waiting for the next step.";
+        line("", "···", duration(e.t - prev.t) + " pass: " + phase, "gap");
+      }
+      if (e.alert) {
+        setStage("alert");
+        S.m.down.forEach(function (n) { mark(n, ["down"], symptomTag(S.c), "down"); });
+        heat();
+        line(clock(e.t - S.t0), "alert", S.c.alerts.map(function (a) { return a.name; }).join(", ") + " fired", "bad");
+      } else if (e.end) {
+        finish();
+        return;
+      } else {
+        if (e.stage) setStage(e.stage);
+        var l = e.l, who = l.what && l.what !== l.who ? l.what : l.who;
+        var w = esc(who) + (l.model ? ' <span class="m">' + esc(l.model) + "</span>" : "");
+        line(clock(e.t - S.t0), w, l.summary + (l.tokens ? " · " + l.tokens + " tok" : ""), l.ok === false ? "bad" : "");
+      }
+      clk.innerHTML = esc(clock(e.t - S.t0)) + " <span>of the recorded run</span>";
+    }
+    function finish() {
+      var c = S.c;
+      if (S.cur >= 0 && c.stages[ORDER[S.cur]] === "done") summary(ORDER[S.cur]);
+      Array.prototype.forEach.call(pipe.children, function (li) {
+        var st = c.stages[li.dataset.k];
+        li.className = st === "done" ? "done" : st === "end" ? c.outcome : "skip";
+      });
+      var endKey = ORDER.filter(function (k) { return c.stages[k] === "end"; })[0];
+      if (endKey) line("", "→ " + esc(LABEL[endKey]) + ":", plainNames(SENTENCE[endKey](c)), "");
+      var hit = c.outcome === "fixed" ? S.m.down : (S.m.target.length ? S.m.target : S.m.cause);
+      hit.forEach(function (n) {
+        if (c.outcome === "fixed") mark(n, ["ok"], END_TAG.fixed, "ok");
+        else mark(n, ["down"].concat(S.m.cause.indexOf(n) >= 0 ? ["cause"] : []), END_TAG[c.outcome], c.outcome);
+      });
+      heat();
+      var o = outcomeSentence(c);
+      said.innerHTML = '<b class="word ' + esc(c.outcome) + '">' + esc(o.word) + "</b>" + esc(o.rest);
+      var facts = [];
+      if (c.verify && c.verify.checks) facts.push(c.verify.checks.filter(function (k) { return k.pass; }).length + " of " + c.verify.checks.length + " health checks passed");
+      facts.push(c.claude_tokens > 0 ? "Claude called" : "no Claude call");
+      facts.push("cost " + money(c.cost));
+      endBox.innerHTML = "<p>" + esc(c.did) + '</p><p class="facts">' + esc(facts.join(" " + DASH + " ")) + "</p>" +
+        '<button class="text-button details-toggle" type="button" id="p-story">Read the full story and every step</button>';
+      endBox.classList.add("show");
+      stop();
+      playBtn.textContent = "Replay";
+      scrub.value = S.ev.length;
+    }
+    function reset() {
+      stop();
+      S.i = 0; S.cur = -1;
+      term.innerHTML = ""; endBox.classList.remove("show"); endBox.innerHTML = "";
+      drawMap();
+      Array.prototype.forEach.call(pipe.children, function (li) { li.className = ""; });
+      said.innerHTML = '<b>Ready.</b> ' + esc(S.c.broke);
+      clk.innerHTML = esc(clock(0)) + " <span>of the recorded run</span>";
+      scrub.value = 0;
+      playBtn.textContent = "Play";
+    }
+    function stop() { S.playing = false; if (S.timer) { clearTimeout(S.timer); S.timer = null; } playBtn.textContent = "Play"; }
+    function tick() {
+      if (S.i >= S.ev.length) return;
+      apply(S.ev[S.i], S.ev[S.i - 1]);
+      S.i++;
+      scrub.value = S.i;
+      if (!S.playing || S.i >= S.ev.length) return;
+      var e = S.ev[S.i], p = S.ev[S.i - 1];
+      var d = pause(e.t - p.t) + (e.stage && e.stage !== p.stage ? 0.45 : 0) + (p.alert ? 0.8 : 0);
+      S.timer = setTimeout(tick, d * 1000 / S.speed);
+    }
+    function play() {
+      if (S.i >= S.ev.length) reset();
+      S.playing = true;
+      playBtn.textContent = "Pause";
+      tick();
+    }
+    function seek(k) {
+      var was = S.playing;
+      reset();
+      for (var j = 0; j < k && j < S.ev.length; j++) { apply(S.ev[j], S.ev[j - 1]); S.i = j + 1; }
+      scrub.value = S.i;
+      if (was && S.i < S.ev.length) play();
+    }
+    function choose(id, autoplay) {
+      var c = DATA.cases.filter(function (k) { return k.id === id; })[0];
+      S.c = c; S.m = model(c); S.ev = events(c); S.t0 = S.ev.length ? S.ev[0].t : 0;
+      Array.prototype.forEach.call(tabs.children, function (b) {
+        var on = b.dataset.id === id;
+        b.setAttribute("aria-selected", String(on));
+        b.tabIndex = on ? 0 : -1;
+        if (on) root.setAttribute("aria-labelledby", b.id);
+      });
+      scrub.max = S.ev.length;
+      var real = S.ev.length ? S.ev[S.ev.length - 1].t - S.t0 : 0, replay = 0;
+      for (var j = 1; j < S.ev.length; j++) replay += pause(S.ev[j].t - S.ev[j - 1].t);
+      var live = id.indexOf("live-") === 0;
+      note.textContent = (live ? "Replay of a real make demo run on a laptop, Dec 4, SIE on. " : "Replay of a recording from an earlier development build, SIE switched off. ") +
+        "Every line comes from the run’s own log" + (real > 60 ? "; the " + duration(real) + " it took is shown about " + Math.max(2, Math.round(real / Math.max(replay, 1))) + "× faster" : "") +
+        ". Nothing here runs live; to run it yourself, see Use it below.";
+      reset();
+      if (autoplay) play();
+    }
+    tabs.addEventListener("click", function (e) { var b = e.target.closest("button"); if (b) choose(b.dataset.id, true); });
+    tabs.addEventListener("keydown", function (e) {
+      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+      var list = Array.prototype.map.call(tabs.children, function (b) { return b.dataset.id; });
+      var i = list.indexOf(S.c.id) + (e.key === "ArrowRight" ? 1 : -1);
+      e.preventDefault();
+      var id = list[(i + list.length) % list.length];
+      choose(id, false);
+      document.getElementById("demo-tab-" + id).focus();
+    });
+    playBtn.addEventListener("click", function () { if (S.playing) stop(); else play(); });
+    document.getElementById("p-restart").addEventListener("click", function () { reset(); play(); });
+    speedBtn.addEventListener("click", function () {
+      S.speed = S.speed === 1 ? 2 : S.speed === 2 ? 4 : 1;
+      speedBtn.textContent = S.speed + "×";
+      speedBtn.setAttribute("aria-label", "Playback speed " + S.speed + " times");
+    });
+    scrub.addEventListener("input", function () { seek(+scrub.value); });
+    endBox.addEventListener("click", function (e) {
+      if (!e.target.closest("#p-story")) return;
+      selectCase(S.c.id, false);
+      document.getElementById("examples").scrollIntoView({ behavior: "smooth" });
+    });
+    function tabsAtEnd() { tabs.classList.toggle("at-end", tabs.scrollLeft + tabs.clientWidth >= tabs.scrollWidth - 4); }
+    tabs.addEventListener("scroll", tabsAtEnd, { passive: true });
+    window.addEventListener("resize", tabsAtEnd);
+
+    if (narrowMq) {
+      var relayout = function () { seek(S.i); };
+      if (narrowMq.addEventListener) narrowMq.addEventListener("change", relayout); else narrowMq.addListener(relayout);
+    }
+    choose(ids[0], false);
+    tabsAtEnd();
+    var still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (still) { seek(S.ev.length); return; }
+    if ("IntersectionObserver" in window) {
+      var seen = new IntersectionObserver(function (en) {
+        if (en[0].isIntersecting) { seen.disconnect(); if (!S.playing && S.i === 0) play(); }
+      }, { threshold: 0.35 });
+      seen.observe(root);
+    }
+  })();
 
   /* ---------- nav: sliding underline follows the section in view ---------- */
   var nav = document.getElementById("nav");
