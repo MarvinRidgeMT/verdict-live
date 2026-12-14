@@ -234,10 +234,21 @@ def target_of(s: str) -> str | None:
     return m.group(1) if m else None
 
 
+def verdict_is_final(v: dict) -> bool:
+    """agent/pipeline.py writes a provisional verdict.json (decision ask_human, tier "1",
+    error "run in progress (provisional verdict)", no causes) at the start of every run so a
+    killed run still has an answer. A card must not read tier or decision from it."""
+    if "provisional" in str(v.get("error") or ""):
+        return False
+    return bool(v.get("outcome") or v.get("route") or v.get("cause_set") or v.get("error"))
+
+
 def derive(run: Run, status: str) -> dict:
     raw, log = run.log.raw, run.log.rows
     inc = run.file("incident.json", "incident/incident.json")
     verdict = run.file("verdict.json")
+    if verdict and not verdict_is_final(verdict):
+        verdict = None  # the agent's placeholder, written before the run starts
     verify = run.file("verify.json")
     undo = run.file("undo.json")
 

@@ -256,6 +256,54 @@ def test_tier0_run_is_fixed_with_its_cause_and_no_claude(slots):
     assert 0 < c["cost"] < 0.01
 
 
+PROVISIONAL = {
+    "schema_version": "0.1",
+    "decision": "ask_human",
+    "tier": "1",
+    "cause_set": [],
+    "error": "run in progress (provisional verdict)",
+}
+
+
+def test_the_agents_provisional_verdict_is_not_read_as_an_answer(slots):
+    d = run_dir(slots[0], "run-0123456789ab", OOM[:9])
+    (d / "verdict.json").write_text(json.dumps(PROVISIONAL))
+    lv = live.Live()
+    (r,) = snap(lv)["runs"]
+    c = r["case"]
+    assert r["status"] == "running" and c["outcome"] is None
+    assert c["decision"] is None and c["tier"] != "1"  # not "Claude is investigating"
+
+    append(d, OOM[9:])
+    (d / "verdict.json").write_text(
+        json.dumps(
+            {
+                **PROVISIONAL,
+                "decision": "fixed",
+                "tier": "0",
+                "error": None,
+                "outcome": {"applied": True},
+            }
+        )
+    )
+    (r,) = snap(lv)["runs"]
+    assert (r["case"]["outcome"], r["case"]["tier"], r["case"]["decision"]) == (
+        "fixed",
+        "0",
+        "fixed",
+    )
+
+
+def test_verdict_is_final():
+    assert live.verdict_is_final(PROVISIONAL) is False
+    assert live.verdict_is_final({"decision": "fixed", "outcome": {"applied": True}}) is True
+    assert (
+        live.verdict_is_final({"decision": "ask_human", "cause_set": [{"cause_label": "x"}]})
+        is True
+    )
+    assert live.verdict_is_final({"decision": "ask_human", "error": "tool failed"}) is True
+
+
 def test_tier1_blocked_run_reads_the_agents_own_files_only(slots):
     d = run_dir(slots[1], "run-0123456789ab", NETPOL)
     verdict = json.loads(
