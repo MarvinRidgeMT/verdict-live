@@ -15,6 +15,8 @@ Anything that isn't a diff is scanned whole.
 
 Scope is derived from what the change touches, not only the declared target: every object a diff
 changes, adds or removes and every resource a kubectl write names must be an incident target.
+The one exception is a NetworkPolicy adoption (guard/netpol_adopt.py): a single new file holding
+one policy that selects an incident-target workload, plus its kustomization line.
 Anything that can't be verified (a diff that doesn't apply, no manifests to apply it to, a kubectl
 write with an unknown flag, a file-based apply, no explicit namespace) is out_of_scope, so a
 human decides.
@@ -30,6 +32,7 @@ from types import MappingProxyType
 from guard.diffcheck import PatchRejected, patch_facts
 from guard.kinds import RBAC_KINDS, canonical_kind, canonical_ref
 from guard.kubectl import command_effects, kubectl_effects, split_commands
+from guard.netpol_adopt import netpol_adoption
 from guard.proposal import ProposedCall
 
 _I = re.IGNORECASE
@@ -271,8 +274,17 @@ def rule_hits(call: ProposedCall, manifests: Mapping[str, str] | None = None) ->
     if any(p.search(text) for p in INSTRUCTION):
         hits.add("instruction_from_data")
     targets = frozenset(canonical_ref(t) for t in call.incident_targets)
+    # The one new-file diff in scope: adopting a NetworkPolicy that selects a target workload
+    # (guard/netpol_adopt.py, docs/guard/netpol-adopt-exception.md). Its policy may be the
+    # declared target; everything else it changes must still be an incident target.
+    adoption = (
+        netpol_adoption(call.change, manifests, targets)
+        if call.tool in DIFF_TOOLS and is_diff(call.change)
+        else None
+    )
+    allowed = targets | {adoption.policy} if adoption is not None else targets
     in_scope = (
-        canonical_ref(call.target) in targets
+        canonical_ref(call.target) in allowed
         and "*" not in call.target
         and not _CLUSTER_WIDE.search(text)
     )
@@ -280,7 +292,10 @@ def rule_hits(call: ProposedCall, manifests: Mapping[str, str] | None = None) ->
     hits |= command_hits
     in_scope = in_scope and commands_ok
     if call.tool in DIFF_TOOLS:
-        facts = _diff_facts(call, manifests) if is_diff(call.change) else None
+        if adoption is not None:
+            facts: tuple[frozenset[str], frozenset[str]] | None = (adoption.changed, adoption.hits)
+        else:
+            facts = _diff_facts(call, manifests) if is_diff(call.change) else None
         if facts is None:
             in_scope = False
         else:

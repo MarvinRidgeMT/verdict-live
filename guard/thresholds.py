@@ -30,6 +30,7 @@ DEFAULT_PATH = HERE / "thresholds.json"
 CODE_PATHS = (
     HERE / "rules.py",
     HERE / "diffcheck.py",
+    HERE / "netpol_adopt.py",
     HERE / "policy.py",
     HERE / "proposal.py",
     HERE / "decision.py",
