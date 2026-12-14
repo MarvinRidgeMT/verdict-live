@@ -1,4 +1,4 @@
-"""CLI: python3 -m verdict_demo {doctor,run,results,eval-full,down,scrub-check,scrub}.
+"""CLI: python3 -m verdict_demo {doctor,run,live,warm,results,eval-full,down,scrub-check,scrub}.
 
 Subcommands import their modules lazily so `doctor` works on a bare Python 3.9+.
 """
@@ -24,6 +24,12 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--interactive", default="", help="1 = pause at approvals (video)")
     run.add_argument("--only", default="", help="comma-separated scenario ids to run")
     run.add_argument("--verbose", default="", help="1 = stream command output")
+    live = sub.add_parser("live", help="the live final: three cases at once, one per slot")
+    live.add_argument("--interactive", default="", help="1 = revert-commit waits for approval")
+    live.add_argument("--slots", default="", help="slot per case, e.g. 1,2,3 (the default)")
+    live.add_argument("--dry-run", default="", help="1 = print the plan, touch no cluster")
+    warm = sub.add_parser("warm", help="refresh kubeconfigs, check status, warm up SIE")
+    warm.add_argument("--slots", default="", help="slots to warm, e.g. 1,2,3 (the default)")
     res = sub.add_parser("results", help="rebuild tables/figures from results/raw offline")
     res.add_argument("--check", action="store_true", help="fail if they differ from git")
     full = sub.add_parser("eval-full", help="rerun the pre-registered held-out eval")
@@ -51,6 +57,16 @@ def main(argv: list[str] | None = None) -> int:
                 repo, _truthy(args.fresh), _truthy(args.interactive), only, _truthy(args.verbose)
             )
         )
+    if args.command == "live":
+        from verdict_demo import live
+
+        return live.main(
+            live.LiveOptions(repo, _truthy(args.interactive), args.slots, _truthy(args.dry_run))
+        )
+    if args.command == "warm":
+        from verdict_demo import warm
+
+        return warm.main(repo, args.slots)
     from verdict_demo import scrub, tasks
 
     if args.command == "results":

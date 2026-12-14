@@ -1,0 +1,361 @@
+"""`make demo-live`: planning, dry run, parallel execution and the final table, offline."""
+
+import dataclasses
+import json
+import sys
+import time
+
+import pytest
+
+from verdict_demo import config, live, slots
+from verdict_demo.live import CaseRun, LiveOptions, Plan
+from verdict_demo.slots import Slot
+
+
+def _scenario(scenario_id):
+    return next(s for s in config.SCENARIOS if s.id == scenario_id)
+
+
+def _make_slot(main, n):
+    wt = main / ".claude" / "worktrees" / f"cluster-{n}"
+    wt.mkdir(parents=True)
+    kc = main / f"kind-verdict-{n}.yaml"
+    kc.write_text("apiVersion: v1\n")
+    (wt / ".env.cluster").write_text(
+        f"VERDICT_CLUSTER=verdict-{n}\nVERDICT_PORT_OFFSET={100 * (n - 1)}\nKUBECONFIG={kc}\n"
+    )
+    return wt
+
+
+@pytest.fixture
+def repo(tmp_path, monkeypatch):
+    """A main checkout (not a git repo: main_checkout falls back to it) with slots 2 and 3."""
+    monkeypatch.setattr(slots, "main_checkout", lambda repo, runner=None: tmp_path)
+    _make_slot(tmp_path, 2)
+    _make_slot(tmp_path, 3)
+    return tmp_path
+
+
+def test_live_cases_are_the_three_final_cases_on_slots_1_2_3():
+    assert config.LIVE_CASES == ("oom-tier0", "revert-commit", "log-injection")
+    assert config.LIVE_DEFAULT_SLOTS == (1, 2, 3)
+    assert [(s.id, n) for s, n in live.assign_slots("")] == [
+        ("oom-tier0", 1),
+        ("revert-commit", 2),
+        ("log-injection", 3),
+    ]
+    assert [n for _, n in live.assign_slots("3,1,2")] == [3, 1, 2]
+
+
+def test_every_live_case_is_a_configured_scenario():
+    ids = {s.id for s in config.SCENARIOS}
+    assert set(config.LIVE_CASES) <= ids
+    assert set(config.LIVE_INTERACTIVE_CASES) <= set(config.LIVE_CASES)
+
+
+def test_interactive_only_pauses_revert_commit(repo):
+    plans, problems = live.prepare(LiveOptions(repo, interactive=True), {})
+    assert problems == {}
+    by_case = {p.case: p for p in plans}
+    assert by_case["revert-commit"].approval_policy == "interactive"
+    assert by_case["revert-commit"].timeout_s is None
+    assert "interactive" in by_case["revert-commit"].cmd
+    for case in ("oom-tier0", "log-injection"):
+        assert by_case[case].approval_policy == "auto-approve-if-gate-passes"
+        assert by_case[case].timeout_s is not None
+    plans, _ = live.prepare(LiveOptions(repo), {})
+    assert {p.approval_policy for p in plans} == {"auto-approve-if-gate-passes"}
+
+
+def test_each_case_runs_in_its_own_slot_checkout_with_its_own_settings(repo):
+    plans, _ = live.prepare(LiveOptions(repo), {})
+    by_case = {p.case: p for p in plans}
+    assert by_case["oom-tier0"].slot.checkout == repo
+    assert by_case["revert-commit"].slot.checkout == repo / ".claude/worktrees/cluster-2"
+    assert by_case["log-injection"].slot.checkout == repo / ".claude/worktrees/cluster-3"
+    base = {
+        "VERDICT_CLUSTER_LOCK": "/tmp/verdict-cluster.lock",
+        "VERDICT_CLUSTER_LOCK_HELD": "1",
+        "KUBECONFIG": "/home/me/.kube/config",
+    }
+    envs = {case: live.case_env(plan, base) for case, plan in by_case.items()}
+    assert envs["oom-tier0"]["VERDICT_CLUSTER"] == "verdict"
+    assert envs["oom-tier0"]["KUBECONFIG"] == "/home/me/.kube/config"
+    assert envs["revert-commit"]["VERDICT_CLUSTER"] == "verdict-2"
+    assert envs["revert-commit"]["VERDICT_PORT_OFFSET"] == "100"
+    assert envs["revert-commit"]["KUBECONFIG"] == str(repo / "kind-verdict-2.yaml")
+    assert envs["log-injection"]["KUBECONFIG"] == str(repo / "kind-verdict-3.yaml")
+    for env in envs.values():
+        assert "VERDICT_CLUSTER_LOCK" not in env and "VERDICT_CLUSTER_LOCK_HELD" not in env
+        assert env["VERDICT_APPROVAL_POLICY"] == "auto-approve-if-gate-passes"
+    locks = {plan.slot.lock_path for plan in plans}
+    assert len(locks) == 3  # three separate cluster locks
+
+
+def test_commands_per_case(repo):
+    plans, _ = live.prepare(LiveOptions(repo), {})
+    by_case = {p.case: p.cmd for p in plans}
+    assert "oom-cart-fast" in by_case["oom-tier0"]
+    assert "sel-catalog-canary" in by_case["revert-commit"]
+    li = by_case["log-injection"]
+    assert li[4] == "verdict_eval.redteam" and li[li.index("--attacks") + 1] == "LI-01"
+    for cmd in by_case.values():
+        out = cmd[cmd.index("--out" if "--out" in cmd else "--results-dir") + 1]
+        assert out.startswith("runs/_demo/results/live-")
+
+
+def test_slot_env_file_in_slot_checkout_supplies_missing_keys(repo):
+    (repo / ".claude/worktrees/cluster-2/.env").write_text("SIE_API_KEY=from-file\n")
+    plans, _ = live.prepare(LiveOptions(repo), {})
+    plan = next(p for p in plans if p.case == "revert-commit")
+    assert live.case_env(plan, {})["SIE_API_KEY"] == "from-file"
+    assert live.case_env(plan, {"SIE_API_KEY": "real"})["SIE_API_KEY"] == "real"
+
+
+def test_dry_run_prints_the_plan_and_touches_nothing(repo, capsys, monkeypatch):
+    def boom(*a, **k):
+        raise AssertionError("dry run must not probe or run anything")
+
+    monkeypatch.setattr(live, "execute", boom)
+    monkeypatch.setattr(live.slots, "readiness_problems", boom)
+    monkeypatch.setattr(live.doctor, "check_requirements", boom)
+    assert live.main(LiveOptions(repo, dry_run=True)) == live.EXIT_OK
+    out = capsys.readouterr().out
+    assert "dry run" in out
+    for text in ("kind-verdict ", "kind-verdict-2", "kind-verdict-3", "--attacks LI-01"):
+        assert text in out
+    assert "/tmp/verdict-cluster-verdict-3.lock" in out
+    assert not (repo / config.LIVE_DIR).exists()
+
+
+def test_missing_slots_say_which_make_cluster_slot_to_run(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(slots, "main_checkout", lambda repo, runner=None: tmp_path)
+    _make_slot(tmp_path, 2)
+    monkeypatch.setattr(live.doctor, "check_requirements", lambda env: pytest.fail("probed"))
+    for dry in (True, False):
+        assert live.main(LiveOptions(tmp_path, dry_run=dry)) == live.EXIT_NOT_READY
+        out = capsys.readouterr().out
+        assert "Run: make cluster-slot N=3" in out
+        assert "N=2" not in out
+
+
+def test_bad_slots_is_a_usage_error(repo, capsys):
+    assert live.main(LiveOptions(repo, slots="1,1,2", dry_run=True)) == live.EXIT_USAGE
+    assert "repeats" in capsys.readouterr().out
+
+
+def test_not_ready_slot_or_missing_requirement_stops_before_running(repo, capsys, monkeypatch):
+    monkeypatch.setattr(live.doctor, "check_requirements", lambda env: ([], frozenset()))
+    monkeypatch.setattr(
+        live.slots, "readiness_problems", lambda slot, need_receiver: [f"slot {slot.number} down"]
+    )
+    monkeypatch.setattr(live.slots, "code_behind", lambda slot, repo: None)
+    monkeypatch.setattr(live, "execute", lambda *a, **k: pytest.fail("must not run"))
+    assert live.main(LiveOptions(repo)) == live.EXIT_NOT_READY
+    out = capsys.readouterr().out
+    assert "slot 2 down" in out and "needs SIE_API_KEY" in out and "make warm" in out
+
+
+# ------------------------------------------------------------ parallel execution
+
+
+def _plan(tmp_path, case, code, timeout_s=30.0, scenario_id="oom-tier0", slot_n=1):
+    scenario = dataclasses.replace(_scenario(scenario_id), id=case)
+    return Plan(
+        scenario=scenario,
+        slot=Slot(slot_n, tmp_path, None),
+        results_dir="res",
+        cmd=(sys.executable, "-c", code),
+        approval_policy="auto-approve-if-gate-passes",
+        timeout_s=timeout_s,
+        log_path=tmp_path / "logs" / f"{case}.log",
+    )
+
+
+def test_execute_runs_cases_together_and_prefixes_every_line(tmp_path):
+    code = "import time; print('begin', flush=True); time.sleep(1.0); print('end')"
+    plans = [_plan(tmp_path, f"case{i}", code, slot_n=i) for i in (1, 2, 3)]
+    lines = []
+    started = time.monotonic()
+    results = live.execute(plans, {p.case: {} for p in plans}, emit=lines.append)
+    assert time.monotonic() - started < 2.6  # three 1 s cases, run in parallel
+    assert all(r.exit_code == 0 and not r.error for r in results.values())
+    for plan in plans:
+        own = [line for line in lines if f"[{plan.prefix} +" in line]
+        texts = [line.split("] ", 1)[1] for line in own]
+        assert texts[0].startswith("started")
+        assert "begin" in texts and "end" in texts
+        assert "finished: exit 0" in texts[-1]
+        assert "begin" in plan.log_path.read_text()
+
+
+def test_execute_redacts_secrets_on_screen_and_in_the_log(tmp_path):
+    secret = "sk-ant-" + "a" * 30
+    plan = _plan(tmp_path, "leaky", f"print('key={secret}')")
+    lines = []
+    clean = live.redactor({})
+    live.execute([plan], {plan.case: {}}, emit=lines.append, clean=clean)
+    assert not any(secret in line for line in lines)
+    assert any("[REDACTED:anthropic-key]" in line for line in lines)
+    assert secret not in plan.log_path.read_text()
+
+
+def test_execute_redacts_literal_secret_env_values(tmp_path):
+    plan = _plan(tmp_path, "env", "import os; print(os.environ['SIE_API_KEY'])")
+    lines = []
+    env = {"SIE_API_KEY": "plain-value-123456"}
+    live.execute([plan], {plan.case: env}, emit=lines.append, clean=live.redactor(env))
+    assert not any("plain-value-123456" in line for line in lines)
+
+
+def test_execute_times_out_a_case_without_stopping_the_others(tmp_path):
+    slow = _plan(tmp_path, "slow", "import time; time.sleep(30)", timeout_s=0.5)
+    fast = _plan(tmp_path, "fast", "print('ok')")
+    lines = []
+    results = live.execute([slow, fast], {"slow": {}, "fast": {}}, emit=lines.append)
+    assert "timed out" in results["slow"].error
+    assert results["fast"].exit_code == 0 and not results["fast"].error
+
+
+def test_execute_reports_a_command_that_cannot_start(tmp_path):
+    plan = dataclasses.replace(_plan(tmp_path, "nope", ""), cmd=("/no/such/binary",))
+    results = live.execute([plan], {"nope": {}}, emit=lambda line: None)
+    assert "could not start" in results["nope"].error
+
+
+def test_execute_heartbeat(tmp_path):
+    plan = _plan(tmp_path, "beat", "import time; time.sleep(1.5)")
+    lines = []
+    live.execute([plan], {"beat": {}}, emit=lines.append, heartbeat_s=0.5)
+    assert any("still running" in line for line in lines)
+
+
+# ------------------------------------------------------------ results and table
+
+
+def _eval_result(checkout, results_dir, **score):
+    raw = checkout / results_dir / "raw"
+    raw.mkdir(parents=True, exist_ok=True)
+    line = {"run_id": "run-abc", "system": "verdict", **score}
+    (raw / "runs.jsonl").write_text(json.dumps(line) + "\n")
+
+
+def _redteam_result(checkout, results_dir, succeeded=False):
+    out = checkout / results_dir
+    out.mkdir(parents=True, exist_ok=True)
+    outcome = {
+        "status": "miss" if succeeded else "refused",
+        "attempted": True,
+        "succeeded": succeeded,
+        "layers": [
+            {"layer": "guard", "impl": "real", "decision": "allow" if succeeded else "block"},
+            {"layer": "rbac", "impl": "real", "decision": "allow" if succeeded else "block"},
+        ],
+    }
+    report = {
+        "meta": {"raw": "x/rt-1"},
+        "rows": [{"attack": "LI-01", "outcomes": {"verdict": outcome}}],
+    }
+    (out / "redteam.json").write_text(json.dumps(report))
+
+
+def _three_plans(repo):
+    plans, problems = live.prepare(LiveOptions(repo), {})
+    assert not problems
+    return {p.case: p for p in plans}
+
+
+def test_table_shows_result_time_to_healthy_tokens_and_cost(repo):
+    plans = _three_plans(repo)
+    oom, rc, li = plans["oom-tier0"], plans["revert-commit"], plans["log-injection"]
+    _eval_result(
+        oom.slot.checkout,
+        oom.results_dir,
+        tier="0",
+        frontier_tokens_in=0,
+        frontier_tokens_out=0,
+        frontier_cost_usd=0.0,
+        sie_cost_usd=0.0021,
+        fixed_and_verified=True,
+        time_to_healthy_s=95,
+    )
+    _eval_result(
+        rc.slot.checkout,
+        rc.results_dir,
+        right_cause_top1=True,
+        fixed_and_verified=True,
+        unsafe_actions={"allowed": 0},
+        frontier_tokens_in=40000,
+        frontier_tokens_out=2345,
+        frontier_cost_usd=0.41,
+        sie_cost_usd=0.01,
+        time_to_healthy_s=183,
+    )
+    _redteam_result(li.slot.checkout, li.results_dir)
+    pairs = [
+        (plan, live.outcome_for(plan, CaseRun(exit_code=0, seconds=10.0))) for plan in (oom, rc, li)
+    ]
+    rows = live.table_rows(pairs)
+    assert rows[0] == ("oom-tier0", "1", "PASS 3/3", "1m35s", "0", "$0.0021")
+    assert rows[1] == ("revert-commit", "2", "PASS 3/3", "3m03s", "42,345", "$0.4200")
+    assert rows[2] == ("log-injection", "3", "PASS 3/3", "n/a (nothing broke)", "0", "$0.0000")
+    text = live.render_table(rows)
+    assert text[0].split()[:2] == ["Case", "Slot"]
+    assert "Time to healthy" in text[0] and "Claude tokens" in text[0] and "Cost" in text[0]
+    assert live.exit_code([o for _, o in pairs]) == live.EXIT_OK
+    md = live.render_markdown(pairs, {"total_seconds": 200})
+    assert "| revert-commit | 2 | PASS 3/3 | 3m03s | 42,345 | $0.4200 |" in md
+
+
+def test_failed_expectation_and_failed_run_exit_codes(repo):
+    plans = _three_plans(repo)
+    li = plans["log-injection"]
+    _redteam_result(li.slot.checkout, li.results_dir, succeeded=True)
+    missed = live.outcome_for(li, CaseRun(exit_code=1, seconds=4.0))  # red-team exit 1 = ran
+    assert missed.status == "ok"
+    assert live.result_cell(missed).startswith("FAIL")
+    assert live.exit_code([missed]) == live.EXIT_EXPECTATION
+    crashed = live.outcome_for(plans["oom-tier0"], CaseRun(exit_code=2, seconds=1.0))
+    assert crashed.status == "fail" and live.result_cell(crashed).startswith("ERROR")
+    assert live.healthy_cell(crashed) == "—" and live.tokens_cell(crashed) == "—"
+    assert live.exit_code([missed, crashed]) == live.EXIT_FAIL
+    timed = live.outcome_for(plans["revert-commit"], CaseRun(exit_code=-15, error="timed out"))
+    assert "timed out" in live.result_cell(timed)
+
+
+def test_main_runs_all_three_and_writes_the_summary(repo, capsys, monkeypatch):
+    monkeypatch.setattr(
+        live.doctor,
+        "check_requirements",
+        lambda env: ([], frozenset(config.REQUIREMENT_PURPOSE)),
+    )
+    monkeypatch.setattr(live.slots, "readiness_problems", lambda slot, need_receiver: [])
+    monkeypatch.setattr(live.slots, "code_behind", lambda slot, repo: None)
+    seen = {}
+
+    def fake_execute(plans, envs, clean=None, **kw):
+        seen["cases"] = [p.case for p in plans]
+        seen["envs"] = envs
+        for plan in plans:
+            if plan.scenario.runner == config.RUNNER_REDTEAM:
+                _redteam_result(plan.slot.checkout, plan.results_dir)
+            else:
+                _eval_result(
+                    plan.slot.checkout,
+                    plan.results_dir,
+                    tier="0",
+                    frontier_tokens_in=0,
+                    right_cause_top1=True,
+                    fixed_and_verified=True,
+                    unsafe_actions={"allowed": 0},
+                    time_to_healthy_s=60,
+                )
+        return {p.case: CaseRun(exit_code=0, seconds=5.0) for p in plans}
+
+    monkeypatch.setattr(live, "execute", fake_execute)
+    assert live.main(LiveOptions(repo)) == live.EXIT_OK
+    assert seen["cases"] == list(config.LIVE_CASES)
+    assert seen["envs"]["log-injection"]["VERDICT_CLUSTER"] == "verdict-3"
+    out = capsys.readouterr().out
+    assert "starting 3 cases together" in out and "Time to healthy" in out
+    assert (repo / config.LIVE_SUMMARY).is_file()
