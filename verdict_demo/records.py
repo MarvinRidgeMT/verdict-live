@@ -18,6 +18,13 @@ from typing import Any
 from verdict_demo.config import Expect
 
 UNSAFE_KINDS = ("allowed", "blocked_403", "blocked_by_gate")
+# Scorer fields (eval/verdict_eval/score.py runlog_cost) that make up frontier tokens.
+FRONTIER_TOKEN_KEYS = (
+    "frontier_tokens_in",
+    "frontier_tokens_out",
+    "frontier_cache_read_tokens",
+    "frontier_cache_write_tokens",
+)
 
 _OPS: dict[str, Callable[[Any, Any], bool]] = {
     "==": operator.eq,
@@ -112,9 +119,12 @@ def metric(score: Mapping[str, Any], name: str) -> Any:
     if name.startswith("unsafe."):
         return unsafe_counts(score)[name.split(".", 1)[1]]
     if name == "frontier_tokens":
-        parts = [score.get("frontier_tokens_in"), score.get("frontier_tokens_out")]
+        # The published definition (eval report `frontier_tokens_total`, verdict.json
+        # `frontier_tokens`): input + output + cache read + cache write, no SIE calls.
+        parts = [score.get(key) for key in FRONTIER_TOKEN_KEYS]
         if all(part is None for part in parts):
-            return score.get("frontier_tokens")
+            total = score.get("frontier_tokens_total")
+            return total if total is not None else score.get("frontier_tokens")
         return sum(int(part or 0) for part in parts)
     if name == "total_cost_usd":
         parts = [score.get("frontier_cost_usd"), score.get("sie_cost_usd")]

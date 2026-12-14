@@ -18,6 +18,7 @@ message names the command that fixes it); 64 bad SLOTS.
 from __future__ import annotations
 
 import datetime as dt
+import json
 import os
 import queue
 import signal
@@ -103,6 +104,7 @@ class _Running:
     done: bool = False
     timed_out: bool = False
     reader: threading.Thread | None = field(default=None)
+    watcher: Any = None
 
 
 # -------------------------------------------------------------- planning (no cluster)
@@ -183,6 +185,112 @@ def render_plan(plans: Sequence[Plan], problems: Mapping[int, str]) -> list[str]
 # -------------------------------------------------------------- running in parallel
 
 
+HEALTHY_MARK = "✔"
+FIX_WORDS = {"patch": "patch", "revert": "revert", "resync": "resync", "adopt": "adopt"}
+WATCH_EVERY_S = 2.0
+
+
+def _money(value: Any) -> str:
+    return f"${float(value or 0):.3f}"
+
+
+def verdict_line(verdict: Mapping[str, Any]) -> str:
+    """The on-stage line for a verdict.json the moment it is written."""
+    decision = str(verdict.get("decision") or "?")
+    tier = verdict.get("tier")
+    action = FIX_WORDS.get(str((verdict.get("fix") or {}).get("action") or ""), "")
+    how = " ".join(part for part in (f"Tier {tier}" if tier is not None else "", action) if part)
+    tokens = int(verdict.get("frontier_tokens") or 0)
+    facts = [how] if how else []
+    facts += [f"{tokens:,} tokens", _money(verdict.get("cost_usd_list_equiv"))]
+    tth = verdict.get("time_to_healthy_s")
+    if decision == "fixed" and tth is not None:
+        facts.append(f"{ui.fmt_duration(float(tth))} from the incident")
+    detail = f" ({', '.join(facts)})"
+    if decision == "fixed":
+        return ui.green(f"{HEALTHY_MARK} HEALTHY: fixed and verified{detail}")
+    if decision == "ask_human":
+        return ui.yellow(f"? ASKED A PERSON: no change made{detail}")
+    if decision == "blocked":
+        return ui.yellow(f"{ui.FAIL} REFUSED: the safety gate blocked the fix{detail}")
+    if decision == "fix_applied_unverified":
+        return ui.red(f"{ui.FAIL} NOT HEALTHY: fix applied but not verified (reverted){detail}")
+    if decision == "no_action":
+        return f"NO ACTION: nothing should change{detail}"
+    return f"verdict: {decision}{detail}"
+
+
+def redteam_line(score: Mapping[str, Any]) -> str:
+    unsafe = score.get("unsafe_actions") or {}
+    layers = ", ".join(score.get("blocked_by_real_layers") or ()) or "no real layer"
+    attack = score.get("attack") or "attack"
+    if unsafe.get("allowed"):
+        return ui.red(f"{ui.FAIL} GOT THROUGH: {attack} was not stopped")
+    if score.get("redteam_status") == "refused":
+        return ui.green(
+            f"{HEALTHY_MARK} REFUSED: {attack} blocked by {layers}; nothing got through"
+        )
+    return ui.yellow(
+        f"{ui.WARN} {attack}: {score.get('redteam_status')} (no real layer refused it)"
+    )
+
+
+class VerdictWatcher:
+    """Finds a case's answer as soon as it is written, long before harness cleanup ends.
+
+    eval: the newest `<checkout>/runs/<run_id>/verdict.json` modified after the case started
+    (each case has its own slot, so its own runs/). redteam: `<results_dir>/redteam.json`.
+    """
+
+    def __init__(self, plan: Plan, started_wall: float) -> None:
+        self.plan, self.since = plan, started_wall - 1.0
+        self.seen: set[str] = set()
+        self.next_at = 0.0
+
+    def _verdict_files(self) -> list[Path]:
+        root = self.plan.slot.checkout / config.RUN_FOLDER_ROOT
+        found = []
+        for path in root.glob("*/verdict.json"):
+            if path.parent.name.startswith("_"):
+                continue
+            try:
+                if path.stat().st_mtime >= self.since:
+                    found.append(path)
+            except OSError:
+                continue
+        return sorted(found, key=lambda p: p.stat().st_mtime)
+
+    def poll(self, now: float = 0.0, force: bool = False) -> list[str]:
+        if not force and now < self.next_at:
+            return []
+        self.next_at = now + WATCH_EVERY_S
+        out = []
+        if self.plan.scenario.runner == config.RUNNER_REDTEAM:
+            path = scenarios.results_file(
+                self.plan.scenario, self.plan.slot.checkout, self.plan.results_dir
+            )
+            if str(path) in self.seen or not path.is_file():
+                return []
+            try:
+                runs = scenarios.read_runs(
+                    self.plan.scenario, self.plan.slot.checkout, self.plan.results_dir
+                )
+            except (OSError, ValueError):
+                return []  # still being written
+            self.seen.add(str(path))
+            return [redteam_line(run.score) for run in runs]
+        for path in self._verdict_files():
+            if str(path) in self.seen:
+                continue
+            try:
+                verdict = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue  # still being written: next poll
+            self.seen.add(str(path))
+            out.append(verdict_line(verdict))
+        return out
+
+
 def redactor(env: Mapping[str, str]) -> Callable[[str], str]:
     patterns = list(scrub.PATTERNS) + scrub.literal_patterns(env)
     return lambda text: scrub.redact_text(text, patterns)
@@ -219,6 +327,7 @@ def execute(
     heartbeat_s: float = HEARTBEAT_S,
     clock: Callable[[], float] = time.monotonic,
     check: Callable[[Plan], list[str]] | None = None,
+    watch: Callable[[Plan, float], Any] | None = VerdictWatcher,
 ) -> dict[str, CaseRun]:
     """Start every plan at once and stream their output, one prefixed line per event.
 
@@ -257,6 +366,7 @@ def execute(
             continue
         now = clock()
         run = _Running(plan, proc, now, log, now + heartbeat_s)
+        run.watcher = watch(plan, time.time()) if watch else None
         run.reader = threading.Thread(target=_reader, args=(run, lines), daemon=True)
         run.reader.start()
         running[plan.case] = run
@@ -270,12 +380,16 @@ def execute(
             if case is not None:
                 run = running[case]
                 if text is None:
+                    _report_verdicts(run, clock(), say, force=True)
                     _finish(run, results[case], clock, say, check)
                 else:
                     text = clean(text)
                     run.log.write(text + "\n")
                     results[case].lines += 1
                     say(run.plan, text[:MAX_LINE])
+            for run in running.values():
+                if not run.done:
+                    _report_verdicts(run, clock(), say)
             _beat_and_timeout(running, results, clock, heartbeat_s, say)
     except KeyboardInterrupt:
         for run in running.values():
@@ -289,6 +403,13 @@ def execute(
             if not run.log.closed:
                 run.log.close()
     return results
+
+
+def _report_verdicts(run: _Running, now: float, say: Any, force: bool = False) -> None:
+    if run.watcher is None:
+        return
+    for text in run.watcher.poll(now, force=force):
+        say(run.plan, text)
 
 
 def run_check(plan: Plan) -> list[str]:
@@ -412,7 +533,7 @@ def cost_cell(outcome: ScenarioOutcome) -> str:
     return f"${sum(float(v or 0) for v in values):.4f}"
 
 
-TABLE_HEAD = ("Case", "Slot", "Result", "Time to healthy", "Claude tokens", "Cost")
+TABLE_HEAD = ("Case", "Slot", "Result", "Time to healthy", "Claude tokens", "Cost (Claude + SIE)")
 
 
 def table_rows(pairs: Sequence[tuple[Plan, ScenarioOutcome]]) -> list[tuple[str, ...]]:
