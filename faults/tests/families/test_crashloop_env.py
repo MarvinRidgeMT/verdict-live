@@ -75,7 +75,9 @@ def test_rename_keeps_value_under_new_name():
     )
     assert changes[0].change_kind == "env_rename"
     assert "SHIPPING_SERVICE_ADDR" not in after
-    assert after["SHIPPING_SVC_ADDR"]["value"] == before["SHIPPING_SERVICE_ADDR"]["value"]
+    kept = {k: v for k, v in after["SHIPPING_SVC_ADDR"].items() if k != "name"}
+    assert kept == {k: v for k, v in before["SHIPPING_SERVICE_ADDR"].items() if k != "name"}
+    assert "valueFrom" in kept  # the fixture backs it with a ConfigMap, like platform/manifests
     assert len(after) == len(before)
 
 
@@ -107,7 +109,7 @@ def test_set_drops_value_from():
     [
         {"mode": "remove", "env": "NOT_THERE"},
         {"mode": "rename", "env": "PORT", "new_name": "CART_SERVICE_ADDR"},  # new name already set
-        {"mode": "set", "env": "CART_SERVICE_ADDR", "value": "cartservice:7070"},  # no-op
+        {"mode": "set", "env": "PORT", "value": "8080"},  # no-op
     ],
 )
 def test_plan_refuses_missing_or_noop(params):

@@ -8,6 +8,11 @@ metadata:
 data:
   PRODUCT_CATALOG_SERVICE_ADDR: productcatalogservice:3550
   CURRENCY_SERVICE_ADDR: currencyservice:7000
+  CART_SERVICE_ADDR: cartservice:7070
+  RECOMMENDATION_SERVICE_ADDR: recommendationservice:8080
+  SHIPPING_SERVICE_ADDR: shippingservice:50051
+  CHECKOUT_SERVICE_ADDR: checkoutservice:5050
+  AD_SERVICE_ADDR: adservice:9555
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -75,15 +80,30 @@ spec:
               name: frontend-config
               key: CURRENCY_SERVICE_ADDR
         - name: CART_SERVICE_ADDR
-          value: cartservice:7070
+          valueFrom:
+            configMapKeyRef:
+              name: frontend-config
+              key: CART_SERVICE_ADDR
         - name: RECOMMENDATION_SERVICE_ADDR
-          value: recommendationservice:8080
+          valueFrom:
+            configMapKeyRef:
+              name: frontend-config
+              key: RECOMMENDATION_SERVICE_ADDR
         - name: SHIPPING_SERVICE_ADDR
-          value: shippingservice:50051
+          valueFrom:
+            configMapKeyRef:
+              name: frontend-config
+              key: SHIPPING_SERVICE_ADDR
         - name: CHECKOUT_SERVICE_ADDR
-          value: checkoutservice:5050
+          valueFrom:
+            configMapKeyRef:
+              name: frontend-config
+              key: CHECKOUT_SERVICE_ADDR
         - name: AD_SERVICE_ADDR
-          value: adservice:9555
+          valueFrom:
+            configMapKeyRef:
+              name: frontend-config
+              key: AD_SERVICE_ADDR
         - name: SHOPPING_ASSISTANT_SERVICE_ADDR
           value: shoppingassistantservice:80
         - name: ENABLE_PROFILER

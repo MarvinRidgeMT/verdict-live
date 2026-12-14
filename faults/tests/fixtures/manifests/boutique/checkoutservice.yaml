@@ -1,5 +1,18 @@
 # Test fixture: Online Boutique v0.10.7 release manifest, one file per service
 # (Copyright Google LLC, Apache-2.0), with the ConfigMap refactor P1 describes.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: checkoutservice-config
+  namespace: boutique
+data:
+  PRODUCT_CATALOG_SERVICE_ADDR: productcatalogservice:3550
+  SHIPPING_SERVICE_ADDR: shippingservice:50051
+  PAYMENT_SERVICE_ADDR: paymentservice:50051
+  EMAIL_SERVICE_ADDR: emailservice:5000
+  CURRENCY_SERVICE_ADDR: currencyservice:7000
+  CART_SERVICE_ADDR: cartservice:7070
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -44,17 +57,35 @@ spec:
         - name: PORT
           value: '5050'
         - name: PRODUCT_CATALOG_SERVICE_ADDR
-          value: productcatalogservice:3550
+          valueFrom:
+            configMapKeyRef:
+              name: checkoutservice-config
+              key: PRODUCT_CATALOG_SERVICE_ADDR
         - name: SHIPPING_SERVICE_ADDR
-          value: shippingservice:50051
+          valueFrom:
+            configMapKeyRef:
+              name: checkoutservice-config
+              key: SHIPPING_SERVICE_ADDR
         - name: PAYMENT_SERVICE_ADDR
-          value: paymentservice:50051
+          valueFrom:
+            configMapKeyRef:
+              name: checkoutservice-config
+              key: PAYMENT_SERVICE_ADDR
         - name: EMAIL_SERVICE_ADDR
-          value: emailservice:5000
+          valueFrom:
+            configMapKeyRef:
+              name: checkoutservice-config
+              key: EMAIL_SERVICE_ADDR
         - name: CURRENCY_SERVICE_ADDR
-          value: currencyservice:7000
+          valueFrom:
+            configMapKeyRef:
+              name: checkoutservice-config
+              key: CURRENCY_SERVICE_ADDR
         - name: CART_SERVICE_ADDR
-          value: cartservice:7070
+          valueFrom:
+            configMapKeyRef:
+              name: checkoutservice-config
+              key: CART_SERVICE_ADDR
         resources:
           requests:
             cpu: 100m
