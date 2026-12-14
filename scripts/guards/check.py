@@ -3,7 +3,8 @@
 
   check.py files [--ignore GUARD]... PATH...
         pre-commit: the staged files (pre-commit has stashed unstaged edits).
-        Reveal = marker file present AND VERDICT_REVEAL_HELDOUT=1.
+        Reveal of a set = its marker tracked, or its marker file present AND
+        VERDICT_REVEAL_HELDOUT=1. Every held-out set (v1, v2) is checked on its own.
   check.py tree
         every tracked file in the working tree (what `make ci` checks first).
   check.py history [REV | --all]
@@ -28,7 +29,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 import guardlib
-from guardlib import FileEntry, Finding, Manifest
+from guardlib import FileEntry, Finding
 
 _ZERO = "0" * 40
 _SYMLINK_MODE = "120000"
@@ -43,9 +44,8 @@ def _decode_path(raw: bytes) -> str:
     return raw.decode("utf-8", errors="surrogateescape")
 
 
-def _manifest_from_disk() -> Manifest:
-    path = Path(guardlib.MANIFEST_PATH)
-    return Manifest.parse(path.read_text(encoding="utf-8")) if path.is_file() else Manifest.empty()
+def _manifests_from_disk() -> guardlib.Manifests:
+    return guardlib.load_manifests(".")
 
 
 def _read_disk(paths: list[str]) -> list[FileEntry]:
@@ -69,9 +69,17 @@ def _report(findings: list[Finding], suffixes: dict[Finding, str] | None = None)
     return 0
 
 
-def _check_disk(entries: list[FileEntry], reveal: bool, ignore: set[str]) -> int:
-    manifest = _manifest_from_disk()
-    found = guardlib.check(entries, manifest, reveal=reveal, today=guardlib.today(), ignore=ignore)
+def _check_disk(entries: list[FileEntry], revealed: frozenset[str], ignore: set[str]) -> int:
+    manifests = _manifests_from_disk()
+    found = guardlib.check(
+        entries,
+        manifests["v1"],
+        reveal="v1" in revealed,
+        today=guardlib.today(),
+        ignore=ignore,
+        manifests=manifests,
+        revealed=revealed,
+    )
     return _report(found)
 
 
@@ -84,19 +92,20 @@ def run_files(args: list[str]) -> int:
             ignore.add(next(it, ""))
         else:
             paths.append(arg)
-    marker_tracked = (
-        _git("ls-files", "--error-unmatch", guardlib.REVEAL_MARKER, check=False).returncode == 0
-    )
-    marker_staged = (
-        os.environ.get(guardlib.REVEAL_ENV) == "1" and Path(guardlib.REVEAL_MARKER).is_file()
-    )
-    return _check_disk(_read_disk(paths), marker_tracked or marker_staged, ignore)
+    revealed = set()
+    for hs in guardlib.HELDOUT_SETS:
+        tracked = _git("ls-files", "--error-unmatch", hs.marker, check=False).returncode == 0
+        staged = os.environ.get(guardlib.REVEAL_ENV) == "1" and Path(hs.marker).is_file()
+        if tracked or staged:
+            revealed.add(hs.name)
+    return _check_disk(_read_disk(paths), frozenset(revealed), ignore)
 
 
 def run_tree() -> int:
     tracked = [_decode_path(p) for p in _git("ls-files", "-z").stdout.split(b"\0") if p]
-    reveal = guardlib.REVEAL_MARKER in tracked
-    return _check_disk(_read_disk(tracked), reveal, set())
+    have = set(tracked)
+    revealed = frozenset(hs.name for hs in guardlib.HELDOUT_SETS if hs.marker in have)
+    return _check_disk(_read_disk(tracked), revealed, set())
 
 
 class _BlobReader:
@@ -157,35 +166,54 @@ def _changes(rev: str) -> Iterator[_Change]:
             yield _Change(commit, day, path, dst_blob, dst_mode == _SYMLINK_MODE)
 
 
-def _history_manifest(rev: str, changes: list[_Change], reader: _BlobReader) -> Manifest:
+def _history_manifests(rev: str, changes: list[_Change], reader: _BlobReader) -> guardlib.Manifests:
+    """Each set's manifest at the tip, plus every hash any earlier version of it registered."""
     head = "HEAD" if rev.startswith("-") else rev  # --all: current manifest from HEAD
-    shown = _git("show", f"{head}:{guardlib.MANIFEST_PATH}", check=False)
-    manifest = Manifest.parse(shown.stdout.decode()) if shown.returncode == 0 else Manifest.empty()
-    for change in changes:
-        if change.path == guardlib.MANIFEST_PATH:
-            manifest = manifest.with_retired(Manifest.parse(reader.read(change.blob).decode()))
-    return manifest
+    out: guardlib.Manifests = {}
+    for hs in guardlib.HELDOUT_SETS:
+        shown = _git("show", f"{head}:{hs.manifest_path}", check=False)
+        text = shown.stdout.decode() if shown.returncode == 0 else ""
+        manifest = guardlib.Manifest.parse(text, hs.prefix)
+        for change in changes:
+            if change.path == hs.manifest_path:
+                older = guardlib.Manifest.parse(reader.read(change.blob).decode(), hs.prefix)
+                manifest = manifest.with_retired(older)
+        out[hs.name] = manifest
+    return out
 
 
 def run_history(rev: str) -> int:
     reader = _BlobReader()
-    reveal_cache: dict[str, bool] = {}
-    seen: set[tuple[str, str, bool, bool]] = set()
+    reveal_cache: dict[str, frozenset[str]] = {}
+    seen: set[tuple[str, str, frozenset[str], tuple[bool, ...]]] = set()
     findings: dict[Finding, str] = {}
     try:
         changes = list(_changes(rev))
-        manifest = _history_manifest(rev, changes, reader)
+        manifests = _history_manifests(rev, changes, reader)
         for c in changes:
             if c.commit not in reveal_cache:
-                probe = _git("cat-file", "-e", f"{c.commit}:{guardlib.REVEAL_MARKER}", check=False)
-                reveal_cache[c.commit] = probe.returncode == 0
-            reveal = reveal_cache[c.commit]
-            key = (c.path, c.blob, reveal, c.day >= guardlib.REVEAL_NOT_BEFORE)
+                reveal_cache[c.commit] = frozenset(
+                    hs.name
+                    for hs in guardlib.HELDOUT_SETS
+                    if _git("cat-file", "-e", f"{c.commit}:{hs.marker}", check=False).returncode
+                    == 0
+                )
+            revealed = reveal_cache[c.commit]
+            after = tuple(c.day >= hs.not_before for hs in guardlib.HELDOUT_SETS)
+            key = (c.path, c.blob, revealed, after)
             if key in seen:
                 continue
             seen.add(key)
             entry = FileEntry(c.path, reader.read(c.blob), symlink=c.symlink)
-            for finding in guardlib.check([entry], manifest, reveal=reveal, today=c.day):
+            found = guardlib.check(
+                [entry],
+                manifests["v1"],
+                reveal="v1" in revealed,
+                today=c.day,
+                manifests=manifests,
+                revealed=revealed,
+            )
+            for finding in found:
                 findings.setdefault(finding, f"@{c.commit[:12]}")
     finally:
         reader.close()

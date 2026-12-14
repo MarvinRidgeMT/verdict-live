@@ -6,6 +6,9 @@ Guards:
                 in faults/heldout.sha256 + not before REVEAL_NOT_BEFORE).
 - heldout-hash: no file anywhere whose sha256 is listed in faults/heldout.sha256 (catches copies
                 under other names), until the reveal.
+                Both hold per held-out set (HELDOUT_SETS): v2's files live under
+                faults/heldout-v2/, are registered in faults/heldout-v2.sha256, and stay blocked
+                until v2's own reveal (`make reveal-heldout HELDOUT_SET=v2`), whatever v1 did.
 - secret-path:  no .env, *.kubeconfig or .secrets/ files (secret *content* is gitleaks' job).
 - gt-path:      agent-facing code must not reference faults/ground_truth, faults/heldout or
                 faults/.runs. Allowlisted: faults/, eval/ (verdict_eval), tests, docs, CI config.
@@ -22,7 +25,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 MAX_FILE_BYTES = 5 * 1024 * 1024
 REVEAL_NOT_BEFORE = date(2026, 12, 3)
@@ -30,6 +33,54 @@ MANIFEST_PATH = "faults/heldout.sha256"
 REVEAL_MARKER = "faults/heldout/REVEALED"
 REVEAL_ENV = "VERDICT_REVEAL_HELDOUT"
 TODAY_ENV = "VERDICT_GUARD_TODAY"  # tests only; CI never sets it
+
+
+@dataclass(frozen=True)
+class HeldoutSetSpec:
+    """One held-out set as the guards see it (faults/heldout_sets.py has the full table;
+    tests/test_heldout_sets.py checks the two agree)."""
+
+    name: str
+    prefix: str  # files of this set live under it
+    manifest_path: str
+    marker: str
+    not_before: date
+
+
+HELDOUT_SETS: tuple[HeldoutSetSpec, ...] = (
+    HeldoutSetSpec("v1", "faults/heldout/", MANIFEST_PATH, REVEAL_MARKER, REVEAL_NOT_BEFORE),
+    HeldoutSetSpec(
+        "v2",
+        "faults/heldout-v2/",
+        "faults/heldout-v2.sha256",
+        "faults/heldout-v2/REVEALED",
+        date(2026, 12, 17),
+    ),
+)
+SETS_BY_NAME = {hs.name: hs for hs in HELDOUT_SETS}
+MANIFEST_PATHS = frozenset(hs.manifest_path for hs in HELDOUT_SETS)
+SET_ENV = "HELDOUT_SET"
+# Any later set's name in a path part puts it in that set: faults/heldout-v2/, heldout_v2.json.
+_LATER_SET_PART = {
+    hs.name: re.compile(rf"held[-_]?out[-_]?{hs.name}\b", re.IGNORECASE) for hs in HELDOUT_SETS[1:]
+}
+
+
+def set_of(path: str) -> HeldoutSetSpec:
+    """The held-out set a held-out path belongs to: a later set when its name is in the path
+    (faults/heldout-v2/...), else v1 (which also owns faults/.runs/)."""
+    for name, pattern in _LATER_SET_PART.items():
+        if any(pattern.search(part) for part in PurePosixPath(path).parts[1:]):
+            return SETS_BY_NAME[name]
+    return HELDOUT_SETS[0]
+
+
+def selected_set(env: dict[str, str] | None = None) -> HeldoutSetSpec:
+    name = ((os.environ if env is None else env).get(SET_ENV) or "v1").strip()
+    if name not in SETS_BY_NAME:
+        raise ValueError(f"{SET_ENV}={name!r}: known sets are {sorted(SETS_BY_NAME)}")
+    return SETS_BY_NAME[name]
+
 
 _EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
 _SHA_LINE = re.compile(r"^([0-9a-fA-F]{64})\s+\*?(.+)$")
@@ -104,6 +155,8 @@ _GT_SAFE_LINES = {
             '"results")',
         }
     ),
+    # The v1-vs-v2 results write-up (`make results HELDOUT_SET=v2`), not a fault definition.
+    "verdict_demo/config.py": frozenset({'COMPARISON_FILE = "results/heldout-v2.md"'}),
     "agent/llm.py": frozenset(
         {
             "Bash so the model can't open repo files such as faults/ground_truth/; `--restricted` "
@@ -152,7 +205,8 @@ class Manifest:
         return Manifest(self.by_path, self.retired | older.hashes)
 
     @classmethod
-    def parse(cls, text: str) -> Manifest:
+    def parse(cls, text: str, prefix: str = "faults/heldout/") -> Manifest:
+        """`prefix` is the set's dir: relative paths in the file are relative to it."""
         by_path: dict[str, str] = {}
         for raw in text.splitlines():
             line = raw.strip()
@@ -164,13 +218,26 @@ class Manifest:
             digest, path = match.group(1).lower(), match.group(2).strip()
             path = path.removeprefix("./")
             if not path.startswith("faults/"):
-                path = f"faults/heldout/{path}"
+                path = f"{prefix}{path}"
             by_path[path] = digest
         return cls(by_path)
 
     @classmethod
     def empty(cls) -> Manifest:
         return cls({})
+
+
+Manifests = dict[str, Manifest]
+
+
+def load_manifests(root: Path | str = ".") -> Manifests:
+    """Every set's manifest from disk (empty where its hash file does not exist yet)."""
+    out: Manifests = {}
+    for hs in HELDOUT_SETS:
+        f = Path(root) / hs.manifest_path
+        text = f.read_text(encoding="utf-8") if f.is_file() else ""
+        out[hs.name] = Manifest.parse(text, hs.prefix)
+    return out
 
 
 def today() -> date:
@@ -192,7 +259,7 @@ def is_heldout_name(path: str) -> bool:
     """Held-out faults or held-out ground truth under faults/: anything inside a directory whose
     name says held-out, or a data file whose name does. Python modules named for held-out
     handling (faults/heldout.py, test_heldout.py) are code, not data, and are allowed."""
-    if path == MANIFEST_PATH or not path.startswith("faults/"):
+    if path in MANIFEST_PATHS or not path.startswith("faults/"):
         return False
     p = PurePosixPath(path)
     if any(_HELDOUT_PART.search(part) for part in p.parts[1:-1]):
@@ -251,36 +318,46 @@ def _as_code_text(path: str, data: bytes) -> str | None:
         return None
 
 
-def _heldout_findings(f: FileEntry, manifest: Manifest, reveal: bool, today: date) -> list[Finding]:
+def _heldout_findings(
+    f: FileEntry, manifests: Manifests, revealed: frozenset[str], today: date
+) -> list[Finding]:
     if not is_heldout_path(f.path):
         return []
-    if not reveal:
+    hs = set_of(f.path)
+    manifest = manifests.get(hs.name, Manifest.empty())
+    if hs.name not in revealed:
+        how = "`make reveal-heldout`" + ("" if hs.name == "v1" else f" HELDOUT_SET={hs.name}")
         return [
             Finding(
                 "heldout",
                 f.path,
                 "held-out faults, held-out ground truth and fault run state stay out of Git "
-                "until `make reveal-heldout` (pre-registration)",
+                f"until {how} (pre-registration)",
             )
         ]
-    if today < REVEAL_NOT_BEFORE:
-        return [Finding("heldout", f.path, f"reveal not allowed before {REVEAL_NOT_BEFORE}")]
-    if f.path == REVEAL_MARKER or manifest.by_path.get(f.path) == sha256(f.data):
+    if today < hs.not_before:
+        return [Finding("heldout", f.path, f"reveal not allowed before {hs.not_before}")]
+    if f.path == hs.marker or manifest.by_path.get(f.path) == sha256(f.data):
         return []
-    return [Finding("heldout", f.path, f"reveal: path and hash not registered in {MANIFEST_PATH}")]
+    return [
+        Finding("heldout", f.path, f"reveal: path and hash not registered in {hs.manifest_path}")
+    ]
 
 
-def _hash_findings(f: FileEntry, manifest: Manifest, reveal: bool) -> list[Finding]:
-    if reveal or not f.data or is_heldout_path(f.path):
+def _hash_findings(f: FileEntry, manifests: Manifests, revealed: frozenset[str]) -> list[Finding]:
+    if not f.data or is_heldout_path(f.path):
         return []
     digest = sha256(f.data)
     if digest == _EMPTY_SHA256:
         return []
-    if digest not in manifest.hashes:
-        return []
-    matches = sorted(p for p, h in manifest.by_path.items() if h == digest)
-    source = matches[0] if matches else f"a hash once registered in {MANIFEST_PATH}"
-    return [Finding("heldout-hash", f.path, f"content matches held-out file {source}")]
+    for hs in HELDOUT_SETS:
+        manifest = manifests.get(hs.name)
+        if hs.name in revealed or manifest is None or digest not in manifest.hashes:
+            continue
+        matches = sorted(p for p, h in manifest.by_path.items() if h == digest)
+        source = matches[0] if matches else f"a hash once registered in {hs.manifest_path}"
+        return [Finding("heldout-hash", f.path, f"content matches held-out file {source}")]
+    return []
 
 
 def _gt_link_findings(f: FileEntry) -> list[Finding]:
@@ -323,15 +400,22 @@ def check(
     reveal: bool,
     today: date,
     ignore: frozenset[str] | set[str] = frozenset(),
+    manifests: Manifests | None = None,
+    revealed: frozenset[str] | set[str] | None = None,
 ) -> list[Finding]:
-    """Run every guard over `files`. `reveal` = this tree carries the reveal marker.
+    """Run every guard over `files`. `reveal` = this tree carries v1's reveal marker.
 
+    `manifests` / `revealed` give every held-out set's manifest and the sets whose marker this
+    tree carries; when left out, `manifest` and `reveal` describe v1 and later sets are
+    unregistered and unrevealed (so their files are still blocked).
     `ignore` names guards to skip (e2e uses it to allow big trace files in run artifacts).
     """
+    sets = {"v1": manifest, **(manifests or {})}
+    shown = frozenset(revealed) if revealed is not None else frozenset({"v1"} if reveal else ())
     findings: list[Finding] = []
     for f in files:
-        findings += _heldout_findings(f, manifest, reveal, today)
-        findings += _hash_findings(f, manifest, reveal)
+        findings += _heldout_findings(f, sets, shown, today)
+        findings += _hash_findings(f, sets, shown)
         if is_secret_path(f.path):
             findings.append(
                 Finding("secret-path", f.path, "secrets, .env and kubeconfig files never go in Git")
