@@ -33,7 +33,7 @@ SLOT_SCOPED_ENV = (
     "VERDICT_LOCK_LABEL",
     "VERDICT_KUBE_CONTEXT",
     "VERDICT_CLUSTER_CONTEXT",
-    "VERDICT_AUDIT_DIR",
+    "VERDICT_AUDIT_DIR",  # kept for slot 1 only (slot_env); slots 2+ use audit/verdict-<n>
     "INCIDENT_WEBHOOK_PORT",
     "VERDICT_PROM_URL",
     "VERDICT_ALERTMANAGER_URL",
@@ -190,6 +190,10 @@ def resolve_all(
 def slot_env(slot: Slot, base: Mapping[str, str]) -> dict[str, str]:
     """`base` without any slot-scoped value, plus exactly this slot's settings."""
     env = {k: v for k, v in base.items() if k not in SLOT_SCOPED_ENV}
+    # Slot 1's audit log may live in a non-default dir (VERDICT_AUDIT_DIR, scripts/lib.sh);
+    # an extra slot must never read or write it: it uses platform/audit/<cluster>/.
+    if slot.number == 1 and base.get("VERDICT_AUDIT_DIR"):
+        env["VERDICT_AUDIT_DIR"] = base["VERDICT_AUDIT_DIR"]
     env["VERDICT_CLUSTER"] = slot.cluster
     env["VERDICT_PORT_OFFSET"] = str(slot.offset)
     if slot.kubeconfig is not None:
@@ -262,4 +266,24 @@ def code_behind(slot: Slot, repo: Path, runner: Callable[..., sh.Result] = sh.ru
     return (
         f"slot {slot.number}: its worktree does not contain this checkout's HEAD ({sha[:7]}), so "
         f"it may run older code. Update it: git -C {slot.checkout} merge {sha[:7]}"
+    )
+
+
+def dirty_problem(slot: Slot, runner: Callable[..., sh.Result] = sh.run) -> str | None:
+    """Not ready if tracked files in the slot's checkout have uncommitted changes: fault
+    injection commits to platform/manifests and refuses a dirty tree (InjectionError)."""
+    result = runner(
+        ("git", "-C", str(slot.checkout), "status", "--porcelain", "--untracked-files=no"),
+        timeout=30,
+    )
+    if not result.ok:
+        return None  # not a git checkout (tests); the injector reports its own error
+    files = [line[3:].strip() for line in result.out.splitlines() if line.strip()]
+    if not files:
+        return None
+    shown = ", ".join(files[:10]) + (f" (+{len(files) - 10} more)" if len(files) > 10 else "")
+    return (
+        f"slot {slot.number}: {slot.checkout} has uncommitted changes to tracked files: "
+        f"{shown}. Fault injection refuses a dirty tree. Commit them, or run: "
+        f"git -C {slot.checkout} stash"
     )

@@ -205,3 +205,42 @@ def test_main_checkout_falls_back_to_repo_outside_git(tmp_path):
     assert slots.main_checkout(tmp_path, runner=run) == tmp_path
     run = _runner({("git",): sh.Result(0, f"{tmp_path}/main/.git\n", "")})
     assert slots.main_checkout(tmp_path / "wt", runner=run) == tmp_path / "main"
+
+
+def test_audit_dir_is_kept_for_slot_one_only(tmp_path):
+    base = {"VERDICT_AUDIT_DIR": "/custom/audit"}
+    assert slots.slot_env(Slot(1, tmp_path, None), base)["VERDICT_AUDIT_DIR"] == "/custom/audit"
+    for n in (2, 3):
+        assert "VERDICT_AUDIT_DIR" not in slots.slot_env(Slot(n, tmp_path, tmp_path / "k"), base)
+    assert "VERDICT_AUDIT_DIR" not in slots.slot_env(Slot(1, tmp_path, None), {})
+
+
+def test_dirty_tracked_files_make_a_slot_not_ready(tmp_path):
+    slot = Slot(2, tmp_path, None)
+    dirty = _runner({("git",): sh.Result(0, " M platform/manifests/a.yaml\nM  faults/x.py\n", "")})
+    problem = slots.dirty_problem(slot, runner=dirty)
+    assert "platform/manifests/a.yaml" in problem and "faults/x.py" in problem
+    assert problem.endswith(f"git -C {tmp_path} stash")
+    assert dirty.calls[0][-3:] == ("status", "--porcelain", "--untracked-files=no")
+    clean = _runner({("git",): sh.Result(0, "", "")})
+    assert slots.dirty_problem(slot, runner=clean) is None
+    assert slots.dirty_problem(slot, runner=_runner({})) is None  # not a git checkout
+
+
+def test_dirty_problem_on_a_real_repo(tmp_path):
+    import subprocess
+
+    def git(*args):
+        subprocess.run(["git", "-C", str(tmp_path), *args], check=True, capture_output=True)
+
+    git("init", "-q")
+    git("config", "user.email", "t@t")
+    git("config", "user.name", "t")
+    (tmp_path / "tracked.txt").write_text("a\n")
+    git("add", "tracked.txt")
+    git("commit", "-qm", "init")
+    (tmp_path / "untracked.txt").write_text("u\n")
+    slot = Slot(1, tmp_path, None)
+    assert slots.dirty_problem(slot) is None  # untracked files do not count
+    (tmp_path / "tracked.txt").write_text("b\n")
+    assert "tracked.txt" in slots.dirty_problem(slot)
