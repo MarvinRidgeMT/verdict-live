@@ -216,6 +216,39 @@ def merge(
     }
 
 
+HEADLINE_ARM = ["baseline", "verdict"]
+ABLATION_ARM = ["verdict_sie_off"]
+SHARED_PLAN_KEYS = ("model_route", "seed", "variants")
+
+
+def combine_arms(headline: Path, ablation: Path, out: Path) -> dict[str, Any]:
+    """One rows file for the report: the headline arm (Verdict + baseline) followed by the
+    SIE-off arm (Verdict only), as v1's results/raw/ was built (docs/results/README.md).
+
+    Both arms must have been planned over the same variants, seed and model route; run ids may
+    not repeat. The headline plan is kept as plan.json, with the ablation plan under
+    "ablation", so the report and its numbers for Verdict and the baseline are unchanged."""
+    h, a = _load(Path(headline)), _load(Path(ablation))
+    if sorted(h["plan"].get("systems") or []) != HEADLINE_ARM:
+        raise MachinesError(f"{headline} is not the headline arm (systems {HEADLINE_ARM})")
+    if sorted(a["plan"].get("systems") or []) != ABLATION_ARM:
+        raise MachinesError(f"{ablation} is not the SIE-off arm (systems {ABLATION_ARM})")
+    diff = [k for k in SHARED_PLAN_KEYS if h["plan"].get(k) != a["plan"].get(k)]
+    if diff:
+        raise MachinesError(f"the two arms were planned with different {diff}")
+    ids = {r["run_id"] for r in h["manifest"] + h["rows"]}
+    dup = sorted({r["run_id"] for r in a["manifest"] + a["rows"]} & ids)
+    if dup:
+        raise MachinesError(f"run ids in both arms: {dup[:5]}")
+    raw = Path(out) / "raw"
+    raw.mkdir(parents=True, exist_ok=True)
+    _write_jsonl(raw / "runs.jsonl", h["rows"] + a["rows"])
+    _write_jsonl(raw / "manifest.jsonl", h["manifest"] + a["manifest"])
+    plan = {**h["plan"], "ablation": a["plan"]}
+    (raw / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
+    return {"headline_rows": len(h["rows"]), "ablation_rows": len(a["rows"])}
+
+
 def _order_key(rec: dict[str, Any]) -> tuple:
     return (int(rec.get("order", 0)), int(rec.get("attempt", 1)), str(rec["run_id"]))
 
@@ -268,14 +301,22 @@ def guard_findings(
 ) -> list[str]:
     """The repo guards (held-out files and their hashes, secret paths, ground-truth paths)
     over the archive's contents, plus a scan for the eval's own secrets by value.
-    `heldout_hashes` (sha256sum text) defaults to faults/heldout.sha256."""
+    `heldout_hashes` (sha256sum text) defaults to faults/heldout.sha256; every later held-out
+    set's hash file on disk (faults/heldout-v2.sha256) is checked too."""
     gl = _guardlib()
-    if heldout_hashes is None:
-        manifest_file = REPO_ROOT / gl.MANIFEST_PATH
-        heldout_hashes = manifest_file.read_text() if manifest_file.exists() else ""
-    manifest = gl.Manifest.parse(heldout_hashes)
+    manifests = gl.load_manifests(REPO_ROOT)
+    if heldout_hashes is not None:
+        manifests["v1"] = gl.Manifest.parse(heldout_hashes)
     entries = [gl.FileEntry(name, data) for name, data in files]
-    found = gl.check(entries, manifest, reveal=False, today=gl.today(), ignore={"large-file"})
+    found = gl.check(
+        entries,
+        manifests["v1"],
+        reveal=False,
+        today=gl.today(),
+        ignore={"large-file"},
+        manifests=manifests,
+        revealed=frozenset(),
+    )
     out = [f"{f.guard}: {f.path}: {f.message}" for f in found]
     for name, data in files:
         for secret in secrets:

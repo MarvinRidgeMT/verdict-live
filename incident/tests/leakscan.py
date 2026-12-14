@@ -47,7 +47,8 @@ def vocabulary(repo: Path) -> set[str]:
     """Variant ids and family names from faults/ (when present) plus P2's fault words."""
     words = set(FAULT_WORDS) | set(P2_FAMILIES)
     faults = repo / "faults"
-    for spec in list(faults.glob("suite/**/*.yaml")) + list(faults.glob("heldout/*.yaml")):
+    held = list(faults.glob("heldout/*.yaml")) + list(faults.glob("heldout-v2/*.yaml"))
+    for spec in list(faults.glob("suite/**/*.yaml")) + held:
         try:
             doc = yaml.safe_load(spec.read_text()) or {}
         except yaml.YAMLError:

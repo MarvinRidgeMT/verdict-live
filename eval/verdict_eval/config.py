@@ -19,6 +19,24 @@ class ConfigError(RuntimeError):
     """Raised when config.yaml is missing something the eval needs."""
 
 
+def heldout_set(name: str | None = None):  # -> faults.heldout_sets.HeldoutSet
+    """The held-out set $HELDOUT_SET selects (default v1): its hash file, pre-registration,
+    lock and results folder. Owned by faults/heldout_sets.py."""
+    from faults import heldout_sets
+
+    try:
+        return heldout_sets.get(name)
+    except heldout_sets.UnknownSetError as exc:
+        raise ConfigError(str(exc)) from exc
+
+
+def default_results_dir(cfg: dict[str, Any]) -> Path:
+    """results/ for v1 (config paths.results_dir), the set's own folder otherwise."""
+    hs = heldout_set()
+    rel = cfg["paths"]["results_dir"] if hs.is_default else hs.results
+    return REPO_ROOT / rel
+
+
 @dataclass(frozen=True)
 class TokenUsage:
     input: int = 0

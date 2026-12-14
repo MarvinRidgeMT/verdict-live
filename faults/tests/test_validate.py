@@ -50,31 +50,29 @@ def test_validate_catches_label_that_params_do_not_produce():
 
 def test_resync_check_follows_the_real_manifests(tmp_path):
     """Whether resync undoes a drift depends on the manifests: P1 backs CART_SERVICE_ADDR with
-    a ConfigMap, so replacing it with a plain value makes resync fail (value + valueFrom)."""
+    a ConfigMap, so replacing it with a plain value makes resync fail (value + valueFrom).
+    The fixture is P1-like; a copy with a plain value must be reported."""
     import shutil
 
     from faults.testing import FIXTURE_MANIFESTS
 
     cat = load_catalog(include_heldout=False)
-    plain = check_against_manifests(cat, FIXTURE_MANIFESTS, check_resync=True)
-    assert any("env-frontend-cart-port" in p for p in plain)  # fixture: a plain value
-    p1_like = tmp_path / "m"
-    shutil.copytree(FIXTURE_MANIFESTS, p1_like)
-    f = p1_like / "boutique" / "frontend.yaml"
+    backed = check_against_manifests(cat, FIXTURE_MANIFESTS, check_resync=True)
+    assert not any("env-frontend-cart-port" in p for p in backed)  # fixture: ConfigMap-backed
+    plain_tree = tmp_path / "m"
+    shutil.copytree(FIXTURE_MANIFESTS, plain_tree)
+    f = plain_tree / "boutique" / "frontend.yaml"
     f.write_text(
         f.read_text().replace(
-            "        - name: CART_SERVICE_ADDR\n          value: cartservice:7070",
             "        - name: CART_SERVICE_ADDR\n          valueFrom:\n"
             "            configMapKeyRef:\n"
             "              name: frontend-config\n              key: CART_SERVICE_ADDR",
+            "        - name: CART_SERVICE_ADDR\n          value: cartservice:7070",
         )
     )
-    assert (
-        "configMapKeyRef:\n              name: frontend-config\n              key: CART"
-        in f.read_text()
-    )
-    backed = check_against_manifests(cat, p1_like, check_resync=True)
-    assert not any("env-frontend-cart-port" in p for p in backed)
+    assert "- name: CART_SERVICE_ADDR\n          value: cartservice:7070" in f.read_text()
+    plain = check_against_manifests(cat, plain_tree, check_resync=True)
+    assert any("env-frontend-cart-port" in p for p in plain)
 
 
 def test_heldout_count_comes_from_the_hash_file_when_files_are_absent(tmp_path, monkeypatch):

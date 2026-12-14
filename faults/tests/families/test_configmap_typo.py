@@ -100,11 +100,25 @@ def test_plan_names_the_dependency():
     assert ctx(FRONTEND, "PRODUCT_CATALOG_SERVICE_ADDR", "x:1") == "productcatalogservice"
 
 
-def test_plan_rejects_env_with_plain_value():
-    with pytest.raises(PlanError, match="env CART_SERVICE_ADDR is not backed by a ConfigMap"):
-        fam.plan(
-            _component(FRONTEND, "CART_SERVICE_ADDR", "cartservice:7071"), FRONTEND, _tree().get
+def test_plan_rejects_env_with_plain_value(tmp_path):
+    # The fixture backs every address with a ConfigMap (like platform/manifests), so make one plain.
+    import shutil
+
+    plain = tmp_path / "m"
+    shutil.copytree(FIXTURE_MANIFESTS, plain)
+    f = plain / "boutique" / "frontend.yaml"
+    f.write_text(
+        f.read_text().replace(
+            "        - name: CART_SERVICE_ADDR\n          valueFrom:\n"
+            "            configMapKeyRef:\n"
+            "              name: frontend-config\n              key: CART_SERVICE_ADDR",
+            "        - name: CART_SERVICE_ADDR\n          value: cartservice:7070",
         )
+    )
+    assert "- name: CART_SERVICE_ADDR\n          value: cartservice:7070" in f.read_text()
+    tree = ManifestTree(plain)
+    with pytest.raises(PlanError, match="env CART_SERVICE_ADDR is not backed by a ConfigMap"):
+        fam.plan(_component(FRONTEND, "CART_SERVICE_ADDR", "cartservice:7071"), FRONTEND, tree.get)
 
 
 def test_plan_rejects_missing_env_and_no_op():

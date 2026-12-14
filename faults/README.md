@@ -233,6 +233,17 @@ or a missing ConfigMap shows up as an error instead of a silent no-op.
 - **Sid and Abhinav must not see held-out specs before Dec 6.** Rules, prompts, the
   calibration set and any tuning use the train split only (P6's collector refuses held-out ids).
 
+### Second held-out set (eval v2)
+
+`HELDOUT_SET=v2` (see `heldout_sets.py`) points every command above at a second set without
+touching v1: private files in `faults/heldout-v2/` (gitignored; `VERDICT_HELDOUT_DIR` may point
+elsewhere while drafting), hashes in `faults/heldout-v2.sha256`, pre-registration in
+`eval/verdict_eval/PREREGISTRATION-v2.md`, results in `results/v2/`. For example
+`make heldout-hash HELDOUT_SET=v2`, `make heldout-verify HELDOUT_SET=v2`,
+`make reveal-heldout HELDOUT_SET=v2` (not before 2026-12-17). `python -m faults validate` with
+v2 selected also refuses any v2 variant that repeats a train or v1 mechanism. The repo guards
+treat each set on its own, so v1 being revealed never lets a v2 file or a copy of one into Git.
+
 ## Integration with P0, P1, P5 and P10
 
 P0 and P10 are on main. P1 (`anish/cluster`, PR #8) is not merged yet, and live round-trips wait

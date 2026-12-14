@@ -22,12 +22,20 @@ from typing import Any
 
 from verdict_common.cluster import cluster_name, kube_context
 from verdict_eval.claude_route import route_settings
-from verdict_eval.config import DEFAULT_CONFIG, PACKAGE_DIR, REPO_ROOT, tier1_settings
+from verdict_eval.config import (
+    DEFAULT_CONFIG,
+    PACKAGE_DIR,
+    REPO_ROOT,
+    heldout_set,
+    tier1_settings,
+)
 
-LOCK_FILE = PACKAGE_DIR / "prereg.lock.json"
-PREREG_FILE = PACKAGE_DIR / "PREREGISTRATION.md"
+# $HELDOUT_SET (default v1) picks the pre-registration, its lock and the held-out hash file.
+HELDOUT_SET = heldout_set()
+LOCK_FILE = REPO_ROOT / HELDOUT_SET.lock
+PREREG_FILE = REPO_ROOT / HELDOUT_SET.prereg
 PROMPT_FILE = PACKAGE_DIR / "baseline" / "PROMPT.md"
-HELDOUT_HASHES = REPO_ROOT / "faults" / "heldout.sha256"
+HELDOUT_HASHES = REPO_ROOT / HELDOUT_SET.hash_file
 KIND_NODE = f"{cluster_name()}-control-plane"  # this checkout's cluster slot
 KUBE_CONTEXT = kube_context()
 FIXTURE = "fixture"
@@ -50,6 +58,7 @@ MUST_MATCH = (
     "shard_sha256",
     "prompt_sha256",
     "heldout_hashes_sha256",
+    "heldout_set",
     "model",
     "route",
     "heldout_check",
@@ -160,6 +169,7 @@ def collect_manifest(
         "recorded_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "mode": "live" if live else FIXTURE,
         "split": split,
+        "heldout_set": HELDOUT_SET.name,
         "git_sha": git,
         "git_dirty": bool(dirty),
         "config_sha256": sha256_file(config_path),
@@ -167,7 +177,7 @@ def collect_manifest(
         "prereg_sha256": sha256_file(PREREG_FILE),
         "shard_sha256": sha256_file(shard_path),
         "prompt_sha256": sha256_file(PROMPT_FILE),
-        "heldout_hashes_sha256": sha256_file(root / "faults" / "heldout.sha256"),
+        "heldout_hashes_sha256": sha256_file(root / HELDOUT_SET.hash_file),
         "model": tier1_settings(cfg)["model"],
         "route": route_settings(cfg)["route"],
         "python": platform.python_version(),
@@ -217,7 +227,7 @@ def lock_hashes(config_path: Path, shard_path: Path | None, root: Path = REPO_RO
         "prereg_sha256": sha256_file(PREREG_FILE),
         "shard_sha256": sha256_file(shard_path),
         "prompt_sha256": sha256_file(PROMPT_FILE),
-        "heldout_hashes_sha256": sha256_file(root / "faults" / "heldout.sha256"),
+        "heldout_hashes_sha256": sha256_file(root / HELDOUT_SET.hash_file),
     }
 
 

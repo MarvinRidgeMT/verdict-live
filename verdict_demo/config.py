@@ -8,6 +8,7 @@ another session; see docs/demo/contracts.md for who owns each one and what is as
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import PurePosixPath
 
 from verdict_common.cluster import host_port
 
@@ -147,6 +148,113 @@ EVAL_FULL_CMD: tuple[str, ...] = (
     "verdict,baseline",
     "--resume",
 )
+
+EVAL_N_REPEATS_ABLATION = 1  # eval.n_repeats_ablation: the SIE-off arm (Verdict only)
+EVAL_BUDGET_SIE_OFF_CMD: tuple[str, ...] = (
+    *EVAL_BUDGET_CMD[:8],
+    "--n",
+    str(EVAL_N_REPEATS_ABLATION),
+    "--systems",
+    "verdict",
+    "--sie",
+    "off",
+)
+
+# Held-out sets. faults/heldout_sets.py owns the full table (stdlib here, so only the results
+# folders are copied; tests/test_heldout_sets.py checks the copies agree). HELDOUT_SET=v2 points
+# `make results`, `results-check`, `eval-full` and `eval-sie-off` at v2; unset = v1, unchanged.
+HELDOUT_SET_ENV = "HELDOUT_SET"
+HELDOUT_DEFAULT_SET = "v1"
+HELDOUT_RESULTS: dict[str, str] = {"v1": RESULTS_OUT_DIR, "v2": "results/v2"}
+# v1 and v2 side by side, written by `make results HELDOUT_SET=v2` (verdict_eval compare-sets).
+COMPARISON_FILE = "results/heldout-v2.md"
+COMPARE_CMD: tuple[str, ...] = (
+    "uv",
+    "run",
+    "python",
+    "-m",
+    "verdict_eval",
+    "compare-sets",
+    "--v1",
+    HELDOUT_RESULTS["v1"],
+    "--v2",
+    HELDOUT_RESULTS["v2"],
+    "--out",
+    COMPARISON_FILE,
+)
+
+
+@dataclass(frozen=True)
+class ResultsPlan:
+    """What `make results` / `eval-full` do for one held-out set."""
+
+    set_name: str
+    raw_dir: str
+    out_dir: str
+    report_cmd: tuple[str, ...]
+    compared: tuple[str, ...]
+    compare_cmd: tuple[str, ...] | None
+    budget_cmd: tuple[str, ...]
+    full_cmd: tuple[str, ...]
+    sie_off_cmd: tuple[str, ...]
+    combine_cmd: tuple[str, ...] | None = None  # None for v1 (its raw rows are published)
+
+
+def results_plan(set_name: str | None) -> ResultsPlan:
+    """v1 (the default) is exactly the constants above; v2 writes only under results/v2/ plus
+    the comparison page. Raises ValueError for an unknown set."""
+    name = (set_name or HELDOUT_DEFAULT_SET).strip()
+    if name not in HELDOUT_RESULTS:
+        raise ValueError(f"{HELDOUT_SET_ENV}={name!r}: known sets are {sorted(HELDOUT_RESULTS)}")
+    out = HELDOUT_RESULTS[name]
+    sie_off = (
+        *EVAL_FULL_CMD[:6],
+        "--split",
+        "heldout",
+        "--n",
+        str(EVAL_N_REPEATS_ABLATION),
+        "--systems",
+        "verdict",
+        "--sie",
+        "off",
+        "--resume",
+    )
+    if name == HELDOUT_DEFAULT_SET:
+        return ResultsPlan(
+            set_name=name,
+            raw_dir=RESULTS_RAW_DIR,
+            out_dir=RESULTS_OUT_DIR,
+            report_cmd=REPORT_CMD,
+            compared=RESULTS_COMPARED_FILES,
+            compare_cmd=None,
+            budget_cmd=EVAL_BUDGET_CMD,
+            full_cmd=EVAL_FULL_CMD,
+            sie_off_cmd=sie_off,
+        )
+    return ResultsPlan(
+        set_name=name,
+        raw_dir=f"{out}/raw",
+        out_dir=out,
+        report_cmd=(*REPORT_CMD[:-1], out),
+        compared=(
+            *(f"{out}/{PurePosixPath(f).name}" for f in RESULTS_COMPARED_FILES),
+            COMPARISON_FILE,
+        ),
+        compare_cmd=COMPARE_CMD,
+        budget_cmd=EVAL_BUDGET_CMD,
+        # Each arm has its own plan, so its own folder; `make eval-combine` joins them into
+        # results/v2/raw/ the way v1's raw rows were built (docs/results/README.md).
+        full_cmd=(*EVAL_FULL_CMD, "--results-dir", f"{out}/headline"),
+        sie_off_cmd=(*sie_off, "--results-dir", f"{out}/sie-off"),
+        combine_cmd=(
+            *EVAL_FULL_CMD[:5],
+            "combine-arms",
+            f"{out}/headline",
+            f"{out}/sie-off",
+            "--out",
+            out,
+        ),
+    )
 
 
 @dataclass(frozen=True)

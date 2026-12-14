@@ -39,3 +39,6 @@ platform/audit/verdict-*/
 
 # make demo summary output
 results/demo/
+
+# Held-out set v2 (faults/heldout_sets.py): private until `make reveal-heldout HELDOUT_SET=v2`
+faults/heldout-v2/

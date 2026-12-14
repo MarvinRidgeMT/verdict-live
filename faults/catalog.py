@@ -48,6 +48,17 @@ def _spec_files(directory: Path) -> list[Path]:
     return sorted(directory.glob("*.yaml")) if directory.is_dir() else []
 
 
+def _source(path: Path) -> str:
+    """Path for messages: relative to faults/, or <set dir>/<name> for a private dir elsewhere
+    (VERDICT_HELDOUT_DIR)."""
+    try:
+        return str(path.relative_to(paths.FAULTS_DIR))
+    except ValueError:
+        if path.is_relative_to(paths.HELDOUT_DIR):
+            return f"{paths.HELDOUT_SET.dir_name}/{path.relative_to(paths.HELDOUT_DIR).as_posix()}"
+        return f"{paths.HELDOUT_SET.dir_name}/{path.name}"
+
+
 def heldout_spec_dirs() -> list[tuple[Path, Path]]:
     """(spec dir, ground-truth dir) pairs that may hold held-out files."""
     # Private files until Dec 6; P10's `make reveal-heldout` then commits them in place.
@@ -74,7 +85,7 @@ def load_catalog(include_heldout: bool = True) -> Catalog:
     for directory in spec_dirs:
         for path in _spec_files(directory):
             try:
-                v = parse_variant(load_yaml(path), str(path.relative_to(paths.FAULTS_DIR)))
+                v = parse_variant(load_yaml(path), _source(path))
             except SpecError as exc:
                 errors.append(exc)
                 continue
@@ -86,7 +97,7 @@ def load_catalog(include_heldout: bool = True) -> Catalog:
     for directory in dict.fromkeys(gt_dirs):
         for path in _spec_files(directory):
             try:
-                gt = parse_ground_truth(load_yaml(path), str(path.relative_to(paths.FAULTS_DIR)))
+                gt = parse_ground_truth(load_yaml(path), _source(path))
             except SpecError as exc:
                 errors.append(exc)
                 continue

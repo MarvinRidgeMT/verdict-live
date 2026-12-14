@@ -3,15 +3,16 @@ Anish's machine (train + held-out)."""
 
 from __future__ import annotations
 
+import json
 from collections import Counter, defaultdict
 from pathlib import Path
 
 from faults import heldout, paths
-from faults.catalog import Catalog, load_catalog
+from faults.catalog import Catalog, load_catalog, load_yaml
 from faults.families import FAMILY_IDS, available
 from faults.families._common import PlanError
 from faults.manifests import ManifestTree
-from faults.model import KNOWN_CONTRACTS, Component, GroundTruth, Variant
+from faults.model import KNOWN_CONTRACTS, Component, GroundTruth, SpecError, Variant, parse_variant
 
 MIN_TRAIN = 3
 MIN_HELDOUT = 2
@@ -156,11 +157,61 @@ def _check_counts(cat: Catalog) -> list[str]:
         listed = heldout.listed_spec_count()
         if listed < MIN_HELDOUT * len(FAMILY_IDS):
             p.append(
-                f"heldout.sha256 lists {listed} held-out specs "
+                f"{paths.HELDOUT_HASH_FILE.name} lists {listed} held-out specs "
                 f"(need >= {MIN_HELDOUT * len(FAMILY_IDS)})"
             )
     orphans = set(cat.ground_truth) - set(cat.variants)
     p += [f"ground truth {o!r} has no variant" for o in sorted(orphans)]
+    return p
+
+
+def mechanism(v: Variant) -> str:
+    """What a variant does, ignoring id, split, timing and decoys: family plus each component's
+    family, method, targets and params. Two variants with the same mechanism are the same fault."""
+    comps = sorted(
+        json.dumps(
+            {
+                "family": c.family,
+                "method": c.method,
+                "targets": sorted(t.ref + "/" + (t.container or "") for t in c.targets),
+                "params": c.params,
+            },
+            sort_keys=True,
+        )
+        for c in v.components
+    )
+    return json.dumps({"family": v.family, "components": comps}, sort_keys=True)
+
+
+def _v1_heldout_variants() -> list[Variant]:
+    out = []
+    for path in sorted(paths.HELDOUT_V1_DIR.glob("*.yaml")):
+        try:
+            out.append(parse_variant(load_yaml(path), path.name))
+        except SpecError:
+            continue
+    return out
+
+
+def check_new_set(cat: Catalog, earlier: list[Variant] | None = None) -> list[str]:
+    """A later held-out set (v2) must be new: no held-out variant may repeat the mechanism of a
+    train variant or of a v1 held-out variant, or reuse a v1 id."""
+    if paths.HELDOUT_SET.is_default or not cat.heldout_present:
+        return []
+    earlier = _v1_heldout_variants() if earlier is None else earlier
+    seen: dict[str, str] = {mechanism(v): f"v1 held-out {v.id}" for v in earlier}
+    seen |= {mechanism(v): f"train {v.id}" for v in cat.variants.values() if v.split == "train"}
+    v1_ids = {v.id for v in earlier}
+    p = []
+    for v in sorted(cat.variants.values(), key=lambda v: v.id):
+        if v.split != "heldout":
+            continue
+        if v.id in v1_ids:
+            p.append(f"{v.id}: id already used by the v1 held-out set")
+        other = seen.get(mechanism(v))
+        if other:
+            p.append(f"{v.id}: same mechanism as {other} (a new set needs new faults)")
+        seen.setdefault(mechanism(v), f"held-out {v.id}")
     return p
 
 
@@ -210,6 +261,7 @@ def validate(
         problems += [f"{vid}: {msg}" for msg in _check_variant(v, cat, fams)]
         problems += [f"{vid}: {msg}" for msg in _check_truth(v, cat, fams)]
     problems += _check_counts(cat)
+    problems += check_new_set(cat)
     if manifests is not None:
         problems += check_against_manifests(cat, manifests, check_resync)
     return problems

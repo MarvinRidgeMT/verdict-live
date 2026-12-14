@@ -1,4 +1,5 @@
-"""CLI: python3 -m verdict_demo {doctor,run,results,eval-full,down,scrub-check,scrub}.
+"""CLI: python3 -m verdict_demo {doctor,run,results,eval-full,eval-combine,down,
+scrub-check,scrub}.
 
 Subcommands import their modules lazily so `doctor` works on a bare Python 3.9+.
 """
@@ -28,6 +29,10 @@ def build_parser() -> argparse.ArgumentParser:
     res.add_argument("--check", action="store_true", help="fail if they differ from git")
     full = sub.add_parser("eval-full", help="rerun the pre-registered held-out eval")
     full.add_argument("--yes", default="", help="1 = don't ask for confirmation")
+    full.add_argument(
+        "--arm", default="headline", choices=["headline", "sie-off"], help="sie-off = Verdict only"
+    )
+    sub.add_parser("eval-combine", help="join a set's headline and SIE-off arms (v2)")
     sub.add_parser("down", help="stop services and delete the kind cluster")
     for name in ("scrub-check", "scrub"):
         cmd = sub.add_parser(name, help="find (scrub-check) or redact (scrub) secrets")
@@ -56,7 +61,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "results":
         return tasks.results(repo, args.check)
     if args.command == "eval-full":
-        return tasks.eval_full(repo, _truthy(args.yes))
+        return tasks.eval_full(repo, _truthy(args.yes), args.arm)
+    if args.command == "eval-combine":
+        return tasks.eval_combine(repo)
     if args.command == "down":
         return tasks.demo_down(repo)
     if args.command == "scrub-check":

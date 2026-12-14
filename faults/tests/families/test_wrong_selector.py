@@ -286,6 +286,8 @@ def test_own_spec_files_load_and_plan():
 
 
 def test_heldout_targets_are_pre_registered():
+    if not paths.HELDOUT_SET.is_default:
+        pytest.skip("checks v1's pre-registered targets; another HELDOUT_SET is selected")
     held = {
         load_yaml(p)["targets"][0]["name"] for p, _ in _own_files() if p.parent == paths.HELDOUT_DIR
     }
