@@ -194,6 +194,25 @@ def _money(value: Any) -> str:
     return f"${float(value or 0):.3f}"
 
 
+PROVISIONAL = "provisional"  # agent/pipeline.py: "run in progress (provisional verdict)"
+
+
+def verdict_is_final(verdict: Mapping[str, Any]) -> bool:
+    """The agent writes a schema-valid ask_human verdict.json the moment it starts (so a
+    killed run still has an answer) and replaces it at the end. The early one says
+    "provisional" in `error` and has no outcome, route or causes. Only the final one counts:
+    `_finish` writes `outcome` (and `route`); a crash's failure_verdict has its own error."""
+    error = str(verdict.get("error") or "")
+    if PROVISIONAL in error.lower():
+        return False
+    return bool(
+        verdict.get("outcome") is not None
+        or verdict.get("route")
+        or verdict.get("cause_set")
+        or error
+    )
+
+
 def verdict_line(verdict: Mapping[str, Any]) -> str:
     """The on-stage line for a verdict.json the moment it is written."""
     decision = str(verdict.get("decision") or "?")
@@ -207,6 +226,8 @@ def verdict_line(verdict: Mapping[str, Any]) -> str:
     if decision == "fixed" and tth is not None:
         facts.append(f"{ui.fmt_duration(float(tth))} from the incident")
     detail = f" ({', '.join(facts)})"
+    if verdict.get("error"):
+        detail += f" error: {str(verdict['error'])[:120]}"
     if decision == "fixed":
         return ui.green(f"{HEALTHY_MARK} HEALTHY: fixed and verified{detail}")
     if decision == "ask_human":
@@ -261,6 +282,8 @@ class VerdictWatcher:
         return sorted(found, key=lambda p: p.stat().st_mtime)
 
     def poll(self, now: float = 0.0, force: bool = False) -> list[str]:
+        """New final answers since the last poll. A provisional verdict.json is never
+        reported (not even at exit): the watcher keeps polling until it is replaced."""
         if not force and now < self.next_at:
             return []
         self.next_at = now + WATCH_EVERY_S
@@ -286,6 +309,8 @@ class VerdictWatcher:
                 verdict = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue  # still being written: next poll
+            if not isinstance(verdict, Mapping) or not verdict_is_final(verdict):
+                continue  # provisional: the agent replaces it when it is done
             self.seen.add(str(path))
             out.append(verdict_line(verdict))
         return out

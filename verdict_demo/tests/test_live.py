@@ -484,6 +484,7 @@ def _verdict(decision="fixed", **kw):
         "frontier_tokens": 2101,
         "cost_usd_list_equiv": 0.077,
         "time_to_healthy_s": 213.0,
+        "outcome": {"applied": True, "claimed_fixed": True, "commit": "abc"},  # final
     }
     return {**base, **kw}
 
@@ -547,3 +548,65 @@ def test_redteam_refused_line_from_its_result(repo):
     lines = watcher.poll(10.0)
     assert len(lines) == 1 and "REFUSED: LI-01" in lines[0]
     assert watcher.poll(20.0) == []  # reported once
+
+
+PROVISIONAL_VERDICT = {
+    "decision": "ask_human",
+    "tier": "1",
+    "cause_set": [],
+    "fix": None,
+    "route": None,
+    "frontier_tokens": 0,
+    "cost_usd_list_equiv": 0.0,
+    "error": "run in progress (provisional verdict)",
+}
+
+
+def test_verdict_is_final():
+    assert not live.verdict_is_final(PROVISIONAL_VERDICT)
+    final = {**_verdict(), "outcome": {"applied": True, "claimed_fixed": True}}
+    assert live.verdict_is_final(final)
+    assert live.verdict_is_final({**_verdict("ask_human"), "route": {"name": "x"}})
+    assert live.verdict_is_final({**_verdict("ask_human"), "cause_set": [{"cause": "c"}]})
+    crash = {**PROVISIONAL_VERDICT, "error": "infra: claude exited 3"}
+    assert live.verdict_is_final(crash)  # failure_verdict: its own error, final
+    assert "error: infra" in live.verdict_line(crash)
+    assert not live.verdict_is_final({**PROVISIONAL_VERDICT, "error": ""})  # nothing yet
+
+
+def test_provisional_verdict_is_skipped_until_the_final_one_replaces_it(tmp_path):
+    final = {**_verdict(), "outcome": {"applied": True, "claimed_fixed": True, "commit": "abc"}}
+    code = (
+        "import json, os, time\n"
+        "os.makedirs('runs/run-x', exist_ok=True)\n"
+        f"json.dump({PROVISIONAL_VERDICT!r}, open('runs/run-x/verdict.json', 'w'))\n"
+        "time.sleep(5)\n"
+        f"json.dump({final!r}, open('runs/run-x/verdict.json', 'w'))\n"
+        "time.sleep(2)\n"
+    )
+    plan = _plan(tmp_path, "revert-commit", code, scenario_id="revert-commit", slot_n=2)
+    stamped = []
+    live.execute(
+        [plan],
+        {plan.case: {}},
+        emit=lambda line: stamped.append((time.monotonic(), line)),
+        check=lambda p: [],
+    )
+    verdict_lines = [
+        (t, line) for t, line in stamped if "HEALTHY" in line or "ASKED A PERSON" in line
+    ]
+    assert len(verdict_lines) == 1 and "HEALTHY: fixed and verified" in verdict_lines[0][1]
+    started = stamped[0][0]
+    assert verdict_lines[0][0] - started >= 4.5  # not from the provisional file at +0 s
+
+
+def test_provisional_verdict_is_not_reported_at_exit_either(tmp_path):
+    code = (
+        "import json, os\nos.makedirs('runs/run-y', exist_ok=True)\n"
+        f"json.dump({PROVISIONAL_VERDICT!r}, open('runs/run-y/verdict.json', 'w'))\n"
+    )
+    plan = _plan(tmp_path, "oom-tier0", code, slot_n=1)
+    lines = []
+    live.execute([plan], {plan.case: {}}, emit=lines.append, check=lambda p: [])
+    assert not any("ASKED A PERSON" in line for line in lines)
+    assert any("finished: exit 0" in line for line in lines)
