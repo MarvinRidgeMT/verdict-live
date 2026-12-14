@@ -37,24 +37,40 @@ def _changed_files(repo: Path, files: Sequence[str]) -> Sequence[str]:
     return [line[3:] for line in result.out.splitlines() if line.strip()]
 
 
+def _plan(env: Mapping[str, str]) -> config.ResultsPlan | None:
+    try:
+        return config.results_plan(env.get(config.HELDOUT_SET_ENV))
+    except ValueError as exc:
+        ui.line(ui.red(f"{ui.FAIL} {exc}"))
+        return None
+
+
 def results(repo: Path, check: bool) -> int:
-    raw = repo / config.RESULTS_RAW_DIR
+    plan = _plan(os.environ)
+    if plan is None:
+        return 2
+    raw = repo / plan.raw_dir
     if not raw.is_dir() or not any(raw.iterdir()):
         ui.line(
             ui.red(
-                f"{ui.FAIL} {config.RESULTS_RAW_DIR}/ is missing or empty. It is published "
+                f"{ui.FAIL} {plan.raw_dir}/ is missing or empty. It is published "
                 "with the final results; pull the latest main."
             )
         )
         return 1
-    code = _run(config.REPORT_CMD, repo, offline_env(os.environ))
+    code = _run(plan.report_cmd, repo, offline_env(os.environ))
     if code != 0:
         ui.line(ui.red(f"{ui.FAIL} report command failed (exit {code})"))
         return code
+    if plan.compare_cmd:
+        code = _run(plan.compare_cmd, repo, offline_env(os.environ))
+        if code != 0:
+            ui.line(ui.red(f"{ui.FAIL} comparison command failed (exit {code})"))
+            return code
     if not check:
-        ui.line(ui.green(f"{ui.OK} rebuilt tables and figures in {config.RESULTS_OUT_DIR}/"))
+        ui.line(ui.green(f"{ui.OK} rebuilt tables and figures in {plan.out_dir}/"))
         return 0
-    compared = [f for f in config.RESULTS_COMPARED_FILES if (repo / f).exists()]
+    compared = [f for f in plan.compared if (repo / f).exists()]
     changed = _changed_files(repo, compared)
     if changed:
         ui.line(
@@ -68,10 +84,18 @@ def results(repo: Path, check: bool) -> int:
     return 0
 
 
-def eval_full(repo: Path, assume_yes: bool) -> int:
-    ui.line(ui.bold("Pre-registered held-out evaluation (Verdict vs baseline)"))
+def eval_full(repo: Path, assume_yes: bool, arm: str = "headline") -> int:
+    """`make eval-full` (headline: Verdict vs baseline) or `make eval-sie-off` (arm="sie-off":
+    Verdict with VERDICT_SIE=off only), for the held-out set $HELDOUT_SET selects."""
+    plan = _plan(os.environ)
+    if plan is None:
+        return 2
+    sie_off = arm == "sie-off"
+    title = "SIE-off arm (Verdict only)" if sie_off else "(Verdict vs baseline)"
+    ui.line(ui.bold(f"Pre-registered held-out evaluation {title}, set {plan.set_name}"))
     ui.line("Estimating time and cost (from the eval's budget model)…")
-    if _run(config.EVAL_BUDGET_CMD, repo, os.environ) != 0:
+    budget = config.EVAL_BUDGET_SIE_OFF_CMD if sie_off else plan.budget_cmd
+    if _run(budget, repo, os.environ) != 0:
         ui.line(ui.red(f"{ui.FAIL} budget estimate failed; not starting the evaluation"))
         return 1
     if not assume_yes:
@@ -82,7 +106,18 @@ def eval_full(repo: Path, assume_yes: bool) -> int:
         if answer.strip().lower() not in ("y", "yes"):
             ui.line("Not started.")
             return 0
-    return _run(config.EVAL_FULL_CMD, repo, os.environ)
+    return _run(plan.sie_off_cmd if sie_off else plan.full_cmd, repo, os.environ)
+
+
+def eval_combine(repo: Path) -> int:
+    """Join the headline and SIE-off arms into the set's raw/ (v2 only)."""
+    plan = _plan(os.environ)
+    if plan is None:
+        return 2
+    if plan.combine_cmd is None:
+        ui.line(ui.red(f"{ui.FAIL} set {plan.set_name}: raw rows are already published"))
+        return 2
+    return _run(plan.combine_cmd, repo, offline_env(os.environ))
 
 
 def demo_down(repo: Path) -> int:
