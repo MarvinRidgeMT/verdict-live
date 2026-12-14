@@ -155,3 +155,71 @@ def test_object_check_must_name_the_target_object_itself(ctx):
         }
     )
     assert not check_is_relevant(CAUSE, same_name, ctx.graph)[0]
+
+
+SELECTOR_CAUSE = Candidate(
+    cause_label="service_selector_mismatch",
+    target="Service/boutique/productcatalogservice",
+    service="productcatalogservice",
+    supporting=frozenset({"ev-000000000001"}),
+    contradicting=frozenset(),
+    checks=(CheckResult("true", "value=0"),),
+    observations=(
+        parse_observation(
+            {"kind": "endpoint_count", "service": "productcatalogservice", "equals": 0}
+        ),
+    ),
+)
+
+
+def test_traffic_cannot_refute_a_selector_mismatch(ctx):
+    """Established connections keep calls flowing after the endpoints are gone (live, Dec 13)."""
+    llm = ScriptedLlm([llm_result(skeptic_answer(NO_TRAFFIC_CHECK, "false"))])
+    out = challenge(ctx, llm, clock(), SELECTOR_CAUSE, FixedTelemetry(10.5))
+    assert out.refuted is False and out.accepted is False and out.check is None
+    assert "not a valid refuter for service_selector_mismatch" in out.reason
+
+
+def test_endpoint_count_still_refutes_a_selector_mismatch(ctx):
+    endpoints = {"kind": "endpoint_count", "service": "productcatalogservice", "equals": 0}
+    llm = ScriptedLlm([llm_result(skeptic_answer(endpoints, "false"))])
+    out = challenge(ctx, llm, clock(), SELECTOR_CAUSE, FixedTelemetry(1.0))  # 1 endpoint
+    assert out.accepted is True and out.refuted is True
+
+
+def test_selector_object_check_is_still_a_refuter(ctx):
+    obs = parse_observation(
+        {
+            "kind": "object_field_equals",
+            "object_kind": "Service",
+            "name": "productcatalogservice",
+            "path": "spec.selector.app",
+            "value": "productcatalogservice",
+        }
+    )
+    assert check_is_relevant(SELECTOR_CAUSE, obs, ctx.graph) == (True, "")
+
+
+def test_refuters_table_is_pinned():
+    """Only service_selector_mismatch lost `no_traffic` (2026-12-13); every other label is as
+    before, and no refuter is a kind cause_search treats as non-discriminating."""
+    from agent.tier1.cause_search import NON_DISCRIMINATING
+    from agent.tier1.skeptic import OBJ, REFUTERS
+
+    assert REFUTERS == {
+        "networkpolicy_blocks_dependency": frozenset({"no_traffic", OBJ}),
+        "service_selector_mismatch": frozenset({"endpoint_count", OBJ}),
+        "memory_limit_too_low": frozenset({"restarts_rising", OBJ}),
+        "cpu_limit_too_low": frozenset({"latency_p95_above", OBJ}),
+        "missing_env_var": frozenset({"restarts_rising", "error_rate_above", OBJ}),
+        "wrong_env_value": frozenset({"error_rate_above", "no_traffic", "restarts_rising", OBJ}),
+        "probe_misconfigured": frozenset({"endpoint_count", "restarts_rising", OBJ}),
+        "bad_image_tag": frozenset({"endpoint_count", OBJ}),
+        "unschedulable_resources": frozenset({"endpoint_count", OBJ}),
+        "rollout_strategy_blocks": frozenset({OBJ}),
+        "injected_latency": frozenset({"latency_p95_above", OBJ}),
+        "configmap_value_wrong": frozenset({"error_rate_above", "no_traffic", OBJ}),
+        "benign_noise": frozenset({"error_rate_above", "latency_p95_above", "restarts_rising"}),
+    }
+    for label, kinds in NON_DISCRIMINATING.items():
+        assert not (REFUTERS[label] & kinds), label

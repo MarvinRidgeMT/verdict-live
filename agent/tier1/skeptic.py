@@ -27,7 +27,8 @@ OBJ = "object_field_equals"
 # Check kinds whose outcome differs between "this cause is real" and "it is not".
 REFUTERS: dict[str, frozenset[str]] = {
     "networkpolicy_blocks_dependency": frozenset({"no_traffic", OBJ}),
-    "service_selector_mismatch": frozenset({"endpoint_count", "no_traffic", OBJ}),
+    # No `no_traffic`: established connections outlive the endpoints (NON_DISCRIMINATING).
+    "service_selector_mismatch": frozenset({"endpoint_count", OBJ}),
     "memory_limit_too_low": frozenset({"restarts_rising", OBJ}),
     "cpu_limit_too_low": frozenset({"latency_p95_above", OBJ}),
     "missing_env_var": frozenset({"restarts_rising", "error_rate_above", OBJ}),

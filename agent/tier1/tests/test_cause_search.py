@@ -287,3 +287,80 @@ def test_a_refuted_only_cause_does_not_proceed():
     hyps = [hyp("networkpolicy_blocks_dependency", UPSTREAM, sup=[], obs=[NO_TRAFFIC])]
     _, _, _, out = run(hyps, [[F]], fs, {"a"})
     assert out.decision == "ask_human" and "refuted" in out.reason
+
+
+# Live train run, 2026-12-13: a commit changed a Service's selector. The Service had 0 endpoints,
+# but callers' established gRPC connections kept 10.5 and 1.6 calls/s flowing, so both
+# `no_traffic` predictions came back false and restarts didn't rise (nothing restarts).
+SELECTOR_TARGET = "Service/boutique/c"
+ZERO_ENDPOINTS = {"kind": "endpoint_count", "service": "c", "equals": 0}
+NO_TRAFFIC_B = {"kind": "no_traffic", "from": "b", "to": "c", "after": AFTER}
+RESTARTS_C = {"kind": "restarts_rising", "deployment": "c"}
+SELECTOR_FIELD = {
+    "kind": "object_field_equals",
+    "object_kind": "Service",
+    "name": "c",
+    "path": "spec.selector.version",
+    "value": "v2",
+}
+
+
+def test_selector_mismatch_is_not_refuted_by_traffic_on_open_connections():
+    fs = facts("c")
+    hyps = [
+        hyp(
+            "service_selector_mismatch",
+            SELECTOR_TARGET,
+            sup=[1],
+            obs=[ZERO_ENDPOINTS, NO_TRAFFIC, NO_TRAFFIC_B, RESTARTS_C],
+        )
+    ]
+    cands, _, result, out = run(hyps, [[T, F, F, F]], fs, {"a"})
+    assert [c.verdict for c in cands[0].checks] == ["true", "unknown", "unknown", "unknown"]
+    assert "does not discriminate service_selector_mismatch" in cands[0].checks[1].detail
+    assert result.ranked[0].score.obs_true == 1.0 and result.ranked[0].score.obs_false == 0.0
+    assert out.decision == "proceed", out.reason
+    assert [(c.cause_label, c.target) for c in out.causes] == [
+        ("service_selector_mismatch", SELECTOR_TARGET)
+    ]
+
+
+def test_selector_mismatch_traffic_predictions_do_not_confirm_either():
+    """Neutral both ways: a `no_traffic` that happens to be true is no confirmation."""
+    hyps = [hyp("service_selector_mismatch", SELECTOR_TARGET, sup=[], obs=[NO_TRAFFIC])]
+    _, _, _, out = run(hyps, [[T]], facts("c"), {"a"})
+    assert out.decision == "ask_human" and "no evidence and no confirmed check" in out.reason
+
+
+@pytest.mark.parametrize("obs", [ZERO_ENDPOINTS, SELECTOR_FIELD])
+def test_selector_mismatch_is_still_refuted_by_endpoints_or_its_object(obs):
+    hyps = [hyp("service_selector_mismatch", SELECTOR_TARGET, sup=[1], obs=[obs, NO_TRAFFIC])]
+    cands, _, _, out = run(hyps, [[F, T]], facts("c"), {"a"})
+    assert [c.verdict for c in cands[0].checks] == ["false", "unknown"]
+    assert out.decision == "ask_human" and "refuted by its own checks" in out.reason
+
+
+@pytest.mark.parametrize(
+    ("label", "obs"),
+    [
+        ("networkpolicy_blocks_dependency", NO_TRAFFIC),
+        ("wrong_env_value", NO_TRAFFIC),
+        ("configmap_value_wrong", NO_TRAFFIC),
+        ("memory_limit_too_low", RESTARTS_C),
+        ("probe_misconfigured", RESTARTS_C),
+    ],
+)
+def test_other_labels_are_still_refuted_by_traffic_and_restart_checks(label, obs):
+    hyps = [hyp(label, "Deployment/boutique/c", sup=[1], obs=[obs])]
+    cands, _, _, out = run(hyps, [[F]], facts("c"), {"a"})
+    assert [c.verdict for c in cands[0].checks] == ["false"]
+    assert out.decision == "ask_human" and "refuted by its own checks" in out.reason
+
+
+def test_non_discriminating_table_uses_taxonomy_labels_only():
+    from agent.tier1.cause_search import DEFAULT_LABELS, NON_DISCRIMINATING
+
+    assert set(NON_DISCRIMINATING) <= DEFAULT_LABELS
+    assert NON_DISCRIMINATING == {
+        "service_selector_mismatch": frozenset({"no_traffic", "restarts_rising"})
+    }
