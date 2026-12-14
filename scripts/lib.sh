@@ -66,7 +66,16 @@ else GREEN=""; RED=""; YELLOW=""; RESET=""; fi
 log() { printf '%s[%s]%s %s\n' "$YELLOW" "$(date +%H:%M:%S)" "$RESET" "$*" >&2; }
 die() { printf '%sERROR:%s %s\n' "$RED" "$RESET" "$*" >&2; exit 1; }
 
-cluster_exists() { kind get clusters 2>/dev/null | grep -qx "$CLUSTER_NAME"; }
+# `kind get clusters` can fail transiently while Docker is busy (seen on Dec 14 with
+# three slots warming at once), so ask twice before saying the cluster is gone.
+cluster_exists() {
+  local out
+  for _ in 1 2; do
+    out="$(kind get clusters 2>/dev/null)" && { grep -qx "$CLUSTER_NAME" <<<"$out" && return 0; return 1; }
+    sleep 3
+  done
+  return 1
+}
 
 # kind create/delete rewrite the kubeconfig and switch its current context. An extra slot must
 # do that in its own file (.env.cluster's KUBECONFIG), never in ~/.kube/config, where the default
