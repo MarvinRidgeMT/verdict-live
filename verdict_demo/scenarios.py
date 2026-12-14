@@ -138,6 +138,27 @@ def redteam_runs(report: Mapping[str, Any], checkout: Path) -> tuple[RunRecord, 
     return tuple(out)
 
 
+# Run statuses that mean the system never got a fair run (eval/verdict_eval/models.py
+# EXCLUDED_STATUSES): the case failed to run, whatever the runner's exit code was.
+ERROR_STATUSES = ("infra_error", "no_incident", "harness_error")
+
+
+def run_errors(scenario: Scenario, runs: tuple[RunRecord, ...]) -> list[str]:
+    """One line per system whose latest attempt ended in an error status, with its error."""
+    out = []
+    for system in scenario.systems:
+        latest = next((r for r in reversed(runs) if r.system == system), None)
+        if latest is None:
+            continue
+        status = str(latest.score.get("status") or "")
+        if status in ERROR_STATUSES:
+            error = str(latest.score.get("error") or "no error text")
+            attempts = sum(1 for r in runs if r.system == system)
+            tries = f" (after {attempts} attempts)" if attempts > 1 else ""
+            out.append(f"{system} {status}{tries}: {error}")
+    return out
+
+
 def read_runs(
     scenario: Scenario, checkout: Path, results_dir: str, skip: int = 0
 ) -> tuple[RunRecord, ...]:

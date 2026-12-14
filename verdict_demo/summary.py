@@ -33,7 +33,12 @@ class ScenarioOutcome:
     seconds: float
 
     def run_for(self, system: str) -> RunRecord | None:
-        return next((run for run in self.runs if run.system == system), None)
+        """The system's latest attempt: the eval runner re-runs an infra_error once
+        (eval.infra_error_reruns), so `--n 1` can leave two lines for one planned run."""
+        return next((run for run in reversed(self.runs) if run.system == system), None)
+
+    def attempts(self, system: str) -> int:
+        return sum(1 for run in self.runs if run.system == system)
 
     def expectation_results(self) -> list[tuple[str, str, str, str]]:
         """(system, label, status, observed) for each expectation of this scenario."""

@@ -191,6 +191,9 @@ class Demo:
         except StepError as exc:
             status, note = "fail", str(exc)
         runs = scenarios.read_runs(scenario, self.repo, results_dir, skip=before)
+        errors = scenarios.run_errors(scenario, runs)
+        if status == "ok" and errors:
+            status, note = "fail", "; ".join(errors)
         return ScenarioOutcome(scenario, status, note, runs, time.monotonic() - started)
 
     def print_scenario(self, outcome: ScenarioOutcome) -> None:
@@ -230,7 +233,7 @@ class Demo:
                     outcome.note.split("\n")[0],
                 )
             )
-            if outcome.status == "fail" and not outcome.runs:
+            if outcome.status == "fail":
                 ui.check_line("fail", scenario.id, outcome.note.split("\n")[0])
             elif outcome.status == "skip":
                 ui.check_line("skip", scenario.id, outcome.note)

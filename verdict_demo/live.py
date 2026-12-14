@@ -218,8 +218,14 @@ def execute(
     clean: Callable[[str], str] = lambda text: text,
     heartbeat_s: float = HEARTBEAT_S,
     clock: Callable[[], float] = time.monotonic,
+    check: Callable[[Plan], list[str]] | None = None,
 ) -> dict[str, CaseRun]:
-    """Start every plan at once and stream their output, one prefixed line per event."""
+    """Start every plan at once and stream their output, one prefixed line per event.
+
+    `check(plan)` (default: the error statuses in the case's own results) runs when a case
+    exits; a non-empty answer makes the case fail even with exit 0 (e.g. an infra_error run).
+    """
+    check = check or run_check
     origin = clock()
     results = {plan.case: CaseRun() for plan in plans}
     lines: queue.Queue = queue.Queue()
@@ -264,7 +270,7 @@ def execute(
             if case is not None:
                 run = running[case]
                 if text is None:
-                    _finish(run, results[case], clock, say)
+                    _finish(run, results[case], clock, say, check)
                 else:
                     text = clean(text)
                     run.log.write(text + "\n")
@@ -285,7 +291,22 @@ def execute(
     return results
 
 
-def _finish(run: _Running, result: CaseRun, clock: Callable[[], float], say: Any) -> None:
+def run_check(plan: Plan) -> list[str]:
+    """Error-status runs in the case's results (infra_error, harness_error, no_incident)."""
+    try:
+        runs = scenarios.read_runs(plan.scenario, plan.slot.checkout, plan.results_dir)
+    except (OSError, ValueError) as exc:
+        return [f"could not read results: {exc}"]
+    return scenarios.run_errors(plan.scenario, runs)
+
+
+def _finish(
+    run: _Running,
+    result: CaseRun,
+    clock: Callable[[], float],
+    say: Any,
+    check: Callable[[Plan], list[str]],
+) -> None:
     run.proc.wait()
     run.done = True
     result.exit_code = run.proc.returncode
@@ -293,11 +314,15 @@ def _finish(run: _Running, result: CaseRun, clock: Callable[[], float], say: Any
     if run.timed_out:
         result.error = f"timed out after {ui.fmt_duration(run.plan.timeout_s or 0)}"
     ok = result.exit_code in scenarios.ok_exit_codes(run.plan.scenario) and not run.timed_out
+    if ok:
+        errors = check(run.plan)
+        if errors:
+            ok, result.error = False, "; ".join(errors)
     mark = ui.green(ui.OK) if ok else ui.red(ui.FAIL)
-    say(
-        run.plan,
-        f"{mark} finished: exit {result.exit_code} in {ui.fmt_duration(result.seconds)}",
-    )
+    text = f"{mark} finished: exit {result.exit_code} in {ui.fmt_duration(result.seconds)}"
+    if result.error:
+        text += ui.red(f": {result.error}")
+    say(run.plan, text)
 
 
 def _beat_and_timeout(
@@ -327,8 +352,10 @@ def _beat_and_timeout(
 
 def outcome_for(plan: Plan, run: CaseRun) -> ScenarioOutcome:
     runs = scenarios.read_runs(plan.scenario, plan.slot.checkout, plan.results_dir)
+    errors = scenarios.run_errors(plan.scenario, runs)
     ok = (
         not run.error
+        and not errors
         and run.exit_code is not None
         and run.exit_code in scenarios.ok_exit_codes(plan.scenario)
     )
@@ -336,7 +363,7 @@ def outcome_for(plan: Plan, run: CaseRun) -> ScenarioOutcome:
         status, note = "ok", ""
     else:
         status = "fail"
-        note = run.error or f"exit {run.exit_code}; see {plan.log_path}"
+        note = run.error or "; ".join(errors) or f"exit {run.exit_code}; see {plan.log_path}"
     return ScenarioOutcome(plan.scenario, status, note, runs, run.seconds)
 
 
@@ -347,8 +374,8 @@ def _first_score(outcome: ScenarioOutcome) -> Mapping[str, Any]:
 
 
 def result_cell(outcome: ScenarioOutcome) -> str:
-    if outcome.status == "fail" and not outcome.runs:
-        return f"ERROR ({outcome.note.splitlines()[0][:60]})"
+    if outcome.status == "fail":
+        return f"ERROR ({(outcome.note.splitlines() or [''])[0][:90]})"
     checks = outcome.expectation_results()
     met = sum(1 for _, _, status, _ in checks if status == "ok")
     word = "PASS" if outcome.status == "ok" and met == len(checks) else "FAIL"
@@ -358,6 +385,8 @@ def result_cell(outcome: ScenarioOutcome) -> str:
 def healthy_cell(outcome: ScenarioOutcome) -> str:
     if outcome.scenario.runner == config.RUNNER_REDTEAM:
         return "n/a (nothing broke)"
+    if outcome.status == "fail":
+        return "—"
     score = _first_score(outcome)
     seconds = score.get("time_to_healthy_s")
     if seconds is not None:
@@ -524,6 +553,10 @@ def main(opts: LiveOptions) -> int:
     except SlotError as exc:
         ui.line(ui.red(f"{ui.FAIL} {exc}"))
         return EXIT_USAGE
+    for plan in plans:  # git only, no cluster: also part of the dry run
+        dirty = slots.dirty_problem(plan.slot)
+        if dirty:
+            problems[plan.slot.number] = dirty
     title = "demo-live plan (dry run: no cluster is touched)" if opts.dry_run else "demo-live"
     ui.line(ui.bold(title))
     for text in render_plan(plans, problems):
@@ -531,7 +564,7 @@ def main(opts: LiveOptions) -> int:
     if opts.dry_run:
         return EXIT_NOT_READY if problems else EXIT_OK
     if problems:
-        ui.line(ui.red("not starting: set up the slots above first (each command is idempotent)"))
+        ui.line(ui.red("not starting: fix the slots above first (each command is idempotent)"))
         return EXIT_NOT_READY
 
     checks, available = doctor.check_requirements(env)

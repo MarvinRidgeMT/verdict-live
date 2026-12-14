@@ -34,7 +34,9 @@ make demo-live INTERACTIVE=1             # revert-commit waits for you: its appr
 
 Options: `SLOTS=a,b,c` gives the slots in case order (default `1,2,3`; three different slots). `INTERACTIVE=1` only pauses `revert-commit`: the approval page runs on that slot's port (`8787 + offset`, so `http://127.0.0.1:8887/` on slot 2), and that case has no timeout. The other two stay unattended.
 
-Before anything starts, `demo-live` checks each slot (worktree, `.env.cluster`, kubeconfig, cluster running, receiver up for the two eval cases) and each case's requirements. It starts nothing until all of them pass, and every failure names the command that fixes it, for example `slot 3 is not set up (...). Run: make cluster-slot N=3`.
+Before anything starts, `demo-live` checks each slot (worktree, `.env.cluster`, no uncommitted changes to tracked files, kubeconfig, cluster running, receiver up for the two eval cases) and each case's requirements. Fault injection refuses a dirty tree, so a slot checkout with modified tracked files is not ready, even in a dry run. The message lists the files. It starts nothing until all of them pass, and every failure names the command that fixes it, for example `slot 3 is not set up (...). Run: make cluster-slot N=3`.
+
+A run that ends `infra_error`, `harness_error` or `no_incident` counts as a failed case, even when the runner exits 0. The live line and the table show its error text. The eval runner re-runs an `infra_error` once (`eval.infra_error_reruns`), so `--n 1` can leave two lines for one planned run. The table judges the latest attempt, and its tokens and cost add up every attempt. Slot 1 keeps `VERDICT_AUDIT_DIR` from your shell if it is set. Slots 2 and up always use `platform/audit/verdict-<n>/`.
 
 Exit codes: 0 every case showed what it should · 1 a case failed to run · 4 a case ran but an expectation failed (the table says which) · 5 not ready · 64 bad `SLOTS`.
 

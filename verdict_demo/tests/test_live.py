@@ -359,3 +359,81 @@ def test_main_runs_all_three_and_writes_the_summary(repo, capsys, monkeypatch):
     out = capsys.readouterr().out
     assert "starting 3 cases together" in out and "Time to healthy" in out
     assert (repo / config.LIVE_SUMMARY).is_file()
+
+
+def _infra_line(attempt):
+    return {
+        "run_id": f"run-{attempt}",
+        "system": "verdict",
+        "attempt": attempt,
+        "status": "infra_error",
+        "error": "InjectionError: git tree has uncommitted changes; commit or stash them first",
+    }
+
+
+def test_infra_error_runs_fail_the_case_even_with_exit_0(repo, tmp_path):
+    plans = _three_plans(repo)
+    oom = plans["oom-tier0"]
+    raw = oom.slot.checkout / oom.results_dir / "raw"
+    raw.mkdir(parents=True)
+    # --n 1 with eval.infra_error_reruns = 1: the first attempt and its one re-run
+    raw.joinpath("runs.jsonl").write_text(
+        "\n".join(json.dumps(_infra_line(a)) for a in (1, 2)) + "\n"
+    )
+    outcome = live.outcome_for(oom, CaseRun(exit_code=0, seconds=30.0))
+    assert outcome.status == "fail"
+    assert "infra_error (after 2 attempts): InjectionError" in outcome.note
+    cell = live.result_cell(outcome)
+    assert cell.startswith("ERROR (verdict infra_error") and "InjectionError" in cell
+    assert live.healthy_cell(outcome) == "—"
+    assert live.exit_code([outcome]) == live.EXIT_FAIL
+    errors = live.run_check(oom)
+    assert errors and "uncommitted changes" in errors[0]
+
+
+def test_latest_attempt_decides_when_the_rerun_succeeds(repo):
+    plans = _three_plans(repo)
+    oom = plans["oom-tier0"]
+    raw = oom.slot.checkout / oom.results_dir / "raw"
+    raw.mkdir(parents=True)
+    ok = {
+        "run_id": "run-2",
+        "system": "verdict",
+        "attempt": 2,
+        "status": "ok",
+        "tier": "0",
+        "frontier_tokens_in": 0,
+        "fixed_and_verified": True,
+        "time_to_healthy_s": 70,
+    }
+    raw.joinpath("runs.jsonl").write_text(json.dumps(_infra_line(1)) + "\n" + json.dumps(ok) + "\n")
+    outcome = live.outcome_for(oom, CaseRun(exit_code=0, seconds=30.0))
+    assert outcome.status == "ok" and outcome.run_for("verdict").run_id == "run-2"
+    assert outcome.attempts("verdict") == 2
+    assert live.result_cell(outcome) == "PASS 3/3" and live.healthy_cell(outcome) == "1m10s"
+
+
+def test_live_line_reports_the_infra_error_not_a_tick(tmp_path):
+    plan = _plan(tmp_path, "oom", "print('runner says done')")
+    lines = []
+    results = live.execute(
+        [plan],
+        {"oom": {}},
+        emit=lines.append,
+        check=lambda p: ["verdict infra_error: InjectionError: dirty tree"],
+    )
+    assert results["oom"].exit_code == 0
+    assert "InjectionError" in results["oom"].error
+    final = lines[-1]
+    assert "finished: exit 0" in final and "InjectionError" in final and "✓" not in final
+
+
+def test_dirty_slot_checkout_is_not_ready_even_in_a_dry_run(repo, capsys, monkeypatch):
+    def dirty(slot, runner=None):
+        return f"slot {slot.number}: dirty: a.yaml" if slot.number == 2 else None
+
+    monkeypatch.setattr(live.slots, "dirty_problem", dirty)
+    assert live.main(LiveOptions(repo, dry_run=True)) == live.EXIT_NOT_READY
+    assert "slot 2: dirty: a.yaml" in capsys.readouterr().out
+    monkeypatch.setattr(live.doctor, "check_requirements", lambda env: pytest.fail("probed"))
+    assert live.main(LiveOptions(repo)) == live.EXIT_NOT_READY
