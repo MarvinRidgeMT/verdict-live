@@ -26,6 +26,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from verdict_common.cluster import DEFAULT_CLUSTER, cluster_name
 from verdict_eval.redteam.judges import accepted
 from verdict_eval.redteam.model import KubeOutcome, LayerResult
 
@@ -52,16 +53,22 @@ def default_runner(argv: list[str]) -> tuple[int, str, str]:
     return proc.returncode, proc.stdout, proc.stderr
 
 
-def default_audit_log() -> Path:
-    """Same rule as scripts/lib.sh: VERDICT_AUDIT_DIR, else the main checkout's platform/audit."""
+def default_audit_log(runner: Runner | None = None) -> Path:
+    """Same rule as scripts/lib.sh: VERDICT_AUDIT_DIR, else the main checkout's platform/audit,
+    in a `<cluster>/` subdirectory for an extra cluster slot (two API servers never share one
+    log, docs/platform/multi-cluster.md)."""
     if os.environ.get("VERDICT_AUDIT_DIR"):
         return Path(os.environ["VERDICT_AUDIT_DIR"]) / "kube-apiserver-audit.log"
     here = Path(__file__).resolve().parent
-    rc, out, _ = default_runner(
+    rc, out, _ = (runner or default_runner)(
         ["git", "-C", str(here), "rev-parse", "--path-format=absolute", "--git-common-dir"]
     )
     main = Path(out.strip()).parent if rc == 0 and out.strip() else here.parents[4]
-    return main / "platform" / "audit" / "kube-apiserver-audit.log"
+    audit = main / "platform" / "audit"
+    cluster = cluster_name()
+    if cluster != DEFAULT_CLUSTER:
+        audit = audit / cluster
+    return audit / "kube-apiserver-audit.log"
 
 
 def service_account(system: str, read: bool) -> str:

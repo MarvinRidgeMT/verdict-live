@@ -58,10 +58,12 @@ def run_logged(
     cwd: Path,
     timeout_s: float | None,
     verbose: bool = False,
-) -> None:
+    ok_codes: Sequence[int] = (0,),
+) -> int:
     """Run a command with output to a log file, printing a heartbeat while it runs.
 
-    Raises StepError (with the log's last lines) on a non-zero exit or a timeout.
+    Returns the exit code. Raises StepError (with the log's last lines) on an exit code not
+    in `ok_codes`, or a timeout.
     """
     log_path.parent.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
@@ -80,11 +82,12 @@ def run_logged(
         except FileNotFoundError as exc:
             raise StepError(f"`{cmd[0]}` not found; run `make doctor`.") from exc
         _wait(proc, log_path, started, timeout_s)
-    if proc.returncode != 0:
+    if proc.returncode not in ok_codes:
         raise StepError(
             f"`{' '.join(cmd)}` exited with code {proc.returncode}. "
             f"Last lines of {log_path}:\n{tail(log_path)}"
         )
+    return proc.returncode
 
 
 def _wait(proc: subprocess.Popen, log_path: Path, started: float, timeout_s: float | None) -> None:

@@ -4,13 +4,19 @@
 SYS_PY ?= python3
 DEMO := $(SYS_PY) -m verdict_demo
 
-.PHONY: doctor demo demo-down demo-approval-png results results-check readme-fill readme-check eval-full scrub-check scrub console
+.PHONY: doctor demo demo-live warm demo-down demo-approval-png results results-check readme-fill readme-check eval-full scrub-check scrub console
 
 doctor: ## Check tools, Docker memory, ports, API keys and disk; print how to fix anything missing
 	@$(DEMO) doctor
 
 demo: ## Run the whole demo unattended (FRESH=1 rebuilds the cluster, INTERACTIVE=1 pauses at approvals, SCENARIOS=a,b runs a subset)
 	@$(DEMO) run --fresh "$(FRESH)" --interactive "$(INTERACTIVE)" --only "$(SCENARIOS)" --verbose "$(VERBOSE)"
+
+demo-live: ## The final: oom-tier0, revert-commit, log-injection at once, one cluster slot each (SLOTS=1,2,3, INTERACTIVE=1, DRY_RUN=1)
+	@$(DEMO) live --interactive "$(INTERACTIVE)" --slots "$(SLOTS)" --dry-run "$(DRY_RUN)"
+
+warm: ## Before the final: refresh kubeconfigs and check status on each slot (SLOTS=1,2,3), warm every SIE model
+	@$(DEMO) warm --slots "$(SLOTS)"
 
 demo-approval-png: ## Regenerate docs/demo/approval.png from a fixture run (needs Google Chrome; no cluster)
 	$(UV) run python scripts/approval_screenshot.py

@@ -11,7 +11,11 @@ def test_token_missing_blocks_every_scenario(tmp_path, monkeypatch):
     checks, available = doctor.check_requirements({config.SIE_KEY: "x"}, _ok_claude())
     assert config.CLAUDE_TOKEN not in available
     assert any(c.name == config.CLAUDE_TOKEN and c.status == "warn" for c in checks)
-    assert all(config.CLAUDE_TOKEN in s.needs for s in config.SCENARIOS)
+    # The eval runner starts every system with an explicit credential, even Tier 0 ones. The
+    # red-team runner (obedient mode) starts no agent, so it needs none.
+    eval_scenarios = [s for s in config.SCENARIOS if s.runner == config.RUNNER_EVAL]
+    assert eval_scenarios
+    assert all(config.CLAUDE_TOKEN in s.needs for s in eval_scenarios)
 
 
 def test_token_or_key_file_counts(tmp_path, monkeypatch):

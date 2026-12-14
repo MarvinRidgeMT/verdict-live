@@ -59,8 +59,11 @@ def _healthy(url: str) -> bool:
         return False
 
 
-def start(services_dir: Path, service: Service, env: dict) -> str:
-    """Start a service in the background. Returns a short status string; raises on failure."""
+def start(services_dir: Path, service: Service, env: dict, cwd: Path | None = None) -> str:
+    """Start a service in the background. Returns a short status string; raises on failure.
+
+    `cwd` defaults to the current directory (a cluster slot's service runs in its checkout).
+    """
     services_dir.mkdir(parents=True, exist_ok=True)
     if is_running(services_dir, service.name):
         return f"already running (pid {read_pid(services_dir, service.name)})"
@@ -72,6 +75,7 @@ def start(services_dir: Path, service: Service, env: dict) -> str:
             stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL,
             env=env,
+            cwd=str(cwd) if cwd is not None else None,
             start_new_session=True,
         )
     pidfile(services_dir, service.name).write_text(f"{proc.pid}\n")
