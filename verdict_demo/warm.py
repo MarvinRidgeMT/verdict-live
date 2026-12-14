@@ -29,6 +29,10 @@ from verdict_demo.makeutil import StepError, run_logged, tail
 
 EXIT_OK, EXIT_FAIL, EXIT_NOT_READY, EXIT_USAGE = 0, 1, 5, 64
 SLOT_TARGETS: tuple[tuple[str, float], ...] = (("kubeconfigs", 5 * 60), ("status", 5 * 60))
+# `make status` (scripts/status.sh) asks `kind get clusters`, which can fail for a moment when
+# the machine is busy (another slot's kubeconfigs, the SIE warm-up). One retry after a pause.
+RETRY_TARGETS = ("status",)
+RETRY_AFTER_S = 10.0
 SIE_WARM_CMD: tuple[str, ...] = ("uv", "run", "python", "-m", "verdict_demo.sie_warm")
 SIE_WARM_TIMEOUT_S = 15 * 60
 SIE_SKIPPED = 2  # sie_warm's exit code when SIE is off or the key is missing
@@ -50,6 +54,11 @@ def slot_steps(slot: slots.Slot) -> list[tuple[str, tuple[str, ...], float]]:
     ]
 
 
+def _last_line(error: str) -> str:
+    lines = [line for line in error.splitlines() if line.strip()]
+    return lines[-1] if lines else error
+
+
 def run_step(
     name: str,
     cmd: Sequence[str],
@@ -58,19 +67,40 @@ def run_step(
     log_path: Path,
     timeout_s: float,
     clean: Callable[[str], str],
+    retries: int = 0,
+    retry_after_s: float = RETRY_AFTER_S,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> StepResult:
+    """Run one step; with `retries`, a failure is tried again after `retry_after_s`.
+    The note of a final failure holds the last line of every attempt."""
     started = time.monotonic()
-    try:
-        run_logged(cmd, log_path, env, cwd, timeout_s)
-        return StepResult(name, "ok", time.monotonic() - started)
-    except StepError as exc:
-        return StepResult(name, "fail", time.monotonic() - started, clean(str(exc)))
+    attempts: list[str] = []
+    for attempt in range(1, retries + 2):
+        try:
+            run_logged(cmd, log_path, env, cwd, timeout_s)
+            note = ""
+            if attempts:
+                note = f"ok on attempt {attempt} (attempt 1: {attempts[0]})"
+            return StepResult(name, "ok", time.monotonic() - started, note)
+        except StepError as exc:
+            attempts.append(clean(_last_line(str(exc))))
+            if attempt <= retries:
+                ui.line(
+                    ui.yellow(
+                        f"      attempt {attempt} failed: {attempts[-1]}; retrying in "
+                        f"{retry_after_s:.0f}s"
+                    )
+                )
+                sleep(retry_after_s)
+    note = "\n".join(f"attempt {i}: {text}" for i, text in enumerate(attempts, start=1))
+    return StepResult(name, "fail", time.monotonic() - started, note)
 
 
 def print_step(result: StepResult) -> None:
     ui.check_line(result.status, f"{result.name} ({ui.fmt_duration(result.seconds)})")
     if result.note:
-        ui.line(ui.red("      " + result.note.replace("\n", "\n      ")))
+        paint = ui.red if result.status == "fail" else ui.yellow
+        ui.line(paint("      " + result.note.replace("\n", "\n      ")))
 
 
 def start_sie(repo: Path, env: Mapping[str, str], log_path: Path) -> subprocess.Popen | None:
@@ -149,7 +179,10 @@ def main(repo: Path, slots_text: str = "") -> int:
         for name, cmd, timeout in slot_steps(slot):
             ui.line(f"{clock.stamp()} {name} ({slot.context}, {slot.checkout})")
             log_path = log_dir / f"slot{number}-{cmd[-1]}.log"
-            result = run_step(name, cmd, slot.checkout, slot_env, log_path, timeout, clean)
+            retries = 1 if cmd[-1] in RETRY_TARGETS else 0
+            result = run_step(
+                name, cmd, slot.checkout, slot_env, log_path, timeout, clean, retries=retries
+            )
             print_step(result)
             results.append(result)
 

@@ -30,7 +30,7 @@ make demo-live                           # unattended (approvals auto if the gat
 make demo-live INTERACTIVE=1             # revert-commit waits for you: its approval page opens in the browser
 ```
 
-`make warm` warms SIE once (it is one cloud service shared by all slots), in the background while the slots are checked. GLiNER2.5-Decide goes first because its first call takes about 2 minutes cold. Every step prints its elapsed time. Output from the commands goes to log files; anything shown on screen goes through the secret scrubber first.
+A failed `make status` on a slot is retried once after 10 s (its `kind get clusters` call can fail for a moment on a busy machine), and both attempts' last lines are printed. demo-live's cluster probe (`docker inspect`) retries the same way. `make warm` warms SIE once (it is one cloud service shared by all slots), in the background while the slots are checked. GLiNER2.5-Decide goes first because its first call takes about 2 minutes cold. Every step prints its elapsed time. Output from the commands goes to log files; anything shown on screen goes through the secret scrubber first.
 
 Options: `SLOTS=a,b,c` gives the slots in case order (default `1,2,3`; three different slots). `INTERACTIVE=1` only pauses `revert-commit`: the approval page runs on that slot's port (`8787 + offset`, so `http://127.0.0.1:8887/` on slot 2), and that case has no timeout. The other two stay unattended.
 

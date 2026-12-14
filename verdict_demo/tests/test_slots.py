@@ -139,7 +139,8 @@ def _runner(results):
     return run
 
 
-def test_readiness_cluster_down_names_cluster_slot(tmp_path):
+def test_readiness_cluster_down_names_cluster_slot(tmp_path, monkeypatch):
+    monkeypatch.setattr(slots, "PROBE_RETRY_AFTER_S", 0.0)
     wt, kc = _make_slot(tmp_path, 2)
     slot = slots.resolve(2, tmp_path, tmp_path)
     run = _runner({("docker", "inspect"): sh.Result(1, "", "No such object")})
@@ -147,6 +148,7 @@ def test_readiness_cluster_down_names_cluster_slot(tmp_path):
     assert problems == [
         "slot 2: cluster verdict-2 is not running. Run: make cluster-slot N=2",
     ]
+    assert len(run.calls) == 2  # probed twice before giving up
     assert run.calls[0][-1] == "verdict-2-control-plane"
 
 
@@ -244,3 +246,24 @@ def test_dirty_problem_on_a_real_repo(tmp_path):
     assert slots.dirty_problem(slot) is None  # untracked files do not count
     (tmp_path / "tracked.txt").write_text("b\n")
     assert "tracked.txt" in slots.dirty_problem(slot)
+
+
+def test_cluster_probe_retries_once_when_docker_is_busy(tmp_path):
+    slot = Slot(2, tmp_path, None)
+    answers = iter(
+        [sh.Result(1, "", "Cannot connect to the Docker daemon"), sh.Result(0, "true\n", "")]
+    )
+    calls = []
+
+    def run(cmd, timeout=30, env=None, cwd=None):
+        calls.append(cmd)
+        return next(answers)
+
+    slept = []
+    assert slots.cluster_running(slot, runner=run, sleep=slept.append)
+    assert len(calls) == 2 and slept == [slots.PROBE_RETRY_AFTER_S]
+    # a clear "not running" answer is not retried
+    assert not slots.cluster_running(
+        slot, runner=lambda *a, **k: sh.Result(0, "false\n", ""), sleep=slept.append
+    )
+    assert len(slept) == 1

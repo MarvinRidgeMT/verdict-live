@@ -10,6 +10,7 @@ talks to that slot's receiver, never another slot's.
 
 from __future__ import annotations
 
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
@@ -204,12 +205,27 @@ def slot_env(slot: Slot, base: Mapping[str, str]) -> dict[str, str]:
 # -------------------------------------------------------------- live readiness (probes)
 
 
-def cluster_running(slot: Slot, runner: Callable[..., sh.Result] = sh.run) -> bool:
-    result = runner(
-        ("docker", "inspect", "-f", "{{.State.Running}}", f"{slot.cluster}-control-plane"),
-        timeout=30,
-    )
-    return result.ok and result.out.strip() == "true"
+PROBE_RETRY_AFTER_S = 10.0
+
+
+def cluster_running(
+    slot: Slot,
+    runner: Callable[..., sh.Result] = sh.run,
+    retries: int = 1,
+    sleep: Callable[[float], None] = time.sleep,
+) -> bool:
+    """Is the slot's kind node container up? A busy machine can make `docker inspect` fail
+    for a moment, so a failed probe is tried once more after a pause."""
+    for attempt in range(retries + 1):
+        result = runner(
+            ("docker", "inspect", "-f", "{{.State.Running}}", f"{slot.cluster}-control-plane"),
+            timeout=30,
+        )
+        if result.ok:
+            return result.out.strip() == "true"
+        if attempt < retries:
+            sleep(PROBE_RETRY_AFTER_S)
+    return False
 
 
 def http_ok(url: str, timeout: float = 3.0) -> bool:

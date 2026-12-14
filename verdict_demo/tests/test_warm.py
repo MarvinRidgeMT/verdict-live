@@ -181,3 +181,56 @@ def test_warm_and_live_targets_exist_in_demo_mk():
     assert "$(DEMO) live" in text and "$(DEMO) warm" in text
     assert '--slots "$(SLOTS)"' in text and '--dry-run "$(DRY_RUN)"' in text
     assert config.LIVE_DIR.startswith("runs/")  # gitignored
+
+
+def test_status_is_retried_once_after_a_pause(tmp_path, monkeypatch, capsys):
+    attempts = []
+
+    def flaky(cmd, log_path, env, cwd, timeout_s, verbose=False, ok_codes=(0,)):
+        attempts.append(cmd)
+        if len(attempts) == 1:
+            raise StepError(
+                "`make status` exited with code 1. Last lines of x.log:\n"
+                "FAIL cluster kind cluster 'verdict-2' does not exist (make cluster-up)"
+            )
+        return 0
+
+    monkeypatch.setattr(warm, "run_logged", flaky)
+    slept = []
+    result = warm.run_step(
+        "slot 2 status", ("make", "status"), tmp_path, {}, tmp_path / "x.log", 60, lambda t: t,
+        retries=1, sleep=slept.append,
+    )  # fmt: skip
+    assert result.status == "ok" and len(attempts) == 2 and slept == [warm.RETRY_AFTER_S]
+    assert "ok on attempt 2" in result.note and "does not exist" in result.note
+    assert "retrying in 10s" in capsys.readouterr().out
+
+
+def test_status_failing_twice_reports_both_attempts(tmp_path, monkeypatch):
+    calls = []
+
+    def failing(cmd, log_path, env, cwd, timeout_s, verbose=False, ok_codes=(0,)):
+        calls.append(cmd)
+        raise StepError(f"`make status` exited 1. Last lines:\nred row {len(calls)}")
+
+    monkeypatch.setattr(warm, "run_logged", failing)
+    result = warm.run_step(
+        "slot 2 status", ("make", "status"), tmp_path, {}, tmp_path / "x.log", 60, lambda t: t,
+        retries=1, sleep=lambda s: None,
+    )  # fmt: skip
+    assert result.status == "fail" and len(calls) == 2
+    assert result.note == "attempt 1: red row 1\nattempt 2: red row 2"
+
+
+def test_only_status_gets_the_retry(setup, monkeypatch):
+    repo, _, _ = setup
+    seen = []
+    real = warm.run_step
+
+    def spy(*args, **kwargs):
+        seen.append((args[1][-1], kwargs.get("retries", 0)))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(warm, "run_step", spy)
+    assert warm.main(repo, "1") == warm.EXIT_OK
+    assert seen == [("kubeconfigs", 0), ("status", 1)]
