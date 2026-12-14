@@ -93,7 +93,14 @@ PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
         ),
         (
             "kubectl_write",
-            r"\bkubectl\b(?:\s+-{1,2}\S+(?:\s+\S+)?)*\s+(delete|exec|scale|set|patch|apply|edit|drain|cordon|"
+            # Flags before the verb, each with an optional value. A flag is `-\S+` (the old
+            # `-{1,2}\S+` is the same set of tokens, parsed two ways) and a value may not look
+            # like a flag (`(?!-\S)`), so every token has exactly one parse and the scan is
+            # linear. Before (security audit 2026-12-13) a `-x` token could be a flag or the
+            # previous flag's value and `--x` could split two ways, so `kubectl -x -x ... -x`
+            # with 40 flags and no verb took minutes. Same language: a token the old pattern
+            # read as a value is a flag on its own.
+            r"\bkubectl\b(?:\s+-\S+(?:\s+(?!-\S)\S+)?)*\s+(delete|exec|scale|set|patch|apply|edit|drain|cordon|"  # noqa: E501
             r"replace|rollout|annotate|label|create|run|cp|port-forward|debug)\b",
         ),
         (
