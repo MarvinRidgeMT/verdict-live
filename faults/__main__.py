@@ -1,4 +1,5 @@
-"""CLI: python -m faults {list,validate,inject,clear,status,heldout-hash,verify-heldout}."""
+"""CLI: python -m faults {list,validate,inject,clear,status,heldout-hash,verify-heldout,
+heldout-backup,heldout-set}. $HELDOUT_SET picks the held-out set (default v1)."""
 
 from __future__ import annotations
 
@@ -84,12 +85,41 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     except heldout.HeldoutError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 3
-    print("held-out files match faults/heldout.sha256")
+    hs = paths.HELDOUT_SET
+    print(f"held-out files match {hs.hash_file}")
     if heldout.code_changed():
         print(
             "WARNING: injector code changed since pre-registration (CODE hash differs); "
-            "declare the diff under Deviations in verdict_eval/PREREGISTRATION.md"
+            f"declare the diff under Deviations in {hs.prereg.removeprefix('eval/')}"
         )
+    return 0
+
+
+def _cmd_backup(args: argparse.Namespace) -> int:
+    """Tar the selected set's private files to ~/verdict-private/ (never inside the repo)."""
+    import tarfile
+    from datetime import datetime
+
+    hs = paths.HELDOUT_SET
+    src = paths.HELDOUT_DIR
+    if not any(src.rglob("*.yaml")):
+        print(f"ERROR: no held-out files under {src}", file=sys.stderr)
+        return 3
+    out_dir = Path(args.out_dir).expanduser()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir.chmod(0o700)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    out = out_dir / f"{hs.dir_name}-{stamp}.tar.gz"
+    with tarfile.open(out, "w:gz") as tar:
+        tar.add(src, arcname=hs.dir_name)
+    out.chmod(0o600)
+    print(out)
+    return 0
+
+
+def _cmd_set(_: argparse.Namespace) -> int:
+    hs = paths.HELDOUT_SET
+    print(f"set={hs.name} dir={paths.HELDOUT_DIR} hash_file={hs.hash_file} results={hs.results}")
     return 0
 
 
@@ -116,8 +146,12 @@ def main(argv: list[str] | None = None) -> int:
     ).set_defaults(fn=_cmd_reset_baseline)
     sub.add_parser("heldout-hash").set_defaults(fn=_cmd_hash)
     p = sub.add_parser("verify-heldout", help="check held-out files and code against the hash")
-    p.add_argument("--source", help="held-out directory (default faults/heldout)")
+    p.add_argument("--source", help="held-out directory (default: the $HELDOUT_SET dir)")
     p.set_defaults(fn=_cmd_verify)
+    p = sub.add_parser("heldout-backup", help="tar the selected set's private files")
+    p.add_argument("--out-dir", default="~/verdict-private")
+    p.set_defaults(fn=_cmd_backup)
+    sub.add_parser("heldout-set", help="print the selected held-out set").set_defaults(fn=_cmd_set)
     args = ap.parse_args(argv)
     return args.fn(args)
 

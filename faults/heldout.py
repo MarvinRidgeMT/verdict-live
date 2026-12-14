@@ -1,5 +1,8 @@
 """Held-out pre-registration: salt and hash the private files now, verify them later.
 
+`HELDOUT_SET=v2` selects the second set (faults/heldout_sets.py): the same functions then read
+and write faults/heldout-v2/ and faults/heldout-v2.sha256; v1's files are untouched.
+
 heldout.sha256 is in sha256sum format, one line per file ("<sha256>  <path relative to
 faults/heldout>"), so P10's repo guards and `make reveal-heldout`
 (scripts/guards/reveal_heldout.py, which commits the files in place on Dec 6) read it directly.
@@ -15,14 +18,22 @@ import re
 import secrets
 from pathlib import Path
 
-from faults import paths
+from faults import heldout_sets, paths
 
 ALL = "ALL"
 CODE = "CODE"
 # Code that decides what a held-out spec does or how it is scored. Its hash is pre-registered
 # with the specs; a later change isn't fatal (bugs get fixed), but `verify-heldout` reports it so
 # the diff is declared under Deviations.
-CODE_EXCLUDE = ("tests", "heldout", "suite", "ground_truth", ".runs", "testing.py")
+# Every held-out set's private dir is data, not code (heldout-v2 may sit on disk beside v1).
+CODE_EXCLUDE = (
+    "tests",
+    *sorted(heldout_sets.dir_names()),
+    "suite",
+    "ground_truth",
+    ".runs",
+    "testing.py",
+)
 
 
 def _code_files(base: Path) -> list[Path]:
