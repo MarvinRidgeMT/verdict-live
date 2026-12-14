@@ -38,7 +38,12 @@ _MAP_KEYS = frozenset(
     }
 )
 # Alertmanager groupKey: `{}:{alertname="X", variant="y"}` (label pairs inside braces).
-_PAIR = re.compile(r'([A-Za-z_][A-Za-z0-9_]*)="((?:[^"\\]|\\.)*)"')
+# The lookbehind keeps the scan linear: a name may only start where a word run starts, so a
+# long run of word characters with no `="` after it is tried once, not once per character.
+# Without it the receiver (which calls this on every webhook body, on its event loop) spent
+# quadratic time on a 1 MB groupKey of letters (security audit 2026-12-13). A label name
+# never follows a word character in a real groupKey (`{`, `,` and a space precede it).
+_PAIR = re.compile(r'(?<![A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]*)="((?:[^"\\]|\\.)*)"')
 
 
 def scrub_map(mapping: dict[str, Any]) -> dict[str, Any]:
