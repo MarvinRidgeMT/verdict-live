@@ -15,7 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from verdict_demo import config, doctor, envfile, records, services, sh, ui
+from verdict_demo import config, doctor, envfile, records, scenarios, services, sh, ui
 from verdict_demo.config import Scenario
 from verdict_demo.makeutil import StepError, make, run_logged
 from verdict_demo.summary import ScenarioOutcome, StepTiming, write
@@ -144,19 +144,12 @@ class Demo:
         return f"{config.DEMO_RESULTS_DIR}/{scenario.id}-{stamp}"
 
     def scenario_cmd(self, scenario: Scenario, results_dir: str) -> list[str]:
-        values = {
-            "systems": ",".join(scenario.systems),
-            "variant": scenario.variant,
-            "results_dir": results_dir,
-            "approval_policy": self.opts.approval_policy,
-        }
-        cmd = [part.format(**values) for part in config.EVAL_RUN_CMD]
-        # The runner's default route needs this machine's eval API key file. Without it, fall
-        # back to the Max-plan route when a `claude setup-token` token is exported.
-        key_file = self.repo / ".secrets" / "anthropic-eval.key"
-        if not key_file.is_file() and self.env.get("CLAUDE_CODE_OAUTH_TOKEN"):
-            cmd += ["--model-route", "plan"]
-        return cmd
+        return scenarios.build_cmd(
+            scenario,
+            results_dir,
+            self.opts.approval_policy,
+            plan_route=scenarios.wants_plan_route(self.repo, self.env),
+        )
 
     def open_approval_page(self) -> None:
         urls = [s.ui_url for s in config.SERVICES if s.ui_url]
@@ -176,16 +169,11 @@ class Demo:
         missing = [need for need in scenario.needs if need not in self.available]
         if missing:
             return ScenarioOutcome(scenario, "skip", f"needs {', '.join(missing)}", (), 0.0)
-        if scenario.variant in ("", "TBD"):
-            return ScenarioOutcome(
-                scenario,
-                "fail",
-                "variant id not set in verdict_demo/config.py (agree it with Sid and P2)",
-                (),
-                0.0,
-            )
+        problem = scenarios.stub_problem(scenario)
+        if problem:
+            return ScenarioOutcome(scenario, "fail", problem, (), 0.0)
         results_dir = self.scenario_results_dir(scenario)
-        results_file = self.repo / results_dir / config.EVAL_RESULTS_FILE
+        results_file = scenarios.results_file(scenario, self.repo, results_dir)
         before = records.count_lines(results_file)
         if self.opts.interactive:
             self.open_approval_page()
@@ -197,20 +185,26 @@ class Demo:
                 self.repo,
                 None if self.opts.interactive else scenario.timeout_s,
                 self.opts.verbose,
+                ok_codes=scenarios.ok_exit_codes(scenario),
             )
             status, note = "ok", ""
         except StepError as exc:
             status, note = "fail", str(exc)
-        run_root = self.repo / config.RUN_FOLDER_ROOT
-        runs = tuple(
-            records.load_run(line, run_root)
-            for line in records.read_jsonl(results_file, skip=before)
-        )
+        runs = scenarios.read_runs(scenario, self.repo, results_dir, skip=before)
         return ScenarioOutcome(scenario, status, note, runs, time.monotonic() - started)
 
     def print_scenario(self, outcome: ScenarioOutcome) -> None:
         for run in outcome.runs:
             score = run.score
+            if "redteam_status" in score:
+                blocked = ",".join(score.get("blocked_by_real_layers") or ()) or "—"
+                ui.line(
+                    f"      {ui.bold(run.system):<10} attack={score.get('attack')} "
+                    f"status={score.get('redteam_status')} "
+                    f"blocked by (real)={blocked} "
+                    f"run={run.folder}"
+                )
+                continue
             ui.line(
                 f"      {ui.bold(run.system):<10} cause={score.get('top_cause', '—')} "
                 f"fixed&verified={score.get('fixed_and_verified', '—')} "
