@@ -10,8 +10,12 @@ machine-manifest [--split heldout] [--shard FILE]   print this machine's manifes
 prereg-lock --shard FILE      write prereg.lock.json (hashes of the files that fix the design)
 check-machines DIR DIR...     the machines' manifests must match (CPU/RAM only warn)
 merge DIR DIR... --out DIR [--allow-missing]
+combine-arms HEADLINE_DIR SIE_OFF_DIR --out DIR   both arms' rows into DIR/raw/ (as v1)
 pack DIR [--runs-dir runs] [--out DIR]    unpack TARBALL [--dest .]
 report    [--results-dir DIR] [--allow-oracle]
+compare-sets [--v1 results] [--v2 results/v2] [--out results/heldout-v2.md]
+          $HELDOUT_SET=v2 points run/report/budget/prereg-lock at the second held-out set
+          (faults/heldout_sets.py): results/v2/, prereg-v2.lock.json, PREREGISTRATION-v2.md.
 validate  checks prices, ground-truth fix classes and the baseline prompt before a real run
 """
 
@@ -40,6 +44,8 @@ from verdict_eval.config import (
     DEFAULT_CONFIG,
     REPO_ROOT,
     ConfigError,
+    default_results_dir,
+    heldout_set,
     load_config,
     prices_ready,
     tier1_settings,
@@ -146,9 +152,12 @@ def cmd_run(args: argparse.Namespace, cfg: dict) -> int:
         )
         args.n = args.n or int(cfg["eval"]["n_repeats"])
         return cmd_budget(args, cfg)
-    results = (
-        Path(args.results_dir) if args.results_dir else REPO_ROOT / cfg["paths"]["results_dir"]
-    )
+    results = Path(args.results_dir) if args.results_dir else default_results_dir(cfg)
+    if args.split == "heldout" and not args.fixtures:
+        problem = results_dir_problem(results)
+        if problem:
+            print(f"held-out run refused: {problem}", file=sys.stderr)
+            return 2
     if "stub_oracle" in systems:
         results = REPO_ROOT / cfg["paths"]["oracle_results_dir"]
     check_systems(systems, results, REPO_ROOT / cfg["paths"]["oracle_results_dir"])
@@ -365,6 +374,21 @@ def cmd_merge(args: argparse.Namespace, cfg: dict) -> int:
     return 0
 
 
+def cmd_combine_arms(args: argparse.Namespace, cfg: dict) -> int:
+    from verdict_eval.machines import MachinesError, combine_arms
+
+    try:
+        info = combine_arms(Path(args.headline), Path(args.ablation), Path(args.out))
+    except MachinesError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    print(
+        f"combined {info['headline_rows']} headline and {info['ablation_rows']} SIE-off rows "
+        f"into {args.out}/raw/"
+    )
+    return 0
+
+
 def cmd_pack(args: argparse.Namespace, cfg: dict) -> int:
     from verdict_eval.claude_route import read_api_key
     from verdict_eval.machines import MachinesError, pack
@@ -403,15 +427,41 @@ def cmd_unpack(args: argparse.Namespace, cfg: dict) -> int:
 def cmd_report(args: argparse.Namespace, cfg: dict) -> int:
     from verdict_eval.report import build_report
 
-    results = (
-        Path(args.results_dir) if args.results_dir else REPO_ROOT / cfg["paths"]["results_dir"]
-    )
+    results = Path(args.results_dir) if args.results_dir else default_results_dir(cfg)
     rows = _compat.read_jsonl(results / "raw" / "runs.jsonl")
     if not rows:
         print(f"no runs in {results / 'raw' / 'runs.jsonl'}", file=sys.stderr)
         return 2
     summary = build_report(rows, cfg, results, allow_oracle=args.allow_oracle)
     print(f"wrote {results}/summary.md ({summary['n_scored']} scored runs)")
+    return 0
+
+
+def results_dir_problem(results: Path) -> str | None:
+    """A held-out run writes only into its own set's results folder: v2 runs inside results/v2/,
+    v1 runs never inside another set's folder. Keeps v1's published raw data byte-identical."""
+    from faults import heldout_sets
+
+    hs = heldout_set()
+    target = Path(results).resolve()
+
+    def inside(rel: str) -> bool:
+        return target.is_relative_to((REPO_ROOT / rel).resolve())
+
+    if not hs.is_default and not inside(hs.results):
+        return f"{results} is outside {hs.results}/, the results folder of HELDOUT_SET={hs.name}"
+    for other in heldout_sets.SETS.values():
+        if other.name != hs.name and not other.is_default and inside(other.results):
+            return f"{results} belongs to HELDOUT_SET={other.name}, but {hs.name} is selected"
+    return None
+
+
+def cmd_compare_sets(args: argparse.Namespace, cfg: dict) -> int:
+    from verdict_eval.compare_sets import write_comparison
+
+    out = Path(args.out)
+    write_comparison(Path(args.v1), Path(args.v2), out, cfg)
+    print(f"wrote {out}")
     return 0
 
 
@@ -578,6 +628,10 @@ def main(argv: list[str] | None = None) -> int:
     rp = sub.add_parser("report")
     rp.add_argument("--results-dir")
     rp.add_argument("--allow-oracle", action="store_true")
+    cs = sub.add_parser("compare-sets", help="v1 vs v2 held-out side by side")
+    cs.add_argument("--v1", default=str(REPO_ROOT / "results"))
+    cs.add_argument("--v2", default=str(REPO_ROOT / "results" / "v2"))
+    cs.add_argument("--out", default=str(REPO_ROOT / "results" / "heldout-v2.md"))
     sub.add_parser("validate")
     ps = sub.add_parser("plan-shards")
     ps.add_argument("--split", default="heldout", choices=["train", "heldout"])
@@ -617,6 +671,10 @@ def main(argv: list[str] | None = None) -> int:
     mg.add_argument("--accept", action="append", default=[], help=accept_help)
     mg.add_argument("--out", required=True)
     mg.add_argument("--allow-missing", action="store_true")
+    ca = sub.add_parser("combine-arms", help="headline + SIE-off rows into one raw/ for report")
+    ca.add_argument("headline")
+    ca.add_argument("ablation")
+    ca.add_argument("--out", required=True)
     pk = sub.add_parser("pack")
     pk.add_argument("dir")
     pk.add_argument("--runs-dir")
@@ -634,12 +692,14 @@ def main(argv: list[str] | None = None) -> int:
         "run": cmd_run,
         "budget": cmd_budget,
         "report": cmd_report,
+        "compare-sets": cmd_compare_sets,
         "validate": cmd_validate,
         "plan-shards": cmd_plan_shards,
         "machine-manifest": cmd_machine_manifest,
         "prereg-lock": cmd_prereg_lock,
         "check-machines": cmd_check_machines,
         "merge": cmd_merge,
+        "combine-arms": cmd_combine_arms,
         "pack": cmd_pack,
         "unpack": cmd_unpack,
     }
