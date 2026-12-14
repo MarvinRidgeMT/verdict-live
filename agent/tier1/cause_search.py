@@ -10,7 +10,9 @@ score(S) = w1*explained(S) + w2*supported(S) - w3*contradicted(S)
   it (review rule R6).
 - obs_true / obs_false: fraction of *decided* predicted observations confirmed / refuted.
   `unknown` counts as neither; a rate/latency check on a service that is already alerting just
-  restates the alert and is treated as unknown (R4).
+  restates the alert and is treated as unknown (R4), and so is a check whose kind can't tell this
+  cause from "not this cause" (`NON_DISCRIMINATING`, R10 applied to the investigator's own
+  predictions).
 - A set of size > 1 is eligible only if every member covers an alerting service no other member
   covers (R5). Every set is enumerated and scored; ineligible sets are counted, not ranked.
 """
@@ -36,6 +38,18 @@ MAX_SET_SIZE = 3
 NO_CAUSE = "unknown"
 NOISE = "benign_noise"
 Decision = Literal["proceed", "ask_human", "no_action"]
+# Predicted-observation kinds whose outcome is the same whether or not the cause is real, so code
+# must not count them for or against it (R10, as the Skeptic's REFUTERS already does).
+# A Service selector change removes the Service's endpoints but touches no pod: callers' gRPC
+# connections to the old pod IPs stay established (kube-proxy/conntrack keep existing flows), so
+# calls keep flowing until a pod or the connection restarts, and nothing restarts. Live train run,
+# 2026-12-13: 0 endpoints, yet frontend -> productcatalogservice still at 10.5 and 1.6 calls/s;
+# `no_traffic` false twice made the right lone cause "refuted by its own checks".
+# NetworkPolicy blocks are unchanged: that fault family rolls the guarded pods, so callers
+# reconnect and `no_traffic` does discriminate (faults/families/netpol_cascade.py).
+NON_DISCRIMINATING: dict[str, frozenset[str]] = {
+    "service_selector_mismatch": frozenset({"no_traffic", "restarts_rising"}),
+}
 
 
 @dataclass(frozen=True)
@@ -115,6 +129,15 @@ def restates_alert(obs: Observation, alerting: frozenset[str]) -> bool:
     return isinstance(obs, ErrorRateAbove | LatencyP95Above) and obs.service in alerting
 
 
+def _neutral(label: str, obs: Observation, alerting: frozenset[str]) -> str:
+    """Why a predicted observation counts as unknown for `label`, or "" if it counts."""
+    if restates_alert(obs, alerting):
+        return "restates a firing alert"
+    if obs.kind in NON_DISCRIMINATING.get(label, frozenset()):
+        return f"{obs.kind} does not discriminate {label}"
+    return ""
+
+
 def _relevant(fact: EvidenceFact, service: str | None, graph: DepGraph) -> bool:
     if fact.service is None:
         return True
@@ -131,9 +154,7 @@ def _ids(cited, by_id, service, graph, notes, label) -> frozenset[str]:
 def _from_hypothesis(h, results, by_id, graph, alerting, selector, notes) -> Candidate:
     service = graph.service_of(h.target_resource, selector)
     checks = tuple(
-        CheckResult("unknown", "restates a firing alert", r.query)
-        if restates_alert(o, alerting)
-        else r
+        CheckResult("unknown", why, r.query) if (why := _neutral(h.cause_label, o, alerting)) else r
         for o, r in zip(h.predicted_observations, results, strict=True)
     )
     label = f"{h.cause_label}@{h.target_resource}"
