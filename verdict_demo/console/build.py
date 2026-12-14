@@ -9,6 +9,7 @@ The scoreboard comes from verdict_demo/console/scoreboard.json (held-out aggrega
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -94,24 +95,24 @@ CASES = [
     },
     {
         "id": "live-oom",
-        "tab": "Live: out of memory",
+        "tab": "Laptop run: out of memory",
         "broke": "We ran the demo on a laptop. A code change cut the shopping cart's memory limit to 24 MiB, so it kept crashing.",
         "did": "It recognised the problem, raised the limit to 256 MiB, and all 14 health checks passed. The shop was healthy 4 min 35 s after the alert.",
         "matters": "A real run end to end with the SIE models on, not a recording from an older build.",
         "dir": "live-oom-tier0",
-        "title": "Live run: out-of-memory crash fixed without calling Claude",
+        "title": "Laptop run: out-of-memory crash fixed without calling Claude",
         "summary": "",
         "outcome": "fixed",
         "note": "Live run with make demo on an M4 Pro Mac, Dec 4, SIE models on. Run files: docs/examples/live-oom-tier0.",
     },
     {
         "id": "live-netpol",
-        "tab": "Live: blocked, asked a person",
+        "tab": "Laptop run: blocked, asked a person",
         "broke": "A network rule cut the product catalogue off from the rest of the shop. 81% of front-page requests failed.",
         "did": "Claude traced it to that rule (score 0.95) and proposed a corrected rule. One of the safety gate's checks crashed while reading the live rule, so the gate blocked the change and handed it to a person. In the same run, Claude with plain kubectl fixed it.",
         "matters": "A broken safety check stops the change instead of letting it through. Here that cost a fix the baseline made, and the test counts it against Verdict.",
         "dir": "live-netpol-ask-human",
-        "title": "Live run: network rule found, change blocked by a crashed check",
+        "title": "Laptop run: network rule found, change blocked by a crashed check",
         "summary": "",
         "outcome": "blocked",
         "note": "Live run with make demo on an M4 Pro Mac, Dec 4, SIE models on. Run files: docs/examples/live-netpol-ask-human.",
@@ -160,6 +161,44 @@ def stage_of(component: str, seen_reasoning: bool) -> str:
     return "evidence"
 
 
+HARNESS = {
+    "apply_change": "Test harness injects the fault",
+    "restore_baseline": "Test harness restores the cluster",
+}
+
+
+def log_row(r: dict, t0: float, seen_reasoning: bool) -> dict:
+    """One run-log line as the console shows it: only these whitelisted fields, nothing else."""
+    comp = r.get("component") or ""
+    model = r.get("model")
+    tokens = (r.get("tokens_in") or 0) + (r.get("tokens_out") or 0)
+    summary = str(r.get("result_summary") or "")
+    if model and summary.startswith(model):
+        summary = (
+            "Claude call" if "modelUsage" not in summary else "Claude: tokens not itemised per call"
+        )
+    if "routing not built yet" in summary:
+        summary = "Earlier build: every incident went straight to Tier 1"
+    if comp == "platform":
+        summary = HARNESS.get(r.get("tool"), summary)
+    return {
+        "t": round((ts(r.get("ts")) or t0) - t0, 1),
+        "stage": stage_of(comp, seen_reasoning),
+        "who": comp,
+        "what": r.get("tool") or (f"Claude ({model})" if model else ""),
+        "model": model,
+        "summary": summary[:160],
+        "tokens": tokens,
+        "cost": round(r.get("cost_usd") or 0, 4),
+        "ok": bool(r.get("ok")),
+    }
+
+
+def reasons(r: dict) -> bool:
+    """True from the first line where the agent starts reasoning (MCP reads after it are diagnosis)."""
+    return (r.get("component") or "").startswith(("tier1.investigate", "tier0", "route"))
+
+
 def runlog(path: Path) -> list[dict]:
     if not path.exists():
         return []
@@ -167,39 +206,35 @@ def runlog(path: Path) -> list[dict]:
     t0 = ts(rows[0]["ts"]) if rows else 0
     out, seen = [], False
     for r in rows:
-        comp = r.get("component") or ""
-        if comp.startswith(("tier1.investigate", "tier0", "route")):
-            seen = True
-        model = r.get("model")
-        tokens = (r.get("tokens_in") or 0) + (r.get("tokens_out") or 0)
-        summary = str(r.get("result_summary") or "")
-        if model and summary.startswith(model):
-            summary = (
-                "Claude call"
-                if "modelUsage" not in summary
-                else "Claude: tokens not itemised per call"
-            )
-        if "routing not built yet" in summary:
-            summary = "Earlier build: every incident went straight to Tier 1"
-        if comp == "platform":
-            summary = {
-                "apply_change": "Test harness injects the fault",
-                "restore_baseline": "Test harness restores the cluster",
-            }.get(r.get("tool"), summary)
-        out.append(
-            {
-                "t": round((ts(r["ts"]) or t0) - t0, 1),
-                "stage": stage_of(comp, seen),
-                "who": comp,
-                "what": r.get("tool") or (f"Claude ({model})" if model else ""),
-                "model": model,
-                "summary": summary[:160],
-                "tokens": tokens,
-                "cost": round(r.get("cost_usd") or 0, 4),
-                "ok": bool(r.get("ok")),
-            }
-        )
+        seen = seen or reasons(r)
+        out.append(log_row(r, t0, seen))
     return out
+
+
+ALERT_LINE = re.compile(r"(?:alert|Alert) (\w+)(?: \((\w+)\))? firing since (\S+?)[.:]?(?: (.*))?$")
+
+
+def alerts_from_log(log: list[dict]) -> list[dict]:
+    """Alerts read back from run-log summaries, for runs whose incident.json isn't at hand."""
+    alerts: list[dict] = []
+    for r in log:
+        m = ALERT_LINE.match(r["summary"])
+        if not m:
+            continue
+        same = [a for a in alerts if a["name"] == m.group(1) and a["since"] == m.group(3)]
+        if same:
+            same[0]["summary"] = same[0]["summary"] or ((m.group(4) or "").strip() or None)
+        else:
+            alerts.append(
+                {
+                    "name": m.group(1),
+                    "severity": m.group(2),
+                    "service": None,
+                    "summary": (m.group(4) or "").strip() or None,
+                    "since": m.group(3),
+                }
+            )
+    return alerts
 
 
 def alerts_of(inc) -> list[dict]:
@@ -333,30 +368,7 @@ def build_case(spec: dict) -> dict:
             if r["who"] == "tier1.facts" or r["who"].startswith("sie")
         ]
     if not case["alerts"]:
-        import re
-
-        for r in log:
-            m = re.match(
-                r"(?:alert|Alert) (\w+)(?: \((\w+)\))? firing since (\S+?)[.:]?(?: (.*))?$",
-                r["summary"],
-            )
-            if not m:
-                continue
-            same = [
-                a for a in case["alerts"] if a["name"] == m.group(1) and a["since"] == m.group(3)
-            ]
-            if same:
-                same[0]["summary"] = same[0]["summary"] or ((m.group(4) or "").strip() or None)
-            else:
-                case["alerts"].append(
-                    {
-                        "name": m.group(1),
-                        "severity": m.group(2),
-                        "service": None,
-                        "summary": (m.group(4) or "").strip() or None,
-                        "since": m.group(3),
-                    }
-                )
+        case["alerts"] = alerts_from_log(log)
     case["tier"] = (verdict or {}).get("tier")
     case["decision"] = (verdict or {}).get("decision")
     case["coverage"] = (verdict or {}).get("coverage_level")

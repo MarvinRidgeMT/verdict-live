@@ -2,7 +2,8 @@
 
     python3 verdict_demo/console/serve.py
 
-Serves site/ on 127.0.0.1:8800 and answers POST /api/chat for the "Ask Verdict" helper by calling
+Serves site/ on 127.0.0.1:8800 (and /live, the live view of runs in progress: GET /api/live,
+see live.py) and answers POST /api/chat for the "Ask Verdict" helper by calling
 the Anthropic Messages API server-side. The API key never leaves this process: it is read from
 ANTHROPIC_API_KEY or ~/verdict-live/.secrets/anthropic-eval.key, kept in memory, and never
 logged or sent to the browser. Prices come only from eval/verdict_eval/config.yaml.
@@ -24,6 +25,9 @@ import urllib.request
 from collections import deque
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+import live
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -207,6 +211,7 @@ class State:
 
 
 STATE: State
+LIVE = live.Live()
 
 
 def ask_claude(question: str, history: list[dict], case_id: str | None) -> tuple[str, float]:
@@ -343,7 +348,14 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self) -> None:
         if not self.host_ok():
             return
-        if self.path.split("?")[0] == "/api/budget":
+        url = urlsplit(self.path)
+        if url.path == "/api/live":
+            offsets = live.parse_offsets((parse_qs(url.query).get("from") or [""])[0])
+            self.send_json(200, LIVE.snapshot(offsets))
+            return
+        if url.path in ("/live", "/live/"):
+            self.path = "/index.html"
+        if url.path == "/api/budget":
             self.send_json(
                 200,
                 {
@@ -393,7 +405,9 @@ def main() -> None:
         else "chat in FAQ-only mode (no API key or no model price)"
     )
     print(
-        f"Verdict Console on http://{HOST}:{PORT}  ({mode}; budget ${STATE.limit:.2f})", flush=True
+        f"Verdict Console on http://{HOST}:{PORT}  ({mode}; budget ${STATE.limit:.2f})\n"
+        f"Live view of runs in progress: http://{HOST}:{PORT}/live",
+        flush=True,
     )
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     try:
