@@ -12,13 +12,17 @@
 
     var bar = $("bar"), nav = $("nav"), menuBtn = $("menu-btn");
     var smooth = VL.still ? "auto" : "smooth";
+    /* some embedded viewers refuse history calls; the page must keep working without them */
+    function setHash(h, replace) {
+      try { if (replace) history.replaceState(null, "", h); else history.pushState(null, "", h); } catch (e) { /* stay on the current address */ }
+    }
 
     /* ---- replay links: any "see this recording" control drives the one player ---- */
     function watch(id) {
       VL.player.choose(id, { force: true, animate: false });
       VL.player.setMode("replay", false);
       window.scrollTo({ top: 0, behavior: smooth });
-      history.replaceState(null, "", "#demo");
+      setHash("#demo", true);
       VL.player.restart();
       var t = $("t-play");
       if (t) t.focus({ preventScroll: true });
@@ -42,7 +46,7 @@
       setMenu(false);
       if (h === "#demo" || h === "#overview") {
         e.preventDefault();
-        if (location.hash !== h) history.pushState(null, "", h);
+        if (location.hash !== h) setHash(h, false);
         route(true);
       }
     });
@@ -51,7 +55,7 @@
     VL.on("mode", function (mode) {
       var want = mode === "replay" ? "#demo" : "#overview";
       if ((location.hash === "#demo" || location.hash === "#overview" || location.hash === "") && location.hash !== want && !(mode === "overview" && location.hash === "")) {
-        history.replaceState(null, "", want);
+        setHash(want, true);
       }
     });
     route(false);
