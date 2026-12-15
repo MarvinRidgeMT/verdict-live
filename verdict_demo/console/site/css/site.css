@@ -132,8 +132,8 @@ body.static #stage { display: none; }
 .label .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); display: inline-block; }
 .label.mint { color: var(--mint); }
 .label.mint .dot { background: var(--mint); }
-.h1 { font-size: var(--fs-88); font-weight: 300; letter-spacing: -0.035em; line-height: 0.98; }
-.h2 { font-size: var(--fs-56); font-weight: 300; letter-spacing: -0.03em; line-height: 1.02; }
+.h1 { font-size: var(--fs-88); font-weight: 700; letter-spacing: -0.035em; line-height: 0.98; }
+.h2 { font-size: var(--fs-56); font-weight: 700; letter-spacing: -0.03em; line-height: 1.02; }
 .h3 { font-size: var(--fs-24); font-weight: 400; letter-spacing: -0.015em; line-height: 1.2; }
 .lede { font-size: var(--fs-18); color: var(--ivory-70); max-width: 34em; line-height: 1.5; }
 .small { font-size: var(--fs-13); color: var(--silver); }
@@ -160,7 +160,7 @@ main { position: relative; z-index: 1; }
 .home-copy { display: grid; gap: 22px; max-width: 34em; }
 .home-copy .h1 { max-width: 7.5em; transition: opacity var(--t-detail) var(--ease-out), transform var(--t-detail) var(--ease-out); }
 .home-copy .h1 .line { display: block; }
-.home-copy .fact { font-family: var(--sans); font-weight: 500; letter-spacing: -0.03em; font-size: var(--fs-88); line-height: 1; }
+.home-copy .fact { font-family: var(--sans); font-weight: 700; letter-spacing: -0.03em; font-size: var(--fs-88); line-height: 1; }
 .home-copy .fact em { font-family: var(--serif); font-style: italic; font-weight: 400; letter-spacing: 0; }
 .home-copy .fact small { display: block; font-size: var(--fs-13); letter-spacing: 0.2em; text-transform: uppercase; color: var(--silver); margin-top: 10px; }
 .home-copy .h1.mint, .home-copy .fact.mint { color: var(--mint); }
@@ -267,9 +267,12 @@ footer.end a:hover { color: var(--ivory); }
   .home-copy .fact { font-size: clamp(2.5rem, 13vw, 4.5rem); }
   .home-copy .lines li { grid-template-columns: 1fr; gap: 2px; }
   .actions .btn.primary { flex: 1 1 100%; }
-  .replay-bar { grid-template-columns: 1fr; gap: 8px; padding-bottom: 10px; }
-  .replay-bar .tail { justify-content: space-between; flex-wrap: wrap; }
-  .replay-bar .label { white-space: normal; }
+  /* Phones: the transport sticks to the bottom edge as two rows (scrub, then controls with the incident arrows). */
+  .replay-bar { grid-template-columns: 1fr; gap: 6px; padding: 10px 0 10px; position: sticky; bottom: 0; z-index: 5; background: var(--page); box-shadow: 0 -24px 24px -12px var(--page); }
+  .replay-bar > .label, .replay-bar .tail .label { display: none; }
+  .replay-bar .tail { justify-content: space-between; gap: 8px; }
   #home > *, .replay-bar > * { min-width: 0; }
-  .replay-bar .controls { justify-content: space-between; width: 100%; }
+  .replay-bar .controls { gap: 2px; }
+  .replay-bar .controls .icon-btn { width: 44px; height: 44px; }
+  .replay-bar .case-nav { border-left: 1px solid var(--rule); padding-left: 6px; }
 }

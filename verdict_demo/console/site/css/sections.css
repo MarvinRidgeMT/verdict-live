@@ -2,8 +2,9 @@
 
 /* ---------- evidence ---------- */
 #evidence .ev-grid { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: clamp(28px, 4vw, 72px); align-items: start; }
+#evidence .ev-grid > * { min-width: 0; }
 .diff-card { border: 1px solid var(--rule); border-radius: var(--radius); background: rgba(11, 13, 18, 0.82); overflow: hidden; }
-.diff-card .diff-head { display: flex; justify-content: space-between; gap: 16px; padding: 14px 18px; border-bottom: 1px solid var(--rule); font-family: var(--mono); font-size: var(--fs-13); color: var(--silver); }
+.diff-card .diff-head { display: flex; flex-wrap: wrap; overflow-wrap: anywhere; justify-content: space-between; gap: 8px 16px; padding: 14px 18px; border-bottom: 1px solid var(--rule); font-family: var(--mono); font-size: var(--fs-13); color: var(--silver); }
 .diff-card .diff-head b { color: var(--ivory); font-weight: 400; }
 .diff-card pre { padding: 16px 18px; font-size: var(--fs-13); line-height: 1.6; overflow: auto; color: var(--ivory-70); max-height: 420px; }
 .diff-card pre .del { color: var(--silver); background: rgba(192, 196, 204, 0.08); display: inline-block; width: 100%; }
@@ -32,7 +33,7 @@
 .events li.now button { color: var(--amber); }
 .ev-side { display: grid; gap: 26px; }
 .drawer { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--t-detail) var(--ease-out); }
-.drawer > div { overflow: hidden; }
+.drawer > div { overflow: hidden; min-height: 0; }
 .drawer.open { grid-template-rows: 1fr; }
 .toggle { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; color: var(--ivory); font-weight: 500; }
 .toggle::before { content: "+"; font-family: var(--mono); color: var(--silver); width: 1em; }
@@ -72,7 +73,7 @@
 .inc-list button:hover { color: var(--ivory); }
 .inc-list button[aria-selected="true"] { color: var(--amber); }
 .inc-list .num { font-family: var(--mono); font-size: var(--fs-13); letter-spacing: 0.1em; }
-.inc-list .name { font-size: var(--fs-24); font-weight: 300; letter-spacing: -0.01em; }
+.inc-list .name { font-size: var(--fs-24); font-weight: 500; letter-spacing: -0.01em; }
 .inc-list .name em { font-family: var(--serif); font-style: italic; }
 .inc-list .kind { font-family: var(--mono); font-size: var(--fs-11); letter-spacing: 0.18em; text-transform: uppercase; color: var(--silver); white-space: nowrap; }
 .inc-list .arrow { opacity: 0; transition: opacity var(--t-small) var(--ease-out), transform var(--t-small) var(--ease-out); transform: translateX(-6px); }
@@ -96,15 +97,19 @@
 .layers .acc-btn:hover { color: var(--ivory); }
 .layers .acc-btn[aria-expanded="true"] { color: var(--amber); }
 .layers .num { font-family: var(--mono); font-size: var(--fs-13); letter-spacing: 0.1em; }
-.layers .name { font-size: var(--fs-36); font-weight: 300; letter-spacing: -0.02em; }
+.layers .name { font-size: var(--fs-36); font-weight: 600; letter-spacing: -0.02em; }
 .layers .pm { font-family: var(--mono); font-size: var(--fs-24); font-weight: 400; justify-self: center; color: var(--silver); }
 .layers .acc-btn[aria-expanded="true"] .pm { color: var(--amber); }
-.layers .acc-body { padding: 0 0 22px calc(3.2em + 16px); display: grid; gap: 14px; color: var(--ivory-70); max-width: 34em; }
+/* The drawer's box carries no padding of its own, so a closed row collapses to 0 (a padded box cannot shrink below its padding). */
+.layers .acc-body { padding: 0 0 0 calc(3.2em + 16px); display: grid; gap: 14px; color: var(--ivory-70); max-width: 34em; }
+.layers .acc-body > :last-child { margin-bottom: 22px; }
 .layers .acc-body p { margin: 0; }
 .layers .acc-body .more summary { cursor: pointer; color: var(--ivory); min-height: 44px; display: flex; align-items: center; gap: 10px; font-weight: 500; }
 .layers .acc-body .more summary::before { content: "+"; font-family: var(--mono); color: var(--silver); }
 .layers .acc-body .more[open] summary::before { content: "−"; }
 .layers .acc-body .more p { margin-top: 8px; }
+.how-cols { grid-template-columns: minmax(0, 6fr) minmax(0, 6fr); align-items: center; }
+.how-cols .sec-head { margin-bottom: clamp(20px, 3vh, 36px); }
 .how-art { position: relative; min-height: 46vh; }
 .how-art .still { display: none; width: min(100%, 520px); height: auto; }
 body.static .how-art .still { display: block; }
@@ -155,6 +160,7 @@ table.score td .what { display: block; color: var(--silver); font-size: var(--fs
 .terminal code { display: block; font-size: var(--fs-13); color: var(--ivory); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
 .terminal.second { margin-top: 16px; }
 .setup-copy { display: grid; gap: 22px; }
+.setup-copy .btn { justify-self: start; }
 .setup-copy .h2 { max-width: 8em; }
 .setup-copy .h2 em { font-family: var(--serif); font-style: italic; }
 .setup-copy .lede { max-width: 28em; }
@@ -165,13 +171,17 @@ table.score td .what { display: block; color: var(--silver); font-size: var(--fs
 .use-steps b { display: block; font-weight: 500; font-size: var(--fs-18); margin-bottom: 4px; }
 .use-steps p { color: var(--ivory-70); max-width: 36em; }
 .crop { margin-top: 14px; border: 1px solid var(--rule); border-radius: var(--radius); overflow: hidden; max-width: 560px; background: var(--panel); }
+.crop img { opacity: 0.72; transition: opacity var(--t-small) var(--ease-out); }
+.crop:hover img, .crop:focus-within img { opacity: 1; }
 .crop a { display: block; height: 240px; overflow: hidden; }
 .crop img { width: 100%; height: auto; }
 .crop figcaption { padding: 10px 14px; font-size: var(--fs-13); color: var(--silver); border-top: 1px solid var(--rule); }
 .crop figcaption a { display: inline; height: auto; color: var(--ivory); border-bottom: 1px solid var(--rule-strong); }
 
 /* ---------- ask ---------- */
-#ask { text-align: center; }
+#ask { text-align: center; position: relative; }
+#ask::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 34vh; pointer-events: none; background: radial-gradient(70% 100% at 50% 100%, rgba(255, 174, 82, 0.20), transparent 70%); }
+#ask .shell { position: relative; z-index: 1; }
 #ask .ask-wrap { max-width: 720px; margin: 0 auto; display: grid; gap: 22px; justify-items: center; padding-top: 22vh; }
 #ask .h1 { font-size: var(--fs-56); }
 #ask .h1 em { font-family: var(--serif); font-style: italic; }
@@ -205,6 +215,7 @@ body.static #ask .still { display: block; }
   .rawlog .s { grid-column: 1 / -1; }
   #ask .ask-wrap { padding-top: 10vh; }
   .defs div { grid-template-columns: 1fr; gap: 2px; }
+  .how-cols { grid-template-columns: 1fr; }
   .how-art { order: -1; min-height: 36vh; }
   #ask .still { display: block; width: 200px; margin: -24px auto -12px; }
 }

@@ -22,7 +22,7 @@ const SHOTS = {
   safety: { rotY: -0.5, rotX: 0, open: 0, explode: 0.25, lift: 1, tile: 1, camZ: 7.2, camY: 4.6, lookY: 0.9, px: 0.3, py: -0.2, scale: 0.9 },
   verify: { rotY: -0.62, open: 0, tile: 0, camZ: 15.5, camY: 5.2, px: 0.4, py: -0.02 },
   evidence: { rotY: -0.9, open: 0, tile: 0.4, camZ: 17, px: 0.86, py: -0.82, scale: 0.42 },
-  incidents: { rotY: -0.7, open: 0, tile: 0, camZ: 14, px: 0.56, py: -0.8, scale: 0.55 },
+  incidents: { rotY: -0.7, open: 0, tile: 0, camZ: 14, px: 0.6, py: -0.78, scale: 0.62 },
   how: { rotY: 0.62, rotX: 0.05, open: 0, explode: 1, tile: 0.6, camZ: 15, camY: 5.2, lookY: 1.4, px: -0.42, py: 0.0, scale: 0.8 },
   results: { rotY: -1.1, open: 0, explode: 0, tile: 0, camZ: 19, px: 0.02, py: -0.9, scale: 0.62 },
   setup: { rotY: -0.4, open: 0, explode: 0, tile: 0, camZ: 19, px: 0.64, py: -0.5, scale: 0.55 },
@@ -66,12 +66,12 @@ export async function initScene(canvas) {
     m.lookAt(...look);
     env.add(m);
   };
-  panel(7, 5, 0x9fb4d8, 3.6, [5, 6, 3], [0, 0, 0]);
-  panel(16, 16, 0x8795ad, 2.4, [0, 9, 1], [0, 0, 0]);
-  panel(18, 10, 0x8c97aa, 2.2, [1, 7, 14], [0, 0, 0]);
+  panel(7, 5, 0x9fb4d8, 2.6, [5, 6, 3], [0, 0, 0]);
+  panel(16, 16, 0x8e949c, 1.9, [0, 9, 1], [0, 0, 0]);
+  panel(18, 10, 0x8c97aa, 1.6, [1, 7, 14], [0, 0, 0]);
   panel(10, 6, 0x5a6478, 1.4, [-7, 4, 6], [0, 0, 0]);
   panel(10, 2, 0x5c6a80, 1.2, [-2, 7, -4], [0, 0, 0]);
-  panel(3, 1.0, AMBER, 1.1, [-5, -1.4, 2.5], [0, 0, 0]);
+  panel(5, 1.6, AMBER, 1.7, [-5, -1.4, 2.5], [0, 0, 0]);
   panel(14, 14, 0x0a0b0e, 1, [0, -6, 0], [0, 0, 0]);
   scene.environment = pmrem.fromScene(env, 0.03).texture;
   pmrem.dispose();
@@ -91,7 +91,7 @@ export async function initScene(canvas) {
     t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1.2, 1.2);
     return t;
   })();
-  const titanium = new THREE.MeshPhysicalMaterial({ color: 0xb4b7bf, metalness: 0.88, roughness: 0.38, roughnessMap: streaks, anisotropy: 0.6, clearcoat: 0.12, clearcoatRoughness: 0.5, envMapIntensity: 1.15 });
+  const titanium = new THREE.MeshPhysicalMaterial({ color: 0x9c9ea4, metalness: 0.9, roughness: 0.46, roughnessMap: streaks, anisotropy: 0.6, clearcoat: 0.12, clearcoatRoughness: 0.5, envMapIntensity: 1.15 });
   const dark = new THREE.MeshPhysicalMaterial({ color: 0x2b2e36, metalness: 0.92, roughness: 0.6, roughnessMap: streaks, envMapIntensity: 0.9 });
   const glass = new THREE.MeshPhysicalMaterial({ color: 0xffc27a, emissive: 0xff8a1f, emissiveIntensity: 0.28, metalness: 0, roughness: 0.08, transparent: true, opacity: 0.58, clearcoat: 1, clearcoatRoughness: 0.1, envMapIntensity: 1.4, depthWrite: false });
   const seamMat = new THREE.MeshBasicMaterial({ color: AMBER, toneMapped: false });
@@ -175,6 +175,16 @@ export async function initScene(canvas) {
     g.fillStyle = r; g.fillRect(0, 0, 128, 128);
     return new THREE.CanvasTexture(c);
   })();
+  /* A soft floor under the object so the amber seam pools on the ground, as in the references. */
+  const floorTex = (() => {
+    const c = document.createElement("canvas"); c.width = 256; c.height = 256;
+    const g = c.getContext("2d"); const r = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+    r.addColorStop(0, "#fff"); r.addColorStop(0.45, "#9a9a9a"); r.addColorStop(0.8, "#262626"); r.addColorStop(1, "#000");
+    g.fillStyle = r; g.fillRect(0, 0, 256, 256);
+    return new THREE.CanvasTexture(c);
+  })();
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(7, 48), new THREE.MeshStandardMaterial({ color: 0x0d0e13, roughness: 0.5, metalness: 0.3, alphaMap: floorTex, transparent: true, depthWrite: false }));
+  floor.rotation.x = -Math.PI / 2; floor.position.y = -0.24; world.add(floor);
   const spark = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
   spark.scale.setScalar(0.22); spark.material.color.set(0xffd9a6);
   orbit.add(spark);
@@ -195,14 +205,17 @@ export async function initScene(canvas) {
       col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
     }
     const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("color", new THREE.BufferAttribute(col, 3));
-    sphere.add(new THREE.Points(g, new THREE.PointsMaterial({ size: 0.022, vertexColors: true, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false })));
-    for (let i = 0; i < 3; i++) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.36, 0.004, 4, 160), new THREE.MeshBasicMaterial({ color: IVORY, transparent: true, opacity: 0.35 }));
-      ring.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
+    sphere.add(new THREE.Points(g, new THREE.PointsMaterial({ size: 0.016, vertexColors: true, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false })));
+    /* Filaments: thin great circles in ivory and amber, additive, so they read as light rather than wire. */
+    for (let i = 0; i < 20; i++) {
+      const warm = Math.random();
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.28 + Math.random() * 0.12, 0.004 + warm * 0.004, 3, 160), new THREE.MeshBasicMaterial({ color: ivory.clone().lerp(amber, warm), transparent: true, opacity: 0.18 + warm * 0.5, blending: THREE.AdditiveBlending, depthWrite: false }));
+      ring.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+      ring.scale.set(0.84 + Math.random() * 0.16, 1, 1);
       sphere.add(ring);
     }
-    const core = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.8 }));
-    core.scale.setScalar(2.6); sphere.add(core);
+    const core = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: AMBER, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.5 }));
+    core.scale.setScalar(2.0); core.position.set(0.35, -0.25, 0.4); sphere.add(core);
   })();
   sphere.position.set(0, 0.6, 0); sphere.visible = false;
   scene.add(sphere);
@@ -230,8 +243,10 @@ export async function initScene(canvas) {
       /* On phones the object sits inside the section's art slot, whatever the scroll position. */
       const r = anchorEl.getBoundingClientRect();
       const cx = ((r.left + r.width / 2) / w) * 2 - 1, cy = 1 - ((r.top + r.height / 2) / h) * 2;
-      world.position.set(cx * halfW, cy * halfH, 0);
-      world.scale.setScalar(Math.min((r.width / w) * halfW * 2 / 4.4, (r.height / h) * halfH * 2 / (3.0 + 2.4 * P.explode + 1.2 * P.lift)));
+      const s = Math.min((r.width / w) * halfW * 2 / 4.4, (r.height / h) * halfH * 2 / (3.0 + 2.4 * P.explode + 1.2 * P.lift));
+      /* The camera looks at lookY, so screen centre is lookY, not 0; the stack grows upward from its base, so its middle sits above the origin. */
+      world.position.set(cx * halfW, P.lookY + cy * halfH - s * (0.9 + 1.2 * P.explode + 0.6 * P.lift), 0);
+      world.scale.setScalar(s);
     } else {
       world.position.set(P.px * halfW, P.py * halfH * 0.9, 0);
       world.scale.setScalar(P.scale);
@@ -261,15 +276,16 @@ export async function initScene(canvas) {
     spark.material.opacity = Math.min(1, P.lightI);
     sphere.visible = P.sphere > 0.01;
     sphere.rotation.y = P.lightA * 1.5;
-    sphere.position.set(0, P.lookY + halfH * (prefs.narrow ? 0.5 : 0.56), 0);
-    sphere.scale.setScalar((0.3 + 0.7 * P.sphere) * (prefs.narrow ? 0.6 : 0.82));
+    sphere.position.set(0, P.lookY + halfH * 0.42, 0);
+    sphere.scale.setScalar((0.3 + 0.7 * P.sphere) * 0.66);
     sphere.children.forEach((m) => { if (m.material) m.material.opacity = (m.isSprite ? 0.8 : m.isPoints ? 0.85 : 0.35) * P.sphere; });
     twin.visible = P.twin > 0.01;
     twin.scale.setScalar(0.62 * P.twin);
-    lidMat.emissive.copy(amberC).multiplyScalar(P.l0 * 0.06);
-    glass.emissiveIntensity = 0.28 + P.l1 * 0.6;
-    dark.emissive.copy(amberC).multiplyScalar(P.l2 * 0.18);
-    baseMat.emissive.copy(amberC).multiplyScalar(P.l3 * 0.06);
+    lidMat.emissive.copy(amberC).multiplyScalar(P.l0 * 0.45);
+    const otherLayer = Math.max(P.l0, P.l2, P.l3);
+    glass.emissiveIntensity = 0.28 * (1 - otherLayer * 0.75) + P.l1 * 1.1;
+    dark.emissive.copy(amberC).multiplyScalar(P.l2 * 0.55);
+    baseMat.emissive.copy(amberC).multiplyScalar(P.l3 * 0.45);
     shadow.material.opacity = 0.9 - P.explode * 0.3 - P.sphere * 0.9;
   }
   function render() {

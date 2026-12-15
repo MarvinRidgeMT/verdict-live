@@ -136,7 +136,7 @@
       <div class="cols rev">
         <div>
           <ol class="inc-list" id="inc-list" role="listbox" aria-label="Recorded incidents"></ol>
-          <p class="inc-note">The first five are recordings from earlier development builds on practice problems, with the SIE models switched off. The two marked recorded live were run end to end with <code>make demo</code> on Dec 4, with SIE on.</p>
+          <p class="inc-note">The first five are recordings from earlier development builds on practice problems, with the SIE small models (evidence and safety) switched off. The two marked recorded live were run end to end with <code>make demo</code> on Dec 4, with SIE on.</p>
         </div>
         <div class="inc-detail" id="inc-detail" aria-live="polite"></div>
       </div>
@@ -146,15 +146,15 @@
   <!-- 4. How it works -->
   <section id="how" class="view" aria-labelledby="h-how">
     <div class="shell">
-      <div class="sec-head">
-        <p class="label">How it works</p>
-        <h2 class="h2" id="h-how">Four layers, <em class="serif">one answer.</em></h2>
-      </div>
-      <div class="cols">
+      <div class="cols how-cols">
         <div class="how-art" id="how-art">
           <img class="still" src="img/stack-layers.webp" width="1200" height="920" loading="lazy" alt="">
         </div>
         <div>
+          <div class="sec-head">
+            <p class="label">How it works</p>
+            <h2 class="h2" id="h-how">Four layers, <em class="serif">one answer.</em></h2>
+          </div>
           <ol class="layers" id="layers">
             <li>
               <button class="acc-btn" type="button" id="acc-0" aria-expanded="true" aria-controls="acc-body-0"><span class="num">01</span><span class="name">Notice</span><span class="pm" aria-hidden="true">−</span></button>
@@ -213,7 +213,7 @@
           <h2 class="h2" id="h-setup">Run it <em>yourself.</em></h2>
           <p class="lede">The first three commands need no cluster: they check your machine, install Python packages and open this page with the Ask helper.</p>
           <p class="small">The live demo builds a test cluster and runs the incidents for real. It needs Docker, kind and helm, and about 8 GB of RAM. Run it in a second terminal from the project folder.</p>
-          <a class="text-link" href="https://github.com/MarvinRidgeMT/verdict-live" target="_blank" rel="noopener">Open repository</a>
+          <a class="btn ghost" href="https://github.com/MarvinRidgeMT/verdict-live" target="_blank" rel="noopener">Open repository <span aria-hidden="true">↗</span></a>
         </div>
         <div>
           <div class="terminal" id="term-1">
@@ -233,9 +233,9 @@
         </div>
       </div>
       <ol class="use-steps" aria-label="Using Verdict on your own system">
-        <li><span class="num">01</span><div><b>Connect it.</b><p>Point Verdict at your cluster and at the Git repository that holds your configuration. It gets its own limited account: it can edit four kinds of settings and nothing else. It can’t delete anything or read secrets.</p></div></li>
+        <li><span class="num">01</span><div><b>Connect it.</b><p>Point Verdict at your cluster and at the Git repository that holds your configuration. It gets its own limited account: it can edit deployments, config maps, services and network policies, and nothing else. It can’t delete anything or read secrets.</p></div></li>
         <li><span class="num">02</span><div><b>Send it your alerts.</b><p>Your existing monitoring (Prometheus Alertmanager) sends alerts to Verdict. Nothing else changes in how your team gets paged.</p></div></li>
-        <li><span class="num">03</span><div><b>Approve or reject.</b><p>When something breaks, Verdict sends an approval link. The page shows the likely cause, the evidence, the exact change and the six safety checks. One click approves or rejects.</p>
+        <li><span class="num">03</span><div><b>Approve or reject.</b><p>When something breaks, Verdict sends an approval link. The page shows the likely cause, the evidence, the exact change and the six safety checks: allow-list, deny policy, hidden-instruction scan, the SIE guard model, a fix test and a dry run. One click approves or rejects; a known pattern that passes every check can be set to approve on its own.</p>
           <figure class="crop">
             <a href="img/approval.png" target="_blank" rel="noopener"><img src="img/approval.png" width="1280" height="1975" loading="lazy" decoding="async" alt="The Verdict approval page for one proposed fix, showing the likely cause, the evidence, the exact change as a diff, the six safety checks and Approve and Reject buttons."></a>
             <figcaption>The approval page (example data). <a href="img/approval.png" target="_blank" rel="noopener">See the full page</a></figcaption>

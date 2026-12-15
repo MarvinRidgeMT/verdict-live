@@ -40,8 +40,8 @@ export function initResults() {
       '<p class="note">' + esc(m.note) + '</p><p class="better ' + (m.r.better === "baseline" ? "base" : "") + '">' + esc(LABEL[m.r.better] || "") + "</p></div>";
   }).join("");
   const inner = '<div class="res-more">' +
-    "<h3>Both runs</h3><p class=\"caveat\">" + esc(sb.run) + "</p>" + tableHtml(sb.rows, "plain", gloss) +
-    '<p class="caveat">' + esc((orig.run || "") + " " + (orig.caveat || "")) + "</p>" + (orig.rows && orig.rows.length ? tableHtml(orig.rows, "note", gloss) : "") +
+    "<h3>Corrected run (the numbers above)</h3><p class=\"caveat\">" + esc(sb.run) + "</p>" + tableHtml(sb.rows, "plain", gloss) +
+    (orig.rows && orig.rows.length ? "<h3>Original run, superseded</h3><p class=\"caveat\">" + esc((orig.run || "") + " " + (orig.caveat || "")) + " Kept for the record; the cards use the corrected run.</p>" + tableHtml(orig.rows.map((r) => r.verdict === "rerun" ? Object.assign({}, r, { verdict: "see corrected run" }) : r), "note", gloss) : "") +
     "<h3>Methodology</h3><p>Pre-registered: the success criteria, the fault families and the scoring were written down before the held-out run. Verdict and Claude + kubectl saw the same " + sb.variants + " failures with the same read-only tools and the same limited service account. " +
     "Every number here is generated from the recorded runs, not typed in. The raw log is <a class=\"text-link\" href=\"https://github.com/MarvinRidgeMT/verdict-live/blob/main/results/raw/runs.jsonl\" target=\"_blank\" rel=\"noopener\">results/raw/runs.jsonl</a>; <code>make results-check</code> rebuilds the tables from it and fails if a number differs.</p>" +
     '<p class="caveat">An earlier run had a bug in our test harness that stopped Verdict’s fixes from reaching the system. We fixed it, reran Verdict, and publish both runs.</p>' +

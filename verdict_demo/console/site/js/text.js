@@ -145,7 +145,7 @@ export function diagnosisSentence(c) {
   if (!c.causes.length) return "No cause recorded. A change was proposed.";
   const inSet = c.causes.filter((k) => k.in_set);
   const picked = (inSet.length ? inSet : c.causes.slice(0, 1)).map((k) => humanCause(k.label));
-  if (String(c.tier) === "0") return cap(picked[0]) + ". Known pattern, handled by code (Tier 0).";
+  if (String(c.tier) === "0") return cap(picked[0]) + ". A known pattern, fixed by code with no Claude call (Tier 0).";
   if (picked.length === 1) return "Claude (Tier 1) answered: " + picked[0] + "." + diagnosisMeta(c);
   return "Claude (Tier 1) found " + picked.length + " possible causes, the cause set: " + picked.join("; ") + "." + diagnosisMeta(c);
 }
