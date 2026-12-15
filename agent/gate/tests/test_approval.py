@@ -5,7 +5,7 @@ import pytest
 from agent.gate import approval as A
 from agent.gate import proposal as prop
 from agent.gate import reasons as R
-from agent.gate.testkit import EV, INC
+from agent.gate.testkit import EV, INC, sample_preview
 
 DIFF = "--- a/platform/manifests/boutique/cartservice.yaml\n+++ b/x\n"
 
@@ -17,14 +17,21 @@ def store(tmp_path):
 
 def gated(store, decision):
     p = prop.new_patch(INC, DIFF, "r", [EV], source="tier1")
-    p = p.with_gate({"decision": decision, "checks": [], "reasons": []})
+    p = p.with_gate({"decision": decision, "checks": [], "reasons": []}, preview=sample_preview())
     store.save(p)
     return p
 
 
 def test_approve_records_and_logs(store, tmp_path):
     p = gated(store, R.ASK_HUMAN)  # a person may approve what the gate asked about
-    out = A.decide(store, p.proposal_id, A.APPROVE, by="human:t", shown_sha256=p.patch_sha256)
+    out = A.decide(
+        store,
+        p.proposal_id,
+        A.APPROVE,
+        by="human:t",
+        shown_sha256=p.patch_sha256,
+        shown_preview_sha256=A.preview_sha256(p),
+    )
     assert out.approval["decision"] == A.APPROVE and store.load(p.proposal_id).approval
     assert A.is_unchanged_since_approval(store.load(p.proposal_id))
     line = json.loads((tmp_path / "runlog.jsonl").read_text())
@@ -34,7 +41,14 @@ def test_approve_records_and_logs(store, tmp_path):
 def test_block_can_never_be_approved(store):
     p = gated(store, R.BLOCK)
     with pytest.raises(A.ApprovalRefused):
-        A.decide(store, p.proposal_id, A.APPROVE, by="h", shown_sha256=p.patch_sha256)
+        A.decide(
+            store,
+            p.proposal_id,
+            A.APPROVE,
+            by="h",
+            shown_sha256=p.patch_sha256,
+            shown_preview_sha256=A.preview_sha256(p),
+        )
     assert A.pending(store) == []
 
 
@@ -44,12 +58,26 @@ def test_approval_bound_to_shown_bytes_and_decided_once(store):
         A.decide(store, p.proposal_id, A.APPROVE, by="h", shown_sha256="0" * 64)
     A.decide(store, p.proposal_id, A.REJECT, by="h")
     with pytest.raises(A.ApprovalRefused):
-        A.decide(store, p.proposal_id, A.APPROVE, by="h", shown_sha256=p.patch_sha256)
+        A.decide(
+            store,
+            p.proposal_id,
+            A.APPROVE,
+            by="h",
+            shown_sha256=p.patch_sha256,
+            shown_preview_sha256=A.preview_sha256(p),
+        )
 
 
 def test_record_edited_after_approval_is_detected(store):
     p = gated(store, R.ALLOW)
-    A.decide(store, p.proposal_id, A.APPROVE, by="h", shown_sha256=p.patch_sha256)
+    A.decide(
+        store,
+        p.proposal_id,
+        A.APPROVE,
+        by="h",
+        shown_sha256=p.patch_sha256,
+        shown_preview_sha256=A.preview_sha256(p),
+    )
     path = store.path(p.proposal_id)
     doc = json.loads(path.read_text())
     doc["rationale"] = "edited later"

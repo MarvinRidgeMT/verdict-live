@@ -316,7 +316,8 @@ def test_ask_human_approved_on_the_page_is_applied(tmp_path: Path, fake_config: 
     (waiting,) = human.pending(store)
     assert waiting.gate_decision["decision"] == "ask_human"
     human.decide(store, waiting.proposal_id, human.APPROVE, by="human:page",
-                 shown_sha256=waiting.patch_sha256)  # fmt: skip
+                 shown_sha256=waiting.patch_sha256,
+                 shown_preview_sha256=human.preview_sha256(waiting))  # fmt: skip
     proc.communicate(timeout=120)
     verdict = json.loads((run_dir / "verdict.json").read_text())
     assert verdict["approval"]["approved"] is True and verdict["approval"]["by"] == "human:page"
