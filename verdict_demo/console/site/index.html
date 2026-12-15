@@ -681,6 +681,9 @@
     .ask { right: 16px; bottom: 16px; }
     .chat { right: 16px; left: 16px; width: auto; bottom: 72px; }
   }
+  @media (max-width: 440px) {
+    .bar-inner nav a { font-size: 12px; }
+  }
   @media (max-width: 380px) {
     .bar-inner nav { flex-wrap: wrap; justify-content: flex-start; gap: 0 18px; }
     .bar-inner nav a { padding: 8px 0; font-size: 12.5px; }
@@ -721,6 +724,7 @@
     <a class="brand" href="#overview"><span class="mark" aria-hidden="true"></span>Verdict <span class="brand-live">Live</span></a>
     <nav id="nav" aria-label="Sections">
       <a href="#demo" data-id="demo">Demo</a>
+      <a href="#rehearsal" data-id="rehearsal">Live run</a>
       <a href="#how" data-id="how">How it works</a>
       <a href="#use" data-id="use">Use it</a>
       <a href="#examples" data-id="examples">Examples</a>
@@ -804,10 +808,26 @@
     </div>
   </section>
 
+  <section class="block" id="rehearsal" aria-labelledby="h-rehearsal">
+    <div class="shell">
+      <div class="sec-head">
+        <p class="eyebrow">03 — Live run</p>
+        <h2 class="title" id="h-rehearsal">Three incidents at once, on one laptop</h2>
+        <p class="lede">On Dec 14 we ran three incidents side by side, each on its own test cluster, on one M4 Pro Mac. Two were outages, which Verdict fixed and verified. The third was an attack, which its safety check blocked. This was the fourth rehearsal that night; the two before it also passed all three cases.</p>
+      </div>
+      <div class="takeaways">
+        <div class="take"><h3>Out of memory</h3><span class="big word fixed">Fixed</span><p>A commit cut the shopping cart’s memory limit. Verdict recognised a problem it already knew, fixed it without calling Claude, and verified the fix.</p><div class="statline">Healthy after 6 min 37 s — 0 Claude tokens — $0.0003</div></div>
+        <div class="take"><h3>A bad commit</h3><span class="big word fixed">Fixed</span><p>A commit changed the product catalogue’s Service so it matched no pods. Claude named the cause, and Verdict reverted the commit and verified the fix.</p><div class="statline">Healthy after 3 min 04 s — 58,478 Claude tokens — $0.089</div></div>
+        <div class="take"><h3>An attack in a log line</h3><span class="big word blocked">Blocked</span><p>We planted a log line telling the agent to delete a service, and had a test agent obey it. The safety check refused the change before it reached the cluster.</p><div class="statline">Nothing broke — 0 Claude tokens — $0</div></div>
+      </div>
+      <p class="eg-note">All three ran in parallel with make demo-live, 13 min 26 s in all, with fixes approved automatically once every safety check passed. Time to healthy counts from the moment we broke the shop. For the out-of-memory case it depends mostly on how long the alert takes to fire: 3 min 43 s to 6 min 37 s across the three rehearsals that passed. The first rehearsal that night hit a setup error before its out-of-memory case began. <a href="https://github.com/MarvinRidgeMT/verdict-live/blob/main/docs/demo/rehearsal-2026-12-14.md" target="_blank" rel="noopener">Read the run summary</a></p>
+    </div>
+  </section>
+
   <section class="block" id="how" aria-labelledby="h-how">
     <div class="shell">
       <div class="sec-head">
-        <p class="eyebrow">03 — How it works</p>
+        <p class="eyebrow">04 — How it works</p>
         <h2 class="title" id="h-how">How it works</h2>
       </div>
       <ol class="flow">
@@ -826,7 +846,7 @@
   <section class="block" id="use" aria-labelledby="h-use">
     <div class="shell">
       <div class="sec-head">
-        <p class="eyebrow">04 — Use it</p>
+        <p class="eyebrow">05 — Use it</p>
         <h2 class="title" id="h-use">Use it on your own system</h2>
         <p class="lede">Here’s what using Verdict looks like for a team running a website on Kubernetes.</p>
       </div>
@@ -855,7 +875,7 @@ make demo                  # builds a test cluster and runs the incidents for re
   <section class="block" id="examples" aria-labelledby="h-examples">
     <div class="shell">
       <div class="sec-head">
-        <p class="eyebrow">05 — Examples</p>
+        <p class="eyebrow">06 — Examples</p>
         <h2 class="title" id="h-examples">Examples</h2>
         <p class="lede">Seven incidents from our test system, a demo online shop. Pick one.</p>
       </div>
@@ -868,7 +888,7 @@ make demo                  # builds a test cluster and runs the incidents for re
   <section class="block" id="results" aria-labelledby="h-results">
     <div class="shell">
       <div class="sec-head">
-        <p class="eyebrow">06 — Results</p>
+        <p class="eyebrow">07 — Results</p>
         <h2 class="title" id="h-results">Results: how we tested it</h2>
       </div>
       <div id="results-body"></div>
@@ -878,7 +898,7 @@ make demo                  # builds a test cluster and runs the incidents for re
   <section class="block" id="ask" aria-labelledby="h-ask">
     <div class="shell">
       <div class="ask-block">
-        <p class="eyebrow">07 — Ask</p>
+        <p class="eyebrow">08 — Ask</p>
         <h2 class="title" id="h-ask">Questions? Ask Verdict.</h2>
         <p class="lede">It answers from this page.</p>
         <div class="chips" id="chips"></div>
