@@ -4,7 +4,8 @@ A proposal is only a record. It is stored at `runs/<incident_id>/proposals/<prop
 and goes through the gate and approval; the only code that applies it is `agent.gate.apply`.
 
 Record: {proposal_id, incident_id, source: tier0|tier1, action: patch|resync, diff, resync,
-rationale, evidence_ids[], created_at, patch_sha256, manifests_head, gate_decision, approval}.
+rationale, evidence_ids[], created_at, patch_sha256, manifests_head, gate_decision, approval,
+preview}.
 `patch_sha256` binds approval to the exact bytes the human saw.
 """
 
@@ -51,6 +52,7 @@ RECORD_FIELDS = (
     "via",
     "revert_of",
     "proposal_sha256",
+    "preview",
 )
 VIAS = frozenset({"pipeline", "mcp"})
 
@@ -118,6 +120,9 @@ class Proposal:
     # S0's agent.gate.proposal_sha256: action, target, base_rev, revert_sha, contract, diff.
     # A human approval covers exactly this; approve() refuses one for any other proposal.
     proposal_sha256: str | None = None
+    # what apply would change on the cluster (agent.gate.preview), sealed with its own sha256;
+    # a human approval records that hash and covers exactly this
+    preview: dict[str, Any] | None = None
 
     @property
     def target_label(self) -> str:
@@ -126,9 +131,17 @@ class Proposal:
             return f"{r['kind']}/{r['namespace']}/{r['name']}"
         return "patch"
 
-    def with_gate(self, gate_decision: dict[str, Any], head: str | None = None) -> Proposal:
+    def with_gate(
+        self,
+        gate_decision: dict[str, Any],
+        head: str | None = None,
+        preview: dict[str, Any] | None = None,
+    ) -> Proposal:
         return replace(
-            self, gate_decision=gate_decision, manifests_head=head or self.manifests_head
+            self,
+            gate_decision=gate_decision,
+            manifests_head=head or self.manifests_head,
+            preview=preview,
         )
 
     def with_approval(self, approval: dict[str, Any]) -> Proposal:
