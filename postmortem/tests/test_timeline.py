@@ -64,3 +64,34 @@ def test_human_rows_merge_in_time_order_with_check_results(human_run_dir):
 def test_human_timeline_alert_rows_are_not_duplicated(human_run_dir):
     alerts = [r for r in _rows(human_run_dir) if r.source == "alert"]
     assert len(alerts) == 2
+
+
+def _append_runlog(run_dir, component, evidence_id, tool="t"):
+    import json
+
+    first = json.loads((run_dir / "runlog.jsonl").read_text(encoding="utf-8").splitlines()[0])
+    line = dict(first, component=component, tool=tool, evidence_id=evidence_id, ok=True)
+    line["result_summary"] = f"{component} line"
+    with (run_dir / "runlog.jsonl").open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(line) + "\n")
+
+
+def test_evidence_fallback_and_human_lines_are_not_agent_rows(run_dir):
+    skipped = {
+        "evidence": "ev-a00000000001",
+        "fallback.extract": "ev-a00000000002",
+        "human.read": "ev-a00000000003",
+        "human.message": "ev-a00000000004",
+        "human.claim": "ev-a00000000005",
+    }
+    for component, ev in skipped.items():
+        _append_runlog(run_dir, component, ev)
+    _append_runlog(run_dir, "tier1.decide", "ev-a00000000006", tool="decide")
+    rows = _rows(run_dir)
+    ids = {r.evidence_id for r in rows}
+    assert not ids & set(skipped.values())
+    kept = [r for r in rows if r.evidence_id == "ev-a00000000006"]
+    assert [(r.source, r.text) for r in kept] == [
+        ("agent", "tier1.decide decide: tier1.decide line")
+    ]
+    assert any(r.source == "agent" and "mcp_read" in r.text for r in rows)  # existing rows stay

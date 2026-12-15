@@ -112,6 +112,7 @@ Superlinked's rule: use the agent only for what varies. Every row that can be de
         - It's applied by apply-and-check as a patch, never a create.
         - The floor allows exactly one new `platform/manifests/<ns>/<kind>-<name>.yaml` plus an edit of that dir's `kustomization.yaml`. S3's gate and P3 judge the content against the live object.
         - The receipt's `adopted_objects` must be exactly `[Kind/ns/name]` of the target, and a plain `patch` must adopt nothing.
+21. **`verdict.human_evidence` (ADD-01, 2026-12-15).** When `python -m evidence` wrote `<run-dir>/human_evidence.json` for this incident, the verdict carries `human_evidence: {path: "human_evidence.json", evidence_ids}`: the claims' `evidence_id`s (run-log lines of the run). Claims are untrusted human statements, so the verdict only references them: they never change causes, the fix or the decision. No file, an unreadable one or one for another incident: the field is omitted.
 
 ## Live check (`claude -p` on the Max plan)
 

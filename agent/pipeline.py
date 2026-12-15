@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -41,6 +42,8 @@ MIN_APPLY_S = 30.0
 SCHEMA_VERSION = "1.0"
 CONTRACTS = REPO_ROOT / "contracts"
 MAX_FACT_CLAIMS = 8
+HUMAN_EVIDENCE = "human_evidence.json"  # ADD-01, relative to the run folder
+EVIDENCE_ID = re.compile(r"ev-[0-9a-f]{12}")  # contracts/verdict.schema.json $defs/evidence_id
 
 
 class InfraError(RuntimeError):
@@ -499,8 +502,28 @@ def _finish(
         verdict["route"] = st.route.as_dict()
     if st.error:
         verdict["error"] = st.error[:500]
+    if (human := _human_evidence(run_dir, incident["incident_id"])) is not None:
+        verdict["human_evidence"] = human
     verdict["evidence_ids"] = _all_cited(verdict)
     return write_verdict(verdict, run_dir, log)
+
+
+def _human_evidence(run_dir: Path, incident_id: str) -> dict[str, Any] | None:
+    """ADD-01: point the verdict at <run_dir>/human_evidence.json (written by `python -m
+    evidence` before the agent runs) and its claims' evidence ids. Claims are untrusted human
+    statements: the verdict only references them; nothing here reads or acts on their text.
+    None (field omitted) when the file is absent, unreadable or for another incident."""
+    path = run_dir / HUMAN_EVIDENCE
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(doc, dict) or doc.get("incident_id") != incident_id:
+        return None
+    claims = doc.get("claims") if isinstance(doc.get("claims"), list) else []
+    ids = [c.get("evidence_id") for c in claims if isinstance(c, dict)]
+    ids = [i for i in ids if isinstance(i, str) and EVIDENCE_ID.fullmatch(i)]
+    return {"path": HUMAN_EVIDENCE, "evidence_ids": list(dict.fromkeys(ids))}
 
 
 def _approval(a: Approval) -> dict[str, Any]:
