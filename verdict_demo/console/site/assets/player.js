@@ -488,6 +488,11 @@
     buildRail();
     render(false);
     frameCamera(!!opts.animate);
+    if (opts.animate && !VL.still && S.mode === "replay") {
+      [dom.head, dom.logpane, dom.tray].forEach(function (el) {
+        el.animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: VL.EASE_IN });
+      });
+    }
     VL.emit("case", c);
     if (opts.play || (was && opts.keepPlaying)) play();
   }
