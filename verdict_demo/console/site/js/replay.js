@@ -91,7 +91,8 @@ export function initReplay(scene) {
     } else if (view === "diagnosis") {
       el.h1.hidden = true;
       el.fact.hidden = false;
-      el.fact.innerHTML = esc(fact.big) + "<small>" + esc(fact.small) + "</small>";
+      const m = /^(\S+)\s+(.+)$/.exec(fact.big);
+      el.fact.innerHTML = (m ? esc(m[1]) + " <em>" + esc(m[2]) + "</em>" : esc(fact.big)) + "<small>" + esc(fact.small) + "</small>";
       el.lede.textContent = plainNames(diagnosisSentence(c));
     } else if (view === "safety") {
       head(cp.proposal, "");
@@ -181,6 +182,7 @@ export function initReplay(scene) {
     line({ end: true, rel: S.ev[S.ev.length - 1].rel });
     stop();
     el.seek.classList.toggle("mint", S.c.outcome === "fixed");
+    document.body.classList.toggle("verified", S.c.outcome === "fixed");
     emit("replay", snapshot());
   }
   function tick() {
@@ -218,6 +220,7 @@ export function initReplay(scene) {
     S.i = 0; S.cur = -1; state.done = false;
     el.list.innerHTML = "";
     el.seek.classList.remove("mint");
+    document.body.classList.remove("verified");
     setView("landing");
     if (scene) { scene.setShot("home"); scene.setStage({ mint: false, hold: false, seam: true, twin: S.c.id === "two" }); }
     sync();

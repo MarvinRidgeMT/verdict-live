@@ -41,7 +41,15 @@ em.serif, .serif { font-family: var(--serif); font-style: italic; font-weight: 4
 #stage::before {
   content: ""; position: absolute; inset: 0;
   background: radial-gradient(55% 45% at 82% 8%, rgba(159, 180, 216, 0.13), transparent 70%), radial-gradient(40% 30% at 68% 78%, rgba(255, 174, 82, 0.10), transparent 70%);
+  transition: opacity var(--t-camera) var(--ease-out);
 }
+#stage::after {
+  content: ""; position: absolute; inset: 0; opacity: 0;
+  background: radial-gradient(60% 50% at 70% 40%, rgba(129, 243, 200, 0.16), transparent 70%);
+  transition: opacity var(--t-camera) var(--ease-out);
+}
+body.verified #stage::after { opacity: 1; }
+body.verified #stage::before { opacity: 0.4; }
 #stage.dim { opacity: 0.55; }
 #stage.faint { opacity: 0.28; }
 #stage.off { opacity: 0; }
@@ -151,7 +159,8 @@ main { position: relative; z-index: 1; }
 .home-copy { display: grid; gap: 22px; max-width: 34em; }
 .home-copy .h1 { max-width: 7.5em; transition: opacity var(--t-detail) var(--ease-out), transform var(--t-detail) var(--ease-out); }
 .home-copy .h1 .line { display: block; }
-.home-copy .fact { font-family: var(--mono); font-weight: 400; letter-spacing: -0.02em; font-size: var(--fs-88); line-height: 1; }
+.home-copy .fact { font-family: var(--sans); font-weight: 500; letter-spacing: -0.03em; font-size: var(--fs-88); line-height: 1; }
+.home-copy .fact em { font-family: var(--serif); font-style: italic; font-weight: 400; letter-spacing: 0; }
 .home-copy .fact small { display: block; font-size: var(--fs-13); letter-spacing: 0.2em; text-transform: uppercase; color: var(--silver); margin-top: 10px; }
 .home-copy .h1.mint, .home-copy .fact.mint { color: var(--mint); }
 .home-label { display: flex; align-items: center; gap: 10px; min-height: 44px; }
@@ -250,7 +259,7 @@ footer.end a:hover { color: var(--ivory); }
   .cols, .cols.rev { grid-template-columns: 1fr; }
   .view { min-height: 0; padding-top: calc(var(--mast) + 32px); padding-bottom: 64px; }
   .home-grid { grid-template-columns: 1fr; min-height: 0; align-items: start; gap: 8px; }
-  .home-art { order: -1; min-height: 42vh; }
+  .home-art { order: -1; min-height: 42vh; display: grid; place-items: center; }
   #home { grid-template-rows: auto auto; }
   .home-copy { max-width: none; gap: 16px; }
   .home-copy .h1 { font-size: clamp(2.5rem, 12vw, 4rem); }

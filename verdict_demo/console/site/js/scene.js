@@ -15,11 +15,11 @@ function webglOk() {
 }
 
 /* Camera stays on the z axis; the object turns and slides, which keeps screen placement simple. */
-const BASE = { camY: 5.8, camZ: 13.6, lookY: 0.5, rotY: -0.72, rotX: 0, px: 0.4, py: -0.02, scale: 0.9, open: 0, explode: 0, tile: 0, seam: 1, mint: 0, hold: 0, lightA: 0.12, lightI: 1, sphere: 0, twin: 0, l0: 0, l1: 0, l2: 0, l3: 0 };
+const BASE = { camY: 5.8, camZ: 13.6, lookY: 0.5, rotY: -0.72, rotX: 0, px: 0.4, py: -0.02, scale: 0.9, open: 0, explode: 0, tile: 0, seam: 1, mint: 0, hold: 0, lightA: 0.12, lightI: 1, sphere: 0, twin: 0, lift: 0, l0: 0, l1: 0, l2: 0, l3: 0 };
 const SHOTS = {
   home: {},
-  diagnosis: { rotY: -0.3, open: 1, tile: 1, camZ: 12.2, px: 0.42 },
-  safety: { rotY: -0.08, rotX: 0.1, open: 1, tile: 1, camZ: 8.4, camY: 5.6, lookY: 0.7, px: 0.5, py: 0.12 },
+  diagnosis: { rotY: -0.5, open: 0, explode: 0.85, tile: 1, camZ: 13.5, camY: 5.0, lookY: 1.3, px: 0.42, py: 0.02, scale: 0.86 },
+  safety: { rotY: -0.5, rotX: 0, open: 0, explode: 0.25, lift: 1, tile: 1, camZ: 7.2, camY: 4.6, lookY: 0.9, px: 0.3, py: -0.2, scale: 0.9 },
   verify: { rotY: -0.62, open: 0, tile: 0, camZ: 15.5, camY: 5.2, px: 0.4, py: -0.02 },
   evidence: { rotY: -0.9, open: 0, tile: 0.4, camZ: 17, px: 0.86, py: -0.82, scale: 0.42 },
   incidents: { rotY: -0.7, open: 0, tile: 0, camZ: 14, px: 0.56, py: -0.8, scale: 0.55 },
@@ -92,7 +92,7 @@ export async function initScene(canvas) {
   const dark = new THREE.MeshPhysicalMaterial({ color: 0x2b2e36, metalness: 0.92, roughness: 0.6, roughnessMap: streaks, envMapIntensity: 0.9 });
   const glass = new THREE.MeshPhysicalMaterial({ color: 0xffc27a, emissive: 0xff8a1f, emissiveIntensity: 0.28, metalness: 0, roughness: 0.08, transparent: true, opacity: 0.58, clearcoat: 1, clearcoatRoughness: 0.1, envMapIntensity: 1.4, depthWrite: false });
   const seamMat = new THREE.MeshBasicMaterial({ color: AMBER, toneMapped: false });
-  const tileMat = new THREE.MeshBasicMaterial({ color: AMBER, toneMapped: false, transparent: true, opacity: 0 });
+  const tileMat = new THREE.MeshPhysicalMaterial({ color: 0xffb35a, emissive: 0xff8c1a, emissiveIntensity: 0, roughness: 0.12, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.08, transparent: true, opacity: 0, envMapIntensity: 1.2 });
   const etch = new THREE.MeshPhysicalMaterial({ color: 0x3a3d44, metalness: 0.9, roughness: 0.75, envMapIntensity: 0.6 });
 
   /* Softly bevelled slab: a rounded rectangle extruded with a bevel, laid flat with its bottom at y=0. */
@@ -119,8 +119,8 @@ export async function initScene(canvas) {
   const seam = slab(3.4, 2.32, 0.035, 0.26, seamMat); seam.position.y = 0.435;
   const board = new THREE.Group(); board.position.y = 0.48;
   board.add(slab(3.3, 2.25, 0.12, 0.24, dark));
-  const tile = slab(0.44, 0.44, 0.05, 0.05, tileMat); tile.position.set(0.55, 0.14, -0.25); board.add(tile);
-  const tileLight = new THREE.PointLight(AMBER, 0, 3.5, 2); tileLight.position.set(0.55, 0.4, -0.25); board.add(tileLight);
+  const tile = slab(0.72, 0.72, 0.14, 0.08, tileMat); tile.position.set(0.5, 0.12, -0.2); board.add(tile);
+  const tileLight = new THREE.PointLight(AMBER, 0, 4, 2); tileLight.position.set(0.5, 0.5, -0.2); board.add(tileLight);
   const glassLayer = new THREE.Group(); glassLayer.position.y = 0.62;
   const glassMesh = slab(3.4, 2.32, 0.16, 0.26, glass); glassMesh.renderOrder = 2; glassLayer.add(glassMesh);
   const glow = new THREE.PointLight(AMBER, 1.6, 4.5, 1.8); glow.position.set(0, 0.06, 0); glassLayer.add(glow);
@@ -148,7 +148,7 @@ export async function initScene(canvas) {
   twin.add(slab(3.6, 2.5, 0.44, 0.3, titanium));
   const twinSeam = slab(3.4, 2.32, 0.035, 0.26, seamMat); twinSeam.position.y = 0.435; twin.add(twinSeam);
   const twinLid = slab(3.6, 2.5, 0.4, 0.3, titanium); twinLid.position.y = 0.5; twin.add(twinLid);
-  twin.scale.setScalar(0.62); twin.position.set(2.9, 0, -1.6); twin.rotation.y = 0.3; twin.visible = false;
+  twin.scale.setScalar(0.62); twin.position.set(2.4, 0, -2.6); twin.rotation.y = 0.3; twin.visible = false;
   world.add(twin);
 
   /* Orbital ring: a hair-thin torus plus a dotted twin, tilted so it passes behind and in front. */
@@ -173,7 +173,7 @@ export async function initScene(canvas) {
     return new THREE.CanvasTexture(c);
   })();
   const spark = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-  spark.scale.setScalar(0.34);
+  spark.scale.setScalar(0.22); spark.material.color.set(0xffd9a6);
   orbit.add(spark);
   const sparkLight = new THREE.PointLight(AMBER, 1.1, 9, 1.6);
   orbit.add(sparkLight);
@@ -215,6 +215,7 @@ export async function initScene(canvas) {
   const lanes = tweenLane();
   let needs = true, frames = 0, running = false, hidden = false;
   const seamColor = new THREE.Color(), amberC = new THREE.Color(AMBER), mintC = new THREE.Color(MINT), holdC = new THREE.Color(0x6d727c);
+  const glassEmA = new THREE.Color(0xff8a1f), glassColA = new THREE.Color(0xffc27a), glassColM = new THREE.Color(0xbdf5de);
 
   function apply() {
     const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1;
@@ -236,14 +237,20 @@ export async function initScene(canvas) {
     twin.rotation.y = P.rotY + 0.3;
     seam.position.y = 0.435 + P.explode * 0.62;
     board.position.y = 0.48 + P.explode * 0.62;
-    glassLayer.position.y = 0.62 + P.explode * 1.3 + P.open * 0.07;
-    lidPivot.position.y = 0.82 + P.explode * 2.0 + P.open * 0.26;
+    glassLayer.position.y = 0.62 + P.explode * 1.3 + P.open * 0.07 + P.lift * 3.2;
+    lidPivot.position.y = 0.82 + P.explode * 2.0 + P.open * 0.26 + P.lift * 4.5;
+    glass.opacity = 0.58 * (1 - P.lift);
     lidPivot.rotation.x = -P.open * 0.62;
     lid.rotation.y = 0;
     tileMat.opacity = Math.min(1, P.tile);
-    tileLight.intensity = P.tile * 3.2;
+    tileMat.emissiveIntensity = P.tile * 1.6;
+    tileLight.intensity = P.tile * 4.5;
     seamColor.copy(amberC).lerp(mintC, P.mint).lerp(holdC, P.hold);
     seamMat.color.copy(seamColor).multiplyScalar(P.seam);
+    glass.emissive.copy(glassEmA).lerp(mintC, P.mint).lerp(holdC, P.hold * 0.85);
+    glass.color.copy(glassColA).lerp(glassColM, P.mint).lerp(holdC, P.hold * 0.7);
+    glow.color.copy(amberC).lerp(mintC, P.mint);
+    glow.intensity = 1.6 * (1 - P.hold * 0.7);
     const a = P.lightA * Math.PI * 2;
     spark.position.set(Math.cos(a) * 2.75, Math.sin(a) * 2.75, 0);
     sparkLight.position.copy(spark.position);

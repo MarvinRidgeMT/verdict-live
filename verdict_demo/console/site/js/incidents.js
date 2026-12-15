@@ -41,7 +41,7 @@ export function initIncidents(scene) {
     });
     list.setAttribute("aria-activedescendant", "inc-" + c.id);
     renderDetail(c);
-    if (scene) scene.setStage({ twin: c.id === "two", mint: false, hold: false, seam: true });
+    if (scene) scene.setStage({ twin: c.id === "two" });  /* outcome colours belong to the replay */
     emit("preview", { id: c.id });
   }
   list.addEventListener("click", (e) => { const b = e.target.closest("button[data-id]"); if (b) select(b.dataset.id, false); });
