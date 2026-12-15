@@ -504,6 +504,10 @@ def run(
     live: LiveReader | None = None,
     playbooks: Mapping[str, Playbook] | None = None,
 ) -> Tier0Result:
+    if decision.learned is not None:  # opt-in learn from approval: replay, no playbook
+        from agent.tier0.learned import replay  # noqa: PLC0415
+
+        return replay(decision, incident, run_log=run_log, repo_root=Path(repo_root))
     books = playbooks if playbooks is not None else load_playbooks()
     book = books.get(decision.cause_label or "")
     if book is None or not decision.target:

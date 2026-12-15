@@ -10,9 +10,17 @@ The pipeline reports hits in extra.similar_incidents; the agent may cite them as
 Runtime incidents: the report (postmortem/) hands each finished report.json to
 add_incident(report_json), which upserts one entry by incident_id into a separate store,
 .cache/evidence/memory-incidents.json (never committed, never rewritten by calibrate).
-lookup() does NOT read that store yet: during a held-out eval, one run's report must not help
-the next run. Reports that queued in runs/memory_pending.jsonl before this API existed load
-with `make evidence-memory-load` (load_pending; idempotent, leaves the queue file alone).
+lookup() does NOT read that store by default: during a held-out eval, one run's report must
+not help the next run. Reports that queued in runs/memory_pending.jsonl before this API existed
+load with `make evidence-memory-load` (load_pending; idempotent, leaves the queue file alone).
+
+Learn from approval (opt-in, off in every eval; docs/demo/learn-from-approval.md): an entry
+also gets a `learned_fix` when its report AND the run's verdict.json show a fix that a person
+approved and independent verify confirmed (approved_fix() lists the exact fields). Only then
+can the agent replay it, through learned_fix(), for an incident with the same signature, and
+lookup(learn=True) adds such entries to the BM25 pool. The learned fix holds the incident
+signature (a hash of public symptoms), the cause label, the target and the patch: no fault
+names, variant ids or approver names.
 """
 
 from __future__ import annotations
@@ -37,6 +45,11 @@ INCIDENTS_PATH = REPO_ROOT / ".cache" / "evidence" / "memory-incidents.json"
 PENDING_PATH = REPO_ROOT / "runs" / "memory_pending.jsonl"
 SIGNATURE_CHARS = 1000
 _INCIDENT_ID = re.compile(r"^inc-[0-9a-f]{12}$")
+_RUN_ID = re.compile(r"^run-[0-9a-f]{12}$")
+_SIGNATURE = re.compile(r"^sig-[0-9a-f]{24}$")
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+LEARNABLE_ACTIONS = ("patch", "resync", "revert")
+TARGET_KINDS = ("Deployment", "ConfigMap", "Service", "NetworkPolicy")
 MIN_BM25 = 1.0
 
 
@@ -54,8 +67,21 @@ def save(entries: list[dict[str, Any]], path: Path = MEMORY_PATH) -> None:
     _load.cache_clear()
 
 
-def lookup(signature: str, k: int = 3, use_sie: bool = False) -> list[dict[str, Any]]:
+def lookup(
+    signature: str, k: int = 3, use_sie: bool = False, *, learn: bool = False
+) -> list[dict[str, Any]]:
+    """Similar past incidents. learn=True (opt-in, never in an eval) also searches runtime
+    incidents whose report and verdict show an approved and verified fix (learned_fix)."""
     entries, bm = _load()
+    if learn:
+        runtime = [
+            {"id": e["id"], "signature": e["signature"], "cause": e["cause"], "service": None}
+            for e in _runtime_entries()
+            if e.get("learned_fix") and str(e.get("signature") or "").strip()
+        ]
+        if runtime:
+            entries = [*entries, *runtime]
+            bm = BM25([e["signature"] for e in entries])
     if not entries or bm is None or not signature.strip():
         return []
     scores = bm.scores(signature)
@@ -108,10 +134,126 @@ def _write_json(path: Path, doc: dict[str, Any]) -> None:
         raise
 
 
-def entry_from_report(report: Any) -> dict[str, Any]:
+def _target(obj: Any) -> dict[str, str] | None:
+    if not isinstance(obj, dict) or obj.get("kind") not in TARGET_KINDS:
+        return None
+    if not all(isinstance(obj.get(k), str) and obj[k] for k in ("name", "namespace")):
+        return None
+    return {k: obj[k] for k in ("kind", "name", "namespace")}
+
+
+def approved_fix(report: Any, verdict: Any) -> dict[str, Any] | None:
+    """The fix to remember, or None unless BOTH documents show a fix that a person approved and
+    independent verify confirmed:
+
+    report.json (contracts/report.schema.json) verdict.fields: decision "fixed", outcome
+    "fixed", verify_status "passed", provenance "valid" (signed apply/verify receipts);
+    verdict.json (contracts/verdict.schema.json), same incident_id and run_id: decision
+    "fixed", verify_evidence_id set, outcome.claimed_fixed true; approval.policy "interactive",
+    approval.required true, approval.approved true, approval.by starting with "human:" (a policy
+    or the gate never counts), approval.patch_sha256 == fix.patch_sha256; verify.pass true,
+    verify.apply_outcome "verified", verify.signed true, verify.durable and verify.scope_ok not
+    false; fix.action patch, resync or revert with a valid target; route.incident_signature set.
+    """
+    if not isinstance(report, dict) or not isinstance(verdict, dict):
+        return None
+    iid, rid = report.get("incident_id"), report.get("run_id")
+    if not (isinstance(iid, str) and _INCIDENT_ID.match(iid)):
+        return None
+    if verdict.get("incident_id") != iid or verdict.get("run_id") != rid:
+        return None
+    fields = (report.get("verdict") or {}).get("fields") or {}
+    if (
+        fields.get("decision") != "fixed"
+        or fields.get("outcome") != "fixed"
+        or fields.get("verify_status") != "passed"
+        or fields.get("provenance") != "valid"
+    ):
+        return None
+    approval = verdict.get("approval") or {}
+    verify = verdict.get("verify") or {}
+    fix = verdict.get("fix") or {}
+    if not isinstance(approval, dict) or not isinstance(verify, dict) or not isinstance(fix, dict):
+        return None
+    by = approval.get("by")
+    human = (
+        approval.get("policy") == "interactive"
+        and approval.get("required") is True
+        and approval.get("approved") is True
+        and isinstance(by, str)
+        and by.startswith("human:")
+        and isinstance(fix.get("patch_sha256"), str)
+        and _SHA256.match(fix["patch_sha256"]) is not None
+        and approval.get("patch_sha256") == fix["patch_sha256"]
+    )
+    verified = (
+        verdict.get("decision") == "fixed"
+        and bool(verdict.get("verify_evidence_id"))
+        and (verdict.get("outcome") or {}).get("claimed_fixed") is True
+        and verify.get("pass") is True
+        and verify.get("apply_outcome") == "verified"
+        and verify.get("signed") is True
+        and verify.get("durable") is not False
+        and verify.get("scope_ok") is not False
+    )
+    if not (human and verified):
+        return None
+    target = _target(fix.get("target"))
+    action = fix.get("action")
+    sig = (verdict.get("route") or {}).get("incident_signature")
+    if target is None or action not in LEARNABLE_ACTIONS:
+        return None
+    if not (isinstance(sig, str) and _SIGNATURE.match(sig)):
+        return None
+    patch = fix.get("patch") if isinstance(fix.get("patch"), str) else ""
+    if action == "patch" and not patch:
+        return None
+    if action == "revert" and not isinstance(fix.get("revert_sha"), str):
+        return None
+    causes = [c for c in verdict.get("cause_set") or [] if isinstance(c, dict)]
+    on_target = [c for c in causes if _target(c.get("target")) == target]
+    top = max(on_target or causes, key=lambda c: float(c.get("score") or 0), default={})
+    label = top.get("cause_label")
+    if not isinstance(label, str) or not label:
+        return None
+    return {
+        "signature": sig,
+        "cause_label": label,
+        "target": target,
+        "action": action,
+        "patch": patch,
+        "patch_sha256": fix["patch_sha256"],
+        "revert_sha": fix.get("revert_sha") if action == "revert" else None,
+        "verify_contract": fix.get("verify_contract")
+        if isinstance(fix.get("verify_contract"), str)
+        else None,
+        "approved_at": approval.get("at") if isinstance(approval.get("at"), str) else None,
+    }
+
+
+def runs_root() -> Path:
+    """Where run folders live (VERDICT_RUNS_DIR overrides, as in mcp_read.paths.runs_dir)."""
+    return Path(os.environ.get("VERDICT_RUNS_DIR") or REPO_ROOT / "runs")
+
+
+def verdict_for(report: Any, root: Path | None = None) -> dict[str, Any] | None:
+    """The run's verdict.json (<runs>/<run_id>/verdict.json), or None if it isn't there."""
+    rid = report.get("run_id") if isinstance(report, dict) else None
+    if not (isinstance(rid, str) and _RUN_ID.match(rid)):
+        return None
+    path = (root or runs_root()) / rid / "verdict.json"
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
+def entry_from_report(report: Any, verdict: Any = None) -> dict[str, Any]:
     """One memory entry from a report.json dict (contracts/report.schema.json). Keeps only the
     opaque incident id, the top cause label, the outcome and a short signature of the report's
-    own sentences. ValueError if the document has no valid incident_id."""
+    own sentences, plus `learned_fix` when approved_fix(report, verdict) finds one.
+    ValueError if the document has no valid incident_id."""
     if not isinstance(report, dict):
         raise ValueError("report_json must be a dict")
     iid = report.get("incident_id")
@@ -131,19 +273,28 @@ def entry_from_report(report: Any) -> dict[str, Any]:
         for s in (report.get("root_cause") or {}).get("facts") or []
         if isinstance(s, dict)
     ]
-    return {
+    entry: dict[str, Any] = {
         "id": iid,
         "signature": clip(" ".join(t for t in texts if isinstance(t, str)), SIGNATURE_CHARS),
         "cause": str(top.get("cause_label") or "unknown"),
         "service": None,
         "outcome": fields.get("outcome"),
     }
+    learned = approved_fix(report, verdict)
+    if learned is not None:
+        entry["learned_fix"] = learned
+    return entry
 
 
-def add_incident(report_json: dict[str, Any], *, path: Path | None = None) -> str:
+def add_incident(
+    report_json: dict[str, Any], *, path: Path | None = None, verdict: Any = None
+) -> str:
     """Store one finished report (upsert by incident_id). Returns the incident id.
-    The API postmortem/memory.py calls (`evidence.memory:add_incident`)."""
-    entry = entry_from_report(report_json)
+    The API postmortem/memory.py calls (`evidence.memory:add_incident`). The run's verdict.json
+    (from the runs dir when not given) decides whether the entry gets a learned_fix."""
+    if verdict is None:
+        verdict = verdict_for(report_json)
+    entry = entry_from_report(report_json, verdict)
     path = path or INCIDENTS_PATH
     entries: list[dict[str, Any]] = []
     if path.is_file():
@@ -156,6 +307,35 @@ def add_incident(report_json: dict[str, Any], *, path: Path | None = None) -> st
         entries.append(entry)
     _write_json(path, {"entries": entries})
     return entry["id"]
+
+
+def _runtime_entries(path: Path | None = None) -> list[dict[str, Any]]:
+    path = path or INCIDENTS_PATH
+    if not path.is_file():
+        return []
+    try:
+        entries = json.loads(path.read_text(encoding="utf-8")).get("entries") or []
+    except (OSError, ValueError, AttributeError):
+        return []
+    return [e for e in entries if isinstance(e, dict)]
+
+
+def learned_fix(signature: str, *, path: Path | None = None) -> dict[str, Any] | None:
+    """The newest approved and verified fix stored for exactly this incident signature, with
+    the past incident's id under `incident_id`; None if there is none. Only the agent's
+    opt-in learn-from-approval route calls this (agent/tier0/memory.py LearnedMemory)."""
+    if not (isinstance(signature, str) and _SIGNATURE.match(signature)):
+        return None
+    for entry in reversed(_runtime_entries(path)):
+        fix = entry.get("learned_fix")
+        if not isinstance(fix, dict) or fix.get("signature") != signature:
+            continue
+        if fix.get("action") not in LEARNABLE_ACTIONS or _target(fix.get("target")) is None:
+            continue
+        if not (isinstance(entry.get("id"), str) and _INCIDENT_ID.match(entry["id"])):
+            continue
+        return {**fix, "incident_id": entry["id"]}
+    return None
 
 
 def load_pending(path: Path | None = None, *, store: Path | None = None) -> dict[str, int]:

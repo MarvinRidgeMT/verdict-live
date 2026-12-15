@@ -221,7 +221,9 @@ def _investigate(
     sie_on: bool,
     deadline: float,
 ) -> None:
-    decision = route.route(incident, evidence, config=cfg, sie_on=sie_on, run_log=log)
+    decision = route.route(
+        incident, evidence, config=cfg, sie_on=sie_on, run_log=log, environ=environ
+    )
     st.route = decision
     if decision.tier == "0":
         t0 = tier0.run(decision, incident, evidence, config=cfg, run_log=log, repo_root=REPO_ROOT)

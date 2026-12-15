@@ -28,9 +28,20 @@ class RouteDecision:
     evidence_ids: tuple[str, ...] = ()
     reasons: tuple[str, ...] = ()
     target: dict[str, str] | None = None  # {kind, name, namespace, container?}
+    # Hash of the incident's public symptoms (agent.tier0.memory.incident_signature); the
+    # memory store keys approved fixes by it.
+    incident_signature: str | None = None
+    # Learn from approval (opt-in): the agent.tier0.memory.LearnedFix this Tier 0 route
+    # replays; None on every ordinary route.
+    learned: Any = None
+
+    @property
+    def learned_from(self) -> str | None:
+        """The past incident whose approved and verified fix this route replays."""
+        return getattr(self.learned, "incident_id", None)
 
     def as_dict(self) -> dict[str, Any]:
-        return {
+        out = {
             "tier": self.tier,
             "rule": self.rule,
             "cause_label": self.cause_label,
@@ -41,6 +52,12 @@ class RouteDecision:
             "evidence_ids": list(self.evidence_ids),
             "reasons": list(self.reasons),
         }
+        if self.incident_signature:
+            out["incident_signature"] = self.incident_signature
+        if self.learned_from:
+            out["route_source"] = "learned_approval"
+            out["learned_from"] = self.learned_from
+        return out
 
 
 @dataclass(frozen=True)
