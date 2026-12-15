@@ -49,13 +49,26 @@ def kubectl_base(identity: str = "patcher") -> list[str]:
     return ["kubectl", "--context", config.ADMIN_CONTEXT, f"--as={user}"]
 
 
+def request_body(change: ObjChange) -> dict[str, Any] | None:
+    """The body apply sends for one changed object, before the commit stamp: the strategic
+    merge delta for a patch, the whole Git object for a server-side apply. None for ops apply
+    never sends (create, delete: the rule checks refuse them)."""
+    if change.op in ("modify", "derived"):
+        return delta(change.before or {}, change.after or {})
+    if change.op in ("resync", "adopt"):
+        return _with_namespace(change)
+    return None
+
+
 def requests_for(analysis: Analysis, base: list[str]) -> list[tuple[str, list[str], str | None]]:
     """(label, argv, stdin) for every request apply would make."""
     out = []
     for change in (*analysis.changes, *analysis.derived):
         kind, namespace, name = change.key
+        body = request_body(change)
+        if body is None:
+            continue
         if change.op in ("modify", "derived"):
-            body = stamped(delta(change.before or {}, change.after or {}), DRY_RUN_STAMP)
             argv = [
                 *base,
                 "patch",
@@ -66,11 +79,11 @@ def requests_for(analysis: Analysis, base: list[str]) -> list[tuple[str, list[st
                 "--type",
                 "strategic",
                 "-p",
-                json.dumps(body),
+                json.dumps(stamped(body, DRY_RUN_STAMP)),
                 "--dry-run=server",
             ]
             out.append((change.label, argv, None))
-        elif change.op in ("resync", "adopt"):
+        else:
             argv = [
                 *base,
                 "apply",
@@ -81,7 +94,7 @@ def requests_for(analysis: Analysis, base: list[str]) -> list[tuple[str, list[st
                 "-f",
                 "-",
             ]
-            out.append((change.label, argv, json.dumps(_with_namespace(change))))
+            out.append((change.label, argv, json.dumps(body)))
     return out
 
 
@@ -108,9 +121,23 @@ def classify(proc: subprocess.CompletedProcess[str]) -> tuple[str, str | None, s
     return R.ASK_HUMAN, R.DRYRUN_UNAVAILABLE, "dry run did not complete"
 
 
+def verdict_of(status: str, reason: str | None) -> str:
+    """One word per object for the approval page."""
+    if status == R.PASS:
+        return "accepted"
+    return {R.ADMISSION_DENIED: "admission_denied", R.RBAC_DENIED: "rbac_denied"}.get(
+        reason or "", "unavailable"
+    )
+
+
 def check(
-    analysis: Analysis, runner: Runner = run_kubectl, identity: str = "patcher"
+    analysis: Analysis,
+    runner: Runner = run_kubectl,
+    identity: str = "patcher",
+    results: dict[str, dict[str, str]] | None = None,
 ) -> CheckOutcome:
+    """Dry-run every request. `results`, when given, receives the server's verdict per object
+    label ({"verdict", "detail"}; `detail` names a policy or category only)."""
     try:
         requests = requests_for(analysis, kubectl_base(identity))
     except Exception as exc:  # noqa: BLE001 - cannot build the request: fail closed
@@ -127,6 +154,8 @@ def check(
         except (OSError, subprocess.SubprocessError) as exc:
             status, reason, detail = R.ASK_HUMAN, R.DRYRUN_UNAVAILABLE, type(exc).__name__
         notes.append(f"{label}: {detail}")
+        if results is not None:
+            results[label] = {"verdict": verdict_of(status, reason), "detail": detail}
         if status == R.BLOCK or (status == R.ASK_HUMAN and worst[0] == R.PASS):
             worst = (status, reason, detail)
         if status == R.BLOCK:

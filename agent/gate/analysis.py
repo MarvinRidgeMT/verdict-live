@@ -50,6 +50,8 @@ class Analysis:
     # reader Deployments whose only change is the config-hash `make sync` computes: not an
     # edit the agent made, so checks 1-2 skip them, but apply sends them and the dry run tries them
     derived: tuple[ObjChange, ...] = field(default_factory=tuple)
+    # every rendered object after the change (blast radius: which pods a selector picks)
+    objects: dict[ObjKey, dict[str, Any]] = field(default_factory=dict, compare=False, repr=False)
 
 
 def _without_config_hash(obj: dict[str, Any]) -> dict[str, Any]:
@@ -128,6 +130,7 @@ def analyze_patch(diff: str, repo: Path) -> Analysis:
         error,
         deletes_files,
         tuple(derived),
+        after,
     )
 
 
@@ -141,7 +144,7 @@ def analyze_resync(target: dict[str, str], repo: Path) -> Analysis:
     obj = objects.get(key)
     if obj is None:
         return Analysis("resync", head, error=f"{'/'.join(key)} is not in the rendered manifests")
-    return Analysis("resync", head, (ObjChange(key, "resync", obj, obj),))
+    return Analysis("resync", head, (ObjChange(key, "resync", obj, obj),), objects=objects)
 
 
 # --- adopt: one live-only object into Git -------------------------------------------------
@@ -320,4 +323,4 @@ def analyze_adopt(diff: str, target: dict[str, str], repo: Path, live_get: LiveG
         )
     manifest, clean = after[key], _clean_live(live)
     before_view = _with_exact_fields(key[0], project(clean, manifest), clean)
-    return Analysis("adopt", head, (ObjChange(key, "adopt", before_view, manifest),))
+    return Analysis("adopt", head, (ObjChange(key, "adopt", before_view, manifest),), objects=after)
