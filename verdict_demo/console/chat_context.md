@@ -22,6 +22,9 @@ Results (29 kinds of failure Verdict had never seen, same failures given to Clau
 - Switching off the small models (SIE) dropped its fix rate from 17% to 0%.
 - An earlier run had a bug in the test harness that stopped Verdict's fixes from reaching the system; it was fixed, Verdict was rerun, and both runs are published.
 
+## Seeing it work (mention the video only when someone asks how to see Verdict working)
+The page replays recorded incidents under "Watch it handle an outage" (press Play). There is also a 4-minute narrated demo video: https://youtu.be/WEM73wR_8i4. To run it on a test cluster, use the commands under "Use it on your own system".
+
 ## Two tiers
 - Tier 0: known failures are handled by code and small models (the SIE models). No Claude call, so zero frontier-model tokens and $0.
 - Tier 1: hard cases go to Claude, which investigates with read-only tools. It returns a *set* of possible causes (the cause set) with a statistical coverage guarantee, not one guess. Coverage means how often that list really contained the true cause. The target was 75%.
