@@ -14,6 +14,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 EX = REPO / "docs" / "examples"
+BOARD = Path(__file__).resolve().parent / "scoreboard.json"
 OUT = Path(__file__).resolve().parent / "site" / "data.js"
 
 CASES = [
@@ -457,14 +458,22 @@ def build_case(spec: dict) -> dict:
     return case
 
 
+def load_board() -> dict:
+    """The scoreboard; "v2" (the second held-out test, see fill_v2.py) only once it has rows."""
+    board = jload(BOARD)
+    if (board.get("v2") or {}).get("rows"):
+        return board
+    return {k: v for k, v in board.items() if k != "v2"}
+
+
 def main() -> None:
     cases = [build_case(c) for c in CASES]
-    board = jload(Path(__file__).resolve().parent / "scoreboard.json")
+    board = load_board()
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(
         "window.VERDICT = " + json.dumps({"cases": cases, "scoreboard": board}, indent=1) + ";\n"
     )
-    print(f"wrote {OUT.relative_to(REPO)}: {len(cases)} cases")
+    print(f"wrote {OUT}: {len(cases)} cases")
 
 
 if __name__ == "__main__":

@@ -425,6 +425,8 @@
   .results-extra { margin: 24px 0 0; max-width: 76ch; }
   .results-extra p { margin: 0 0 10px; font-size: 14px; line-height: 1.7; color: var(--muted); }
   .caveat { margin: 10px 0 0; font-size: 12.5px; line-height: 1.7; color: var(--dim); }
+  .tests { margin: 0 0 14px; }
+  .tests-note { margin: 0 0 32px; }
   .caveat code { font: 12px/1.7 var(--mono); color: var(--muted); }
 
   table { width: 100%; border-collapse: collapse; margin-top: 14px; }
@@ -676,6 +678,8 @@
     .tabs.at-end { -webkit-mask-image: none; mask-image: none; }
     .tabs button { flex: 0 0 auto; }
     .take .big { font-size: 40px; }
+    .tests .what { display: none; }
+    .tests th { font-size: 10px; letter-spacing: .02em; }
     footer.end { flex-direction: column; gap: 12px; }
     footer.end nav { flex-wrap: wrap; justify-content: flex-start; gap: 10px 20px; }
     .ask { right: 16px; bottom: 16px; }
@@ -1255,6 +1259,17 @@ make demo                  # builds a test cluster and runs the incidents for re
       esc(row("coverage").verdict) + " against a 75% target.</p></div>";
   }
 
+  /* the second held-out test, beside the first; nothing at all until scoreboard.json has it */
+  function v2Html() {
+    var sb = DATA.scoreboard, v2 = sb.v2, gloss = makeGloss();
+    if (!v2 || !v2.rows || !v2.rows.length) return "";
+    function card(title, variants, run, rows) {
+      return "<div><h3>" + esc(title) + '</h3><p class="caveat">' + esc(variants + " kinds of failure. " + run) + "</p>" + tableHtml(rows, "plain", gloss) + "</div>";
+    }
+    return '<div class="notes tests">' + card("First test", sb.variants, sb.run, sb.rows) + card(v2.title, v2.variants, v2.run, v2.rows) + "</div>" +
+      '<p class="caveat tests-note">The two tests used different failures and different versions of Verdict, so a gap between them doesn’t show what caused it. The first test stays our headline result.</p>';
+  }
+
   function resultsHtml() {
     var gloss = makeGloss();
     var sb = DATA.scoreboard, orig = sb.original;
@@ -1370,6 +1385,7 @@ make demo                  # builds a test cluster and runs the incidents for re
   });
 
   document.getElementById("results-body").innerHTML = resultsHtml();
+  document.querySelector("#results-body .takeaways").insertAdjacentHTML("beforebegin", v2Html());
   document.getElementById("stats").innerHTML = statsHtml();
 
   /* ---------- drawers (delegated, so nested ones work) ---------- */
