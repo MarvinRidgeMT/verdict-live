@@ -28,6 +28,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from agent.gate import advisory
 from agent.gate import preview as preview_mod
 from agent.gate import reasons as R
 from agent.gate.proposal import Proposal, ProposalStore, utc_now
@@ -252,7 +253,9 @@ def summary_text(p: Proposal) -> str:
         f"  {c['name']:<12} {c['status']:<10} {c.get('reason') or ''}"
         for c in gate.get("checks", [])
     ]
+    flag = advisory.summary_line(p.guard_advisory)  # a flag only; the gate decided above
     lines += [
+        *([flag] if flag else []),
         "",
         f"Why: {p.rationale or '(none)'}",
         f"Evidence: {', '.join(p.evidence_ids) or '(none)'}",

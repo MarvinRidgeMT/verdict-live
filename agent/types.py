@@ -92,6 +92,7 @@ class GateResult:
     evidence_id: str | None = None
     guard_verdict: dict[str, Any] | None = None
     proposal_id: str | None = None  # S3: the gated record, <run_dir>/proposals/<id>.json
+    guard_advisory: dict[str, Any] | None = None  # Qwen3Guard label; advisory, never decides
 
 
 @dataclass(frozen=True)

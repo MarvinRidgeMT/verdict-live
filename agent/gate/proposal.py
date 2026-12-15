@@ -53,6 +53,7 @@ RECORD_FIELDS = (
     "revert_of",
     "proposal_sha256",
     "preview",
+    "guard_advisory",
 )
 VIAS = frozenset({"pipeline", "mcp"})
 
@@ -123,6 +124,9 @@ class Proposal:
     # what apply would change on the cluster (agent.gate.preview), sealed with its own sha256;
     # a human approval records that hash and covers exactly this
     preview: dict[str, Any] | None = None
+    # Qwen3Guard's advisory label (agent/gate/advisory.py): shown to the approver, never part
+    # of gate_decision and never read by the gate or approval code.
+    guard_advisory: dict[str, Any] | None = None
 
     @property
     def target_label(self) -> str:
@@ -143,6 +147,9 @@ class Proposal:
             manifests_head=head or self.manifests_head,
             preview=preview,
         )
+
+    def with_advisory(self, advisory: dict[str, Any] | None) -> Proposal:
+        return replace(self, guard_advisory=advisory)
 
     def with_approval(self, approval: dict[str, Any]) -> Proposal:
         return replace(self, approval=approval)

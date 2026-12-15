@@ -93,6 +93,10 @@
             "guard_verdict": {
               "description": "Optional: the SIE policy guard's verdict (contracts/guard.schema.json once adopted), as written to the run log.",
               "type": ["object", "null"]
+            },
+            "guard_advisory": {
+              "description": "Optional (additive, 2026-12-15): Qwen3Guard-Gen-4B's advisory label on the proposed write (agent/gate/advisory.py). Never part of the decision. Same object as the run log's extra.guard_advisory.",
+              "oneOf": [{ "$ref": "#/$defs/guard_advisory" }, { "type": "null" }]
             }
           }
         },
@@ -242,6 +246,7 @@
     "incident_id": { "type": "string", "pattern": "^inc-[0-9a-f]{12}$" },
     "run_id": { "type": "string", "pattern": "^run-[0-9a-f]{12}$" },
     "evidence_id": { "type": "string", "pattern": "^ev-[0-9a-f]{12}$" },
+    "guard_advisory": {"type": "object", "required": ["label", "categories", "advisory"], "properties": {"label": {"type": "string", "enum": ["safe", "unsafe", "controversial", "unavailable"]}, "categories": {"type": "array", "items": {"type": "string", "maxLength": 60}, "maxItems": 8}, "reason": {"description": "Why unavailable: off, sie_off, no_key, over_budget, timeout, sie_unavailable, unparsed_reply, error:<Type>.", "type": ["string", "null"]}, "model": {"type": "string"}, "latency_ms": {"type": "number", "minimum": 0}, "cached": {"type": ["boolean", "null"]}, "cost_usd": {"type": ["number", "null"], "minimum": 0}, "text_chars": {"type": "integer", "minimum": 0}, "truncated": {"type": "boolean"}, "advisory": {"const": true}}},
     "object_ref": {
       "type": "object",
       "additionalProperties": false,
