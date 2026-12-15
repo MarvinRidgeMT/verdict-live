@@ -219,6 +219,36 @@ def _causes(ctx: dict[str, Any] | None, link: Any) -> str:
     )
 
 
+def _runbook(ctx: dict[str, Any] | None) -> str:
+    """The team runbook the fix follows (agent/runbook_cite.py); flags are advisory."""
+    rb = (ctx or {}).get("runbook")
+    if not isinstance(rb, dict) or not rb.get("path"):
+        return "<p>No team runbook was cited for this fix.</p>"
+    score = rb.get("score")
+    how = (
+        f"rank {e(str(rb.get('rank')))}, score {float(score):.3f} by <code>{e(str(rb.get('model')))}</code>"  # noqa: E501
+        if rb.get("rank") and isinstance(score, int | float)
+        else f"not among the retrieved runbooks ({e(str(rb.get('method')))})"
+    )
+    match = {True: "yes", False: "no"}.get(rb.get("fix_matches_runbook"), "unknown")
+    top = rb.get("top_runbook") if isinstance(rb.get("top_runbook"), dict) else None
+    top_line = (
+        f"<p>Top retrieved runbook: <code>{e(str(top.get('path')))}</code>.</p>"
+        if top and top.get("id") != rb.get("id")
+        else ""
+    )
+    flags = "".join(
+        f'<p class="note block" role="alert">{e(str(f).capitalize())}.</p>'
+        for f in rb.get("flags") or []
+    )
+    return (
+        f"{flags}<p><code>{e(str(rb['path']))}</code> § {e(str(rb.get('section')))}: "
+        f"{e(str(rb.get('title')))} ({how}).</p>"
+        f"<p><strong>Documented fix:</strong> {e(str(rb.get('fix_text') or '(none)'))}</p>"
+        f"<p>Fix matches the runbook: {match}.</p>{top_line}"
+    )
+
+
 def _label(target: Any) -> str:
     if not isinstance(target, dict):
         return "-"
@@ -393,6 +423,7 @@ def create_app(
             f"<section aria-labelledby='h-what'><h2 id='h-what'>What happened</h2>{_incident(ctx, p)}"  # noqa: E501
             f"{_report_link(root, p.incident_id)}</section>"
             f"<section aria-labelledby='h-causes'><h2 id='h-causes'>Likely causes</h2>{_causes(ctx, lambda ids: links(run, ids))}</section>"  # noqa: E501
+            f"<section aria-labelledby='h-runbook'><h2 id='h-runbook'>Team runbook</h2>{_runbook(ctx)}</section>"  # noqa: E501
             f"<section aria-labelledby='h-skeptic'><h2 id='h-skeptic'>Second opinion (Skeptic)</h2>{_skeptic(store.run_dir)}</section>"  # noqa: E501
             f"<section aria-labelledby='h-change'><h2 id='h-change'>The change</h2>"
             f"<p><strong>Why:</strong> {e(p.rationale or '(no reason given)')}</p>{_diff(p)}"
