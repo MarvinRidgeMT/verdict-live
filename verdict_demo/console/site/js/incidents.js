@@ -1,11 +1,17 @@
 // Seven keyboard-selectable rows. The chosen scenario changes the object and the caption.
 
 import { CASES, IDS, caseById, indexOf, pad2, copyFor, isLive, emit, state } from "./store.js";
-import { esc, plainNames, duration, money, OUTCOME_HEAD, OUTCOME_LABEL } from "./text.js";
+import { esc, cap, plainNames, duration, money, OUTCOME_HEAD, OUTCOME_LABEL } from "./text.js";
 
 const $ = (id) => document.getElementById(id);
 
 export function initIncidents(scene) {
+  const WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+  const word = (n) => (WORDS[n] || String(n));
+  const live = CASES.filter(isLive).length, practice = CASES.length - live;
+  $("inc-count").textContent = cap(word(CASES.length)) + " recorded incidents";
+  $("inc-note").innerHTML = (practice ? cap(word(practice)) + (practice === 1 ? " is a recording" : " are recordings") + " from earlier development builds on practice problems, with the SIE small models (evidence and safety) switched off. " : "") +
+    (live ? cap(word(live)) + (live === 1 ? " is marked" : " are marked") + " recorded live: run end to end with <code>make demo</code>, with SIE on." : "");
   const list = $("inc-list"), detail = $("inc-detail");
   let selected = state.id;
   list.innerHTML = CASES.map((c, i) => {

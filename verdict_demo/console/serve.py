@@ -89,7 +89,7 @@ def load_data() -> dict:
 
 
 def digest(data: dict) -> list[dict]:
-    """Compact, aggregate-only view of the five recorded cases (no logs, no raw log lines)."""
+    """Compact, aggregate-only view of the recorded cases (no logs, no raw log lines)."""
     out = []
     for c in data["cases"]:
         gate = c.get("gate") or {}
@@ -145,7 +145,7 @@ def build_system(data: dict) -> str:
         + context
         + "\n## Scoreboard (JSON)\n"
         + json.dumps(board, ensure_ascii=False)
-        + "\n## The five recorded cases (JSON)\n"
+        + "\n## The " + str(len(data["cases"])) + " recorded cases (JSON)\n"
         + json.dumps(digest(data), ensure_ascii=False)
     )
 

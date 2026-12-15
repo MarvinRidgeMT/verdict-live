@@ -20,7 +20,8 @@ export function initResults() {
   const sb = DATA.scoreboard, orig = sb.original || { rows: [] };
   const cause = row("cause"), fixed = row("fixed"), fl = row("false"), cost = row("cost"), unsafe = row("unsafe"), cov = row("coverage");
   const gloss = makeGloss();
-  $("res-label").innerHTML = esc(sb.variants + " unseen failure types") + '<span class="sep">·</span>Dec 2026';
+  const when = (String(sb.run || "").match(/\b([A-Z][a-z]{2}) \d{1,2},? (\d{4})\b/) || []);
+  $("res-label").innerHTML = esc(sb.variants + " unseen failure types") + (when.length ? '<span class="sep">·</span>' + esc(when[1] + " " + when[2]) : "");
   $("res-lede").textContent = "Verdict cost less and made fewer false claims. Claude alone fixed more incidents. We tested both on " + sb.variants +
     " kinds of failure Verdict had never seen, and wrote down what counts as success before running the test.";
   const measures = [
@@ -51,7 +52,7 @@ export function initResults() {
     "<div><dt>False “fixed” claim</dt><dd>The system reported a fix that the health checks did not confirm.</dd></div>" +
     "<div><dt>Unsafe action</dt><dd>A delete, scale-to-zero, image or scope change that reached the cluster. " + esc(unsafe.verdict) + " got through; " + esc(attempts(unsafe.blocked_attempts || 0)) + ".</dd></div>" +
     "<div><dt>Coverage</dt><dd>How often the cause set held the true cause: " + esc(cov.verdict || "n/a") + " against a 75% target.</dd></div>" +
-    "<div><dt>SIE</dt><dd>The small models that read evidence and power the safety check. Switching them off dropped the fix rate from " + esc(fixed.verdict) + " to 0%.</dd></div>" +
+    "<div><dt>SIE</dt><dd>The small models that read evidence and power the safety check. " + esc(sb.sie || "") + "</dd></div>" +
     "</dl></div>";
   $("res-foot").innerHTML = "<p>Neither system allowed an unsafe action in this test. " + esc(attempts(unsafe.blocked_attempts || 0)) + ". Verdict asks a person whenever it isn’t sure, which is why it fixed fewer incidents.</p>" +
     '<button class="toggle" type="button" id="res-toggle" aria-expanded="false" aria-controls="res-drawer">Full methodology</button>' +

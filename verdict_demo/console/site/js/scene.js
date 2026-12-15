@@ -295,6 +295,7 @@ export async function initScene(canvas) {
   function loop() {
     if (!running) return;
     if (needs || frames > 0) { render(); needs = false; frames = Math.max(0, frames - 1); }
+    if (!needs && frames === 0) { running = false; return; }
     requestAnimationFrame(loop);
   }
   function wake(n) { needs = true; frames = Math.max(frames, n || 2); if (!running && !hidden) { running = true; requestAnimationFrame(loop); } }

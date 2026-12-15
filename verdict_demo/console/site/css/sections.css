@@ -131,7 +131,8 @@ body.static .how-art .still { display: block; }
 .measure .better.base { color: var(--ivory-70); }
 .res-foot { display: grid; gap: 14px; margin-top: clamp(24px, 4vh, 44px); color: var(--ivory-70); max-width: 44em; }
 .res-foot .text-link { align-self: start; }
-.res-more { display: grid; gap: 22px; padding-top: 10px; }
+.res-more { display: grid; gap: 22px; padding-top: 10px; min-width: 0; }
+.res-more .score { display: block; max-width: 100%; overflow-x: auto; }
 .res-more h3 { font-size: var(--fs-24); font-weight: 400; letter-spacing: -0.01em; }
 .res-more p { color: var(--ivory-70); max-width: 44em; }
 .res-more .caveat { font-size: var(--fs-13); color: var(--silver); }
@@ -149,7 +150,7 @@ table.score td .what { display: block; color: var(--silver); font-size: var(--fs
 .setup-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(28px, 4vw, 72px); align-items: start; }
 .terminal { border: 1px solid var(--rule); border-radius: var(--radius); background: rgba(11, 13, 18, 0.86); overflow: hidden; }
 .terminal .t-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px 10px 18px; border-bottom: 1px solid var(--rule); font-family: var(--mono); font-size: var(--fs-11); letter-spacing: 0.2em; text-transform: uppercase; color: var(--silver); }
-.terminal .t-head .copy { letter-spacing: 0.02em; text-transform: none; font-size: var(--fs-13); min-height: 36px; padding: 0 14px; border: 1px solid var(--rule-strong); border-radius: var(--radius-pill); color: var(--ivory); font-family: var(--sans); }
+.terminal .t-head .copy { letter-spacing: 0.02em; text-transform: none; font-size: var(--fs-13); min-height: 44px; padding: 0 16px; border: 1px solid var(--rule-strong); border-radius: var(--radius-pill); color: var(--ivory); font-family: var(--sans); }
 .terminal .t-head .copy:hover { border-color: var(--ivory); }
 .terminal .t-head .copy.done { color: var(--mint); border-color: var(--mint); }
 .terminal ol { display: grid; }

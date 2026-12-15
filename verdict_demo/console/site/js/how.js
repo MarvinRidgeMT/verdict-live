@@ -16,7 +16,7 @@ export function initHow(scene) {
     if (scene) scene.setLayer(i);
   }
   btns.forEach((b, i) => {
-    b.addEventListener("click", () => open(b.getAttribute("aria-expanded") === "true" ? i : i));
+    b.addEventListener("click", () => open(i));
     b.addEventListener("keydown", (e) => {
       if (e.key === "ArrowDown") { e.preventDefault(); btns[(i + 1) % btns.length].focus(); }
       if (e.key === "ArrowUp") { e.preventDefault(); btns[(i - 1 + btns.length) % btns.length].focus(); }

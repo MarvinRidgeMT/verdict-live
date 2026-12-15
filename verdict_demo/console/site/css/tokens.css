@@ -34,13 +34,14 @@
   --panel-2: #10131A;
   --ivory: #FAF7EF;
   --ivory-70: rgba(250, 247, 239, 0.7);
-  --ivory-45: rgba(250, 247, 239, 0.45);
+  --ivory-45: rgba(250, 247, 239, 0.56);  /* 4.5:1 on the page at 13 px */
   --silver: #C0C4CC;
   --silver-60: rgba(192, 196, 204, 0.6);
   --rule: rgba(192, 196, 204, 0.16);
-  --rule-strong: rgba(192, 196, 204, 0.32);
+  --rule-strong: rgba(192, 196, 204, 0.46);  /* 3:1 for control boundaries */
   --amber: #FFAE52;
   --amber-hover: #FFBA70;
+  --mint-hover: #A3F7D8;
   --amber-20: rgba(255, 174, 82, 0.2);
   --mint: #81F3C8;
   --mint-20: rgba(129, 243, 200, 0.2);

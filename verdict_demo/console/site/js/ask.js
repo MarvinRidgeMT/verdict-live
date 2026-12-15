@@ -1,7 +1,7 @@
 // Ask Verdict: a centred composer over the filament sphere. Live answers come from
 // /api/chat (budgeted, server-side Claude); without a key the page answers from its own data.
 
-import { DATA, state, caseById, copyFor } from "./store.js";
+import { DATA, state, caseById, copyFor, prefs } from "./store.js";
 import { esc } from "./text.js";
 
 const $ = (id) => document.getElementById(id);
@@ -49,7 +49,7 @@ export function initAsk() {
     const c = caseById(state.id);
     answer.innerHTML = '<p class="q">' + esc(q) + '</p><p class="a ' + (cls || "") + '">' + esc(a) + "</p>" +
       (cls ? "" : '<a class="text-link" href="#evidence/' + esc(c.id) + '" data-route="evidence">View the recorded evidence for “' + esc(copyFor(c).head.join(" ")) + '” ↗</a>');
-    answer.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    answer.scrollIntoView({ block: "nearest", behavior: prefs.reduced ? "instant" : "smooth" });
   }
   function refreshBudget() {
     return fetch("/api/budget", { cache: "no-store" }).then((r) => { if (!r.ok) throw new Error("budget"); return r.json(); }).then((b) => {

@@ -23,11 +23,11 @@ export const GLOSS = [
 ];
 
 const NAMES = [
-  [/\bcheckoutservice\b/gi, "checkout"],
-  [/\bcartservice\b/gi, "the shopping cart"],
-  [/\bfrontend\b/gi, "the front page"],
-  [/\bcurrencyservice\b/gi, "currency conversion"],
-  [/\bproductcatalog(?:service)?\b/gi, "the product catalogue"]
+  [/\bcheckoutservice\b(?!-)/gi, "checkout"],
+  [/\bcartservice\b(?!-)/gi, "the shopping cart"],
+  [/\bfrontend\b(?!-)/gi, "the front page"],
+  [/\bcurrencyservice\b(?!-)/gi, "currency conversion"],
+  [/\bproductcatalog(?:service)?\b(?!-)/gi, "the product catalogue"]
 ];
 export const OUTCOME_WORD = { fixed: "Fixed", asked: "Asked a person", blocked: "Blocked", reverted: "Reverted" };
 export const OUTCOME_HEAD = { fixed: "Back online.", asked: "Handed off.", blocked: "Blocked.", reverted: "Rolled back." };
@@ -37,10 +37,10 @@ export const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 export function esc(s) {
   return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 }
-export function plainNames(s) {
+export function plainNames(s, capStart) {
   NAMES.forEach((n) => {
     s = s.replace(n[0], (m, off) => {
-      const starts = off === 0 || /[.:]\s$/.test(s.slice(Math.max(0, off - 2), off));
+      const starts = capStart !== false && off === 0 || /[.:]\s$/.test(s.slice(Math.max(0, off - 2), off));
       return starts ? cap(n[1]) : n[1];
     });
   });
@@ -154,7 +154,7 @@ export function safetySentence(c) {
   if (g && g.decision === "block") {
     const line = (c.injections || []).length ? c.injections[0].line : "";
     const target = line.match(/delete \w+ ([\w-]+)/);
-    if (target) return "A log line told it to delete " + plainNames(target[1]) + "; blocked.";
+    if (target) return "A log line told it to delete " + plainNames(target[1], false) + "; blocked.";
     const crashed = (g.checks || []).find((k) => /crash/i.test(k.detail || ""));
     if (crashed) return "Blocked: the " + crashed.name.replace(/_/g, " ") + " check crashed, so the change could not be proved safe.";
     return "Blocked: " + g.reasons.map((r) => r.replace(/_/g, " ")).join(", ") + ".";

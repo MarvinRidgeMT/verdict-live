@@ -3,7 +3,7 @@
 
 import { caseById, indexOf, pad2, isLive, emit, state } from "./store.js";
 import { esc, secs, duration, money, plainNames, alertService, OUTCOME_LABEL, ORDER } from "./text.js";
-import { buildEvents } from "./replay.js";
+import { buildEvents, liveNote } from "./replay.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -94,9 +94,9 @@ export function initEvidence(replay) {
     shownFor = c.id;
     const ev = buildEvents(c);
     $("ev-label").textContent = "Run " + pad2(indexOf(c.id) + 1) + " / " + (isLive(c) ? "Recorded live" : "Practice incident");
-    $("h-evidence").textContent = c.outcome === "asked" ? "What it found." : "What changed.";
+    $("h-evidence").textContent = c.outcome === "asked" ? "What it found." : c.outcome === "blocked" ? "What it proposed." : "What changed.";
     $("diff-card").innerHTML = diffHtml(c);
-    const src = isLive(c) ? "make demo on a laptop, Dec 4, SIE on" : "earlier development build, SIE off";
+    const src = isLive(c) ? liveNote(c).replace(/\.$/, "") : "earlier development build, SIE off";
     $("ev-meta").innerHTML = "<span>Time <b>" + esc(duration(c.seconds)) + "</b></span><span>Source <b>" + esc(src) + "</b></span><span>Cost <b>" + esc(money(c.cost)) + "</b></span>" +
       (c.claude_tokens ? "<span>Claude tokens <b>" + c.claude_tokens + "</b></span>" : "<span>Claude <b>not called</b></span>");
     const rows = keyEvents(c, ev);

@@ -48,13 +48,13 @@ async function boot() {
     const parts = path.split("/");
     const q = {};
     (query || "").split("&").forEach((kv) => { const [k, v] = kv.split("="); if (k) q[k] = decodeURIComponent(v || ""); });
-    if (parts[0] === "incident" && parts[1]) return { to: "incident", id: parts[1], t: q.t !== undefined ? parseFloat(q.t) : undefined };
+    if (parts[0] === "incident" && parts[1]) return { to: "incident", id: parts[1], t: q.t !== undefined ? parseFloat(q.t) : undefined, i: q.i !== undefined ? parseInt(q.i, 10) : undefined };
     if (parts[0] === "evidence") return { to: "evidence", id: parts[1] || state.id };
     if (SECTIONS.includes(parts[0])) return { to: parts[0] };
     return { to: "home" };
   }
   function hashFor(r) {
-    if (r.to === "incident") return "#incident/" + r.id + (r.t > 0 ? "?t=" + (Math.round(r.t * 10) / 10) : "");
+    if (r.to === "incident") return "#incident/" + r.id + (r.t > 0 ? "?t=" + (Math.round(r.t * 10) / 10) + (r.i > 0 ? "&i=" + r.i : "") : "");
     if (r.to === "evidence") return "#evidence/" + r.id;
     return "#" + r.to;
   }
@@ -63,15 +63,16 @@ async function boot() {
     const el = $(id);
     if (!el) return;
     const top = id === "home" ? 0 : el.getBoundingClientRect().top + window.scrollY - 8;
-    window.scrollTo({ top, behavior: instant || prefs.reduced ? "auto" : "smooth" });
+    window.scrollTo({ top, behavior: instant || prefs.reduced ? "instant" : "smooth" });
   }
   function handle(r, instant) {
     if (r.to === "incident") {
       const c = caseById(r.id);
       if (evidence.shown()) evidence.hide();
       const same = replay.current().id === c.id;
-      if (!same) replay.choose(c.id, { t: r.t, play: pendingPlay });
+      if (!same) replay.choose(c.id, { t: r.t, i: r.i, play: pendingPlay });
       else if (pendingPlay) { replay.reset(); replay.play(); }
+      else if (r.i >= 0 && r.i !== replay.index()) replay.seekIndex(r.i, false);
       else if (typeof r.t === "number" && Math.abs(r.t - state.t) > 0.05) replay.seekSeconds(r.t);
       pendingPlay = false;
       incidents.select(c.id, false);
@@ -98,7 +99,6 @@ async function boot() {
     go({ to: d.to, id: d.id, t: d.t });
   });
   window.addEventListener("hashchange", () => handle(parse(location.hash), false));
-  window.addEventListener("popstate", () => handle(parse(location.hash), false));
   document.addEventListener("click", (e) => {
     const a = e.target.closest('a[href^="#"]');
     if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey) return;
@@ -109,13 +109,16 @@ async function boot() {
   });
   /* Keep the replay position in the URL (Back restores run and time). */
   let urlTimer = 0;
+  function writeUrl(s) {
+    const r = { to: "incident", id: s.id, t: s.t, i: s.i };
+    if (location.hash === "" && !(s.t > 0)) return;
+    if (location.hash === "" || /^#(home|incident)/.test(location.hash)) history.replaceState(null, "", hashFor(r));
+  }
   on("replay", (s) => {
     if (evidence.shown()) { evidence.refresh(); return; }
     clearTimeout(urlTimer);
-    urlTimer = setTimeout(() => {
-      const r = { to: "incident", id: s.id, t: s.t };
-      if (location.hash === "" || /^#(home|incident)/.test(location.hash)) history.replaceState(null, "", hashFor(r));
-    }, 400);
+    if (!s.playing) { writeUrl(s); return; }
+    urlTimer = setTimeout(() => writeUrl(s), 400);
   });
   on("case", (d) => incidents.select(d.id, false));
 
@@ -140,11 +143,14 @@ async function boot() {
     }, { rootMargin: "-40% 0px -55% 0px" });
     SECTIONS.forEach((id) => { const s = $(id); if (s) spy.observe(s); });
   }
-  function closeMenu() { nav.classList.remove("open"); menu.setAttribute("aria-expanded", "false"); }
+  function closeMenu() { nav.classList.remove("open"); menu.setAttribute("aria-expanded", "false"); nav.inert = prefs.narrow; }
+  closeMenu();
+  prefs.onNarrow(() => { nav.inert = prefs.narrow && !nav.classList.contains("open"); });
   menu.addEventListener("click", () => {
     const open = !nav.classList.contains("open");
     nav.classList.toggle("open", open);
     menu.setAttribute("aria-expanded", String(open));
+    nav.inert = !open;
     if (open) nav.querySelector("a").focus();
   });
   document.addEventListener("keydown", (e) => {

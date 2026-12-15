@@ -26,13 +26,15 @@ export function buildEvents(c) {
   ev.forEach((e) => { e.rel = e.t - t0; });
   return ev;
 }
+/* The live cases carry their own note ("Live run with make demo on …, Dec 4, SIE models on. Run files: …"); show it without the file path. */
+export const liveNote = (c) => String(c.note || "Recorded live with make demo, SIE models on.").split(/\s*Run files:/)[0].replace(/\.?$/, ".");
 const pause = (dt) => Math.min(2.4, 0.16 + 0.5 * Math.log(1 + Math.max(0, dt)) / Math.LN10);
 
 /* ---------- what each stage shows on the stage ---------- */
 function keyFact(c) {
+  if (c.injections && c.injections.length) return { big: "Delete?", small: "a log line said" };
   const oom = c.facts.find((f) => f.kind.includes("oom_killed"));
   if (oom) { const m = oom.text.match(/memory limit (\d+)Mi/); if (m) return { big: m[1] + " MiB", small: "memory limit" }; }
-  if (c.injections && c.injections.length) return { big: "Delete?", small: "a log line said" };
   if (c.id === "badfix") return { big: "More CPU", small: "a deliberately wrong fix" };
   const inSet = c.causes.filter((k) => k.in_set);
   if (inSet.length > 1) return { big: inSet.length + " causes", small: "equally likely" };
@@ -130,7 +132,7 @@ export function initReplay(scene) {
     const c = S.c;
     const btn = (id, cls, text, attrs) => '<button class="btn ' + cls + '" type="button" id="' + id + '" ' + (attrs || "") + ">" + text + "</button>";
     let html = "";
-    if (view === "landing") html = btn("play-main", "primary", '<svg class="glyph" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 2l9 5-9 5z" fill="currentColor"/></svg>Play incident') + '<a class="text-link" href="#incidents" data-route="incidents">Explore all 7 <span aria-hidden="true">↗</span></a>';
+    if (view === "landing") html = btn("play-main", "primary", '<svg class="glyph" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 2l9 5-9 5z" fill="currentColor"/></svg>Play incident') + '<a class="text-link" href="#incidents" data-route="incidents">Explore all ' + CASES.length + ' <span aria-hidden="true">↗</span></a>';
     else if (view === "outcome") html = btn("ev-main", c.outcome === "fixed" ? "mint" : "primary", "View evidence") + btn("replay-main", "ghost", "Replay");
     else html = '<a class="text-link" href="#evidence/' + esc(c.id) + '" data-route="evidence">Inspect evidence</a>';
     el.actions.innerHTML = html;
@@ -166,7 +168,7 @@ export function initReplay(scene) {
     scene.setShot(shot);
     const twin = c.id === "two";
     if (view === "outcome") scene.setStage({ mint: c.outcome === "fixed", hold: c.outcome === "blocked", seam: true, twin });
-    else scene.setStage({ mint: false, hold: false, seam: view !== "landing" || true, twin });
+    else scene.setStage({ mint: false, hold: false, seam: true, twin });
   }
   function apply(e) {
     if (e.end) { finish(); return; }
@@ -254,12 +256,13 @@ export function initReplay(scene) {
     let replay = 0;
     for (let j = 1; j < S.ev.length; j++) replay += pause(S.ev[j].t - S.ev[j - 1].t);
     el.clockEnd.textContent = clock(real);
-    el.note.innerHTML = (isLive(c) ? "<b>Recorded live</b> on a laptop, Dec 4, with the SIE models on. " : "<b>Recording</b> from an earlier development build, with the SIE small models (evidence and safety) switched off. ") +
+    el.note.innerHTML = (isLive(c) ? "<b>Recorded live.</b> " + esc(liveNote(c)) + " " : "<b>Recording</b> from an earlier development build, with the SIE small models (evidence and safety) switched off. ") +
       "Every line comes from the run’s own log" + (real > 60 ? "; its " + duration(real) + " of events play in about " + duration(Math.max(replay, 1)) + "." : ".");
     el.prevCase.disabled = false; el.nextCase.disabled = false;
     reset();
     emit("case", { id: c.id });
-    if (typeof opts.t === "number" && opts.t > 0) seekSeconds(opts.t);
+    if (opts.i >= 0) seekIndex(opts.i, false);
+    else if (typeof opts.t === "number" && opts.t > 0) seekSeconds(opts.t);
     if (opts.play) play();
   }
 

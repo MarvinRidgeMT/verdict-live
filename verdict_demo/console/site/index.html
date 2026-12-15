@@ -52,7 +52,7 @@
         <ul class="lines" id="home-lines" hidden></ul>
         <div class="actions" id="home-actions">
           <button class="btn primary" type="button" id="play-main">Play incident</button>
-          <a class="text-link" href="#incidents" data-route="incidents">Explore all 7 <span aria-hidden="true">↗</span></a>
+          <a class="text-link" href="#incidents" data-route="incidents">Explore all <span aria-hidden="true">↗</span></a>
         </div>
         <p class="recording" id="home-note"></p>
       </div>
@@ -130,15 +130,15 @@
   <section id="incidents" class="view" aria-labelledby="h-incidents">
     <div class="shell">
       <div class="sec-head">
-        <p class="label">Seven recorded incidents</p>
+        <p class="label" id="inc-count">Recorded incidents</p>
         <h2 class="h2" id="h-incidents">Pick one.</h2>
       </div>
       <div class="cols rev">
         <div>
           <ol class="inc-list" id="inc-list" role="listbox" aria-label="Recorded incidents"></ol>
-          <p class="inc-note">The first five are recordings from earlier development builds on practice problems, with the SIE small models (evidence and safety) switched off. The two marked recorded live were run end to end with <code>make demo</code> on Dec 4, with SIE on.</p>
+          <p class="inc-note" id="inc-note">Most are recordings from earlier development builds on practice problems, with the SIE small models (evidence and safety) switched off. Those marked recorded live were run end to end with <code>make demo</code>, with SIE on.</p>
         </div>
-        <div class="inc-detail" id="inc-detail" aria-live="polite"></div>
+        <div class="inc-detail" id="inc-detail"></div>
       </div>
     </div>
   </section>

@@ -105,12 +105,12 @@ body.static #stage { display: none; }
 .btn.ghost { border: 1px solid var(--rule-strong); color: var(--ivory); }
 .btn.ghost:hover { border-color: var(--ivory); }
 .btn.mint { background: var(--mint); color: var(--page); }
-.btn.mint:hover { background: #a3f7d8; }
+.btn.mint:hover { background: var(--mint-hover); }
 .btn[disabled] { opacity: 0.45; cursor: default; }
 .btn .glyph { width: 14px; height: 14px; }
 .text-link {
   display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--ivory);
-  border-bottom: 1px solid var(--rule-strong); padding: 0 1px; line-height: 1.2; min-height: 0;
+  border-bottom: 1px solid var(--rule-strong); padding: 0 1px; line-height: 1.2;
 }
 .text-link:hover { border-color: var(--ivory); }
 .icon-btn {
@@ -191,7 +191,7 @@ body.static .home-art .still { display: block; }
 }
 .replay-bar .label { white-space: nowrap; }
 .replay-bar .controls { display: flex; align-items: center; gap: 6px; }
-.replay-bar .controls .icon-btn { width: 40px; height: 40px; border-color: transparent; }
+.replay-bar .controls .icon-btn { border-color: transparent; }
 .replay-bar .controls .icon-btn:hover { border-color: var(--rule-strong); }
 .replay-bar .controls .icon-btn.main { border-color: var(--rule-strong); }
 .replay-bar .speed { font-family: var(--mono); font-size: var(--fs-13); min-width: 44px; min-height: 40px; border-radius: var(--radius-pill); }
@@ -270,9 +270,10 @@ footer.end a:hover { color: var(--ivory); }
   /* Phones: the transport sticks to the bottom edge as two rows (scrub, then controls with the incident arrows). */
   .replay-bar { grid-template-columns: 1fr; gap: 6px; padding: 10px 0 10px; position: sticky; bottom: 0; z-index: 5; background: var(--page); box-shadow: 0 -24px 24px -12px var(--page); }
   .replay-bar > .label, .replay-bar .tail .label { display: none; }
-  .replay-bar .tail { justify-content: space-between; gap: 8px; }
+  .replay-bar .tail { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; }
   #home > *, .replay-bar > * { min-width: 0; }
-  .replay-bar .controls { gap: 2px; }
-  .replay-bar .controls .icon-btn { width: 44px; height: 44px; }
-  .replay-bar .case-nav { border-left: 1px solid var(--rule); padding-left: 6px; }
+  .replay-bar .controls { gap: 0; justify-content: space-between; }
+  .replay-bar .controls .icon-btn { width: 42px; height: 44px; }
+  .replay-bar .speed { min-width: 42px; }
+  .replay-bar .case-nav { border-left: 1px solid var(--rule); padding-left: 4px; }
 }
