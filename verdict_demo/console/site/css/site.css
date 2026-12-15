@@ -131,6 +131,7 @@ body.static #stage { display: none; }
 .label.amber { color: var(--amber); }
 .label .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); display: inline-block; }
 .label.mint { color: var(--mint); }
+.label.mint .dot { background: var(--mint); }
 .h1 { font-size: var(--fs-88); font-weight: 300; letter-spacing: -0.035em; line-height: 0.98; }
 .h2 { font-size: var(--fs-56); font-weight: 300; letter-spacing: -0.03em; line-height: 1.02; }
 .h3 { font-size: var(--fs-24); font-weight: 400; letter-spacing: -0.015em; line-height: 1.2; }

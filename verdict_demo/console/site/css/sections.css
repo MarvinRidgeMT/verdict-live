@@ -206,6 +206,7 @@ body.static #ask .still { display: block; }
   #ask .ask-wrap { padding-top: 10vh; }
   .defs div { grid-template-columns: 1fr; gap: 2px; }
   .how-art { order: -1; min-height: 36vh; }
+  #ask .still { display: block; width: 200px; margin: -24px auto -12px; }
 }
 @media (max-width: 480px) {
   .measures { grid-template-columns: 1fr; }

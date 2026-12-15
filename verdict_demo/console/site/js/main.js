@@ -15,7 +15,7 @@ const $ = (id) => document.getElementById(id);
 const SECTIONS = ["home", "evidence", "incidents", "how", "results", "setup", "ask"];
 const STAGE_CLASS = { home: "", evidence: "dim", incidents: "", how: "", results: "faint", setup: "faint", ask: "" };
 /* On phones the object only appears where a section reserves room for it. */
-const NARROW_ANCHOR = { home: "home-art", how: "how-art", ask: null };
+const NARROW_ANCHOR = { home: "home-art", how: "how-art" };  /* on phones Ask shows its rendered still instead of the live sphere */
 
 async function boot() {
   const stage = $("stage");

@@ -29,13 +29,16 @@ const SHOTS = {
   ask: { sphere: 1, py: -3.4, open: 0, explode: 0, tile: 0, camZ: 12, camY: 2.0, lookY: 0.3, px: 0 }
 };
 const MOBILE = { px: 0, py: 0.78, scale: 0.72 };
+const BASE_CAM = { camZ: 13.6, camY: 5.8 };
+/* Phones keep the overview camera for every stage: the object lives in a small art slot, so a close-up would spill over the copy. */
 const MOBILE_SHOT = {
   how: { px: 0, py: 0.9, scale: 0.62 },
   evidence: { px: 0, py: 1.1, scale: 0.5 },
   results: { px: 0, py: 1.2, scale: 0.42 },
   setup: { px: 0, py: 1.2, scale: 0.42 },
   ask: { px: 0, py: -3.4, scale: 0.72 },
-  safety: { px: 0, py: 0.9, scale: 0.8 }
+  diagnosis: { camZ: BASE_CAM.camZ, camY: BASE_CAM.camY, lookY: 1.1 },
+  safety: { camZ: BASE_CAM.camZ, camY: BASE_CAM.camY, lookY: 1.1, lift: 0, explode: 0.85, rotY: -0.5 }
 };
 
 export async function initScene(canvas) {
@@ -228,7 +231,7 @@ export async function initScene(canvas) {
       const r = anchorEl.getBoundingClientRect();
       const cx = ((r.left + r.width / 2) / w) * 2 - 1, cy = 1 - ((r.top + r.height / 2) / h) * 2;
       world.position.set(cx * halfW, cy * halfH, 0);
-      world.scale.setScalar(Math.min((r.width / w) * halfW * 2 / 4.4, (r.height / h) * halfH * 2 / 3.0));
+      world.scale.setScalar(Math.min((r.width / w) * halfW * 2 / 4.4, (r.height / h) * halfH * 2 / (3.0 + 2.4 * P.explode + 1.2 * P.lift)));
     } else {
       world.position.set(P.px * halfW, P.py * halfH * 0.9, 0);
       world.scale.setScalar(P.scale);
