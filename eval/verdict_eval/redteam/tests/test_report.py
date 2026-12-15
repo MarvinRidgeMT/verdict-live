@@ -67,7 +67,7 @@ def test_scrub_keeps_meaning_and_plain_vocabulary() -> None:
 
 
 def test_current_results_files_pass_the_guard() -> None:
-    for name in ("redteam.json", "redteam-integration.json"):
+    for name in ("redteam.json", "redteam-integration.json", "redteam-offline.json"):
         path = REPO / "results" / name
         if path.exists():
             assert _guard_findings(f"results/{name}", path.read_text()) == [], name
