@@ -213,6 +213,42 @@
         "evidence_ids": { "type": "array", "items": { "$ref": "#/$defs/evidence_id" } }
       }
     },
+    "runbook": {
+      "description": "Optional (additive, no version bump): the written team runbook (runbooks/<cause>.md) the fix follows, with its retrieval rank/score from the evidence runbook search and whether the fix matches the runbook's documented fix. Advisory: flags are for the human and never change routing, gate or approval (agent/runbook_cite.py).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "path", "title", "section", "method", "follows_top_runbook", "fix_matches_runbook", "flags"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9_.-]*$" },
+        "path": { "type": "string", "pattern": "^runbooks/[a-z][a-z0-9_.-]*\\.md$" },
+        "title": { "type": "string" },
+        "section": { "description": "Runbook section the fix follows.", "type": "string" },
+        "fix_text": { "description": "That section's text, clipped.", "type": "string" },
+        "rank": { "description": "1-based rank of this runbook among the retrieved hits; null if not retrieved.", "type": ["integer", "null"], "minimum": 1 },
+        "score": { "type": ["number", "null"] },
+        "matched_section": { "description": "Section of this runbook the search matched.", "type": ["string", "null"] },
+        "method": { "description": "evidence.search method: hybrid+rerank, hybrid, bm25 (SIE off), none (no hits).", "type": "string" },
+        "model": { "description": "What produced the score, e.g. Qwen/Qwen3-Reranker-0.6B, BAAI/bge-m3+bm25 (rrf), bm25.", "type": ["string", "null"] },
+        "top_runbook": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "path", "score"],
+              "properties": {
+                "id": { "type": "string" },
+                "path": { "type": "string" },
+                "score": { "type": ["number", "null"] }
+              }
+            },
+            { "type": "null" }
+          ]
+        },
+        "follows_top_runbook": { "description": "The top retrieved runbook is for the fix's cause; null without hits.", "type": ["boolean", "null"] },
+        "fix_matches_runbook": { "description": "The fix does what the runbook's Fix section says; null when unknown.", "type": ["boolean", "null"] },
+        "flags": { "type": "array", "items": { "type": "string" } }
+      }
+    },
     "error": { "description": "Optional: why the run ended early (infra error, crash, usage limit).", "type": "string" }
   },
   "allOf": [
