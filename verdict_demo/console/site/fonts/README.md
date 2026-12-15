@@ -1,0 +1,1 @@
+Self-hosted Latin subsets from Fontsource (npm `@fontsource-variable/inter` 5.3.2 and `@fontsource-variable/space-grotesk` 5.3.1). Both are under the SIL Open Font License 1.1 (see the OFL files here).
