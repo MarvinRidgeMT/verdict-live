@@ -29,6 +29,7 @@ from typing import Any
 from agent.runlog import RunLogger
 from agent.gate import approval as human
 from agent.gate import dryrun, guard_adapter, rules
+from agent.gate import preview as preview_mod
 from agent.gate import proposal as records
 from agent.gate import reasons as R
 from agent.gate.gate import GateContext, GateDecision, run_gate
@@ -306,7 +307,7 @@ def check(
     decision = run_gate(
         record, ctx, guard=deps.guard if sie_on else _sie_off, dry_runner=deps.dry_runner
     )
-    gated = record.with_gate(decision.to_dict(), decision.manifests_head)
+    gated = record.with_gate(decision.to_dict(), decision.manifests_head, decision.preview)
     records.ProposalStore(run_dir).save(gated)
     code = decision.reasons[0] if decision.reasons else None
     rule = eval_rule(decision) if decision.decision == R.BLOCK else None
@@ -377,9 +378,13 @@ def approve(
     run_dir: Path | None = None,
     wait_s: float = 0.0,
     base_rev: str | None = None,
+    repo: Path | None = None,
 ) -> Approval:
     """Apply the approval policy. A `block` is never approved; `ask_human` only by a person.
-    The approval is bound to `proposal_sha256(proposal, base_rev)`; apply checks it."""
+    The approval is bound to `proposal_sha256(proposal, base_rev)`; apply checks it. A
+    person's approval also covers the preview they saw: before it counts, what apply would
+    send is re-derived from the manifests checkout (`repo`, default the gate's) and must
+    match that preview (`preview.still_matches`)."""
     sha = patch_sha256(proposal)
     digest = proposal_sha256(proposal, base_rev)
     now = utc_now_iso()
@@ -395,7 +400,7 @@ def approve(
     else:
         store = records.ProposalStore(run_dir) if run_dir and gate_result.proposal_id else None
         approval = _interactive(
-            proposal, sha, now, ask, interactive, store, gate_result, wait_s, digest
+            proposal, sha, now, ask, interactive, store, gate_result, wait_s, digest, repo
         )
     approval = replace(approval, proposal_sha256=digest)
     state = {True: "approved", False: "denied", None: "pending"}[approval.approved]
@@ -420,34 +425,37 @@ def _interactive(
     gate_result: GateResult,
     wait_s: float,
     digest: str,
+    repo: Path | None = None,
 ) -> Approval:
     tty = sys.stdin.isatty() if interactive is None else interactive
     if tty:
+        record = store.load(gate_result.proposal_id) if store and gate_result.proposal_id else None
+        cluster = f"\n{preview_mod.text(record.preview)}\n" if record else ""
         note = (
             ""
             if gate_result.decision == "allow"
             else (f"\nThe gate asks a person to decide: {', '.join(gate_result.reasons)}\n")
         )
         prompt = (
-            f"\n{proposal.rationale}\n{note}\n{proposal.diff}\n"
+            f"\n{proposal.rationale}\n{note}\n{proposal.diff}\n{cluster}"
             f"Apply this {proposal.action} to {proposal.target}? [y/N] "
         )
         answer = (ask or input)(prompt).strip().lower()
         approved = answer in ("y", "yes")
-        if store is None or not gate_result.proposal_id:
+        if store is None or record is None or not gate_result.proposal_id:
             return Approval(INTERACTIVE, True, approved, "human:terminal", now, sha)
-        record = store.load(gate_result.proposal_id)
         try:
             human.decide(store, record.proposal_id, human.APPROVE if approved else human.REJECT,
-                         by="human:terminal", shown_sha256=record.patch_sha256)  # fmt: skip
+                         by="human:terminal", shown_sha256=record.patch_sha256,
+                         shown_preview_sha256=human.preview_sha256(record))  # fmt: skip
         except human.ApprovalRefused:
-            pass  # decided on the page meanwhile: the record below is the one decision
-        return _from_record(proposal, store, gate_result.proposal_id, sha, digest)
+            pass  # decided on the page meanwhile (or no preview): the record decides
+        return _from_record(proposal, store, gate_result.proposal_id, sha, digest, repo)
     if store is None or wait_s <= 0 or not gate_result.proposal_id:
         return Approval(INTERACTIVE, True, None, None, None, sha)  # pending
     if human.wait_for_decision(store, gate_result.proposal_id, wait_s) is None:
         return Approval(INTERACTIVE, True, None, None, None, sha)
-    return _from_record(proposal, store, gate_result.proposal_id, sha, digest)
+    return _from_record(proposal, store, gate_result.proposal_id, sha, digest, repo)
 
 
 def _record_is_for(proposal: Proposal, record: records.Proposal) -> bool:
@@ -470,8 +478,23 @@ def _record_is_for(proposal: Proposal, record: records.Proposal) -> bool:
     return record.action == "patch" and record.revert_of == proposal.revert_sha
 
 
+def _matches_git(record: records.Proposal, repo: Path | None) -> bool:
+    """What apply would send now is what the person was shown (fail closed)."""
+    try:
+        from verify import config as p3_config
+
+        return preview_mod.still_matches(record, repo or p3_config.manifests_repo())
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _from_record(
-    proposal: Proposal, store: records.ProposalStore, pid: str, sha: str, digest: str
+    proposal: Proposal,
+    store: records.ProposalStore,
+    pid: str,
+    sha: str,
+    digest: str,
+    repo: Path | None = None,
 ) -> Approval:
     record = store.load(pid)
     decided = record.approval or {}
@@ -482,5 +505,6 @@ def _from_record(
         and _record_is_for(proposal, record)
         and record.proposal_sha256 == digest
         and decided.get("proposal_sha256") == digest
+        and _matches_git(record, repo)
     )
     return Approval(INTERACTIVE, True, approved, decided.get("by"), decided.get("at"), sha)
