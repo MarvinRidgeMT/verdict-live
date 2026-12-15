@@ -1234,7 +1234,8 @@ make demo                  # builds a test cluster and runs the incidents for re
     ];
     return s.map(function (t) {
       return '<div class="stat"><span class="num">' + esc(t[0]) + "</span><p>" + esc(t[1]) + "<br><span>" + esc(t[2]) + "</span></p></div>";
-    }).join("") + '<p class="stats-note">Less accurate than Claude alone so far: right cause ' + esc(cause.verdict) + " vs " + esc(cause.baseline) +
+    }).join("") + '<p class="stats-note">Why not let an AI agent fix it alone? In our test, Claude with kubectl falsely claimed a fix ' + esc(fl.baseline) +
+      " of the time; Verdict, " + esc(fl.verdict) + ". Verdict is less accurate so far: right cause " + esc(cause.verdict) + " vs " + esc(cause.baseline) +
       '. <a href="#results">See how we tested it</a></p>';
   }
 
@@ -1261,6 +1262,8 @@ make demo                  # builds a test cluster and runs the incidents for re
     var cause = row("cause"), fixed = row("fixed"), fl = row("false"), cost = row("cost"), unsafe = row("unsafe");
     var n = sb.variants;
     var intro = "We tested Verdict on " + n + " kinds of failure it had never seen, and compared it with Claude fixing the same failures by itself using standard tools. We wrote down what counts as success before running the test.";
+    var why = "Why not let an AI agent fix outages alone? It can say “fixed” when nothing is fixed. In this test Claude alone did that " + fl.baseline + " of the time; Verdict did it " + fl.verdict +
+      " of the time, because it counts a fix only when independent health checks pass, and undoes it if they don’t. Verdict is less accurate so far: it named the right cause " + cause.verdict + " of the time vs " + cause.baseline + ".";
     var take = [
       ["Safer.", fl.verdict, fl.verdict + " false ‘fixed’ claims. Claude alone claimed fixes that didn’t work " + fl.baseline + " of the time. " + unsafe.verdict + " unsafe actions got through; " + attemptsText(unsafe.blocked_attempts) + "."],
       ["Cheaper.", cost.verdict, cost.verdict + " per incident vs " + cost.baseline + ", because known problems need no AI."],
@@ -1269,6 +1272,7 @@ make demo                  # builds a test cluster and runs the incidents for re
     var inner = "<p class=\"caveat\">" + esc(sb.run) + "</p>" + tableHtml(sb.rows, "plain", gloss) +
       '<p class="caveat" style="margin-top:28px">' + esc(orig.run + " " + orig.caveat) + "</p>" + tableHtml(orig.rows, "note", gloss);
     return '<p class="lede wrap">' + esc(intro) + "</p>" +
+      '<p class="lede wrap">' + esc(why) + "</p>" +
       '<div class="takeaways">' + take.map(function (t) {
         return '<div class="take"><h3>' + esc(t[0]) + '</h3><span class="big">' + esc(t[1]) + "</span><p>" + esc(t[2]) + "</p></div>";
       }).join("") + "</div>" + barsHtml() +
