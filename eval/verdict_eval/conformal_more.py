@@ -432,9 +432,13 @@ def _examples(runs: Path, labels: Path) -> list[Any]:
     from evidence import calibrate  # noqa: PLC0415
     from verdict_eval import cause_truth  # noqa: PLC0415
 
-    merge_train_labels([labels])  # refuses non-train rows before anything else
-    cause_truth.export_runs(runs, labels, match="service")
-    return calibrate.tier1_examples(runs)
+    rows = merge_train_labels([labels])  # refuses non-train rows before anything else
+    # Work on links under .cache, so the frozen batch's own folder is never written to.
+    work = OUT_ROOT / f"estimate-{datetime.now(UTC).strftime('%Y%m%dT%H%M%S%f')}"
+    link_runs(sorted(rows), [runs], work / "runs")
+    (work / "labels.json").write_text(json.dumps(rows, indent=1) + "\n", encoding="utf-8")
+    cause_truth.export_runs(work / "runs", work / "labels.json", match="service")
+    return calibrate.tier1_examples(work / "runs")
 
 
 def cmd_estimate(args: argparse.Namespace) -> int:

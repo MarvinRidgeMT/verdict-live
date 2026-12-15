@@ -268,3 +268,14 @@ def test_bootstrap_reports_tighter_q_hat_with_more_runs(tmp_path):
     rows = cm.bootstrap(ex, sizes=[36, 144], b=200)
     w = [r["q_hat"]["p95"] - r["q_hat"]["p05"] for r in rows]
     assert w[1] <= w[0]
+
+
+def test_estimate_bootstrap_leaves_the_source_runs_untouched(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cm, "OUT_ROOT", tmp_path / "cache")
+    runs, labels = tmp_path / "frozen", tmp_path / "labels.json"
+    _fake_runs(runs, labels, 20, "a")
+    before = sorted(p.name for p in runs.iterdir())
+    rc = cm.main(["estimate", "--runs", str(runs), "--labels", str(labels), "--b", "20"])
+    assert rc == 0 and sorted(p.name for p in runs.iterdir()) == before
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["pool"] == 20 and [r["n"] for r in doc["bootstrap"]] == [20, 40, 80]
