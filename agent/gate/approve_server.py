@@ -23,7 +23,8 @@ checked (the signing key can't be loaded). Nothing unsigned can produce the posi
 Hardening (the page is reachable from any browser tab on this machine):
 - binds 127.0.0.1 only, and refuses any request whose Host isn't this server (DNS rebinding);
 - a POST must come from this origin and carry a single-use token bound to the proposal;
-- the decision is bound to the sha256 of the diff shown, so a changed record can't be approved;
+- the decision is bound to the sha256 of the diff shown and of the cluster preview shown (the
+  server's dry-run diff and blast radius), so a changed record can't be approved;
 - every value is HTML-escaped (rationales, diffs and log lines are attacker-influenced);
 - CSP `default-src 'none'`, no scripts, X-Frame-Options DENY, no-store;
 - the approver is the OS user running this server, never a form field;
@@ -59,6 +60,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 import postmortem
 from agent.gate import approval as human
+from agent.gate import preview as preview_mod
 from agent.gate import reasons as R
 from agent.gate.proposal import (
     EVIDENCE_ID,
@@ -200,6 +202,60 @@ def _diff(p: Proposal) -> str:
         )
         rows.append(f'<span class="{cls}">{e(line) or " "}</span>')
     return f'<pre class="diff" aria-label="Proposed change">{"".join(rows)}</pre>'
+
+
+DRY_RUN_TEXT = {
+    "accepted": "Accepted",
+    "admission_denied": "Admission policy refused",
+    "rbac_denied": "RBAC denied",
+    "unavailable": "Dry run unavailable",
+    "not_tried": "Not tried",
+    "not_sent": "Not sent",
+}
+DRY_RUN_BADGE = {"accepted": R.PASS, "admission_denied": R.BLOCK, "rbac_denied": R.BLOCK}
+
+
+def _cluster_change(p: Proposal) -> str:
+    """The server-side dry-run diff and blast radius (agent.gate.preview), every value escaped."""
+    pv = p.preview
+    if not preview_mod.is_sealed(pv):
+        return (
+            '<p class="note block">No verified preview of the cluster change was recorded, '
+            "so this proposal can't be approved.</p>"
+        )
+    assert pv is not None
+    parts = [f"<p><strong>Blast radius:</strong> {e(pv['blast_radius']['text'])}</p>"]
+    for o in pv["objects"]:
+        dry = o["dry_run"]
+        verdict = dry.get("verdict", "")
+        badge = _badge(DRY_RUN_BADGE.get(verdict, R.ASK_HUMAN), DRY_RUN_TEXT.get(verdict, verdict))
+        rows = "".join(
+            f"<tr><td><code>{e(c['path'])}</code></td><td><code>{e(c['old'])}</code></td>"
+            f"<td><code>{e(c['new'])}</code></td></tr>"
+            for c in o["changes"]
+        )
+        more = (
+            f"<p class='meta'>and {int(o['more_changes'])} more field(s)</p>"
+            if o.get("more_changes")
+            else ""
+        )
+        hidden = f"<p class='note'>{e(o['hidden'])}.</p>" if o.get("hidden") else ""
+        table = (
+            "<table><thead><tr><th scope='col'>Field</th><th scope='col'>Now</th>"
+            f"<th scope='col'>After</th></tr></thead><tbody>{rows}</tbody></table>"
+            if rows
+            else ""
+        )
+        parts.append(
+            f"<h3><code>{e(o['kind'])}/{e(o['namespace'])}/{e(o['name'])}</code> ({e(o['op'])})</h3>"  # noqa: E501
+            f"<p>Server dry run: {badge} {e(dry.get('detail', ''))}. "
+            f"Pods: {e(o['pods']['text'] or 'none')}.</p>{hidden}{table}{more}"
+        )
+    parts.append(
+        f"<p class='meta'>{e(pv['note'])} Pod counts come from the Git manifests. "
+        f"Preview sha256 <code>{e(pv['sha256'][:16])}</code></p>"
+    )
+    return "".join(parts)
 
 
 def _incident(ctx: dict[str, Any] | None, p: Proposal) -> str:
@@ -434,6 +490,7 @@ def _decision_form(
         f"<input type='hidden' name='run' value='{e(run)}'>"
         f"<input type='hidden' name='token' value='{e(token)}'>"
         f"<input type='hidden' name='sha' value='{e(p.patch_sha256)}'>"
+        f"<input type='hidden' name='preview_sha' value='{e(human.preview_sha256(p) or '')}'>"
         f"<label for='comment'>What should change? (needed to ask for a change)</label>"
         f"<textarea id='comment' name='comment' maxlength='{human.MAX_COMMENT_CHARS}'></textarea>"
         f"<div class='actions'>{approve}"
@@ -515,6 +572,7 @@ def create_app(
             f"<p class='meta'>diff sha256 <code>{e(p.patch_sha256[:16])}</code>"
             f"{f' · approval covers proposal <code>{e(p.proposal_sha256[:16])}</code>' if p.proposal_sha256 else ''}"  # noqa: E501
             f"</p></section>"
+            f"<section aria-labelledby='h-cluster'><h2 id='h-cluster'>What will change on the cluster</h2>{_cluster_change(p)}</section>"  # noqa: E501
             f"<section aria-labelledby='h-checks'><h2 id='h-checks'>Safety checks</h2>{_checks(p, fix_test_enabled)}</section>"  # noqa: E501
             f"<section aria-labelledby='h-ev'><h2 id='h-ev'>Evidence</h2><p>{links(run, list(p.evidence_ids))}</p></section>"  # noqa: E501
             f"<section aria-labelledby='h-decide'><h2 id='h-decide'>Your decision</h2>"
@@ -556,6 +614,7 @@ def create_app(
         run: str = Form(""),
         token: str = Form(""),
         sha: str = Form(""),
+        preview_sha: str = Form(""),
         decision: str = Form(""),
         comment: str = Form(""),
     ) -> Response:
@@ -576,7 +635,13 @@ def create_app(
             )
         try:
             human.decide(
-                store, pid, decision, by=human.approver(), comment=comment, shown_sha256=sha
+                store,
+                pid,
+                decision,
+                by=human.approver(),
+                comment=comment,
+                shown_sha256=sha,
+                shown_preview_sha256=preview_sha or None,
             )
         except human.ApprovalRefused as exc:
             return render(store, store.load(pid), str(exc).capitalize() + ".", 409)

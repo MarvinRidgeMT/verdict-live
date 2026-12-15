@@ -8,6 +8,7 @@ from agent.gate import approval as human
 from agent.gate import approve_server
 from agent.gate import proposal as records
 from agent.gate import reasons as R
+from agent.gate.testkit import sample_preview
 
 INC = "inc-3f9a1c0b7e2d"
 BASE = "http://127.0.0.1:8787"
@@ -74,7 +75,8 @@ def run_dir(tmp_path):
 def gated(run_dir, decision=R.ALLOW, checks=CHECKS, reasons=()):
     p = records.new_patch(INC, DIFF, HOSTILE, ["ev-0a7e4c19d58f"], source="tier1")
     p = p.with_gate(
-        {"decision": decision, "checks": checks, "reasons": list(reasons), "warnings": []}
+        {"decision": decision, "checks": checks, "reasons": list(reasons), "warnings": []},
+        preview=sample_preview(),
     )
     records.ProposalStore(run_dir).save(p)
     return p
@@ -91,11 +93,12 @@ def page(client, p):
     return r, token.group(1) if token else None
 
 
-def post(client, p, decision, token, sha=None, comment="", headers=ORIGIN):
+def post(client, p, decision, token, sha=None, comment="", headers=ORIGIN, preview_sha=None):
     data = {
         "run": "run-0123456789ab",
         "token": token,
         "sha": sha or p.patch_sha256,
+        "preview_sha": preview_sha or human.preview_sha256(p) or "",
         "decision": decision,
         "comment": comment,
     }
@@ -293,7 +296,7 @@ def approved(run_dir, p=None):
     p = p or gated(run_dir)
     human.decide(
         records.ProposalStore(run_dir), p.proposal_id, human.APPROVE, by="human:t",
-        shown_sha256=p.patch_sha256,
+        shown_sha256=p.patch_sha256, shown_preview_sha256=human.preview_sha256(p),
     )  # fmt: skip
     (run_dir / "verdict.json").write_text(json.dumps({"run_id": RUN}))
     return records.ProposalStore(run_dir).load(p.proposal_id)
@@ -437,7 +440,10 @@ def test_resync_reads_its_signed_resync_receipt(client, run_dir, head, shown):
     from verdict_common.signing import write_signed_json
 
     p = records.new_resync(INC, "Deployment", "cartservice", source="tier0")
-    p = p.with_gate({"decision": R.ALLOW, "checks": CHECKS, "reasons": [], "warnings": []})
+    p = p.with_gate(
+        {"decision": R.ALLOW, "checks": CHECKS, "reasons": [], "warnings": []},
+        preview=sample_preview(),  # #141: approval needs a sealed preview
+    )
     records.ProposalStore(run_dir).save(p)
     p = approved(run_dir, p)
     receipts(run_dir, p)  # verify.json checked COMMIT
@@ -448,3 +454,29 @@ def test_resync_reads_its_signed_resync_receipt(client, run_dir, head, shown):
         "resync",
     )  # fmt: skip
     assert shown in decision_text(client)
+
+
+def test_page_shows_the_dry_run_diff_and_blast_radius(client, run_dir):
+    p = gated(run_dir)
+    r, _ = page(client, p)
+    assert "What will change on the cluster" in r.text
+    assert "containers[name=server].resources.limits.memory" in r.text
+    assert "&quot;256Mi&quot;" in r.text and "&quot;384Mi&quot;" in r.text
+    assert "Accepted" in r.text and "Restarts 2 pod(s)" in r.text
+    assert f"name='preview_sha' value='{p.preview['sha256']}'" in r.text
+
+
+def test_approval_is_bound_to_the_preview_shown(client, run_dir):
+    p = gated(run_dir)
+    _, token = page(client, p)
+    assert post(client, p, "approve", token, preview_sha="0" * 64).status_code == 409
+    assert records.ProposalStore(run_dir).load(p.proposal_id).approval is None
+
+
+def test_proposal_without_a_preview_cannot_be_approved(client, run_dir):
+    p = records.new_patch(INC, DIFF, "r", ["ev-0a7e4c19d58f"], source="tier1")
+    p = p.with_gate({"decision": R.ALLOW, "checks": CHECKS, "reasons": [], "warnings": []})
+    records.ProposalStore(run_dir).save(p)
+    r, token = page(client, p)
+    assert "No verified preview" in r.text
+    assert post(client, p, "approve", token).status_code == 409

@@ -6,7 +6,9 @@ and `deny-all` never ask anyone. Under `interactive`, a person decides on the ap
 review --run-dir <dir>`), and the pipeline waits for that decision (`wait_for_decision`).
 
 Decisions: approve, reject, request_change. A gate `block` can never be approved. An approval
-covers exactly the diff the person saw (`patch_sha256`). Each decision is written to the
+covers exactly the diff the person saw (`patch_sha256`) and the preview of what apply would
+change on the cluster (`preview_sha256`, agent.gate.preview): no verified preview, or a preview
+other than the one shown, and the approval is refused. Each decision is written to the
 proposal record and the run log; a request_change also appends the person's text to
 `<run_dir>/constraints.jsonl`, which Tier 1 reads as a new constraint (`pending_constraints`).
 The approver's name comes from the OS user (or VERDICT_APPROVER), never from a web form.
@@ -26,6 +28,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from agent.gate import preview as preview_mod
 from agent.gate import reasons as R
 from agent.gate.proposal import Proposal, ProposalStore, utc_now
 from verdict_common.ids import new_id
@@ -47,7 +50,17 @@ def approver() -> str:
     return f"human:{name}"[:80]
 
 
-def _check(proposal: Proposal, decision: str, comment: str, shown: str | None) -> None:
+def preview_sha256(proposal: Proposal) -> str | None:
+    return (proposal.preview or {}).get("sha256")
+
+
+def _check(
+    proposal: Proposal,
+    decision: str,
+    comment: str,
+    shown: str | None,
+    shown_preview: str | None = None,
+) -> None:
     if decision not in DECISIONS:
         raise ApprovalRefused(f"unknown decision {decision!r}")
     if proposal.approval is not None:
@@ -62,6 +75,14 @@ def _check(proposal: Proposal, decision: str, comment: str, shown: str | None) -
             raise ApprovalRefused("the gate blocked this change, so it can't be approved")
         if shown != proposal.patch_sha256:
             raise ApprovalRefused("the change on record is not the one shown; reload the page")
+        if not preview_mod.is_sealed(proposal.preview):
+            raise ApprovalRefused(
+                "there is no verified preview of what this would change, so it can't be approved"
+            )
+        if shown_preview != preview_sha256(proposal):
+            raise ApprovalRefused(
+                "the cluster change on record is not the one shown; reload the page"
+            )
     if decision == REQUEST_CHANGE and not comment.strip():
         raise ApprovalRefused("say what should change")
 
@@ -86,11 +107,15 @@ def decide(
     by: str,
     comment: str = "",
     shown_sha256: str | None = None,
+    shown_preview_sha256: str | None = None,
     runlog_path: Path | None = None,
     run_id: str | None = None,
 ) -> Proposal:
+    """`shown_sha256` / `shown_preview_sha256`: the diff and the cluster preview the person
+    saw; an approval must name both as they are on record."""
     with _locked(store):
-        return _decide(store, proposal_id, decision, by, comment, shown_sha256, runlog_path, run_id)
+        return _decide(store, proposal_id, decision, by, comment,
+                       (shown_sha256, shown_preview_sha256), runlog_path, run_id)  # fmt: skip
 
 
 def _decide(
@@ -99,7 +124,7 @@ def _decide(
     decision: str,
     by: str,
     comment: str,
-    shown_sha256: str | None,
+    shown: tuple[str | None, str | None],
     runlog_path: Path | None,
     run_id: str | None,
 ) -> Proposal:
@@ -108,7 +133,7 @@ def _decide(
         raise ApprovalRefused(
             "this was proposed through the write tool; decide the fix the pipeline gates"
         )
-    _check(proposal, decision, comment, shown_sha256)
+    _check(proposal, decision, comment, *shown)
     record = {
         "by": by,
         "at": utc_now(),
@@ -116,6 +141,7 @@ def _decide(
         "comment": comment.strip() or None,
         "patch_sha256": proposal.patch_sha256,
         "proposal_sha256": proposal.proposal_sha256,
+        "preview_sha256": preview_sha256(proposal),
         "gate_decision": proposal.gate_decision["decision"],  # type: ignore[index]
         "record_sha256": proposal.record_sha256(),
     }
@@ -158,11 +184,15 @@ def wait_for_decision(
 
 
 def is_unchanged_since_approval(proposal: Proposal) -> bool:
-    """The record still matches what the person approved (nothing edited afterwards)."""
+    """The record still matches what the person approved (nothing edited afterwards),
+    including the sealed preview of the cluster change they saw."""
     a = proposal.approval or {}
     before = proposal.with_approval(None)  # type: ignore[arg-type]
-    return a.get("record_sha256") == before.record_sha256() and (
-        a.get("patch_sha256") == proposal.patch_sha256
+    return (
+        a.get("record_sha256") == before.record_sha256()
+        and a.get("patch_sha256") == proposal.patch_sha256
+        and a.get("preview_sha256") == preview_sha256(proposal)
+        and (a.get("decision") != APPROVE or preview_mod.is_sealed(proposal.preview))
     )
 
 
@@ -228,6 +258,7 @@ def summary_text(p: Proposal) -> str:
         f"Evidence: {', '.join(p.evidence_ids) or '(none)'}",
         "",
     ]
+    lines += [preview_mod.text(p.preview), ""]
     return "\n".join(lines) + (p.diff or f"resync {p.target_label} to Git HEAD")
 
 
@@ -244,9 +275,8 @@ def review(store: ProposalStore, read: Callable[[str], str] = input) -> Proposal
         print("No decision recorded.")
         return None
     comment = read("What should change? ") if decision == REQUEST_CHANGE else ""
-    return decide(
-        store, p.proposal_id, decision, by=approver(), comment=comment, shown_sha256=p.patch_sha256
-    )
+    return decide(store, p.proposal_id, decision, by=approver(), comment=comment,
+                  shown_sha256=p.patch_sha256, shown_preview_sha256=preview_sha256(p))  # fmt: skip
 
 
 def main(argv: list[str] | None = None) -> int:

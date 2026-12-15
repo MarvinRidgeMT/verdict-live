@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from agent.gate import analysis as analysis_mod
-from agent.gate import dryrun, guard_adapter, injection, rules
+from agent.gate import dryrun, guard_adapter, injection, preview, rules
 from agent.gate import reasons as R
 from agent.gate.analysis import Analysis
 from agent.gate.proposal import Proposal
@@ -74,6 +74,9 @@ class GateDecision:
     reasons: tuple[str, ...]
     manifests_head: str | None = None
     warnings: tuple[str, ...] = field(default_factory=tuple)
+    # what apply would change, for the approval page (agent.gate.preview); stored on the
+    # proposal beside gate_decision, not inside it
+    preview: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -179,6 +182,7 @@ def run_gate(
     dry_runner: dryrun.Runner = dryrun.run_kubectl,
 ) -> GateDecision:
     state: dict[str, Any] = {}
+    dry_results: dict[str, dict[str, str]] = {}
 
     def analysed() -> Analysis:
         if "a" not in state:  # all three or none: a half-built state must never be read
@@ -198,7 +202,7 @@ def run_gate(
             lambda: guard_adapter.outcome(guard(_guard_input(proposal, analysed(), ctx))),
         ),
         (R.FIX_TEST, lambda: _fix_test(ctx.fix_test)),
-        (R.DRY_RUN, lambda: dryrun.check(analysed(), dry_runner)),
+        (R.DRY_RUN, lambda: dryrun.check(analysed(), dry_runner, results=dry_results)),
     ]
     records: list[CheckRecord] = []
     blocked = False
@@ -242,5 +246,24 @@ def run_gate(
         decision, reasons_ = R.ASK_HUMAN, [*reasons_, R.GATE_ERROR]
     head = state["a"].head if "a" in state else None
     return GateDecision(
-        decision, tuple(records), tuple(dict.fromkeys(reasons_)), head, tuple(warnings)
+        decision,
+        tuple(records),
+        tuple(dict.fromkeys(reasons_)),
+        head,
+        tuple(warnings),
+        _preview(state.get("a"), records, dry_results),
     )
+
+
+def _preview(
+    a: Analysis | None, records: list[CheckRecord], dry: dict[str, dict[str, str]]
+) -> dict[str, Any] | None:
+    """None when nothing was analysed (no approval is possible without a preview)."""
+    if a is None or a.error:
+        return None
+    ran = any(r.name == R.DRY_RUN and r.status != R.SKIPPED for r in records)
+    try:
+        return preview.build(a, dry if ran else None)
+    except Exception as exc:  # noqa: BLE001 - no preview: the approval is refused
+        log.error("approval preview failed: %s", type(exc).__name__)
+        return None
