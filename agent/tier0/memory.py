@@ -8,7 +8,7 @@ Learn from approval (opt-in; docs/demo/learn-from-approval.md): with
 `tier0.learn_from_approvals: true` in the agent config, or VERDICT_MEMORY_LEARN=1 (the env wins
 both ways), route() also asks LearnedMemory for a fix that a person approved and verify
 confirmed on an incident with the same `incident_signature`. Off by default and forced off by
-every eval harness (eval/verdict_eval/sut.py, tier1_gate.py, tier0_threshold.py).
+every eval harness (the SUT adapter, the Tier 1 gate run and the threshold calibration).
 """
 
 from __future__ import annotations
