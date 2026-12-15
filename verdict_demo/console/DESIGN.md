@@ -54,7 +54,7 @@ One physical idea, `js/scene.js`: a bevelled brushed-titanium stack. From the bo
 - **Lighting rule:** amber light means something is active; mint light means verified. Nothing glows for decoration.
 - **Phones:** below 960px the object sits inside each section's art slot (`.home-art`, `.how-art`) and is hidden where a section has none, so it never crosses a heading.
 - **Fallbacks:** without WebGL, with `prefers-reduced-motion`, or with `?static=1`, the page shows rendered stills of the same scene (`img/stack.webp`, `img/stack-layers.webp`, `img/sphere.webp`, WebP, 73 to 102 KB). three.js r180 is vendored and imported only when the scene will run.
-- **Review hook:** with `?snap=1` the page exposes `window.__verdictSnap(pose)`, which renders one pose and returns a PNG data URL; `scripts`-free, used by the still generator.
+- **Review hook:** with `?snap=1` the page exposes `window.__verdictSnap(pose)`, which renders one pose and returns a PNG data URL; the still generator uses it.
 
 ## 4. Type and surface
 
@@ -64,7 +64,7 @@ Buttons: the primary is ivory on near-black (mint when the outcome is verified);
 
 ## 5. Motion
 
-See `MOTION.md`. Three durations in `tokens.css`: `--t-small` 160 ms (controls), `--t-detail` 320 ms (copy, panels), `--t-camera` 850 ms (the object). All three are 0 under `prefers-reduced-motion`, and `scene.js` reads the same preference and cuts straight to the pose.
+See `MOTION.md`. Three durations in `tokens.css`: `--t-small` 160 ms (controls), `--t-detail` 320 ms (copy, panels), `--t-camera` 850 ms (the object). All three are 0 under `prefers-reduced-motion`, and the live scene is not started at all: the page shows the rendered stills instead.
 
 ## 6. Rules
 
