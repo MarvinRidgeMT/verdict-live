@@ -477,6 +477,7 @@ def _finish(
             "reasons": list(st.gate.reasons),
             "evidence_id": st.gate.evidence_id,
             "guard_verdict": st.gate.guard_verdict,
+            "guard_advisory": st.gate.guard_advisory,
         },
         "approval": None if st.approval is None else _approval(st.approval),
         "verify": _verify(applied),
