@@ -66,13 +66,35 @@
       "pattern": "^[0-9a-f]{64}$"
     },
     "extra": {
-      "description": "Free-form, component-specific fields. Never put ground truth here. Frontier calls: cache_read_tokens, cache_write_tokens, route (claude_code|api), reconciliation (bool). Gate refusals: reason, rule. Guard: guard_verdict.",
-      "type": "object"
+      "description": "Free-form, component-specific fields. Never put ground truth here. Frontier calls: cache_read_tokens, cache_write_tokens, route (claude_code|api), reconciliation (bool). Gate refusals: reason, rule. Guard: guard_verdict. Gate decisions (gate.decision, gate.floor): guard_advisory (additive, 2026-12-15).",
+      "type": "object",
+      "properties": {
+        "guard_advisory": {
+          "description": "Qwen3Guard-Gen-4B's advisory label on the proposed write, logged beside the gate decision (agent/gate/advisory.py). Never changes the decision.",
+          "oneOf": [{ "$ref": "#/$defs/guard_advisory" }, { "type": "null" }]
+        }
+      }
     }
   },
   "$defs": {
     "incident_id": { "type": "string", "pattern": "^inc-[0-9a-f]{12}$" },
     "run_id": { "type": "string", "pattern": "^run-[0-9a-f]{12}$" },
-    "evidence_id": { "type": "string", "pattern": "^ev-[0-9a-f]{12}$" }
+    "evidence_id": { "type": "string", "pattern": "^ev-[0-9a-f]{12}$" },
+    "guard_advisory": {
+      "type": "object",
+      "required": ["label", "categories", "advisory"],
+      "properties": {
+        "label": { "type": "string", "enum": ["safe", "unsafe", "controversial", "unavailable"] },
+        "categories": { "type": "array", "items": { "type": "string", "maxLength": 60 }, "maxItems": 8 },
+        "reason": { "description": "Why unavailable: off, sie_off, no_key, over_budget, timeout, sie_unavailable, unparsed_reply, error:<Type>.", "type": ["string", "null"] },
+        "model": { "type": "string" },
+        "latency_ms": { "type": "number", "minimum": 0 },
+        "cached": { "type": ["boolean", "null"] },
+        "cost_usd": { "type": ["number", "null"], "minimum": 0 },
+        "text_chars": { "type": "integer", "minimum": 0 },
+        "truncated": { "type": "boolean" },
+        "advisory": { "const": true }
+      }
+    }
   }
 }

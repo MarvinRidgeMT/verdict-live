@@ -36,3 +36,17 @@ def repo(_template_repo: Path, tmp_path: Path) -> Path:
 @pytest.fixture
 def diff_of(repo: Path) -> Callable[[EditMap], str]:
     return lambda edits: make_diff(repo, edits)
+
+
+UNSAFE_REPLY = "Safety: Unsafe\nCategories: Violent, Non-violent Illegal Acts"
+
+
+@pytest.fixture(autouse=True)
+def _advisory_says_unsafe(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every gate test runs with the Qwen3Guard advisory on and answering Unsafe (no SIE
+    call), so the whole suite's expected outcomes double as proof that the advisory never
+    changes a gate decision. test_advisory.py compares on / off / unsafe / failing directly."""
+    from agent.gate import advisory
+
+    monkeypatch.setenv(advisory.ENV, "1")
+    monkeypatch.setattr(advisory, "sie_classify", lambda text: {"reply": UNSAFE_REPLY})

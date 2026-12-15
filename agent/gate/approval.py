@@ -26,6 +26,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from agent.gate import advisory
 from agent.gate import reasons as R
 from agent.gate.proposal import Proposal, ProposalStore, utc_now
 from verdict_common.ids import new_id
@@ -223,6 +224,7 @@ def summary_text(p: Proposal) -> str:
         for c in gate.get("checks", [])
     ]
     lines += [
+        advisory.summary_line(p.guard_advisory),  # second opinion; the gate decided above
         "",
         f"Why: {p.rationale or '(none)'}",
         f"Evidence: {', '.join(p.evidence_ids) or '(none)'}",

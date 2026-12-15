@@ -44,6 +44,7 @@ from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 import postmortem
+from agent.gate import advisory
 from agent.gate import approval as human
 from agent.gate import reasons as R
 from agent.gate.proposal import (
@@ -267,6 +268,10 @@ def _checks(p: Proposal, fix_test_enabled: bool = True) -> str:
     if gate.get("decision") == R.ASK_HUMAN and R.GUARD_UNAVAILABLE in gate.get("reasons", []):
         warnings.append(R.GUARD_UNAVAILABLE)
     notes = "".join(f'<p class="note">Warning: {e(REASON_TEXT.get(w, w))}.</p>' for w in warnings)
+    notes += (
+        f'<p class="note">{e(advisory.summary_line(p.guard_advisory))}: a second opinion '
+        "from a general safety model; it does not change the gate's decision.</p>"
+    )
     return (
         f"<table><thead><tr><th scope='col'>Check</th><th scope='col'>Result</th>"
         f"<th scope='col'>Reason</th></tr></thead><tbody>{rows}</tbody></table>"

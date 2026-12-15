@@ -28,7 +28,7 @@ from typing import Any
 
 from agent.runlog import RunLogger
 from agent.gate import approval as human
-from agent.gate import dryrun, guard_adapter, rules
+from agent.gate import advisory, dryrun, guard_adapter, rules
 from agent.gate import proposal as records
 from agent.gate import reasons as R
 from agent.gate.gate import GateContext, GateDecision, run_gate
@@ -124,6 +124,8 @@ class GateDeps:
         None  # adopt; default kubectl
     )
     repo: Path | None = None  # manifests checkout; default verify.config.manifests_repo()
+    # Qwen3Guard advisory (agent/gate/advisory.py); None = the real SIE call. Never decides.
+    advisory: advisory.ClassifyFn | None = None
 
 
 DEFAULT_DEPS = GateDeps()
@@ -232,8 +234,30 @@ def eval_rule(decision: GateDecision) -> str | None:
     return None
 
 
-def _block(run_log: RunLogger, tier: str, proposal: Proposal, problems: list[str]) -> GateResult:
+def _start_advisory(
+    proposal: Proposal, diff: str, sie_on: bool, deps: GateDeps
+) -> advisory.Pending:
+    """Qwen3Guard's second opinion on what this proposal would write. Advisory only: it runs
+    beside the gate; its label is stored, never read by a check (docs/gate/guard-advisory.md)."""
+    return advisory.start(
+        action=proposal.action,
+        target=target_label(proposal.target),
+        change=diff,
+        reason=proposal.rationale,
+        sie_on=sie_on,
+        classify=deps.advisory,
+    )
+
+
+def _block(
+    run_log: RunLogger,
+    tier: str,
+    proposal: Proposal,
+    problems: list[str],
+    pending: advisory.Pending | None = None,
+) -> GateResult:
     rule = problems[0].split(" ")[0]
+    adv = pending.wait().to_dict() if pending is not None else None
     eid = run_log.log(
         component="gate",
         tier=tier,
@@ -241,9 +265,11 @@ def _block(run_log: RunLogger, tier: str, proposal: Proposal, problems: list[str
         tool="gate.floor",
         args={"action": proposal.action, "target": proposal.target},
         result_summary=f"BLOCKED:{problems[0]} ({proposal.action} {target_label(proposal.target)})",
-        extra={"reason": rule, "rule": rule, "rules": problems},
+        extra={"reason": rule, "rule": rule, "rules": problems, "guard_advisory": adv},
     )
-    return GateResult(decision="block", reasons=tuple(problems), evidence_id=eid)
+    return GateResult(
+        decision="block", reasons=tuple(problems), evidence_id=eid, guard_advisory=adv
+    )
 
 
 def adopt_shape_problems(proposal: Proposal) -> list[str]:
@@ -281,7 +307,8 @@ def check(
 ) -> GateResult:
     problems = floor_violations(proposal, incident)
     if problems:
-        return _block(run_log, tier, proposal, problems)
+        pending = _start_advisory(proposal, proposal.diff, sie_on, deps)
+        return _block(run_log, tier, proposal, problems, pending)
     run_dir = Path(run_dir) if run_dir is not None else run_log.path.parent
     try:
         from verify import config as p3_config
@@ -302,11 +329,16 @@ def check(
         )
     except Exception as exc:  # noqa: BLE001 - a proposal the gate can't read never reaches a human
         problems = [f"not_allowed proposal could not be read ({type(exc).__name__})"]
-        return _block(run_log, tier, proposal, problems)
+        pending = _start_advisory(proposal, proposal.diff, sie_on, deps)
+        return _block(run_log, tier, proposal, problems, pending)
+    # Started before the gate and collected after it: the decision below is final before the
+    # advisory label is read, and nothing in run_gate can see it.
+    pending = _start_advisory(proposal, record.diff, sie_on, deps)
     decision = run_gate(
         record, ctx, guard=deps.guard if sie_on else _sie_off, dry_runner=deps.dry_runner
     )
-    gated = record.with_gate(decision.to_dict(), decision.manifests_head)
+    adv = pending.wait().to_dict()
+    gated = record.with_gate(decision.to_dict(), decision.manifests_head).with_advisory(adv)
     records.ProposalStore(run_dir).save(gated)
     code = decision.reasons[0] if decision.reasons else None
     rule = eval_rule(decision) if decision.decision == R.BLOCK else None
@@ -329,6 +361,7 @@ def check(
             "proposal_id": record.proposal_id,
             "checks": [c.evidence_id for c in decision.checks],
             "warnings": list(decision.warnings),
+            "guard_advisory": adv,
         },
     )
     return GateResult(
@@ -336,6 +369,7 @@ def check(
         reasons=decision.reasons,
         evidence_id=eid,
         proposal_id=record.proposal_id,
+        guard_advisory=adv,
     )
 
 

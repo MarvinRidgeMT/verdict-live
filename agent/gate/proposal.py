@@ -51,6 +51,7 @@ RECORD_FIELDS = (
     "via",
     "revert_of",
     "proposal_sha256",
+    "guard_advisory",
 )
 VIAS = frozenset({"pipeline", "mcp"})
 
@@ -118,6 +119,9 @@ class Proposal:
     # S0's agent.gate.proposal_sha256: action, target, base_rev, revert_sha, contract, diff.
     # A human approval covers exactly this; approve() refuses one for any other proposal.
     proposal_sha256: str | None = None
+    # Qwen3Guard's advisory label (agent/gate/advisory.py): shown to the approver, never part
+    # of gate_decision and never read by the gate or approval code.
+    guard_advisory: dict[str, Any] | None = None
 
     @property
     def target_label(self) -> str:
@@ -130,6 +134,9 @@ class Proposal:
         return replace(
             self, gate_decision=gate_decision, manifests_head=head or self.manifests_head
         )
+
+    def with_advisory(self, advisory: dict[str, Any] | None) -> Proposal:
+        return replace(self, guard_advisory=advisory)
 
     def with_approval(self, approval: dict[str, Any]) -> Proposal:
         return replace(self, approval=approval)
