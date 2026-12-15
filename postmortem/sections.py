@@ -336,6 +336,7 @@ def resolution(ctx: Ctx) -> tuple[list[Fact], str | None]:
             f"Fix: change {t['kind']} {safe(t['namespace'])}/{safe(t['name'])} (diff below).",
             (vev,),
         ),
+        *runbook_fact(ctx),
         *gate_fact(ctx),
         _approval_fact(ctx),
     ]
@@ -380,6 +381,30 @@ def _route_row(ctx: Ctx) -> list[Fact]:
     ids = (*ctx.known(route.get("evidence_ids")), ctx.doc_ev("verdict"))
     tier = safe(route.get("tier", "unknown"))
     return [Fact(f"Route: Tier {tier}{rule}.", tuple(dict.fromkeys(ids)))]
+
+
+def runbook_fact(ctx: Ctx) -> list[Fact]:
+    """The team runbook the fix followed (verdict `runbook`, agent/runbook_cite.py)."""
+    rb = ctx.verdict.get("runbook")
+    if not isinstance(rb, dict) or not rb.get("path"):
+        return []
+    vev = ctx.doc_ev("verdict")
+    score = rb.get("score")
+    how = (
+        f"retrieval rank {int(rb['rank'])}, score {float(score):.3f} by {code(rb.get('model'))}"
+        if isinstance(rb.get("rank"), int) and isinstance(score, int | float)
+        else f"not retrieved, method {code(rb.get('method'))}"
+    )
+    match = _flag(rb.get("fix_matches_runbook"))
+    facts = [
+        Fact(
+            f"Runbook: {code(rb['path'])} section {quote(str(rb.get('section')))} ({how}); "
+            f"fix matches its documented fix: {match}.",
+            (vev,),
+        )
+    ]
+    facts += [Fact(f"Runbook flag: {quote(str(f))}.", (vev,)) for f in rb.get("flags") or []]
+    return facts
 
 
 def gate_fact(ctx: Ctx) -> list[Fact]:
