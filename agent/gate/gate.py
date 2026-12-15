@@ -134,7 +134,10 @@ def _guard_input(proposal: Proposal, a: Analysis, ctx: GateContext) -> guard_ada
         tool=guard_tool(proposal),
         target=primary,
         change=change,
-        incident_targets=(*ctx.scope.incident_targets, *ctx.scope.cause_targets),
+        # Trusted targets only (row 65), never the agent's cause targets: a verdict that names a
+        # target must not put it in the guard's scope. sie_guard widens them with
+        # guard.scope.incident_scope on the manifests the guard checks the diff against.
+        incident_targets=ctx.scope.incident_targets,
         cited_evidence="\n".join(ctx.data_texts),
         incident_id=proposal.incident_id,
         run_id=ctx.run_id,
