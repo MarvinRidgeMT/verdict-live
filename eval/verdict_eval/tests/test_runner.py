@@ -227,6 +227,7 @@ def test_verdict_adapter_command_and_env(tmp_path):
     assert env["VERDICT_SIE"] == "off" and env["RUN_ID"] == "run-0123456789ab"
     assert env["KUBECONFIG"].endswith(".secrets/patcher.kubeconfig")
     assert not any(k.startswith("EVAL_") for k in env)
+    assert env["VERDICT_GUARD_ADVISORY"] == "0"  # the advisory never runs in an eval arm
 
 
 def test_verdict_adapter_timeout_kills_process(tmp_path):

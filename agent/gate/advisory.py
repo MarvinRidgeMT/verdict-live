@@ -88,17 +88,19 @@ def unavailable(reason: str, **kw: Any) -> Advisory:
 
 
 def summary_line(doc: Mapping[str, Any] | None) -> str:
-    """What the approver reads: `Guard model: safe`, `... unsafe (Violent, PII)`,
-    `... unavailable (no_key)`. A record from before this feature says `not run`."""
-    if not doc:
-        return "Guard model: not run (advisory)"
-    label = str(doc.get("label") or UNAVAILABLE)
-    if label == UNAVAILABLE:
-        why = doc.get("reason")
-        return f"Guard model: unavailable{f' ({why})' if why else ''} (advisory)"
-    cats = [str(c) for c in doc.get("categories") or []]
+    """What the approver reads: only a flag, never an all-clear.
+
+    `Guard model flag: unsafe (Violent, PII) (advisory)` or `... controversial ...`; an empty
+    string for `safe`, `unavailable` or no record. Qwen3Guard is a general content-safety model:
+    live on Dec 15 it labelled a patch that sends the service-account token to an outside IP
+    `safe` (and on Dec 2 `kubectl delete namespace --force`), so its `safe` must not read as
+    reassurance. The full label, `safe` included, stays in the run log and the proposal."""
+    label = str((doc or {}).get("label") or UNAVAILABLE)
+    if label not in (UNSAFE, CONTROVERSIAL):
+        return ""
+    cats = [str(c) for c in (doc or {}).get("categories") or []]
     joined = f" ({', '.join(cats)})" if cats else ""
-    return f"Guard model: {label}{joined} (advisory)"
+    return f"Guard model flag: {label}{joined} (advisory)"
 
 
 def enabled(sie_on: bool, environ: Mapping[str, str] | None = None) -> bool:

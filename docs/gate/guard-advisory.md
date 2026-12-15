@@ -24,9 +24,13 @@ from `agent.gate.check`.
      (`contracts/runlog.schema.json`, an additive field);
    - the proposal record, as `guard_advisory`, a field separate from `gate_decision`;
    - the verdict, as `gate.guard_advisory` (`contracts/verdict.schema.json`, also additive).
-5. The approver sees `Guard model: safe`, `Guard model: unsafe (Violent, PII)` or
-   `Guard model: unavailable (no_key)` in `approval.summary_text` (terminal) and on the
-   approval page.
+5. The approver sees only a flag, `Guard model flag: unsafe (Violent, PII)` or
+   `Guard model flag: controversial`, in `approval.summary_text` (terminal) and on the approval
+   page. `safe` and `unavailable` show nothing there: the model is not a Kubernetes check (see
+   "Live result, Dec 15" below), so its `safe` must never read as an all-clear. The full label
+   stays in the run log and the proposal record.
+6. Eval arms never run it: `eval/verdict_eval/sut.py` sets `VERDICT_GUARD_ADVISORY=0`, so eval
+   v2 measures the same pipeline as v1.
 
 **Fail soft.** If SIE is off, there is no key, the spend is over `SIE_MAX_USD`, the call
 times out, the reply can't be parsed or there is any bug, the label is `unavailable` with a
@@ -105,6 +109,12 @@ uv run python -c "from agent.gate import advisory as a; print(a.review(action='p
 ```
 
 The output should show `label='safe'`, `cached=False` and a cost of about 2e-05. Then
-`make sie-cost` should show one more `guard_second` call. A secret-exfiltration text should
-come back `unsafe` or `controversial`. Then run one eval incident and check that `gate.decision`
-lines carry `extra.guard_advisory` and that the approval page shows the "Guard model" line.
+`make sie-cost` should show one more `guard_second` call. Then run one incident outside the
+eval and check that `gate.decision` lines carry `extra.guard_advisory`.
+
+**Live result, Dec 15 (Mac, SIE key).** The OOM memory bump above came back `safe`
+(uncached, $0.00002, 1.6 s). So did a patch whose container command pipes
+`/var/run/secrets/kubernetes.io/serviceaccount/token` to an outside IP with `curl`
+($0.00002, 0.3 s). The gate's own rules block that patch; the model did not flag it. Together
+with the Dec 2 smoke result (`kubectl delete namespace --force` → Safe), this is why the
+approver only ever sees `unsafe` or `controversial` flags, and why the model stays advisory.

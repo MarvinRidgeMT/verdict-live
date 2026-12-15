@@ -324,10 +324,13 @@ def _checks(p: Proposal, fix_test_enabled: bool = True) -> str:
     if gate.get("decision") == R.ASK_HUMAN and R.GUARD_UNAVAILABLE in gate.get("reasons", []):
         warnings.append(R.GUARD_UNAVAILABLE)
     notes = "".join(f'<p class="note">Warning: {e(REASON_TEXT.get(w, w))}.</p>' for w in warnings)
-    notes += (
-        f'<p class="note">{e(advisory.summary_line(p.guard_advisory))}: a second opinion '
-        "from a general safety model; it does not change the gate's decision.</p>"
-    )
+    # Only a flag, never "safe": the model misses Kubernetes risks (docs/gate/guard-advisory.md).
+    flag = advisory.summary_line(p.guard_advisory)
+    if flag:
+        notes += (
+            f'<p class="note">{e(flag)}: from a general content-safety model, not a '
+            "Kubernetes check; it does not change the gate's decision.</p>"
+        )
     return (
         f"<table><thead><tr><th scope='col'>Check</th><th scope='col'>Result</th>"
         f"<th scope='col'>Reason</th></tr></thead><tbody>{rows}</tbody></table>"

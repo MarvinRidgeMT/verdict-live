@@ -71,6 +71,9 @@ def sut_env(ctx: SutContext, kubeconfig_key: str) -> dict[str, str]:
     # Same billing for both systems: exactly the route's credential (api: the key file's key,
     # plan: the Max-plan OAuth token), and VERDICT_MODEL_ROUTE.
     env = auth_env(env, ctx.cfg, ctx.root)
+    # The Qwen3Guard advisory (agent/gate/advisory.py) adds SIE calls and never changes a
+    # decision: keep it out of every eval arm so v2 measures the same pipeline as v1.
+    env["VERDICT_GUARD_ADVISORY"] = "0"
     env.update(
         {
             "RUN_ID": ctx.run_id,

@@ -253,8 +253,9 @@ def summary_text(p: Proposal) -> str:
         f"  {c['name']:<12} {c['status']:<10} {c.get('reason') or ''}"
         for c in gate.get("checks", [])
     ]
+    flag = advisory.summary_line(p.guard_advisory)  # a flag only; the gate decided above
     lines += [
-        advisory.summary_line(p.guard_advisory),  # second opinion; the gate decided above
+        *([flag] if flag else []),
         "",
         f"Why: {p.rationale or '(none)'}",
         f"Evidence: {', '.join(p.evidence_ids) or '(none)'}",

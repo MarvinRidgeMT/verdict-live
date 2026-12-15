@@ -341,22 +341,30 @@ def test_env_disables_and_sie_off_disables(value):
     assert out.label == "unavailable" and out.reason == "off"
 
 
-def test_summary_text_shows_the_guard_model_line(tmp_path):
+def test_summary_text_shows_only_guard_model_flags(tmp_path):
     store = records.ProposalStore(tmp_path)
     p = records.new_patch("inc-0123456789ab", "--- a/x\n+++ b/x\n", "r", [], source="tier1")
     p = p.with_gate({"decision": "allow", "checks": [], "reasons": []})
-    cases = {
-        "Guard model: safe (advisory)": advisory.Advisory("safe").to_dict(),
-        "Guard model: unsafe (Violent, PII) (advisory)": advisory.Advisory(
+    flagged = {
+        "Guard model flag: unsafe (Violent, PII) (advisory)": advisory.Advisory(
             "unsafe", ("Violent", "PII")
         ).to_dict(),
-        "Guard model: unavailable (no_key) (advisory)": advisory.unavailable("no_key").to_dict(),
-        "Guard model: not run (advisory)": None,
+        "Guard model flag: controversial (advisory)": advisory.Advisory("controversial").to_dict(),
     }
-    for line, adv in cases.items():
+    for line, adv in flagged.items():
         rec = p.with_advisory(adv)
         store.save(rec)
         assert line in human.summary_text(store.load(rec.proposal_id))
+    # Never an all-clear: "safe", "unavailable" and no record show nothing to the approver.
+    for adv in (
+        advisory.Advisory("safe").to_dict(),
+        advisory.unavailable("no_key").to_dict(),
+        None,
+    ):
+        rec = p.with_advisory(adv)
+        store.save(rec)
+        assert "Guard model" not in human.summary_text(store.load(rec.proposal_id))
+        assert advisory.summary_line(adv) == ""
 
 
 def test_advisory_line_validates_against_the_runlog_schema(tmp_path):
