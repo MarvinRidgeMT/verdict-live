@@ -28,7 +28,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 SITE = HERE / "site"
-HOST, PORT = "127.0.0.1", 8800
+HOST, PORT = "127.0.0.1", int(os.environ.get("PORT") or 8800)  # PORT lets a second console run beside the default
 ALLOWED_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 
 CONFIG = REPO / "eval" / "verdict_eval" / "config.yaml"

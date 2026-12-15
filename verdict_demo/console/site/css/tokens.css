@@ -1,0 +1,82 @@
+/* Verdict Live design tokens. Palette and type come from docs/design/studio-brief.md. */
+@font-face {
+  font-family: "DM Sans";
+  src: url("../fonts/dm-sans.woff2") format("woff2");
+  font-weight: 100 1000;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Bodoni Moda";
+  src: url("../fonts/bodoni-moda-italic.woff2") format("woff2");
+  font-weight: 400 900;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DM Mono";
+  src: url("../fonts/dm-mono.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DM Mono";
+  src: url("../fonts/dm-mono-500.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --page: #07080B;
+  --panel: #0B0D12;
+  --panel-2: #10131A;
+  --ivory: #FAF7EF;
+  --ivory-70: rgba(250, 247, 239, 0.7);
+  --ivory-45: rgba(250, 247, 239, 0.45);
+  --silver: #C0C4CC;
+  --silver-60: rgba(192, 196, 204, 0.6);
+  --rule: rgba(192, 196, 204, 0.16);
+  --rule-strong: rgba(192, 196, 204, 0.32);
+  --amber: #FFAE52;
+  --amber-hover: #FFBA70;
+  --amber-20: rgba(255, 174, 82, 0.2);
+  --mint: #81F3C8;
+  --mint-20: rgba(129, 243, 200, 0.2);
+  --steel: #9FB4D8;
+
+  --sans: "DM Sans", "Helvetica Neue", Arial, sans-serif;
+  --serif: "Bodoni Moda", "Didot", "Bodoni 72", Georgia, serif;
+  --mono: "DM Mono", "SF Mono", Menlo, Consolas, monospace;
+
+  --fs-11: 0.6875rem;
+  --fs-13: 0.8125rem;
+  --fs-15: 0.9375rem;
+  --fs-18: 1.125rem;
+  --fs-24: 1.5rem;
+  --fs-36: clamp(1.75rem, 1.2rem + 1.8vw, 2.25rem);
+  --fs-56: clamp(2.25rem, 1.4rem + 3.2vw, 3.5rem);
+  --fs-88: clamp(2.75rem, 1.5rem + 5.6vw, 5.5rem);
+
+  --inset: 5.5vw;
+  --mast: 10vh;
+  --gutter: clamp(16px, 2.4vw, 40px);
+  --max: 1480px;
+  --radius: 10px;
+  --radius-pill: 999px;
+
+  --ease-out: cubic-bezier(0.22, 0.8, 0.3, 1);
+  --ease-settle: cubic-bezier(0.3, 0.9, 0.2, 1);
+  --t-small: 160ms;
+  --t-detail: 320ms;
+  --t-camera: 850ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --t-small: 0ms;
+    --t-detail: 0ms;
+    --t-camera: 0ms;
+  }
+}

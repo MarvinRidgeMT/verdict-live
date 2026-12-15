@@ -1,0 +1,182 @@
+// Boot: scene (or static fallback), replay, sections, router, navigation and tooltips.
+
+import { IDS, caseById, state, on, emit, prefs } from "./store.js";
+import { glossText } from "./text.js";
+import { initScene } from "./scene.js";
+import { initReplay } from "./replay.js";
+import { initEvidence } from "./evidence.js";
+import { initIncidents } from "./incidents.js";
+import { initHow } from "./how.js";
+import { initResults } from "./results.js";
+import { initSetup } from "./setup.js";
+import { initAsk } from "./ask.js";
+
+const $ = (id) => document.getElementById(id);
+const SECTIONS = ["home", "evidence", "incidents", "how", "results", "setup", "ask"];
+const STAGE_CLASS = { home: "", evidence: "dim", incidents: "", how: "", results: "faint", setup: "faint", ask: "" };
+/* On phones the object only appears where a section reserves room for it. */
+const NARROW_ANCHOR = { home: "home-art", how: "how-art", ask: null };
+
+async function boot() {
+  const stage = $("stage");
+  let scene = null;
+  if (!prefs.reduced && !prefs.staticParam) {
+    try { scene = await initScene($("scene")); } catch (e) { scene = null; }
+  }
+  if (!scene) document.body.classList.add("static");
+
+  /* The home section's shot follows the replay; other sections have their own. Only the visible section drives the scene. */
+  let active = "home", homeShot = "home";
+  const proxy = scene ? {
+    setShot(name) { homeShot = name; if (active === "home") scene.setShot(name); },
+    setStage(s) { scene.setStage(s); },
+    setLayer(i) { scene.setLayer(i); }
+  } : null;
+
+  const replay = initReplay(proxy);
+  const evidence = initEvidence(replay);
+  const incidents = initIncidents(scene);
+  initHow(scene);
+  initResults();
+  initSetup();
+  initAsk();
+
+  /* ---------- router ---------- */
+  function parse(hash) {
+    const h = (hash || "").replace(/^#\/?/, "");
+    const [path, query] = h.split("?");
+    const parts = path.split("/");
+    const q = {};
+    (query || "").split("&").forEach((kv) => { const [k, v] = kv.split("="); if (k) q[k] = decodeURIComponent(v || ""); });
+    if (parts[0] === "incident" && parts[1]) return { to: "incident", id: parts[1], t: q.t !== undefined ? parseFloat(q.t) : undefined };
+    if (parts[0] === "evidence") return { to: "evidence", id: parts[1] || state.id };
+    if (SECTIONS.includes(parts[0])) return { to: parts[0] };
+    return { to: "home" };
+  }
+  function hashFor(r) {
+    if (r.to === "incident") return "#incident/" + r.id + (r.t > 0 ? "?t=" + (Math.round(r.t * 10) / 10) : "");
+    if (r.to === "evidence") return "#evidence/" + r.id;
+    return "#" + r.to;
+  }
+  let pendingPlay = false, lastRoute = null;
+  function scrollTo(id, instant) {
+    const el = $(id);
+    if (!el) return;
+    const top = id === "home" ? 0 : el.getBoundingClientRect().top + window.scrollY - 8;
+    window.scrollTo({ top, behavior: instant || prefs.reduced ? "auto" : "smooth" });
+  }
+  function handle(r, instant) {
+    if (r.to === "incident") {
+      const c = caseById(r.id);
+      if (evidence.shown()) evidence.hide();
+      const same = replay.current().id === c.id;
+      if (!same) replay.choose(c.id, { t: r.t, play: pendingPlay });
+      else if (pendingPlay) { replay.reset(); replay.play(); }
+      else if (typeof r.t === "number" && Math.abs(r.t - state.t) > 0.05) replay.seekSeconds(r.t);
+      pendingPlay = false;
+      incidents.select(c.id, false);
+      scrollTo("home", instant);
+      setActive("home");
+    } else if (r.to === "evidence") {
+      evidence.show(r.id);
+      scrollTo("evidence", instant);
+      setActive("evidence");
+    } else {
+      if (r.to !== "home" && evidence.shown() && r.to !== "evidence") { /* keep evidence open while browsing */ }
+      scrollTo(r.to, instant);
+      setActive(r.to);
+    }
+    lastRoute = r;
+  }
+  function go(r, replace) {
+    const h = hashFor(r);
+    if (replace) history.replaceState(null, "", h); else history.pushState(null, "", h);
+    handle(r, false);
+  }
+  on("navigate", (d) => {
+    if (d.to === "incident" && d.play) pendingPlay = true;
+    go({ to: d.to, id: d.id, t: d.t });
+  });
+  window.addEventListener("hashchange", () => handle(parse(location.hash), false));
+  window.addEventListener("popstate", () => handle(parse(location.hash), false));
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest('a[href^="#"]');
+    if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey) return;
+    const r = parse(a.getAttribute("href"));
+    e.preventDefault();
+    go(r);
+    closeMenu();
+  });
+  /* Keep the replay position in the URL (Back restores run and time). */
+  let urlTimer = 0;
+  on("replay", (s) => {
+    if (evidence.shown()) { evidence.refresh(); return; }
+    clearTimeout(urlTimer);
+    urlTimer = setTimeout(() => {
+      const r = { to: "incident", id: s.id, t: s.t };
+      if (location.hash === "" || /^#(home|incident)/.test(location.hash)) history.replaceState(null, "", hashFor(r));
+    }, 400);
+  });
+  on("case", (d) => incidents.select(d.id, false));
+
+  /* ---------- nav and scroll-spy ---------- */
+  const nav = $("nav"), menu = $("menu");
+  function setActive(id) {
+    active = id;
+    nav.querySelectorAll("a").forEach((a) => {
+      if (a.dataset.route === id) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current");
+    });
+    if (scene) {
+      scene.setShot(id === "home" ? homeShot : id);
+      const shown = !prefs.narrow || id in NARROW_ANCHOR;
+      stage.className = shown ? STAGE_CLASS[id] || "" : "off";
+      scene.setAnchor(prefs.narrow && NARROW_ANCHOR[id] ? $(NARROW_ANCHOR[id]) : null);
+    }
+  }
+  prefs.onNarrow(() => setActive(active));
+  if ("IntersectionObserver" in window) {
+    const spy = new IntersectionObserver((entries) => {
+      entries.forEach((en) => { if (en.isIntersecting) setActive(en.target.id); });
+    }, { rootMargin: "-40% 0px -55% 0px" });
+    SECTIONS.forEach((id) => { const s = $(id); if (s) spy.observe(s); });
+  }
+  function closeMenu() { nav.classList.remove("open"); menu.setAttribute("aria-expanded", "false"); }
+  menu.addEventListener("click", () => {
+    const open = !nav.classList.contains("open");
+    nav.classList.toggle("open", open);
+    menu.setAttribute("aria-expanded", String(open));
+    if (open) nav.querySelector("a").focus();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && nav.classList.contains("open")) { closeMenu(); menu.focus(); }
+  });
+
+  /* ---------- tooltips for jargon ---------- */
+  const tip = $("tip");
+  let tipFor = null;
+  function showTip(el) {
+    tipFor = el;
+    tip.textContent = glossText(el.dataset.term);
+    el.setAttribute("aria-describedby", "tip");
+    const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+    let top = r.bottom + 8;
+    if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 8);
+    tip.style.left = Math.max(12, Math.min(r.left, window.innerWidth - w - 12)) + "px";
+    tip.style.top = top + "px";
+    tip.classList.add("show");
+  }
+  function hideTip() { if (tipFor) tipFor.removeAttribute("aria-describedby"); tipFor = null; tip.classList.remove("show"); }
+  const termOf = (e) => (e.target.closest ? e.target.closest(".term") : null);
+  document.addEventListener("mouseover", (e) => { const t = termOf(e); if (t && t !== tipFor) showTip(t); });
+  document.addEventListener("mouseout", (e) => { const t = termOf(e); if (t && !(e.relatedTarget && t.contains(e.relatedTarget))) hideTip(); });
+  document.addEventListener("focusin", (e) => { const t = termOf(e); if (t) showTip(t); });
+  document.addEventListener("focusout", (e) => { if (termOf(e)) hideTip(); });
+  document.addEventListener("click", (e) => { const t = termOf(e); if (!t) hideTip(); else if (tipFor === t) hideTip(); else showTip(t); });
+  window.addEventListener("scroll", hideTip, { passive: true });
+
+  /* ---------- first route ---------- */
+  handle(parse(location.hash), true);
+  if (!location.hash) history.replaceState(null, "", "#home");
+}
+
+boot();
