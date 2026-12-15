@@ -1,0 +1,1 @@
+Self-hosted Latin subsets from Fontsource: @fontsource-variable/instrument-sans 5.3.1 (weight and width axes) and @fontsource-variable/jetbrains-mono 5.3.1. Both are under the SIL Open Font License 1.1; see the OFL files here.
