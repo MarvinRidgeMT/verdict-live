@@ -171,7 +171,7 @@ main { position: relative; z-index: 1; }
 @keyframes enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
 .home-art { position: relative; min-height: 32vh; }
-.home-art .still { display: none; width: min(100%, 560px); margin-left: auto; }
+.home-art .still { display: none; width: min(100%, 620px); height: auto; margin-left: auto; }
 body.static .home-art .still { display: block; }
 
 /* replay bar */

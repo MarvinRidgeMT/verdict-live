@@ -305,6 +305,11 @@ export async function initScene(canvas) {
   prefs.onNarrow(() => move(STAGE_MS, 0));
   window.addEventListener("scroll", () => { if (anchorEl && prefs.narrow) wake(1); }, { passive: true });
 
+  if (new URLSearchParams(location.search).has("snap")) {
+    /* Build-time hook: renders one pose with a transparent background for the static stills in img/. */
+    window.__verdictSnap = (pose) => { lanes.cancelAll(); Object.assign(P, BASE, pose); render(); return canvas.toDataURL("image/png"); };
+  }
+
   return {
     /** Camera and composition for a section. */
     setShot(name) {

@@ -106,7 +106,7 @@
 .layers .acc-body .more[open] summary::before { content: "−"; }
 .layers .acc-body .more p { margin-top: 8px; }
 .how-art { position: relative; min-height: 46vh; }
-.how-art .still { display: none; width: min(100%, 520px); }
+.how-art .still { display: none; width: min(100%, 520px); height: auto; }
 body.static .how-art .still { display: block; }
 
 /* ---------- results ---------- */
@@ -190,7 +190,7 @@ table.score td .what { display: block; color: var(--silver); font-size: var(--fs
 .answer .a.err { color: var(--amber); }
 .answer .text-link { justify-self: start; }
 .ask-foot { font-size: var(--fs-13); color: var(--silver); max-width: 40em; }
-#ask .still { display: none; width: 200px; margin: 0 auto 8px; }
+#ask .still { display: none; width: 260px; height: auto; margin: -40px auto -20px; }
 body.static #ask .still { display: block; }
 
 @media (max-width: 960px) {
