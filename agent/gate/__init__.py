@@ -345,6 +345,8 @@ def write_approval_context(
     tier: str,
     causes: tuple[Any, ...],
     coverage: float,
+    *,
+    runbook: Mapping[str, Any] | None = None,
 ) -> None:
     """What the approval page shows besides the proposal, written before approval waits
     (verdict.json is only final after approval)."""
@@ -361,6 +363,7 @@ def write_approval_context(
             }
             for c in causes
         ],
+        "runbook": dict(runbook) if runbook else None,
     }
     records.atomic_write_json(Path(run_dir) / "approval_context.json", doc)
 

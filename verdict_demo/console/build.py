@@ -419,6 +419,7 @@ def build_case(spec: dict) -> dict:
             patch.read_text() if patch.exists() else ((verdict or {}).get("fix") or {}).get("patch")
         )
     case["approval"] = (verdict or {}).get("approval")
+    case["runbook"] = (verdict or {}).get("runbook")
     case["verify"] = verify_of(jload(d / "verify.json"))
     undo = jload(d / "undo.json")
     case["undo"] = (

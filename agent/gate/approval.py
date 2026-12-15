@@ -212,7 +212,19 @@ def _log(proposal: Proposal, path: Path, run_id: str | None) -> None:
 # --- terminal -----------------------------------------------------------------------------
 
 
-def summary_text(p: Proposal) -> str:
+def runbook_context(run_dir: Path) -> dict[str, Any] | None:
+    """The runbook citation the pipeline wrote to approval_context.json, if any."""
+    try:
+        doc = json.loads((Path(run_dir) / "approval_context.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    rb = doc.get("runbook") if isinstance(doc, dict) else None
+    return rb if isinstance(rb, dict) else None
+
+
+def summary_text(p: Proposal, runbook: dict[str, Any] | None = None) -> str:
+    from agent.runbook_cite import summary_lines  # lazy: keeps the gate import graph small
+
     gate = p.gate_decision or {}
     lines = [
         f"Proposal {p.proposal_id} ({p.source}, {p.action}) for {p.incident_id}",
@@ -226,6 +238,7 @@ def summary_text(p: Proposal) -> str:
         "",
         f"Why: {p.rationale or '(none)'}",
         f"Evidence: {', '.join(p.evidence_ids) or '(none)'}",
+        *summary_lines(runbook),
         "",
     ]
     return "\n".join(lines) + (p.diff or f"resync {p.target_label} to Git HEAD")
@@ -237,7 +250,7 @@ def review(store: ProposalStore, read: Callable[[str], str] = input) -> Proposal
         print("Nothing is waiting for approval.")
         return None
     p = items[-1]
-    print(summary_text(p))
+    print(summary_text(p, runbook_context(store.run_dir)))
     choice = read("\n[a]pprove, [r]eject, or ask for a [c]hange? ").strip().lower()[:1]
     decision = {"a": APPROVE, "r": REJECT, "c": REQUEST_CHANGE}.get(choice)
     if decision is None:

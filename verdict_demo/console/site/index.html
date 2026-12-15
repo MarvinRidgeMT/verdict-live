@@ -1065,12 +1065,20 @@ make demo                  # builds a test cluster and runs the incidents for re
     return "Passed.";
   }
 
+  function runbookNote(c) {
+    var r = c.runbook;
+    if (!r) return "";
+    if (r.flags && r.flags.length) return " Runbook " + r.path + ": " + r.flags.join("; ") + ".";
+    return " Follows runbook " + r.path + ".";
+  }
+
   function approvalSentence(c) {
     var a = c.approval;
-    if (!a) return "Approved.";
-    if (!a.approved) return "Not approved.";
-    if (/^policy:auto/.test(a.by || "")) return "Approved automatically: the safety check passed.";
-    return "Approved by " + a.by + ".";
+    var rb = runbookNote(c);
+    if (!a) return "Approved." + rb;
+    if (!a.approved) return "Not approved." + rb;
+    if (/^policy:auto/.test(a.by || "")) return "Approved automatically: the safety check passed." + rb;
+    return "Approved by " + a.by + "." + rb;
   }
 
   function verifySentence(c) {

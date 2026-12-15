@@ -24,7 +24,7 @@ import yaml
 from jsonschema import Draft202012Validator, FormatChecker
 
 from agent import gate as gate_mod
-from agent import report, route, tier0, tier1
+from agent import report, route, runbook_cite, tier0, tier1
 from agent.apply import apply_and_check
 from agent.config import REPO_ROOT, repo_path
 from agent.evidence import EvidenceError, load_evidence
@@ -88,6 +88,7 @@ class _State:
     applied: ApplyResult | None = None
     claims: list[dict[str, Any]] | None = None
     error: str | None = None
+    runbook: dict[str, Any] | None = None  # advisory citation; never changes a decision
 
 
 # ---------------------------------------------------------------------- ids and inputs
@@ -176,6 +177,7 @@ def run(
         st.claims = _fact_claims(evidence)
         _investigate(st, incident, evidence, cfg, log, llm, environ, sie_on, deadline)
         _keep_known_labels(st, cfg, log)
+        st.runbook = _cite_runbook(st.proposal, evidence)
         if st.proposal is not None:
             _act(st, incident, args, cfg, log, environ, sie_on, ask, interactive, deadline)
     except EvidenceError as exc:
@@ -268,7 +270,9 @@ def _act(
         cause_targets=tuple(gate_mod.target_label(c.target) for c in st.causes if c.target),
         run_dir=args.run_dir,
     )  # fmt: skip
-    gate_mod.write_approval_context(args.run_dir, args.incident, st.tier, st.causes, st.coverage)
+    gate_mod.write_approval_context(
+        args.run_dir, args.incident, st.tier, st.causes, st.coverage, runbook=st.runbook
+    )
     st.approval = gate_mod.approve(
         st.proposal, st.gate, policy=args.approval_policy, run_log=log, tier=st.tier, ask=ask,
         interactive=interactive, run_dir=args.run_dir, base_rev=_base_rev(incident),
@@ -294,6 +298,17 @@ def _act(
         tier=st.tier, environ=environ, wall_s=wall, base_rev=_base_rev(incident),
     )  # fmt: skip
     incident_guard.record_apply(args.incident.parent, incident["incident_id"], st.applied)
+
+
+def _cite_runbook(proposal: Proposal | None, evidence: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The runbook the fix follows (agent/runbook_cite.py). A citation failure never fails the
+    run: it only means the verdict carries no `runbook` field."""
+    try:
+        hits = (evidence.get("extra") or {}).get("runbook_hits")
+        return runbook_cite.cite(proposal, hits if isinstance(hits, list) else [])
+    except Exception as exc:  # noqa: BLE001 - advisory field only
+        print(f"[agent] runbook citation skipped: {exc}")
+        return None
 
 
 def known_labels(cfg: Mapping[str, Any]) -> set[str] | None:
@@ -497,6 +512,8 @@ def _finish(
     }
     if st.route is not None:
         verdict["route"] = st.route.as_dict()
+    if st.runbook is not None and st.proposal is not None:
+        verdict["runbook"] = st.runbook
     if st.error:
         verdict["error"] = st.error[:500]
     verdict["evidence_ids"] = _all_cited(verdict)
