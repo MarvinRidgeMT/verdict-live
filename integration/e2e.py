@@ -95,6 +95,7 @@ COMPONENT_ENV_KEYS = frozenset(
         "VERDICT_NAMESPACE",
         "VERDICT_CLUSTER_CONTEXT",
         "VERDICT_READ_MAX_CHARS",
+        "VERDICT_MEMORY_LEARN",  # learn from approval: opt-in live check only, never the eval
         "PATH",
         "HOME",
         "USER",

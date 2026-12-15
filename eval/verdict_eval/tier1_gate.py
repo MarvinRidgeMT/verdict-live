@@ -31,6 +31,7 @@ from typing import Any
 from agent.tier1.depgraph import DepGraph
 from verdict_eval.config import load_config
 from verdict_eval.evidence_source import MOCK_PRODUCER, mock_evidence, with_evidence_command
+from verdict_eval.sut import LEARN_ENV, LEARN_OFF
 
 REPO = Path(__file__).resolve().parents[2]
 POLL_S = 5.0
@@ -146,7 +147,9 @@ def agent_subprocess(
         "--approval-policy",
         approval_policy,
     ]
-    env = with_evidence_command({**os.environ, "RUN_ID": run_id}, load_config())
+    env = with_evidence_command(
+        {**os.environ, "RUN_ID": run_id, LEARN_ENV: LEARN_OFF}, load_config()
+    )
     return subprocess.run(cmd, cwd=REPO, env=env, timeout=900, check=False).returncode
 
 

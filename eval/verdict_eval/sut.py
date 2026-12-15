@@ -36,6 +36,11 @@ RESTART_ANNOTATION = "kubectl.kubernetes.io/restartedAt"
 # Variables never forwarded to a system under test: the eval's own, and overrides of the
 # agent's or its claude calls' settings (the run must use the shared config, nothing else).
 SCRUBBED_ENV_PREFIXES = ("EVAL_", "VERDICT_EVAL", "AGENT_", "VERDICT_CLAUDE_")
+# Learn from approval (agent/tier0/memory.py) lets one run's approved fix route the next run:
+# never in an eval. Every harness that starts the agent sets this explicitly; the env wins
+# over agent/config.yaml, so a config edit can't turn it on either.
+LEARN_ENV = "VERDICT_MEMORY_LEARN"
+LEARN_OFF = "0"
 
 
 @dataclass(frozen=True)
@@ -83,6 +88,7 @@ def sut_env(ctx: SutContext, kubeconfig_key: str) -> dict[str, str]:
             "VERDICT_BUDGET_USD": str(ev["sut_max_usd"]),
             "VERDICT_APPROVAL_POLICY": str(ev["approval_policy"]),
             "VERDICT_SIE": "on" if ctx.sie else "off",
+            LEARN_ENV: LEARN_OFF,
         }
     )
     return env

@@ -73,6 +73,7 @@ def _route_sample(incident: dict[str, Any], evidence: dict[str, Any]) -> tuple:
     from agent.route import route
     from agent.runlog import RunLogger
     from agent.tier0.facts import decide_score
+    from verdict_eval.sut import LEARN_ENV, LEARN_OFF
 
     cfg = {"routing": {"tier0_min_class_score": 0.0}, "tier0": {"memory_bonus": 0.0}}
     no_decide = {
@@ -85,7 +86,9 @@ def _route_sample(incident: dict[str, Any], evidence: dict[str, Any]) -> tuple:
             run_id=evidence.get("run_id") or "run-000000000000",
             incident_id=incident.get("incident_id"),
         )
-        d = route(incident, no_decide, config=cfg, sie_on=True, run_log=log)
+        # Learn from approval is never part of a calibration: force it off (env wins).
+        d = route(incident, no_decide, config=cfg, sie_on=True, run_log=log,
+                  environ={LEARN_ENV: LEARN_OFF})  # fmt: skip
     if d.tier != "0":
         return None, None, d.sie_score, None
     dec = decide_score(evidence, d.target or {})
