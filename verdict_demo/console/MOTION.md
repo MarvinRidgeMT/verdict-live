@@ -1,5 +1,5 @@
-# Motion (v9)
+# Motion (v10)
 
-Plain CSS plus the View Transitions API (CSS keyframe fallback). No library. The motion table and rules live in `DESIGN.md` section 5: everything under ~300 ms, exponential ease-out, interruptible, and switched off under `prefers-reduced-motion`.
+CSS transitions, the Web Animations API for the map signal and stacked-layout moves, and one `requestAnimationFrame` loop in `site/assets/player.js` that owns playback. No library. The table and rules are in `DESIGN.md` section 6.
 
-The hero stage is the one exception: its incident plays once over 6 s, then holds until the pointer moves, and the pointer tilt only starts after the reveal finishes.
+The one large move is overview to replay: the map camera (the SVG viewBox) widens from the failing service to the whole shop over 500ms while the headline gives way to the run log. It is the same diagram before and after.

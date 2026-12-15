@@ -1,4 +1,4 @@
-"""Draw the site's social preview (1200x630), favicon and touch icon from the console palette.
+"""Draw the site's favicon and touch icon (and, with --og-fallback, a plain social preview).
 
     python3 verdict_demo/console/make_social.py
 
@@ -17,13 +17,13 @@ HERE = Path(__file__).resolve().parent
 SITE = HERE / "site"
 SB = json.loads((HERE / "scoreboard.json").read_text())
 
-BG = (7, 8, 11)
-PANEL = (13, 16, 23)
-INK = (244, 246, 250)
-MUTED = (154, 163, 178)
-DIM = (123, 132, 150)
+BG = (9, 12, 16)
+PANEL = (17, 23, 30)
+INK = (243, 246, 250)
+MUTED = (173, 185, 200)
+DIM = (135, 148, 165)
 LINE = (40, 42, 48)
-ACCENT = (142, 125, 255)
+ACCENT = (121, 184, 255)
 
 SANS = [
     "/usr/share/fonts/opentype/inter/InterDisplay-SemiBold.otf",
@@ -113,37 +113,46 @@ def social() -> None:
 
 
 def icons() -> None:
-    # the brand mark: a violet rounded square with a hairline inset, as in .brand .mark
-    def mark(size: int) -> Image.Image:
+    # the v10 mark: a signal line that branches and folds into a V (geometry from site/img/favicon.svg,
+    # which is the source of truth and is not rewritten here)
+    def mark(size: int, pad: bool) -> Image.Image:
         s = size * 4
-        im = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+        im = Image.new("RGBA", (s, s), BG + (255,) if pad else (0, 0, 0, 0))
         d = ImageDraw.Draw(im)
-        d.rounded_rectangle((0, 0, s - 1, s - 1), radius=s * 0.28, fill=ACCENT + (255,))
-        d.rounded_rectangle(
-            (s * 0.08, s * 0.08, s * 0.92, s * 0.92),
-            radius=s * 0.22,
-            outline=(255, 255, 255, 36),
-            width=max(1, s // 32),
-        )
+        if not pad:
+            d.rounded_rectangle((0, 0, s - 1, s - 1), radius=s * 0.22, fill=BG + (255,))
+        k = s / 32  # the svg draws a 24-unit mark inside a 32-unit square, offset by 4
+        w = max(2, round(2.4 * k))
+
+        def pt(x: float, y: float) -> tuple[float, float]:
+            return ((x + 4) * k, (y + 4) * k)
+
+        def stroke(points: list[tuple[float, float]]) -> None:
+            pts = [pt(x, y) for x, y in points]
+            d.line(pts, fill=ACCENT + (255,), width=w, joint="curve")
+            for x, y in (pts[0], pts[-1]):
+                d.ellipse((x - w / 2, y - w / 2, x + w / 2, y + w / 2), fill=ACCENT + (255,))
+
+        stroke([(3.2, 7), (8, 7), (12.4, 17.6), (18.2, 4.6)])
+        stroke([(15.2, 11.6), (19.8, 11.6)])
+        for x, y in ((3.2, 7), (20.6, 11.6)):
+            cx, cy = pt(x, y)
+            r = 1.7 * k
+            d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=ACCENT + (255,))
         return im.resize((size, size), Image.LANCZOS)
 
-    mark(180).save(SITE / "apple-touch-icon.png", optimize=True)
-    mark(64).save(SITE / "favicon.ico", sizes=[(16, 16), (32, 32), (48, 48)])
-    (SITE / "img" / "favicon.svg").write_text(
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
-        '<rect width="32" height="32" rx="9" fill="#8E7DFF"/>'
-        '<rect x="2.5" y="2.5" width="27" height="27" rx="7" fill="none" stroke="#fff" stroke-opacity=".14"/>'
-        "</svg>\n"
-    )
+    mark(180, True).save(SITE / "apple-touch-icon.png", optimize=True)
+    mark(64, False).save(SITE / "favicon.ico", sizes=[(16, 16), (32, 32), (48, 48)])
 
 
 if __name__ == "__main__":
-    social()
+    import sys
+
     icons()
-    print(
-        "wrote",
-        SITE / "img" / "og.png",
-        SITE / "favicon.ico",
-        SITE / "apple-touch-icon.png",
-        SITE / "img" / "favicon.svg",
-    )
+    written = [SITE / "favicon.ico", SITE / "apple-touch-icon.png"]
+    if "--og-fallback" in sys.argv:
+        # img/og.png is normally a 1200x630 browser capture of the first screen (see DESIGN.md);
+        # this draws a plain fallback from scoreboard.json when no browser is available.
+        social()
+        written.append(SITE / "img" / "og.png")
+    print("wrote", *written)
