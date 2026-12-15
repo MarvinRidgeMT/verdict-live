@@ -59,6 +59,7 @@ Check 3 is defence in depth, not an encoding-proof control. On top of the varian
 
 ## Run it
 - Approval page: `uv run python -m agent.gate.approve_server --runs runs` → http://127.0.0.1:8787/
+  After a proposal is approved, the page shows the verify outcome under the decision: "Verified: signed check passed" only when `verified_pass(load_signed(verify.json), incident_id=..., run_id=..., fix_commit=...)` holds for this incident, run and the commit in the platform-signed `apply.json` (`resync.json` for a re-sync); otherwise "Not verified" with the reason (missing, unsigned or forged, wrong incident or fix, failed, not checked). The pipeline approves before it applies, so this can't be a condition for Approve. Details: the docstring of `agent/gate/approve_server.py`.
 - Terminal approval: `uv run python -m agent.gate.approval review --run-dir runs/<run_id>`
 - Write tools (MCP, stdio): `.mcp.json` → `verdict-write` (needs `VERDICT_INCIDENT`, `VERDICT_RUN_DIR`)
 - Blocked-delete case: `uv run python -m agent.gate.blocked_delete`

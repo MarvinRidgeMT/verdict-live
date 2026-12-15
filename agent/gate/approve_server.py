@@ -6,6 +6,20 @@ to the cited evidence and to the incident's report (`postmortem.link_for`) once 
 A person approves, rejects, or asks for a change (the text goes back to Tier 1 as a
 constraint). Decisions are written by `agent.gate.approval.decide`.
 
+Verify outcome (ADD-06, requests.md row 54): the pipeline approves *before* it applies and
+verifies, so the page can't require a verified result before Approve. Instead, once a proposal
+is approved, the decision line is followed by the outcome of the health checks for the fix that
+was applied. It reads `apply.json` (or `resync.json` for a re-sync) and `verify.json` from the
+incident's folder, the folder holding incident.json (`approval_context.json` names it; by default
+runs/<incident_id>/, where `verify` writes them). It says "Verified: signed check passed" only
+when `verdict_common.signing.verified_pass(load_signed(verify.json), incident_id=..., run_id=...,
+fix_commit=...)` is True for this proposal's incident, this run (verdict.json's run_id, when
+recorded) and the commit the platform-signed receipt names. Anything else is "Not verified" with
+the reason class: missing (no receipt or no verify.json yet), unsigned or forged (including a
+signed document of another type), wrong incident or fix (another incident, run, commit or
+patch, or a result older than the apply), failed (not applied, or the checks failed), or not
+checked (the signing key can't be loaded). Nothing unsigned can produce the positive state.
+
 Hardening (the page is reachable from any browser tab on this machine):
 - binds 127.0.0.1 only, and refuses any request whose Host isn't this server (DNS rebinding);
 - a POST must come from this origin and carry a single-use token bound to the proposal;
@@ -55,6 +69,8 @@ from agent.gate.proposal import (
     find_stores,
 )
 from verdict_common.cluster import host_port
+from verdict_common.ids import is_valid_id
+from verdict_common.signing import SigningKeyError, load_key, load_signed, verified_pass
 
 DEFAULT_PORT = host_port("approval")  # 8787 plus the cluster slot's port offset
 MAX_REPORT_BYTES = 1_000_000
@@ -107,6 +123,20 @@ DECIDED_TEXT = {
     human.APPROVE: "Approved",
     human.REJECT: "Rejected",
     human.REQUEST_CHANGE: "Change requested",
+}
+# Verify outcome classes (see the module docstring).
+VERIFIED = "verified"
+V_MISSING = "missing"
+V_UNSIGNED = "unsigned"
+V_MISMATCH = "mismatch"
+V_FAILED = "failed"
+V_UNCHECKED = "unchecked"
+VERIFY_CLASS_TEXT = {
+    V_MISSING: "missing",
+    V_UNSIGNED: "unsigned or forged",
+    V_MISMATCH: "wrong incident or fix",
+    V_FAILED: "failed",
+    V_UNCHECKED: "not checked",
 }
 e = html.escape
 
@@ -293,13 +323,95 @@ def _report_link(root: Path, incident_id: str) -> str:
     )
 
 
-def _decision_form(p: Proposal, run: str, token: str, error: str | None) -> str:
+def _incident_dir(root: Path, ctx: dict[str, Any] | None, incident_id: str) -> Path | None:
+    """Where apply.json and verify.json for this incident live: the folder holding
+    incident.json (the pipeline hands that folder to apply-and-check), else
+    <runs>/<incident_id>/, verify's default."""
+    path = (ctx or {}).get("incident_path")
+    if isinstance(path, str) and path:
+        return Path(path).parent
+    return root / incident_id if INCIDENT_ID.fullmatch(incident_id or "") else None
+
+
+def _run_id(run_dir: Path) -> str | None:
+    """This run's id as verdict.json records it (written when the run starts), or None. Only
+    ever narrows the check: the commit comes from the signed receipt either way."""
+    run_id = (_read_json(run_dir / "verdict.json") or {}).get("run_id")
+    ok = isinstance(run_id, str) and run_id.startswith("run-") and is_valid_id(run_id)
+    return run_id if ok else None
+
+
+def verify_outcome(p: Proposal, incident_dir: Path | None, run_id: str | None) -> tuple[str, str]:
+    """(class, detail) for the fix applied from approved proposal `p`. The class is VERIFIED
+    only when `verified_pass` holds for the signed verify.json, bound to p's incident, this run
+    and the commit the platform-signed receipt names; otherwise one of the V_* classes."""
+    if incident_dir is None:
+        return V_MISSING, "This incident's folder is not known, so no result can be read."
+    try:
+        key = load_key()
+    except SigningKeyError:
+        return V_UNCHECKED, "The platform signing key couldn't be loaded, so nothing was checked."
+    resync = p.action == "resync"
+    name, doc_type = ("resync.json", "resync") if resync else ("apply.json", "apply")
+    path = incident_dir / name
+    if not path.is_file():
+        return V_MISSING, f"No {name} yet: the pipeline applies the fix, then checks it."
+    receipt = load_signed(path, key=key)
+    if receipt is None or receipt.get("doc_type") != doc_type:
+        return V_UNSIGNED, f"{name} is not signed by the platform."
+    if receipt.get("incident_id") != p.incident_id:
+        return V_MISMATCH, f"{name} is about another incident."
+    if resync:
+        applied, commit = receipt.get("applied"), receipt.get("head")
+        if applied not in ([], [p.target_label]):
+            return V_MISMATCH, f"{name} re-synced other objects than this proposal's."
+    else:
+        applied, commit = receipt.get("applied"), receipt.get("commit")
+        if receipt.get("patch_sha256") != p.patch_sha256:
+            return V_MISMATCH, f"{name} applied a different change than this proposal."
+        if applied is not True:
+            return V_FAILED, f"The fix was not applied (outcome {receipt.get('outcome')})."
+    if not isinstance(commit, str) or not commit:
+        return V_FAILED, f"{name} names no commit that was checked."
+    vpath = incident_dir / "verify.json"
+    if not vpath.is_file():
+        return V_MISSING, "No verify.json for this fix."
+    doc = load_signed(vpath, key=key)
+    if doc is None or doc.get("doc_type") != "verify":
+        return V_UNSIGNED, "verify.json is not a verify result signed by the platform."
+    if doc.get("incident_id") != p.incident_id:
+        return V_MISMATCH, "verify.json is about another incident."
+    if run_id is not None and doc.get("run_id") != run_id:
+        return V_MISMATCH, "verify.json checked another run."
+    if doc.get("fix_commit") != commit:
+        return V_MISMATCH, f"verify.json checked another commit than {name} applied."
+    if str(doc.get("started", "")) < str(receipt.get("started", "")):
+        return V_MISMATCH, f"verify.json predates this {name}."
+    if doc.get("pass") is not True:
+        why = doc.get("reason") or ", ".join(map(str, doc.get("failed_checks") or [])) or "-"
+        return V_FAILED, f"The health checks failed ({why})."
+    binding = {"run_id": run_id} if run_id is not None else {}
+    if not verified_pass(doc, incident_id=p.incident_id, fix_commit=commit, key=key, **binding):
+        return V_FAILED, "verify.json is not a signed pass for this fix."
+    return VERIFIED, f"Contract {doc.get('contract')}, commit {commit[:12]}."
+
+
+def _verify_line(kind: str, detail: str) -> str:
+    if kind == VERIFIED:
+        return f'<p class="note done">Verified: signed check passed. {e(detail)}</p>'
+    cls = "note" if kind in (V_MISSING, V_UNCHECKED) else "note block"
+    return f'<p class="{cls}">Not verified ({e(VERIFY_CLASS_TEXT[kind])}). {e(detail)}</p>'
+
+
+def _decision_form(
+    p: Proposal, run: str, token: str, error: str | None, verify_html: str = ""
+) -> str:
     if p.approval:
         a = p.approval
         text = DECIDED_TEXT.get(a.get("decision"), a.get("decision"))
-        extra = " The pipeline applies it next." if a.get("decision") == human.APPROVE else ""
         note = f" Note: {e(a['comment'])}" if a.get("comment") else ""
-        return f'<p class="note done">{e(text)} by {e(a["by"])} at {e(a["at"])}.{extra}{note}</p>'
+        decided = f'<p class="note done">{e(text)} by {e(a["by"])} at {e(a["at"])}.{note}</p>'
+        return decided + (verify_html if a.get("decision") == human.APPROVE else "")
     if p.via != "pipeline":
         return (
             '<p class="note">Proposed through the write tool. The pipeline gates the fix it '
@@ -386,6 +498,10 @@ def create_app(
         run = rel(store)
         ctx = _read_json(store.run_dir / "approval_context.json")
         decision = (p.gate_decision or {}).get("decision", "")
+        verify_html = ""
+        if (p.approval or {}).get("decision") == human.APPROVE:
+            incident_dir = _incident_dir(root, ctx, p.incident_id)
+            verify_html = _verify_line(*verify_outcome(p, incident_dir, _run_id(store.run_dir)))
         body = (
             f"<header><h1>Approve a fix</h1><p class='meta'>{_badge(decision, DECISION_TEXT.get(decision, decision))} "  # noqa: E501
             f"Proposal <code>{e(p.proposal_id)}</code> from {e(p.source)}, {e(p.created_at)}. "
@@ -402,7 +518,8 @@ def create_app(
             f"<section aria-labelledby='h-checks'><h2 id='h-checks'>Safety checks</h2>{_checks(p, fix_test_enabled)}</section>"  # noqa: E501
             f"<section aria-labelledby='h-ev'><h2 id='h-ev'>Evidence</h2><p>{links(run, list(p.evidence_ids))}</p></section>"  # noqa: E501
             f"<section aria-labelledby='h-decide'><h2 id='h-decide'>Your decision</h2>"
-            f"{_decision_form(p, run, tokens.issue(run, p.proposal_id), error)}</section>"
+            f"{_decision_form(p, run, tokens.issue(run, p.proposal_id), error, verify_html)}"
+            "</section>"
         )
         return _page("Approve a fix", body, status)
 
