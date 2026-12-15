@@ -46,6 +46,23 @@
       "exclusiveMinimum": 0,
       "exclusiveMaximum": 1
     },
+    "coverage_interval": {
+      "description": "Optional. Present only when a frozen conformal calibration on Tier 1 probabilities chose the cause set. `coverage_level` is a target averaged over calibration draws; the one frozen calibration of `n_calibration` cases achieves a coverage that follows Beta(k, n+1-k), k = ceil((n+1)(1-alpha)) (Angelopoulos & Bates 2021, arXiv 2107.07511). `low` and `high` are its `quantiles` (5th and 95th percentiles): the range the actual coverage likely lies in.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["low", "high", "quantiles", "n_calibration"],
+      "properties": {
+        "low": { "type": "number", "minimum": 0, "maximum": 1 },
+        "high": { "type": "number", "minimum": 0, "maximum": 1 },
+        "quantiles": {
+          "type": "array",
+          "items": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1 },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "n_calibration": { "type": "integer", "minimum": 1 }
+      }
+    },
     "fix": {
       "description": "The proposed change, or null when none was proposed.",
       "oneOf": [

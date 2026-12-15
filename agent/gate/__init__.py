@@ -345,13 +345,17 @@ def write_approval_context(
     tier: str,
     causes: tuple[Any, ...],
     coverage: float,
+    *,
+    coverage_interval: dict[str, Any] | None = None,
 ) -> None:
     """What the approval page shows besides the proposal, written before approval waits
-    (verdict.json is only final after approval)."""
+    (verdict.json is only final after approval). `coverage_interval` is the verdict's object of
+    that name (only with a real calibration), so the page can show how sure the target is."""
     doc = {
         "incident_path": str(Path(incident_path).resolve()),
         "tier": tier,
         "coverage_level": coverage,
+        **({"coverage_interval": coverage_interval} if coverage_interval else {}),
         "cause_set": [
             {
                 "cause": c.cause_label,

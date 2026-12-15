@@ -19,6 +19,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from verdict_common.coverage import coverage_text, interval_of
+
 
 def _cite(ids: list[str]) -> str:
     return " ".join(f"[{i}]" for i in ids)
@@ -43,6 +45,9 @@ def minimal(verdict: Mapping[str, Any], *, out_dir: Path) -> Path:
         "",
         f"## Possible causes (coverage target {verdict['coverage_level']:.0%})",
     ]
+    if interval_of(verdict.get("coverage_interval")) is not None:
+        text = coverage_text(verdict["coverage_level"], verdict["coverage_interval"])
+        lines += ["", f"Coverage: {text}.", ""]
     for c in verdict["cause_set"] or []:
         lines.append(f"- {_plain(c['cause_label'])} ({c['score']:.2f}) {_cite(c['evidence_ids'])}")
     if not verdict["cause_set"]:

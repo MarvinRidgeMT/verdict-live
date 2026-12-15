@@ -31,6 +31,7 @@ from agent.evidence import EvidenceError, load_evidence
 from agent.llm import USAGE_LIMIT_MARK, LlmClient, LlmInfraError, UsageLimitError, route_name
 from agent.runlog import RunLogger
 from agent.stop_rules import incident_guard
+from agent.tier1.conformal import INTERVAL_QUANTILES
 from agent.types import ApplyResult, Approval, Cause, GateResult, Proposal, RouteDecision
 from verdict_common.ids import is_valid_id, new_id
 
@@ -82,6 +83,8 @@ class _State:
     route: RouteDecision | None = None
     causes: tuple[Cause, ...] = ()
     coverage: float = 0.9
+    coverage_interval: tuple[float, float] | None = None  # Tier 1 with a real calibration only
+    n_calibration: int | None = None
     proposal: Proposal | None = None
     gate: GateResult | None = None
     approval: Approval | None = None
@@ -244,6 +247,7 @@ def _investigate(
         repo_root=REPO_ROOT, timeout_s=timeout, budget_usd=_budget_usd(cfg, environ),
     )  # fmt: skip
     st.tier, st.causes, st.coverage, st.proposal = "1", t1.cause_set, t1.coverage_level, t1.proposal
+    st.coverage_interval, st.n_calibration = t1.coverage_interval, t1.n_calibration
     if t1.no_action:
         st.error = None
     elif t1.proposal is None:
@@ -268,7 +272,10 @@ def _act(
         cause_targets=tuple(gate_mod.target_label(c.target) for c in st.causes if c.target),
         run_dir=args.run_dir,
     )  # fmt: skip
-    gate_mod.write_approval_context(args.run_dir, args.incident, st.tier, st.causes, st.coverage)
+    gate_mod.write_approval_context(
+        args.run_dir, args.incident, st.tier, st.causes, st.coverage,
+        coverage_interval=_coverage_interval(st),
+    )  # fmt: skip
     st.approval = gate_mod.approve(
         st.proposal, st.gate, policy=args.approval_policy, run_log=log, tier=st.tier, ask=ask,
         interactive=interactive, run_dir=args.run_dir, base_rev=_base_rev(incident),
@@ -497,10 +504,26 @@ def _finish(
     }
     if st.route is not None:
         verdict["route"] = st.route.as_dict()
+    if interval := _coverage_interval(st):
+        verdict["coverage_interval"] = interval
     if st.error:
         verdict["error"] = st.error[:500]
     verdict["evidence_ids"] = _all_cited(verdict)
     return write_verdict(verdict, run_dir, log)
+
+
+def _coverage_interval(st: _State) -> dict[str, Any] | None:
+    """verdict.coverage_interval: the 5-95% range of the coverage the frozen calibration of
+    `n_calibration` cases achieves (agent.tier1.conformal.coverage_interval), or None."""
+    if st.coverage_interval is None or not st.n_calibration:
+        return None
+    low, high = st.coverage_interval
+    return {
+        "low": round(low, 4),
+        "high": round(high, 4),
+        "quantiles": list(INTERVAL_QUANTILES),
+        "n_calibration": st.n_calibration,
+    }
 
 
 def _approval(a: Approval) -> dict[str, Any]:

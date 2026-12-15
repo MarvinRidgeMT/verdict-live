@@ -83,6 +83,10 @@ class Tier1Result:
     ask_human_reason: str | None = None
     evidence_ids: tuple[str, ...] = ()
     no_action: bool = False  # Tier 1 concluded nothing should change (benign)
+    # 5-95% range of the coverage the frozen calibration achieves, and its number of cases; None
+    # unless a real calibration on Tier 1 probabilities chose the set (agent.tier1.conformal).
+    coverage_interval: tuple[float, float] | None = None
+    n_calibration: int | None = None
 
 
 @dataclass(frozen=True)

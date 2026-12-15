@@ -348,6 +348,38 @@ def test_cause_labels_outside_the_taxonomy_are_dropped_and_logged(
     assert line["extra"]["unknown_labels"] == ["invented.label"] and line["ok"] is False
 
 
+def test_tier1_coverage_interval_reaches_the_verdict(tmp_path, cfg, monkeypatch) -> None:
+    """A real calibration's n and 5-95% coverage range land in verdict.coverage_interval
+    (optional, schema-valid); without one the field is absent."""
+    from agent import tier1
+    from agent.types import Cause, Tier1Result
+
+    causes = tmp_path / "causes.yaml"
+    causes.write_text("causes:\n  - label: b\n")
+    cfg = {**cfg, "paths": {**cfg["paths"], "causes": str(causes)}}
+    incident, run_dir = _incident(tmp_path)
+    result = Tier1Result(
+        cause_set=(Cause("b", None, 0.9),), coverage_level=0.9, proposal=None,
+        ask_human_reason="no fix", coverage_interval=(0.80467, 0.97218), n_calibration=30,
+    )  # fmt: skip
+    monkeypatch.setattr(tier1, "run", lambda *a, **k: result)
+    out = run(RunArgs(incident, run_dir, "deny-all"), cfg=cfg, llm=FakeLlm(cfg, []), environ=ENV)
+    assert out.verdict["coverage_interval"] == {
+        "low": 0.8047, "high": 0.9722, "quantiles": [0.05, 0.95], "n_calibration": 30,
+    }  # fmt: skip
+    on_disk = json.loads((run_dir / "verdict.json").read_text())
+    assert on_disk["coverage_interval"]["n_calibration"] == 30
+    report_md = (incident.parent / "report.md").read_text()
+    assert "with 30 calibration cases, actual coverage is likely between 80% and 97%" in report_md
+
+    bare = Tier1Result(cause_set=(Cause("b", None, 0.9),), coverage_level=0.9, proposal=None)
+    monkeypatch.setattr(tier1, "run", lambda *a, **k: bare)
+    (tmp_path / "second").mkdir()
+    incident2, run_dir2 = _incident(tmp_path / "second")
+    out2 = run(RunArgs(incident2, run_dir2, "deny-all"), cfg=cfg, llm=FakeLlm(cfg, []), environ=ENV)
+    assert "coverage_interval" not in out2.verdict
+
+
 def test_approval_binds_the_whole_proposal_not_just_the_diff(tmp_path, cfg, run_log) -> None:
     from agent.apply import apply_and_check
 

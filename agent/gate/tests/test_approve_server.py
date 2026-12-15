@@ -280,3 +280,30 @@ def test_report_route_refuses_bad_ids_and_missing_reports(client, run_dir):
     ):
         assert client.get(f"/r/{bad}").status_code == 404, bad
     assert client.get(f"/r/{INC}", headers={"host": "evil.test:8787"}).status_code == 400
+
+
+def test_page_shows_the_coverage_range_when_calibrated(client, run_dir):
+    """With a real calibration the caption gives the target and the likely actual range."""
+    from agent.gate import write_approval_context
+    from agent.types import Cause
+
+    ctx_path = run_dir / "approval_context.json"
+    incident = json.loads(ctx_path.read_text())["incident_path"]
+    cause = Cause(
+        "resource.memory_limit_too_low",
+        {"kind": "Deployment", "namespace": "boutique", "name": "cartservice"},
+        0.81,
+        ("ev-0a7e4c19d58f",),
+    )
+    interval = {"low": 0.8047, "high": 0.9722, "quantiles": [0.05, 0.95], "n_calibration": 30}
+    write_approval_context(run_dir, incident, "1", (cause,), 0.9, coverage_interval=interval)
+    assert json.loads(ctx_path.read_text())["coverage_interval"] == interval
+    r, _ = page(client, gated(run_dir))
+    assert "Coverage target 90% that the set holds the true cause" in r.text
+    assert "with 30 calibration cases, actual coverage is likely between 80% and 97%" in r.text
+    assert "at least 90%" not in r.text
+
+    write_approval_context(run_dir, incident, "1", (cause,), 0.9)
+    assert "coverage_interval" not in json.loads(ctx_path.read_text())
+    r, _ = page(client, gated(run_dir))
+    assert "at least 90% coverage" in r.text and "calibration cases" not in r.text

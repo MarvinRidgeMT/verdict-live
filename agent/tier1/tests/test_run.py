@@ -268,6 +268,49 @@ def test_two_faults_ask_human_with_two_causes(repo, run_log):
     assert len(out.cause_set) == 2 and len(llm.calls) == 1
 
 
+def test_calibrated_conformal_step_reports_its_coverage_range(repo, run_log, monkeypatch):
+    """n and the 5-95% coverage range reach Tier1Result and the cause_search run-log line;
+    they travel on the loop's state, not through cause_search."""
+    import sys
+    import types
+
+    from agent.tier1.conformal import coverage_interval
+
+    coverage = load_config()["coverage_level"]
+    fake = types.ModuleType("agent.evidence")
+
+    def real(scores):
+        return {k for k, p in scores.items() if p >= 0.3}
+
+    real.calibrated_on_tier1 = True
+    real.calibration = types.SimpleNamespace(n=38, alpha=1 - coverage)
+    fake.conformal_set = real
+    monkeypatch.setitem(sys.modules, "agent.evidence", fake)
+    hyps = [
+        hypothesis(
+            "memory_limit_too_low",
+            f"Deployment/boutique/{svc}",
+            sup=(f"ev-00000000000{i}",),
+            obs=[{"kind": "restarts_rising", "deployment": svc}],
+        )
+        for i, svc in enumerate(("adservice", "emailservice"), start=1)
+    ]
+    out = run(
+        repo,
+        run_log,
+        ScriptedLlm([llm_result({"hypotheses": hyps})]),
+        RuleTelemetry([RESTARTS]),
+        incident("adservice", "emailservice"),
+        evidence("adservice", "emailservice"),
+    )
+    want = coverage_interval(38, 1 - coverage)
+    assert want is not None
+    assert out.n_calibration == 38 and out.coverage_interval == pytest.approx(want)
+    line = next(x for x in runlog_lines(run_log.path) if x["component"] == "tier1.cause_search")
+    assert line["extra"]["n_calibration"] == 38
+    assert line["extra"]["coverage_interval"] == pytest.approx(list(want))
+
+
 def test_skeptic_refutation_changes_the_answer(repo, run_log):
     alt = hypothesis(
         "service_selector_mismatch",

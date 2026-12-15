@@ -24,7 +24,8 @@ route.route(incident, evidence, *, config, sie_on, run_log, memory=None) -> Rout
 tier0.run(decision, incident, evidence, *, config, run_log, repo_root) -> Tier0Result
   # status "proposal"|"step_down", proposal: Proposal|None, step_down_reason
 tier1.run(incident, evidence, route_decision, *, config, run_log, llm, repo_root) -> Tier1Result
-  # cause_set: list[Cause], coverage_level, proposal: Proposal|None, frontier usage, ask_human_reason
+  # cause_set: list[Cause], coverage_level, proposal: Proposal|None, frontier usage, ask_human_reason,
+  # coverage_interval (5-95% range, real calibration only) and n_calibration
 gate.check(proposal, incident, *, config, run_log, sie_on) -> GateResult
   # decision "allow"|"block"|"ask_human", reasons, evidence_id, guard_verdict|None
 gate.approve(proposal, gate_result, *, policy, run_log, prompt=input) -> Approval
