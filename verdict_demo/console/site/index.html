@@ -141,6 +141,7 @@
   .eyebrow::before { content: ""; width: 28px; height: 1px; background: rgba(255, 255, 255, .22); }
   h2.title { margin: 0 0 20px; font-size: clamp(30px, 3.6vw, 46px); line-height: 1.08; font-weight: 600; letter-spacing: -.028em; text-wrap: balance; max-width: 22ch; }
   .lede { margin: 0 0 36px; max-width: var(--measure); font-size: 18px; line-height: 1.55; color: var(--muted); }
+  .lede-more { margin: -20px 0 0; }
   .sec-head { margin-bottom: 56px; }
 
   .buttons { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 36px; }
@@ -771,6 +772,7 @@
         <p class="eyebrow">02 — Watch it work</p>
         <h2 class="title" id="h-demo">Watch it handle an outage</h2>
         <p class="lede">Pick an incident and press Play. You’ll see which part of the shop breaks, each step Verdict takes, and the run’s own log as it happened.</p>
+        <p class="lede-more"><a class="text-button" href="https://youtu.be/WEM73wR_8i4" target="_blank" rel="noopener">Prefer a narrated tour? Watch the 4-minute video</a></p>
       </div>
       <div class="player">
         <div class="tabs" id="demo-tabs" role="tablist" aria-label="Incidents to replay"></div>
@@ -888,6 +890,7 @@ make demo                  # builds a test cluster and runs the incidents for re
         <nav aria-label="Links">
           <a href="https://github.com/MarvinRidgeMT/verdict-live" target="_blank" rel="noopener">Repository</a>
           <a href="https://github.com/MarvinRidgeMT/verdict-live/blob/main/LICENSE" target="_blank" rel="noopener">MIT licence</a>
+          <a href="https://youtu.be/WEM73wR_8i4" target="_blank" rel="noopener">Demo video</a>
           <a href="#overview">Back to top</a>
         </nav>
       </footer>
@@ -1767,7 +1770,9 @@ make demo                  # builds a test cluster and runs the incidents for re
     ["How was this tested?",
       "On " + DATA.scoreboard.variants + " kinds of failure Verdict had never seen, compared with Claude fixing the same failures by itself. We wrote down what counts as success before running it. An earlier run had a bug in our test harness; we fixed it, reran Verdict, and publish both runs."],
     ["What are the small models (SIE)?",
-      "SIE is a set of small models that read the evidence and power the safety check. With them switched off, Verdict’s fix rate dropped from " + row("fixed").verdict + " to 0%."]
+      "SIE is a set of small models that read the evidence and power the safety check. With them switched off, Verdict’s fix rate dropped from " + row("fixed").verdict + " to 0%."],
+    ["Can I see it working?",
+      "Yes. Press Play under “Watch it handle an outage” to replay a recorded incident on this page, or watch the 4-minute narrated video, linked just above the player and at the bottom of the page. To run it yourself on a test cluster, follow the commands under “Use it on your own system”."]
   ];
   function faq() {
     return FAQ.map(function (f) { return [f[0], typeof f[1] === "function" ? f[1]() : f[1]]; });
