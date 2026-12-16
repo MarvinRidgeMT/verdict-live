@@ -335,7 +335,8 @@ export async function initScene(canvas) {
 
   if (new URLSearchParams(location.search).has("snap")) {
     /* Build-time hook: renders one pose with a transparent background for the static stills in img/. */
-    window.__verdictSnap = (pose) => { lanes.cancelAll(); Object.assign(P, BASE, pose); render(); return canvas.toDataURL("image/png"); };
+    /* The stills sit on the page's own background, so the floor pool stays out of them. */
+    window.__verdictSnap = (pose) => { lanes.cancelAll(); Object.assign(P, BASE, pose); floor.visible = false; render(); floor.visible = true; return canvas.toDataURL("image/png"); };
   }
 
   return {
