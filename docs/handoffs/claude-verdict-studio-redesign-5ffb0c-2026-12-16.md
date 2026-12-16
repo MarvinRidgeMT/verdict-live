@@ -1,6 +1,6 @@
 # Handoff: the Fable replay in the console (2026-12-16)
 
-**Branch:** `claude/verdict-studio-redesign-5ffb0c` (worktree `.claude/worktrees/verdict-studio-redesign-5ffb0c`). **Not pushed, not deployed.** Commits since `9230c963`: `6a24c102` (the replay), `6b2fcd08` (byte ranges + seek fallback), `ca08faa5` (`?static=1`), plus the docs commit after this file.
+**Branch:** `claude/verdict-studio-redesign-5ffb0c` (worktree `.claude/worktrees/verdict-studio-redesign-5ffb0c`). **Not pushed, not deployed.** Commits since `9230c963`: `6a24c102` (the replay), `6b2fcd08` (byte ranges + seek fallback), `ca08faa5` (`?static=1`), `4321b472` and `7f194751` (docs and review sheets), `4bf399fc` (arrow glyphs from the kit's DM Sans subset), `ff58fede` (glossary tooltips), then the audit docs commit.
 
 ## What changed
 
@@ -18,6 +18,10 @@ make console            # build data.js and serve on http://127.0.0.1:8800
 ```
 
 Review switches: `?ask=offline` (never calls the API), `?static=1` (text version). `#demo` starts the guided tour. If a key is present in `.secrets/anthropic-eval.key` the Ask drawer is live and each question costs money: use `?ask=offline` unless you mean it.
+
+## The audit (same day)
+
+Visual and motion audit against the prototype, the performance audit and the outside-reviewer pass are logged in `docs/design/fable-replay-progress.md` (entries marked "audit"). Two fixes came out of it: the ↗ glyph (`4bf399fc`) and the restored jargon glossary (`ff58fede`, `bridge.gloss`, `.term`, `#tip`). The final tour recording is `verdict_demo/console/shots/fable/tour-1440x810.webm` if it fit the size budget, otherwise it stayed in the session scratchpad and the progress log says so.
 
 ## Open threads
 
