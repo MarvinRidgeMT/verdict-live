@@ -8,7 +8,7 @@ A complete v10 of `verdict_demo/console/site/` to the brief in `docs/design/stud
 
 - `site/index.html`, `site/css/{tokens,site,sections}.css`, `site/js/{main,scene,tween,replay,evidence,incidents,how,results,setup,ask,text,store}.js`, `site/fonts/` (DM Sans, Bodoni Moda italic, DM Mono; OFL), `site/img/*.webp` (rendered stills for reduced motion, `?static=1` and no-WebGL), `site/vendor/three` (r180).
 - `verdict_demo/console/DESIGN.md` and `MOTION.md` describe the system; `docs/design/studio-redesign-progress.md` is the plan and the dated log of every review round and fix; `docs/design/shots/after/*.webp` (1440/768/390) and `docs/design/shots/motion-1280.webm` are the after-evidence, `shots/before-*.png` the before.
-- Commits: `abdb16ca` redesign, `4e50443f` stills, `d93fe0be` diagnosis/safety/mint, `bcbd6a06` `282852dc` docs, `beadc602` phone cameras, `fd400521` review round one, `104183d8` engineer audit, `23756ebe` deliverables, `976787f5` round-two director fixes, `adb956d3` round-two engineer fixes.
+- Commits: `abdb16ca` redesign, `4e50443f` stills, `d93fe0be` diagnosis/safety/mint, `bcbd6a06` `282852dc` docs, `beadc602` phone cameras, `fd400521` review round one, `104183d8` engineer audit, `23756ebe` deliverables, `976787f5` round-two director fixes, `adb956d3` round-two engineer fixes, `8b1cfa83` docs and regenerated shots, `eefb818a` re-rendered stills.
 
 ## How to run and check
 
