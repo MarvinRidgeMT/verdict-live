@@ -1,3 +1,4 @@
+const {gloss,glossText}=window.bridge;
 'use strict';
 /* The sections after the stage, the dialogs, Ask Verdict, the router and the
    frame loop. Ported from the approved prototype (Study/app.js, second half).
@@ -50,7 +51,7 @@ const methodSteps=[
  ['Decide','A safety check and approval policy control changes. If evidence is tied or a check fails, Verdict can stop and ask a person.'],
  ['Verify','Independent checks test the service after a change. If the checks fail, Verdict can undo the change and verify the rollback.']
 ];
-$('process').innerHTML=methodSteps.map(([name,copy],i)=>'<div class="fold"><button aria-controls="detail'+i+'"><small>'+fmt(i+1)+'</small>'+name+'<b aria-hidden="true"></b></button><div class="copy" id="detail'+i+'"><div><p>'+copy+'</p></div></div></div>').join('');
+$('process').innerHTML=methodSteps.map(([name,copy],i)=>'<div class="fold"><button aria-controls="detail'+i+'"><small>'+fmt(i+1)+'</small>'+name+'<b aria-hidden="true"></b></button><div class="copy" id="detail'+i+'"><div><p>'+gloss(copy)+'</p></div></div></div>').join('');
 const folds=[...$('process').querySelectorAll('button')];
 function selectStep(i){
  if(slot===i)return;slot=i;methodRig.setStep(i);
@@ -128,8 +129,28 @@ document.addEventListener('click',e=>{const a=e.target.closest('a[href^="#"]');i
 /* ---- the evidence dialog ---- */
 const fact=(left,right)=>'<div class="fact"><span>'+left+'</span><span>'+right+'</span></div>';
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+/* Jargon tooltips: a term shows its plain-language definition on hover, focus or tap. The tip lives inside
+   the open dialog so it paints above the modal's top layer, and follows its term while that dialog scrolls. */
+const tip=$('tip');let tipFor=null,tipShownAt=0;
+function showTip(el){
+ const host=el.closest('dialog')||document.body;if(tip.parentNode!==host)host.append(tip);
+ tipFor=el;tip.textContent=glossText(el.dataset.term);el.setAttribute('aria-describedby','tip');
+ const r=el.getBoundingClientRect(),w=tip.offsetWidth,h=tip.offsetHeight;
+ let top=r.bottom+8;if(top+h>innerHeight-8)top=Math.max(8,r.top-h-8);
+ tip.style.left=Math.max(12,Math.min(r.left,innerWidth-w-12))+'px';tip.style.top=top+'px';if(!tip.classList.contains('show'))tipShownAt=performance.now();tip.classList.add('show')
+}
+function hideTip(){if(tipFor)tipFor.removeAttribute('aria-describedby');tipFor=null;tip.classList.remove('show')}
+const termOf=e=>e.target&&e.target.closest?e.target.closest('.term'):null;
+document.addEventListener('mouseover',e=>{const t=termOf(e);if(t&&t!==tipFor)showTip(t)});
+document.addEventListener('mouseout',e=>{const t=termOf(e);if(t&&!(e.relatedTarget&&t.contains(e.relatedTarget)))hideTip()});
+document.addEventListener('focusin',e=>{const t=termOf(e);if(t)showTip(t)});
+document.addEventListener('focusout',e=>{if(termOf(e))hideTip()});
+/* A tap fires mouseover just before click; the click must not undo the tip that mouseover just showed. */
+document.addEventListener('click',e=>{const t=termOf(e);if(!t)hideTip();else if(tipFor===t&&performance.now()-tipShownAt>400)hideTip();else showTip(t)});
+let tipRaf=0;
+document.addEventListener('scroll',()=>{if(tipFor&&!tipRaf)tipRaf=requestAnimationFrame(()=>{tipRaf=0;if(tipFor)showTip(tipFor)})},{capture:true,passive:true});
 function report(tag,title,html){
- stopTour();$('caseId').textContent=tag;$('report').innerHTML='<h2 id="detailTitle">'+title+'</h2>'+html;
+ stopTour();$('caseId').innerHTML=gloss(esc(tag));$('report').innerHTML=gloss('<h2 id="detailTitle">'+title+'</h2>'+html);
  if(!evidence.open)evidence.showModal();evidence.scrollTop=0;quiet=true;score(phase,0,inStory)
 }
 const EVENT_LABELS={'apply_change':'Test fault introduced','rule.container.oom_killed':'Out-of-memory event found','gate.stub':'Simulated safety check','approval.auto-approve-if-gate-passes':'Approval policy','verify.commit':'Change committed','verify.apply':'Change applied','verify.run':'Health checks','verify.undo':'Rollback','verdict.write':'Outcome recorded','restore_baseline':'Test baseline restored'};
@@ -204,6 +225,7 @@ function methodology(){
 $('methodology').onclick=methodology;
 $('transcript').onclick=()=>report('All recordings','Text <i>replay.</i>',cases.map((c,i)=>'<h3>'+fmt(i+1)+' · '+names[i]+'</h3><p>'+c[2]+' '+c[3]+' '+c[5]+'</p>').join(''));
 for(const d of [evidence,drawer]){
+ d.addEventListener('close',hideTip);
  d.querySelector('.cross').onclick=()=>d.close();
  d.addEventListener('click',e=>{let r=d.getBoundingClientRect();if(e.target===d&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom))d.close()});
  d.addEventListener('close',()=>{quiet=drawer.open||evidence.open;score(phase,0,inStory);dirty=true;if(d===evidence&&location.hash.indexOf('#evidence/')===0)replaceHash(view==='home'&&choice>0?'incident/'+runs[choice].id:view)})

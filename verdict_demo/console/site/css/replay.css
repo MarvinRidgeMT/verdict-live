@@ -182,6 +182,9 @@ dialog h2{font-size:clamp(38px,4vw,65px);margin:.55em 0 .4em}
 .fact{display:flex;justify-content:space-between;gap:1.4em;align-items:center;padding:.72em 0;border-top:var(--edge);font-size:.9em}
 .fact span:last-child{text-align:right;font:.91em Mono;overflow-wrap:anywhere}
 #report .link{font-size:.9em}
+.term{border-bottom:1px dotted #c6c8ce99;cursor:help}
+#tip{position:fixed;z-index:60;max-width:300px;padding:10px 12px;border-radius:8px;background:var(--ivory);color:var(--ink);font:13px/1.4 Arrows,DM;letter-spacing:0;text-transform:none;opacity:0;pointer-events:none;transition:opacity .18s var(--smooth)}
+#tip.show{opacity:1}
 #drawer{margin:0 0 0 auto;width:min(500px,100%);height:100dvh;max-height:100dvh;max-width:none;border:0;border-left:var(--edge);border-radius:0;padding:clamp(18px,2vw,34px);font-size:17px;overflow:hidden}
 #drawer[open]{display:flex;flex-direction:column;animation:in .47s var(--smooth)}
 @keyframes in{from{transform:translateX(100%);opacity:.38}}

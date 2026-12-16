@@ -103,7 +103,7 @@
 <footer><a href="#home">↑ Back to the start</a><button id="transcript">Text version</button><a href="https://github.com/MarvinRidgeMT/verdict-live" rel="noopener" target="_blank">GitHub ↗</a><a href="https://github.com/MarvinRidgeMT/verdict-live/blob/main/LICENSE" rel="noopener" target="_blank">MIT licence</a></footer>
 <div id="tape" class="atHome"><button id="pauseTour" hidden>Ⅱ Pause tour</button>
 <button id="sound" title="Toggle sound" aria-labelledby="soundLabel" aria-pressed="false"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 8v4m4-7v10m4-13v16m4-12v8m4-6v4"/></svg><span id="soundLabel">Sound off</span></button></div>
-<dialog id="evidence" aria-labelledby="detailTitle"><div class="dialogbar"><small id="caseId"></small><button class="cross" aria-label="Close evidence">×</button></div><div id="report"></div></dialog>
+<dialog id="evidence" aria-labelledby="detailTitle"><div class="dialogbar"><small id="caseId"></small><button class="cross" autofocus aria-label="Close evidence">×</button></div><div id="report"></div></dialog>
 <dialog id="drawer" aria-labelledby="drawerTitle">
  <div class="dialogbar"><small id="scope"></small><button class="cross" aria-label="Close Ask Verdict">×</button></div>
  <div id="chatBody">
@@ -113,6 +113,7 @@
  </div>
  <div class="chatFoot"><form id="chatForm"><input id="message" aria-label="Question" autocomplete="off" maxlength="300" placeholder="Ask about this incident…" required><button class="cta" aria-label="Send">↑</button></form><small id="chatFoot">Checking whether live answers are available…</small></div>
 </dialog>
+<div id="tip" role="tooltip"></div>
 <script src="data.js"></script>
 <script src="js/bridge.js"></script>
 <script src="js/engine.js"></script>

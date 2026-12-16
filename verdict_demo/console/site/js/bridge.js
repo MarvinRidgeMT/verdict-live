@@ -194,8 +194,38 @@ function makeBridge(data) {
       live: c.id.indexOf('live-') === 0
     };
   });
+  // Jargon a visitor may meet in the dialogs and the How section, with the plain-language
+  // definitions the previous page carried. Each term is wrapped once per rendered block.
+  const GLOSS = [
+    { t: 'Tier 0', d: 'Handled by plain code and small models, with no Claude call.' },
+    { t: 'Tier 1', d: 'Claude investigates with read-only tools.' },
+    { t: 'cause set', i: 1, d: 'The list of possible causes Verdict is confident contains the true one.' },
+    { t: 'coverage', i: 1, d: 'How often that list really contained the true cause.' },
+    { t: 'SIE', d: 'The small models that read evidence and power the safety check.' },
+    { t: 'held-out', i: 1, d: 'Problems Verdict never saw while it was being built.' },
+    { t: 'floor check', i: 1, d: 'The fixed minimum every change must meet: it may only touch the failing service\u2019s own namespace, never a protected one.' },
+    { t: 'Alertmanager', d: 'The part of the monitoring stack that sends alerts.' },
+    { t: 'kubectl', d: 'The Kubernetes command-line tool.' },
+    { t: 'Practice recording', re: 'practice (recording|build)', i: 1, d: 'A run from an earlier build on a training fault, with the small models mocked.' },
+    { t: 'Recorded live', i: 1, d: 'A real run of the whole pipeline with the small models switched on.' }
+  ];
+  const gloss = (html) => {
+    const seen = {};
+    return String(html).split(/(<[^>]*>)/).map((seg) => {
+      if (seg.charAt(0) === '<') return seg;
+      GLOSS.forEach((g) => {
+        if (seen[g.t]) return;
+        const re = new RegExp('(^|[^\\w-])(' + (g.re || g.t.replace(/-/g, '\\-')) + ')(?![\\w-])', g.i ? 'i' : '');
+        if (!re.test(seg)) return;
+        seen[g.t] = true;
+        seg = seg.replace(re, (m, pre, word) => pre + '<span class="term" tabindex="0" data-term="' + g.t + '">' + word + '</span>');
+      });
+      return seg;
+    }).join('');
+  };
+  const glossText = (term) => (GLOSS.find((g) => g.t === term) || {}).d || '';
   const bridge = {
-    runs, story,
+    runs, story, gloss, glossText,
     names: cases.map((c) => c.tab || c.title || c.id),
     cases: story.map((s, i) => [s.head[0], s.head[1], s.lead, s.cause, outcomeWord[cases[i].outcome] || cap(cases[i].outcome || '') + '.', s.after, posterFor(cases[i])]),
     middle: story.map((s) => s.middle), storyTitle: story.map((s) => s.title), action: story.map((s) => s.action), details: story.map((s) => s.details),
