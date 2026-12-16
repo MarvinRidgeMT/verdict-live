@@ -2,11 +2,14 @@
    prototype; the type is the repository's own self-hosted DM Sans (variable), Bodoni Moda
    italic and DM Mono, under the prototype's short family names. */
 @font-face{font-family:DM;src:url(../fonts/dm-sans.woff2) format("woff2");font-weight:100 1000;font-style:normal;font-display:swap}
+/* The variable subset above has no arrows; the kit's static DM Sans subsets (OFL) supply U+2190–21FF and the pause glyph only. */
+@font-face{font-family:Arrows;src:url(../fonts/dm-sans-symbols.ttf) format("truetype");font-weight:100 500;font-style:normal;unicode-range:U+2190-21FF;font-display:swap}
+@font-face{font-family:Arrows;src:url(../fonts/dm-sans-symbols-bold.ttf) format("truetype");font-weight:501 1000;font-style:normal;unicode-range:U+2190-21FF;font-display:swap}
 @font-face{font-family:Ser;src:url(../fonts/bodoni-moda-italic.woff2) format("woff2");font-weight:400 900;font-style:italic;font-display:swap}
 @font-face{font-family:Mono;src:url(../fonts/dm-mono.woff2) format("woff2");font-weight:400;font-style:normal;font-display:swap}
 @font-face{font-family:Mono;src:url(../fonts/dm-mono-500.woff2) format("woff2");font-weight:500;font-style:normal;font-display:swap}
 *{box-sizing:border-box}
-:root{--ink:#020202;--ivory:#f9f6ee;--accent:#ffb24e;--fog:#c6c8ce;--edge:1px solid #dce4ef36;--g:5.5vw;--smooth:cubic-bezier(.22,.78,.21,1);--floor:calc(3.2svh + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--ivory);font:clamp(16px,1.35vw,28px)/1.42 DM,Arial,sans-serif;color-scheme:dark}
+:root{--ink:#020202;--ivory:#f9f6ee;--accent:#ffb24e;--fog:#c6c8ce;--edge:1px solid #dce4ef36;--g:5.5vw;--smooth:cubic-bezier(.22,.78,.21,1);--floor:calc(3.2svh + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--ivory);font:clamp(16px,1.35vw,28px)/1.42 Arrows,DM,Arial,sans-serif;color-scheme:dark}
 body,h1,h2,h3,p,button,form{margin:0}button,a,input{font:inherit;color:inherit;letter-spacing:inherit;text-decoration:none;background:none;border:0;padding:0}
 button,a,summary{cursor:pointer;touch-action:manipulation;transition:color .28s,background-color .28s,transform .36s var(--smooth);-webkit-tap-highlight-color:transparent}
 button:hover,a:hover,summary:hover,.accent{color:var(--accent)}button:active,.cta:active{transform:scale(.975)}
@@ -60,7 +63,7 @@ small{color:var(--fog);letter-spacing:.025em}
 .stage .k{font-size:min(1.12vw,2.1svh);margin-bottom:1.27em}
 .entry .row,.finish .row{font-size:min(1.37vw,2.6svh)}
 .hint{font-weight:700;gap:.6em}
-.hint b{display:grid;place-items:center;border:1px solid #eddfcac4;border-radius:50%;font:1.26em/1 DM;color:#ffb054;width:1.55em;height:1.55em}
+.hint b{display:grid;place-items:center;border:1px solid #eddfcac4;border-radius:50%;font:1.26em/1 Arrows,DM;color:#ffb054;width:1.55em;height:1.55em}
 .bottom{position:absolute;bottom:var(--floor);left:3.9vw;right:3.7vw;justify-content:space-between;min-height:44px;font-size:clamp(14px,1.05vw,23px)}
 #crumb{font-size:1em;letter-spacing:.08em}
 #tools{gap:2.3vw}
@@ -98,7 +101,7 @@ small{color:var(--fog);letter-spacing:.025em}
 .shelf h2{white-space:nowrap;font-size:5.55vw}
 #list{margin-top:2.5vw;max-width:35.9vw}
 #list button{display:flex;align-items:center;text-align:left;border-bottom:1px solid #ffffff57;width:100%;min-height:44px;height:4.4vw;font:1.43vw Mono;gap:1.9em;letter-spacing:-.02em}
-#list button span:last-child{margin-left:auto;font:1.35em DM;opacity:0;transform:translateX(-12px);transition:all .45s var(--smooth)}
+#list button span:last-child{margin-left:auto;font:1.35em Arrows,DM;opacity:0;transform:translateX(-12px);transition:all .45s var(--smooth)}
 #list button[aria-pressed=true]{color:var(--accent)}
 #list button[aria-pressed=true] span:last-child{opacity:1;transform:none}
 #list button:hover{transform:translateX(5px)}
@@ -116,7 +119,7 @@ small{color:var(--fog);letter-spacing:.025em}
 .fold{border-top:var(--edge)}
 .fold button{width:100%;min-height:48px;padding:.44em 0;display:flex;align-items:center;gap:1em;font-size:clamp(22px,2.05vw,48px);letter-spacing:-.035em}
 .fold button[aria-expanded=true],.fold button[aria-expanded=true] small{color:var(--accent)}
-.fold b{margin-left:auto;font:1em DM}
+.fold b{margin-left:auto;font:1em Arrows,DM}
 .fold .copy{display:grid;grid-template-rows:0fr;transition:grid-template-rows .48s var(--smooth),opacity .48s;opacity:0}
 .fold .copy>div{overflow:hidden}
 .fold p{font-size:.91em;max-width:42ch;margin:0 1em 1.5em 3.35em;color:var(--fog)}
@@ -197,7 +200,7 @@ dialog h2{font-size:clamp(38px,4vw,65px);margin:.55em 0 .4em}
 #chat .answer{line-height:1.5}
 #chat .cite{font:13px Mono;color:var(--accent);min-height:44px}
 .chatFoot{padding:1em 0 max(2px,env(safe-area-inset-bottom))}
-.chatFoot small{font:12px DM;color:#b1b3bb;display:block;margin-top:1em;text-align:center}
+.chatFoot small{font:12px Arrows,DM;color:#b1b3bb;display:block;margin-top:1em;text-align:center}
 #reading{display:none}
 @media(min-width:801px) and (max-aspect-ratio:1.62){
  .stage h1,.stage .finish h2{font-size:8.5vw}
@@ -430,7 +433,7 @@ dialog h2{font-size:clamp(38px,4vw,65px);margin:.55em 0 .4em}
 /* One visible image plane, with a single moving highlight at a scene boundary. */
 #passage{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:0}
 .stage{background:radial-gradient(ellipse at 74% 34%,#0f1823,transparent 61%),#020306}
-#skip.jumpFilm{position:absolute;top:calc(max(19px,3.2svh) + env(safe-area-inset-top));right:4.55vw;z-index:7;padding:0 1.18em;height:46px;display:flex;align-items:center;gap:.76em;font:500 clamp(15px,1.17vw,21px) DM;color:#fff9ef;background:#06090d85;border:1px solid #cad3e281;backdrop-filter:blur(7px);border-radius:9px}
+#skip.jumpFilm{position:absolute;top:calc(max(19px,3.2svh) + env(safe-area-inset-top));right:4.55vw;z-index:7;padding:0 1.18em;height:46px;display:flex;align-items:center;gap:.76em;font:500 clamp(15px,1.17vw,21px) Arrows,DM;color:#fff9ef;background:#06090d85;border:1px solid #cad3e281;backdrop-filter:blur(7px);border-radius:9px}
 #skip.jumpFilm:hover{border-color:#ffb657;background:#16110cc9;color:#ffbf66}
 #skip svg,.hint b{transition:translate .38s var(--smooth)}
 #skip:hover svg{translate:3px 0}.hint:hover b{translate:0 3px}
@@ -684,7 +687,7 @@ html:has(dialog[open]) body{overflow:visible}
 #report svg.map rect{fill:#141a24;stroke:#ffffff33}
 #report svg.map .down rect{stroke:#ffb24e}
 #report svg.map .ok rect{stroke:#9ecbff}
-#report svg.map text{fill:var(--ivory);font:12px DM,sans-serif}
+#report svg.map text{fill:var(--ivory);font:12px Arrows,DM,sans-serif}
 #report svg.map .tag{fill:var(--accent);font:10px Mono,monospace}
 #report svg.map .tag.ok{fill:#9ecbff}
 #report svg.map circle{fill:#6a7280}
