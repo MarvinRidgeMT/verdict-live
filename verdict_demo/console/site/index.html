@@ -11,6 +11,7 @@
 <link rel="preload" href="fonts/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/bodoni-moda-italic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/dm-mono.woff2" as="font" type="font/woff2" crossorigin>
+<script>if(/^#evidence\//.test(location.hash))document.documentElement.classList.add("pre-evidence");</script>
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/site.css">
 <link rel="stylesheet" href="css/sections.css">
@@ -180,7 +181,7 @@
               <button class="acc-btn" type="button" id="acc-3" aria-expanded="false" aria-controls="acc-body-3"><span class="num">04</span><span class="name">Check</span><span class="pm" aria-hidden="true">+</span></button>
               <div class="drawer" id="acc-body-3"><div class="acc-body">
                 <p>A safety check runs before any change. Independent health checks run after. A failed fix is undone.</p>
-                <details class="more"><summary>Rollback</summary><p>Every change is a Git commit, so any fix can be undone with one revert. Risky actions, like deleting something, are always blocked. SIE also runs the safety guard; with it switched off, Verdict fixed nothing in our test.</p></details>
+                <details class="more"><summary>Rollback</summary><p>Every change is a Git commit, so any fix can be undone with one revert. Risky actions, like deleting something, are always blocked. SIE also runs the safety guard; with it switched off, Verdict fixed none of the held-out failures.</p></details>
               </div></div>
             </li>
           </ol>

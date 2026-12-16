@@ -3,7 +3,7 @@
 // incidents cancels the timer; a successful ending is never replayed for an unresolved run.
 
 import { CASES, IDS, caseById, indexOf, pad2, copyFor, isLive, state, emit, prefs } from "./store.js";
-import { ORDER, LABEL, SENTENCE, esc, clock, duration, money, plainNames, alertSentence, diagnosisSentence, safetySentence, approvalSentence, verifySentence, changeFromDiff, mib, OUTCOME_HEAD, OUTCOME_HEAD2, OUTCOME_LABEL, humanCause } from "./text.js";
+import { ORDER, LABEL, SENTENCE, esc, clock, duration, money, plainNames, alertSentence, diagnosisSentence, safetySentence, approvalSentence, verifySentence, changeFromDiff, mib, OUTCOME_HEAD, OUTCOME_HEAD2, OUTCOME_LABEL, humanCause, cap, makeGloss } from "./text.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -124,7 +124,7 @@ export function initReplay(scene) {
     if (c.outcome === "reverted") lines.push(["Rolled back", verifySentence(c), "amber"]);
     if (c.outcome === "blocked") lines.push(["Blocked", safetySentence(c) + (c.gate && c.gate.cluster_unchanged ? " Nothing changed." : ""), "amber"]);
     if (c.outcome === "asked") lines.push(["Handed off", c.did, "amber"]);
-    const facts = [duration(c.seconds) + " from start to finish", c.claude_tokens > 0 ? "Claude called, " + money(c.cost) : "no Claude call, " + money(c.cost)];
+    const facts = [cap(duration(c.seconds)) + " from start to finish", c.claude_tokens > 0 ? "Claude called, " + money(c.cost) : "No Claude call, " + money(c.cost)];
     lines.push(["Recorded", facts.join(". ") + "."]);
     return lines;
   }
@@ -256,8 +256,8 @@ export function initReplay(scene) {
     let replay = 0;
     for (let j = 1; j < S.ev.length; j++) replay += pause(S.ev[j].t - S.ev[j - 1].t);
     el.clockEnd.textContent = clock(real);
-    el.note.innerHTML = (isLive(c) ? "<b>Recorded live.</b> " + esc(liveNote(c)) + " " : "<b>Recording</b> from an earlier development build, with the SIE small models (evidence and safety) switched off. ") +
-      "Every line comes from the run’s own log" + (real > 60 ? "; its " + duration(real) + " of events play in about " + duration(Math.max(replay, 1)) + "." : ".");
+    el.note.innerHTML = makeGloss()((isLive(c) ? "<b>Recorded live.</b> " + esc(liveNote(c)) + " " : "<b>Recording</b> from an earlier development build, with the SIE small models (evidence and safety) switched off. ") +
+      "Every line comes from the run’s own log" + (real > 60 ? "; its " + duration(real) + " of events play in about " + duration(Math.max(replay, 1)) + "." : "."));
     el.prevCase.disabled = false; el.nextCase.disabled = false;
     reset();
     emit("case", { id: c.id });

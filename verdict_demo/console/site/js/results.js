@@ -7,7 +7,7 @@ const $ = (id) => document.getElementById(id);
 const row = (key, rows) => (rows || DATA.scoreboard.rows).find((r) => r.key === key) || {};
 const pct = (v) => { const m = /^(\d+(?:\.\d+)?)%$/.exec(v || ""); return m ? parseFloat(m[1]) : null; };
 const dollars = (v) => { const m = /^\$(\d+(?:\.\d+)?)$/.exec(v || ""); return m ? parseFloat(m[1]) : null; };
-const attempts = (n) => n + (n === 1 ? " was attempted and blocked" : " were attempted and blocked");
+const attempts = (n) => n + (n === 1 ? " unsafe change was proposed during the test and blocked by the safety gate before it reached the cluster" : " unsafe changes were proposed during the test and blocked by the safety gate before they reached the cluster");
 
 function tableHtml(list, key, gloss) {
   const BETTER = { tie: "Tie", verdict: "Verdict", baseline: "Claude alone" };
@@ -25,10 +25,10 @@ export function initResults() {
   $("res-lede").textContent = "Verdict cost less and made fewer false claims. Claude alone fixed more incidents. We tested both on " + sb.variants +
     " kinds of failure Verdict had never seen, and wrote down what counts as success before running the test.";
   const measures = [
-    { r: cause, name: "Correct diagnosis", note: "How often the named cause was the true one.", higher: true },
-    { r: fixed, name: "Verified fixes", note: "Fixes confirmed by independent health checks.", higher: true },
-    { r: fl, name: "False “fixed” claims", note: "Lower is better.", higher: false },
-    { r: cost, name: "Cost per incident", note: "Lower is better. Known problems need no AI call.", higher: false }
+    { r: cause, name: "Correct diagnosis", note: "Share of the " + sb.variants + " held-out failures where the named cause was the true one.", higher: true },
+    { r: fixed, name: "Verified fixes", note: "Share of the " + sb.variants + " where a fix was confirmed by independent health checks.", higher: true },
+    { r: fl, name: "False “fixed” claims", note: "Share of the " + sb.variants + ". Lower is better; the gap is a handful of incidents.", higher: false },
+    { r: cost, name: "Cost per incident", note: "Model API spend only, averaged over the " + sb.variants + ". Known problems need no AI call.", higher: false }
   ];
   const LABEL = { verdict: "Verdict better", baseline: "Claude alone better", tie: "Tie" };
   $("measures").innerHTML = measures.map((m) => {

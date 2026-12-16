@@ -54,6 +54,8 @@ body.verified #stage::before { opacity: 0.4; }
 #stage.faint { opacity: 0.28; }
 #stage.off { opacity: 0; }
 body.static #stage { display: none; }
+/* A cold evidence deep link reserves the section's room before the script fills it. */
+html.pre-evidence #evidence[hidden] { display: block; min-height: 80vh; visibility: hidden; }
 
 /* ---------- masthead ---------- */
 #masthead {
@@ -194,7 +196,7 @@ body.scene-ready .home-art .still { opacity: 0; }
 .replay-bar .controls .icon-btn { border-color: transparent; }
 .replay-bar .controls .icon-btn:hover { border-color: var(--rule-strong); }
 .replay-bar .controls .icon-btn.main { border-color: var(--rule-strong); }
-.replay-bar .speed { font-family: var(--mono); font-size: var(--fs-13); min-width: 44px; min-height: 40px; border-radius: var(--radius-pill); }
+.replay-bar .speed { font-family: var(--mono); font-size: var(--fs-13); min-width: 44px; min-height: 44px; border-radius: var(--radius-pill); }
 .replay-bar .speed:hover { color: var(--amber); }
 .scrub { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 14px; min-width: 0; }
 .scrub .clock { font-family: var(--mono); font-size: var(--fs-13); color: var(--silver); white-space: nowrap; }
@@ -269,7 +271,9 @@ footer.end a:hover { color: var(--ivory); }
   .home-copy .lines li { grid-template-columns: 1fr; gap: 2px; }
   .actions .btn.primary { flex: 1 1 100%; }
   /* Phones: the transport sticks to the bottom edge as two rows (scrub, then controls with the incident arrows). */
-  .replay-bar { grid-template-columns: 1fr; gap: 6px; padding: 10px 0 10px; position: sticky; bottom: 0; z-index: 5; background: var(--page); box-shadow: 0 -24px 24px -12px var(--page); }
+  .replay-bar { grid-template-columns: 1fr; gap: 6px; padding: 10px 0 10px; }
+  /* The transport pins to the bottom only once a replay has started, so the first screen's buttons stay reachable. */
+  body.transport-live .replay-bar { position: sticky; bottom: 0; z-index: 5; background: var(--page); box-shadow: 0 -24px 24px -12px var(--page); }
   .replay-bar > .label, .replay-bar .tail .label { display: none; }
   .replay-bar .tail { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; }
   #home > *, .replay-bar > * { min-width: 0; }

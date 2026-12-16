@@ -162,13 +162,16 @@ export function safetySentence(c) {
     return "Blocked: " + g.reasons.map((r) => r.replace(/_/g, " ")).join(", ") + ".";
   }
   if (g && g.checks && g.checks.length) return "Passed all " + g.checks.length + " checks.";
+  if (g && isStubGate(g)) return "Floor check only. This earlier build ran one check, not the full gate.";
   return "Passed.";
 }
+/** A gate recorded with an earlier build that ran only the floor check. */
+export const isStubGate = (g) => !!g && !(g.checks && g.checks.length) && /stub|floor/i.test((g.reasons || []).join(" ") + " " + (g.note || ""));
 export function approvalSentence(c) {
   const a = c.approval;
   if (!a) return "Approved.";
   if (!a.approved) return "Not approved.";
-  if (/^policy:auto/.test(a.by || "")) return "Approved automatically: the safety check passed.";
+  if (/^policy:auto/.test(a.by || "")) return isStubGate(c.gate) ? "Approved automatically on that earlier build, after the floor check alone." : "Approved automatically: the safety check passed.";
   return "Approved by " + a.by + ".";
 }
 export function verifySentence(c) {

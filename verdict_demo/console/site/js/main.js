@@ -1,7 +1,7 @@
 // Boot: scene (or static fallback), replay, sections, router, navigation and tooltips.
 
 import { IDS, caseById, state, on, emit, prefs } from "./store.js";
-import { glossText } from "./text.js";
+import { glossText, makeGloss } from "./text.js";
 import { initScene } from "./scene.js";
 import { initReplay } from "./replay.js";
 import { initEvidence } from "./evidence.js";
@@ -19,24 +19,29 @@ const NARROW_ANCHOR = { home: "home-art", how: "how-art" };  /* on phones Ask sh
 
 async function boot() {
   const stage = $("stage");
+  /* The scene loads after the first route, so a deep link never waits for three.js.
+     Until it arrives, calls are remembered and replayed; the stills stand in. */
   let scene = null;
-  if (!prefs.reduced && !prefs.staticParam) {
-    try { scene = await initScene($("scene")); } catch (e) { scene = null; }
-  }
-  if (!scene) document.body.classList.add("static");
+  const want = { shot: "home", stage: {}, layer: -1, anchor: null };
+  const sceneProxy = {
+    setShot(name) { want.shot = name; if (scene) scene.setShot(name); },
+    setStage(s) { want.stage = Object.assign({}, want.stage, s); if (scene) scene.setStage(s); },
+    setLayer(i) { want.layer = i; if (scene) scene.setLayer(i); },
+    setAnchor(el) { want.anchor = el; if (scene) scene.setAnchor(el); }
+  };
 
   /* The home section's shot follows the replay; other sections have their own. Only the visible section drives the scene. */
   let active = "home", homeShot = "home";
-  const proxy = scene ? {
-    setShot(name) { homeShot = name; if (active === "home") scene.setShot(name); },
-    setStage(s) { scene.setStage(s); },
-    setLayer(i) { scene.setLayer(i); }
-  } : null;
+  const proxy = {
+    setShot(name) { homeShot = name; if (active === "home") sceneProxy.setShot(name); },
+    setStage(s) { sceneProxy.setStage(s); },
+    setLayer(i) { sceneProxy.setLayer(i); }
+  };
 
   const replay = initReplay(proxy);
   const evidence = initEvidence(replay);
-  const incidents = initIncidents(scene);
-  initHow(scene);
+  const incidents = initIncidents(sceneProxy);
+  initHow(sceneProxy);
   initResults();
   initSetup();
   initAsk();
@@ -102,19 +107,23 @@ async function boot() {
   document.addEventListener("click", (e) => {
     const a = e.target.closest('a[href^="#"]');
     if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey) return;
+    if (a.classList.contains("skip")) { e.preventDefault(); const m = $("main"); m.tabIndex = -1; m.focus(); return; }
     const r = parse(a.getAttribute("href"));
+    const fromMenu = prefs.narrow && nav.contains(a);
     e.preventDefault();
     go(r);
     closeMenu();
+    if (fromMenu) { const h = $(r.to) && $(r.to).querySelector("h1, h2"); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } }
   });
   /* Keep the replay position in the URL (Back restores run and time). */
   let urlTimer = 0;
   function writeUrl(s) {
     const r = { to: "incident", id: s.id, t: s.t, i: s.i };
     if (location.hash === "" && !(s.t > 0)) return;
-    if (location.hash === "" || /^#(home|incident)/.test(location.hash)) history.replaceState(null, "", hashFor(r));
+    if (location.hash === "" || /^#(home$|incident\/)/.test(location.hash)) history.replaceState(null, "", hashFor(r));
   }
   on("replay", (s) => {
+    document.body.classList.toggle("transport-live", !!(s.playing || s.t > 0));
     if (evidence.shown()) { evidence.refresh(); return; }
     clearTimeout(urlTimer);
     if (!s.playing) { writeUrl(s); return; }
@@ -129,12 +138,10 @@ async function boot() {
     nav.querySelectorAll("a").forEach((a) => {
       if (a.dataset.route === id) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current");
     });
-    if (scene) {
-      scene.setShot(id === "home" ? homeShot : id);
-      const shown = !prefs.narrow || id in NARROW_ANCHOR;
-      stage.className = shown ? STAGE_CLASS[id] || "" : "off";
-      scene.setAnchor(prefs.narrow && NARROW_ANCHOR[id] ? $(NARROW_ANCHOR[id]) : null);
-    }
+    sceneProxy.setShot(id === "home" ? homeShot : id);
+    const shown = !prefs.narrow || id in NARROW_ANCHOR;
+    stage.className = shown ? STAGE_CLASS[id] || "" : "off";
+    sceneProxy.setAnchor(prefs.narrow && NARROW_ANCHOR[id] ? $(NARROW_ANCHOR[id]) : null);
   }
   prefs.onNarrow(() => setActive(active));
   if ("IntersectionObserver" in window) {
@@ -178,11 +185,26 @@ async function boot() {
   document.addEventListener("focusin", (e) => { const t = termOf(e); if (t) showTip(t); });
   document.addEventListener("focusout", (e) => { if (termOf(e)) hideTip(); });
   document.addEventListener("click", (e) => { const t = termOf(e); if (!t) hideTip(); else if (tipFor === t) hideTip(); else showTip(t); });
-  window.addEventListener("scroll", hideTip, { passive: true });
+  /* The tip follows its term while the page scrolls (a focused term scrolls itself into view, smoothly). */
+  let tipRaf = 0;
+  window.addEventListener("scroll", () => { if (tipFor && !tipRaf) tipRaf = requestAnimationFrame(() => { tipRaf = 0; if (tipFor) showTip(tipFor); }); }, { passive: true });
+  /* 7. jargon gets its tooltip on first mention in the static copy too */
+  document.querySelectorAll("#how .more p, #setup .setup-copy p").forEach((p) => { p.innerHTML = makeGloss()(p.innerHTML); });
 
   /* ---------- first route ---------- */
   handle(parse(location.hash), true);
+  document.documentElement.classList.remove("pre-evidence");
   if (!location.hash) history.replaceState(null, "", "#home");
+
+  /* ---------- the scene, after the page is usable ---------- */
+  if (!prefs.reduced && !prefs.staticParam) {
+    try { scene = await initScene($("scene")); } catch (e) { scene = null; }
+  }
+  if (!scene) { document.body.classList.add("static"); return; }
+  scene.setShot(active === "home" ? homeShot : active);
+  scene.setStage(want.stage);
+  if (want.layer >= 0) scene.setLayer(want.layer);
+  scene.setAnchor(want.anchor);
 }
 
 boot();
