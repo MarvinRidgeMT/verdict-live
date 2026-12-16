@@ -197,7 +197,9 @@
     label.style.opacity = dim;
     label.style.translate = '0 '+((1-dim)*13)+'px';
     // Reveal the page from the outside while the landing area stays covered.
+    // From here its controls are visible, so a tap reaches them. It still ends the loader.
     if (exit>235) {
+      boot.style.pointerEvents = 'none';
       const outside = 1-smooth(235,790,exit);
       boot.style.setProperty('--aperture',
         'radial-gradient(ellipse '+aim.width*.36+'px '+aim.height*.32+'px at '+ax+'px '+ay+'px, #000 92%, rgba(0,0,0,'+outside+') 142%)');
