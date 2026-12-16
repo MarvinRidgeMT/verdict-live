@@ -32,7 +32,7 @@ function frameAt(p){
 }
 // Timed camera moves lead to the flight. The remaining cuts retain the hardware
 // sequence's timing. Mount at most one photographed subject at a time.
-let take=0,shutter=0,insideFilm=false,writing='';
+let take=0,shutter=0,insideFilm=false,writing='',express=false;
 const sets=[$('openArt'),$('page'),null,$('lighting'),$('clear')];
 const copyBlocks=[intro,scene,cap,finish];
 const takeAt=p=>p<.003?0:p<.15?1:p<.285?2:p<.864?3:4;
@@ -67,7 +67,11 @@ function render(p,snap=false,dt=16){
  if(jump){
    moveCamera(desired,dt,true);take=desired;shutter=0;
    resetCamera()
- }else if(take<=2&&(desired<=2||route<2&&desired===3&&p<.355)){
+ }else if(take<=2&&(desired<=2||desired===3&&route<2)){
+   // The opening is one continuous camera: a jump to the film travels it in
+   // a shorter version, the destination may change at any moment, and
+   // reversing runs the camera back from wherever it is.
+   express=desired===3;
    moveCamera(desired,dt,false);
    take=Math.round(route);
    if(route===0)resetCamera();
@@ -77,8 +81,8 @@ function render(p,snap=false,dt=16){
    if(take!==desired){
      // Return from a later chapter to the opening through a covered cut.
      const closing=desired===4||take===4;
-     shutter=clamp(shutter+dt/(Math.abs(take-desired)>1?140:closing?464:276));
-     if(shutter===1){take=desired;moveCamera(desired,0,true);resetCamera()}
+     shutter=clamp(shutter+dt/(Math.abs(take-desired)>1?140:closing?464:express?360:276));
+     if(shutter===1){take=desired;express=false;moveCamera(desired,0,true);resetCamera()}
    }else shutter=Math.max(0,shutter-dt/(take===4?620:355))
  }
  const finished=out&&take===4&&shutter===0;
@@ -175,7 +179,7 @@ $('skip').onclick=leaveStage;
 $('enter').onclick=()=>{if(motion.matches)$('reading').scrollIntoView();else{stopTour();window.scrollTo({top:travel*.104,behavior:'instant'})}};
 function jumpProgress(p){stopTour();cut();window.scrollTo({top:travel*p,behavior:'instant'});goal=phase=p;render(p,true);dirty=true}
 let quietTimer;
-function cut(){hard=true;silenceJump=true;clearTimeout(quietTimer);quietTimer=setTimeout(()=>silenceJump=false,670)}
+function cut(){hard=true;silenceJump=true;carry=null;restAt=0;clearTimeout(quietTimer);quietTimer=setTimeout(()=>silenceJump=false,670)}
 function jumpTo(id){
  stopTour();cut();menu(false);if(drawer.open)closeDrawer();if(evidence.open)evidence.close();
  const n=$(id); if(!n)return;
@@ -241,13 +245,27 @@ $('pauseTour').onclick=()=>{
  else{paused=true;touring=false}
  tourUI()
 };
+// Any gesture of the visitor's ends the guided tour and the settling drift.
+function interrupt(){stopTour();carry=null;restAt=0}
 for(const eventName of ['touchstart','pointerdown','wheel']){
- addEventListener(eventName,e=>{if(e.target.closest?.('#tape'))return;stopTour()},{passive:true})
+ addEventListener(eventName,e=>{if(e.target.closest?.('#tape'))return;interrupt()},{passive:true})
 }
 // Give Maya's outcome time to read. Scrolling beyond it, choosing Stay,
 // opening evidence, or navigating the site cancels the automatic return.
 let returning=false,remaining=0,seenOutcome=false,pinned=false,endStamp=0,settledAt=0;
 const holdFor=7600;
+// A stop on the final hardware result is the end of the story for many
+// visitors. After an idle beat the last check is carried back to the desk:
+// the page drifts into Maya's closing shot, then the usual settling and
+// return take over. Scrolling, a control or a new section ends the drift.
+let carry=null,restAt=0,carryU=0,carryTop=0;
+function runCarry(now){
+ if(Math.abs(scrollY-carryTop)>1.5){carry=null;carryU=0;return}
+ const u=clamp((now-carry.start)/carry.duration);
+ carryU=u;carryTop=Math.round(lerp(carry.from,carry.to,u*u*(3-2*u)));
+ window.scrollTo({top:carryTop,behavior:'instant'});dirty=true;
+ if(u>=1){carry=null;carryU=0}
+}
 function pinOutcome(){
  if(seenOutcome){
   pinned=true;$('stay').hidden=true;remaining=0
@@ -257,6 +275,13 @@ $('stay').onclick=()=>{pinOutcome();$('result').tabIndex=-1;$('result').focus({p
 document.addEventListener('visibilitychange',()=>{endStamp=settledAt=lastTick=0});
 function checkOutcome(now){
  const elapsed=endStamp?now-endStamp:0;endStamp=now;
+ const resting=take===3&&inStory&&!activeTour&&phase>=.775&&phase<.864&&shutter===0&&
+   Math.abs(goal-phase)<.0003&&!evidence.open&&!drawer.open&&!motion.matches&&!carry&&!returning;
+ if(!resting)restAt=0;
+ else if(!restAt)restAt=now;
+ else if(now-restAt>=3000){
+   restAt=0;carryTop=scrollY;carry={from:scrollY,to:travel*.905,start:now,duration:1500}
+ }
  // If the last portrait is the user's last scroll stop, let it settle
  // into the outcome on its own. Continuing to scroll remains native.
  const settled=take===4&&inStory&&!activeTour&&phase>=.864&&goal<.946&&
@@ -280,9 +305,16 @@ function checkOutcome(now){
  $('stay').hidden=false;
  if(Math.abs(goal-phase)<.0003)remaining-=elapsed;
  $('stay').style.setProperty('--home',clamp(remaining/holdFor)*360+'deg');
+ const left='Returning home in '+Math.max(1,Math.ceil(remaining/1000))+' s   ·   Stay here';
+ if($('stayText').textContent!==left)$('stayText').textContent=left;
  if(remaining<=0)returnHome()
 }
-document.addEventListener('pointerdown',e=>{if(!e.target.closest('#stay'))pinOutcome()},{passive:true});
+// Only an intentional interaction keeps the outcome: a control, a link, a
+// dialog or the navigation. A click on empty background does not.
+document.addEventListener('pointerdown',e=>{
+ if(e.target.closest('#stay'))return;
+ if(e.target.closest('button,a,input,select,textarea,summary,dialog,nav,header,#tape,.bottom,.jump'))pinOutcome()
+},{passive:true});
 document.addEventListener('keydown',e=>{if(e.key==='Tab'&&seenOutcome)pinOutcome()});
 function returnHome(){
  if(returning||motion.matches||drawer.open||evidence.open)return;
@@ -292,7 +324,7 @@ function returnHome(){
  fade.finished.then(()=>{
    cut();menu(false);override=null;
    window.scrollTo({top:0,behavior:'instant'});
-   writeHash('home');
+   writeHash(choice===0?'home':'incident/'+runs[choice].id);
    goal=phase=0;position();render(0,true);score(0,0,true);
    $('head').focus({preventScroll:true});dirty=hard=true;returning=false;
    seenOutcome=pinned=false;remaining=0;fade.cancel();

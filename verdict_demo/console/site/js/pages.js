@@ -349,7 +349,7 @@ document.addEventListener('keydown',e=>{
   if(e.code==='KeyM'&&!e.metaKey&&!e.ctrlKey&&!e.altKey){$('sound').click();return}
   if(e.code==='Space'&&activeTour&&e.target!==$('skip')){e.preventDefault();$('pauseTour').click();return}
  }
- if(['PageDown','ArrowDown','ArrowUp','PageUp','End','Home',' ','Tab','Escape'].includes(e.key))stopTour();
+ if(['PageDown','ArrowDown','ArrowUp','PageUp','End','Home',' ','Tab','Escape'].includes(e.key))interrupt();
 });
 
 /* ---- the router: section hashes, the old links, #incident/<id> and #evidence/<id> ---- */
@@ -410,10 +410,13 @@ function tick(now){
  const dt=Math.min(235,elapsed);
  if(!motion.matches&&inStory)samplePace(elapsed);
  if(touring)runTour(now);
+ if(carry)runCarry(now);
  if(returning)return;
  const wasDirty=dirty;
  if(dirty||touring)position();
- if(dirty||Math.abs(phase-goal)>.000005||touring||(!paused&&(shutter>0||rolling))){
+ // The loop also stays live while the mounted shot differs from the one the
+ // scroll asks for: the cut after a camera move needs a frame of its own.
+ if(dirty||Math.abs(phase-goal)>.000005||touring||(!paused&&(shutter>0||rolling||inStory&&!motion.matches&&take!==takeAt(phase)))){
    const prev=phase;
    phase=hard||motion.matches?goal:lerp(phase,goal,1-Math.exp(-dt/72));
    if(Math.abs(phase-goal)<.00005)phase=goal;
@@ -441,10 +444,14 @@ window.addEventListener('resize',()=>{measure();selectCase(choice)});
 document.querySelector('.panel details').addEventListener('toggle',measure);
 motion.addEventListener('change',()=>{stopTour();media();measure();selectCase(choice)});
 window.addEventListener('hashchange',()=>{
- hard=dirty=true;const h=location.hash.slice(1);
- // Back/forward and typed hashes: a deep link lands on its incident or dialog.
- if(/^(incident|evidence)\//.test(h))route_(h,false);
- else if(ALIAS[h]&&ALIAS[h]!==h)route_(h,false);
+ hard=dirty=true;const h=location.hash.slice(1)||'home';
+ // Back/forward and typed hashes land on what the hash names, incident and
+ // dialog routes as well as plain sections, without adding a history entry.
+ if(/^(incident|evidence)\//.test(h)||ALIAS[h]&&ALIAS[h]!==h){route_(h,false);return}
+ const id=ALIAS[h]||h;
+ if(!sections.includes(id))return;
+ if(id==='home'&&choice>0)goCase(0);
+ else if(id!==view||id==='home'&&phase>.003)route_(h,false);
 });
 function init(){
  if('scrollRestoration' in history)history.scrollRestoration='manual';

@@ -105,7 +105,7 @@ function paintSpace(p,t){
     glow(c,x,y,20,.6);dot(c,x,y,1.6,'#ffdaa2')
    }
  }
- if(take===4)endFrame(c,w,h,p,t)
+ if(take===4)endFrame(c,w,h,p,t);else arrivedAt=-1
 }
 // A movable, perspective-projected solid. All corners, edges, paths and hits use
 // the same camera. Rebuild only the selected objects. No 2-D card rotation.

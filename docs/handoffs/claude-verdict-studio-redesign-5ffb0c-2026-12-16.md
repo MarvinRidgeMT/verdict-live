@@ -23,8 +23,13 @@ Review switches: `?ask=offline` (never calls the API), `?static=1` (text version
 
 Visual and motion audit against the prototype, the performance audit and the outside-reviewer pass are logged in `docs/design/fable-replay-progress.md` (entries marked "audit"). Two fixes came out of it: the ↗ glyph (`4bf399fc`) and the restored jargon glossary (`ff58fede`, `bridge.gloss`, `.term`, `#tip`). The final tour recording is `verdict_demo/console/shots/fable/tour-1440x810.webm` if it fit the size budget, otherwise it stayed in the session scratchpad and the progress log says so.
 
+## The review follow-up (same day)
+
+`~/Downloads/Verdict_Fable_Review.md` (five findings against `6420f42d`) is implemented in `site/js/signal.js` (express camera speeds, Maya's reaction in `nightShift`, the seam trace, rim reflections, the carried check), `site/js/stage.js` (continuous opening under a jump, the rest-and-carry drift, the countdown text, the pointerdown filter, the return's incident hash), `site/js/pages.js` (history on `hashchange`, the frame loop staying live for the cut), `site/js/depth.js` (closing reaction clock), `site/index.html` and `css/replay.css` (the Stay button's text span). Details and numbers in `docs/design/fable-replay-progress.md` ("review follow-up") and `MOTION.md`. Preview: `make console` (port 8800) or `PORT=8811 uv run python verdict_demo/console/serve.py`, then `/?ask=offline#home`. Local commits only; nothing pushed. PR #151's fast-ci still fails on the 5 MiB large-file guard for `site/media/sequence.mp4` and `docs/design/shots/motion-1280.webm`; the proposed fix (an 8 MiB cap for media under those two folders, with a test and a doc row) is waiting for Anish's go-ahead since `scripts/guards/` is his to change.
+
 ## Open threads
 
 - Safari and Firefox were not tested (no WebKit build for Playwright on this machine). The film relies on `video.seekable` and byte ranges; check it in Safari once.
 - The real `/api/chat` path was only exercised with Playwright route mocks. One real question before the demo would confirm the server side end to end (it costs a few cents).
+- Real motion for Maya: a matched 2 to 3 s take of each portrait would replace the light-only reaction (`MOTION.md`).
 - The kit's scratch tooling (still capture, contact sheets, the tour and mode scripts) lived in the session scratchpad and was not committed; the progress log lists what each did.

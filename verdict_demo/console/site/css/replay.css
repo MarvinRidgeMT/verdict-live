@@ -638,8 +638,8 @@ html:has(dialog[open]) body{overflow:visible}
 }
 #page,#clear{will-change:transform}
 #homeFade{background:radial-gradient(ellipse at 65% 52%,#101821,#040608 64%,#010203);opacity:0;position:fixed;inset:0;z-index:50;pointer-events:none}
-#stay{display:inline-flex;align-items:center;gap:.7em;position:absolute;min-height:44px;top:calc(100% + .64em);left:0;font-size:clamp(13px,1.02vw,17px);color:#c3cedb}
-#stay span{height:1.1em;width:1.1em;border-radius:50%;background:conic-gradient(#c8e1ff var(--home,360deg),#ffffff2b 0);mask-image:radial-gradient(transparent 48%,#000 54%)}
+#stay{display:inline-flex;align-items:center;gap:.7em;position:absolute;min-height:44px;top:calc(100% + .64em);left:0;font-size:clamp(13px,1.02vw,17px);color:#c3cedb;font-variant-numeric:tabular-nums;white-space:pre}
+#stay .ring{height:1.1em;width:1.1em;border-radius:50%;background:conic-gradient(#c8e1ff var(--home,360deg),#ffffff2b 0);mask-image:radial-gradient(transparent 48%,#000 54%)}
 #stay:hover{color:white}
 @media(max-height:570px) and (orientation:landscape){
  #finish.present{top:50%}

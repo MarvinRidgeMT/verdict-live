@@ -20,7 +20,9 @@ function moveCamera(target,dt,snap){
   rate=0;route=aim;rolling=false;return
  }
  const seconds=dt*.001;
- const speed=(target>2?2.85:Math.abs(diff)>1.12?.80:target===2&&route>.878&&route<1.12?.21:route<1?.446:.501);
+ // A jump straight to the film still travels the opening: the split and the
+ // passage, a readable beat at Maya's desk, then the opening into the field.
+ const speed=(target>2?(route<.86?1.1:route<1.14?.3:1.45):Math.abs(diff)>1.12?.80:target===2&&route>.878&&route<1.12?.21:route<1?.446:.501);
  rate=lerp(rate,Math.sign(diff)*speed,1-Math.exp(-seconds/.087));
  const step=rate*seconds;
  if(Math.sign(step)===Math.sign(diff)&&Math.abs(step)>=Math.abs(diff)){
@@ -119,6 +121,16 @@ function channel(c,w,h,q,t,geom,desk){
  let fog=c.createLinearGradient(0,0,0,h);
  fog.addColorStop(0,'#122235');fog.addColorStop(.39,'#060a11');fog.addColorStop(.56,'#0d0b0a');fog.addColorStop(1,'#161518');
  c.fillStyle=fog;c.fillRect(0,0,w,h);
+ if(q<.42){
+  // One amber trace runs along the seam, seen only through the gap, so it
+  // passes behind the middle plate as the stack separates.
+  const a=gap+size*.004,seamY=pos=>y-Math.max(0,Math.abs(pos)-.012)*(pos>0?.53:.385)*sh+a*.35;
+  const k=((t*.17)%1)*1.3-.65,tail=k-.16,ink=smooth(.05,.2,q)*(1-smooth(.3,.42,q));
+  const G=c.createLinearGradient(x+tail*sw,0,x+k*sw,0);G.addColorStop(0,rgb(...hotInk,0));G.addColorStop(1,rgb(...hotInk,.5*ink));
+  c.save();c.globalCompositeOperation='lighter';c.beginPath();
+  for(let i=0;i<=8;i++){const pos=lerp(tail,k,i/8);c.lineTo(x+pos*sw,seamY(pos))}
+  c.strokeStyle=G;c.lineWidth=1.3;c.stroke();spark(c,x+k*sw,seamY(k),1.4,.8*ink);c.restore()
+ }
  c.translate(x,y);c.rotate((-.16+.245*v+.04*lookX)*sin(q*PI));
  c.globalCompositeOperation='lighter';
  c.globalAlpha=smooth(.01,.16,q)*(1-smooth(.63,.96,q));
@@ -175,7 +187,7 @@ function channel(c,w,h,q,t,geom,desk){
 }
 // The desk is a lit environment. All local light sources and window
 // details are placed in the same camera space as the monitor and face.
-function nightShift(c,frame,t,closed,alpha){
+function nightShift(c,frame,t,closed,alpha,react=1){
  const {x,y,f}=frame;
  if(alpha<=.001)return;
  const beat=closed?.42+.2*sin(t*.91):.36+.27*sin(t*2.09)+.38*Math.pow(.5+.5*cos(t*4.18),5);
@@ -192,6 +204,26 @@ function nightShift(c,frame,t,closed,alpha){
   glow(c,a,b,9,.25+.45*beat,true);
   segment(c,a-2,b+1,a+2,b+1,rgb(...tint,.27*beat),1.2)
  }
+ // The alert is the cause of the action: it lands on the monitor rim, runs
+ // along the rim, crosses her face and lifts the eye nearest the screen. The
+ // verified check echoes the same path in cool light. Light only: the portrait
+ // itself never warps.
+ const land=sin(PI*clamp(react/.28)),run=smooth(.06,.62,react),face=pulse(.14,.42,.5,.9,react);
+ const lift=closed?smooth(.2,.5,react)*(1-.55*smooth(.7,1,react)):pulse(.1,.3,.6,.95,react);
+ if(land>.001){pool(c,994,396,48,48,tint,.62*land);glow(c,994,396,14,land,closed);dot(c,994,396,2.2,rgb(255,247,230,land))}
+ if(run>.001&&run<.999){
+  const yy=396+388*run,xx=995+.086*(yy-325),amp=sin(PI*run);
+  pool(c,xx,yy,28,120,tint,.55*amp);segment(c,xx-1,yy-30,xx+3,yy+30,rgb(...tint,.95*amp),1.9)
+ }
+ if(face>.001)pool(c,(closed?1290:1150)+135*smooth(.14,.9,react),closed?400:415,70,150,tint,.11*face);
+ const near=closed?[1333,342]:[1179,353];
+ if(lift>.001){
+  glow(c,near[0],near[1],12,.5*lift,closed);pool(c,near[0]-6,near[1]+30,110,120,tint,.09*lift);
+  // The catchlight slides towards the screen: a glance, without warping the eye.
+  segment(c,near[0]-2-2.5*lift,near[1]+1,near[0]+2-2.5*lift,near[1]+1,rgb(255,250,240,.5*lift),1.3)
+ }
+ const puff=closed?pulse(.3,.6,.7,1,react):0;
+ if(puff>.001)pool(c,1307,525,40,30,tint,.12*puff);
  // Thin edge on the glass and a pulse climbing towards the alert.
  for(let j=0;j<2;j++){
   const step=(t*(closed?.17:.38)+j*.5)%1,yy=784-459*step;
@@ -225,10 +257,10 @@ function nightShift(c,frame,t,closed,alpha){
    for(let k=0;k<32;k++){
     let u=k/31,A=t*.96-u*5+s*.37;
     const xx=1307+offset+5*sin(s)+u*(13*sin(A)+11*cos(1.61*A)+7*sin(3*A+s*.34)-21);
-    c.lineTo(xx,525-u*(85+6*lane+sin(s)*12))
+    c.lineTo(xx,525-u*(85+6*lane+sin(s)*12)*(1+.22*puff))
    }
    const steam=c.createLinearGradient(0,525,0,427);
-   steam.addColorStop(0,rgb(209,236,255,0));steam.addColorStop(.32,rgb(209,236,255,.025));steam.addColorStop(1,rgb(209,236,255,0));
+   steam.addColorStop(0,rgb(209,236,255,0));steam.addColorStop(.32,rgb(209,236,255,.025*(1+2*puff)));steam.addColorStop(1,rgb(209,236,255,0));
    c.lineWidth=3+i%5;c.strokeStyle=steam;c.stroke()
   }
  }
@@ -339,6 +371,9 @@ function aperture(c,w,h,desk,t,u,alpha,closed,p){
 function dotOnCurve(c,p,size,ink){
  c.fillStyle=ink;c.fillRect(p[0]-size/2,p[1]-size/2,size,size)
 }
+// The alert lands at route .94; the reaction runs with the camera or, when the
+// camera rests at the desk, with time. Reversing below .9 arms it again.
+let landedAt=-1,arrivedAt=-1;
 function openingFrame(c,w,h,p,t){
  const u=clamp(route-1),desk=frameDesk(w,h,p,t);
  if(route<.995){
@@ -347,7 +382,9 @@ function openingFrame(c,w,h,p,t){
  }
  if(route<.57)return;
  const appear=smooth(.57,.94,route),remain=1-smooth(.14,.55,u);
- nightShift(c,desk,t,false,appear*remain);
+ if(route>=.94){if(landedAt<0)landedAt=t}else if(route<.9)landedAt=-1;
+ const react=clamp(Math.max((route-.94)/.46,landedAt<0?0:(t-landedAt)/1.3));
+ nightShift(c,desk,t,false,appear*remain,react);
  const converge=smooth(.04,.73,u),arc=range(.15,.3,p);
  const joint={x:lerp(desk.x,w*(.5+.075*sin(arc*6.2)),converge),
               y:lerp(desk.y,h*((mobile()?.354:.412)+.05*cos(arc*6)),converge)};
@@ -360,7 +397,8 @@ function openingFrame(c,w,h,p,t){
 }
 function endFrame(c,w,h,p,t){
  const pass=good(choice),frame=frameDesk(w,h,p,t,true);
- nightShift(c,frame,t,pass,1);
+ if(arrivedAt<0)arrivedAt=t;
+ nightShift(c,frame,t,pass,1,clamp((t-arrivedAt)/1.6));
  feed(c,w,h,frame,t,pass,.81);
  aperture(c,w,h,frame,t,0,.83,pass,p)
 }
@@ -382,14 +420,29 @@ function horizon(c,w,h,p,t){
   const ink=j%5===2?col:coldInk;
   const G=c.createLinearGradient(0,0,w,0);
   G.addColorStop(0,rgb(...ink,a));G.addColorStop(.37,rgb(...ink,a*.11));G.addColorStop(.7,rgb(...ink,a*.27));G.addColorStop(1,rgb(...ink,a));
+  const at=q=>{
+   const X=w*(q+.043*(z-.5)*lookX),edge=Math.pow(Math.abs(q*2-1),2);
+   return [X,ph*(.066+.063*cos(3*q+2*z+t*.11)+(.11+edge*.38)*z*z+.035*side*sin(q*4+z+.23*t)-.041*z+lookY*.036*z),edge]
+  };
   c.beginPath();c.strokeStyle=G;c.lineWidth=.6;
   for(let k=0;k<=66;k++){
-   const q=k/66,X=w*(q+.043*(z-.5)*lookX),edge=Math.pow(Math.abs(q*2-1),2);
-   const Y=ph*(.066+.063*cos(3*q+2*z+t*.11)+(.11+edge*.38)*z*z+.035*side*sin(q*4+z+.23*t)-.041*z+lookY*.036*z);
+   const [X,Y,edge]=at(k/66);
    c.lineTo(X,Y);
    if(k%3===1&&j%3===0)dotOnCurve(c,[X,Y],1.13,rgb(...ink,(.07+.4*edge)*strength));
   }
-  c.stroke()
+  c.stroke();
+  // At verification, each passing check sends a soft reflection along the rim.
+  if(cool>0&&cool<1&&j%5===2){
+   const q=clamp(cool*1.35-.09*(j%4)),[X,Y]=at(q),lum=sin(PI*q)*.9;
+   if(lum>.02){segment(c,...at(Math.max(0,q-.05)),X,Y,rgb(...coldInk,.6*lum),1.1);spark(c,X,Y,1.2,lum,true)}
+  }
+ }
+ // The last cool check travels towards Maya's desk when the story settles.
+ if(carryU>0){
+  const e=carryU*carryU*(3-2*carryU),x=lerp(w*.8,w*(port?.36:.615),e),y=lerp(ph*.66,h*(port?.288:.42),e)-ph*.12*sin(PI*e);
+  const ink=good(choice)?coldInk:hotInk;
+  for(let i=1;i<6;i++){const b=Math.max(0,e-.03*i),bx=lerp(w*.8,w*(port?.36:.615),b),by=lerp(ph*.66,h*(port?.288:.42),b)-ph*.12*sin(PI*b);dot(c,bx,by,1.6-.2*i,rgb(...ink,.5-.08*i))}
+  glow(c,x,y,16,.9,good(choice));spark(c,x,y,2.4,1,good(choice))
  }
  for(let i=0;i<119;i++){
   const [b,a,z]=seedPoints[i],edge=(i%2?.93:.07);
