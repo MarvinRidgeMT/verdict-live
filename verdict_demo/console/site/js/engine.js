@@ -5,6 +5,7 @@
 const $=id=>document.getElementById(id);
 const motionQuery=matchMedia('(prefers-reduced-motion: reduce)');
 const STATIC=/[?&]static=1/.test(location.search);
+if(STATIC)document.documentElement.classList.add("static");
 // One switch for "do not animate": the OS preference or ?static=1 for review.
 const motion={get matches(){return motionQuery.matches||STATIC},addEventListener:(t,f)=>motionQuery.addEventListener(t,f)};
 const assets={main:'media/main.webp',two:'media/two.webp',diag:'media/diag.webp',fix:'media/fix.webp',done:'media/done.webp'};

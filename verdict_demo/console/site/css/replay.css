@@ -334,6 +334,10 @@ dialog h2{font-size:clamp(38px,4vw,65px);margin:.55em 0 .4em}
  #home,#how{height:auto}.stage,.method{position:relative}#tour,#meter,#film{display:none!important}
  #reading{display:block;padding:3em var(--g);font-size:1.1em;line-height:1.6}#reading p{max-width:60ch;margin:1.2em 0}
 }
+/* ?static=1 asks for the same text version without the OS preference. */
+ html.static *,html.static *:before,html.static *:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+ html.static #home,html.static #how{height:auto}html.static .stage,html.static .method{position:relative}html.static #tour,html.static #meter,html.static #film{display:none!important}
+ html.static #reading{display:block;padding:3em var(--g);font-size:1.1em;line-height:1.6}html.static #reading p{max-width:60ch;margin:1.2em 0}
 /* Keep the real artwork behind live type. Let the ambient light continue past the controls. */
 #rightNav,.infoRow{display:flex;align-items:center;gap:1.05em}
 #rightNav{justify-self:end;gap:.86em}
@@ -412,6 +416,8 @@ dialog h2{font-size:clamp(38px,4vw,65px);margin:.55em 0 .4em}
 @media(prefers-reduced-motion:reduce){
  #tape.atHome{translate:calc(-1 * (max(88px,5.1vw) + 4vw)) 0}
 }
+/* ?static=1 asks for the same text version without the OS preference. */
+ html.static #tape.atHome{translate:calc(-1 * (max(88px,5.1vw) + 4vw)) 0}
 .fact span:last-child{max-width:62%}
 @media(min-width:801px){
  #poster{transition:translate .62s var(--smooth)}
@@ -566,6 +572,10 @@ body:has(#drawer[open]) #launch{color:var(--accent)}
  .fold button:hover b{rotate:0deg}
  #stats>div.emphasis{translate:0 0}
 }
+/* ?static=1 asks for the same text version without the OS preference. */
+ html.static #exhibit,html.static #model{cursor:default}
+ html.static .fold button:hover b{rotate:0deg}
+ html.static #stats>div.emphasis{translate:0 0}
 .cinema #intro .row{visibility:hidden}
 #list button[aria-pressed=true]{color:#ffb45b}
 @media(min-width:801px){
