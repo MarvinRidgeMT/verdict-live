@@ -28,7 +28,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 SITE = HERE / "site"
-HOST, PORT = "127.0.0.1", 8800
+HOST, PORT = (
+    "127.0.0.1",
+    int(os.environ.get("PORT") or 8800),
+)  # PORT lets a second console run beside the default
 ALLOWED_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 
 CONFIG = REPO / "eval" / "verdict_eval" / "config.yaml"
@@ -89,7 +92,7 @@ def load_data() -> dict:
 
 
 def digest(data: dict) -> list[dict]:
-    """Compact, aggregate-only view of the five recorded cases (no logs, no raw log lines)."""
+    """Compact, aggregate-only view of the recorded cases (no logs, no raw log lines)."""
     out = []
     for c in data["cases"]:
         gate = c.get("gate") or {}
@@ -145,7 +148,9 @@ def build_system(data: dict) -> str:
         + context
         + "\n## Scoreboard (JSON)\n"
         + json.dumps(board, ensure_ascii=False)
-        + "\n## The five recorded cases (JSON)\n"
+        + "\n## The "
+        + str(len(data["cases"]))
+        + " recorded cases (JSON)\n"
         + json.dumps(digest(data), ensure_ascii=False)
     )
 
@@ -317,6 +322,10 @@ def chat(payload: dict) -> tuple[int, dict]:
 
 
 # ---------- http ----------
+RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
+RANGE_CHUNK = 64 * 1024
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(SITE), **kwargs)
@@ -324,7 +333,46 @@ class Handler(SimpleHTTPRequestHandler):
     def end_headers(self) -> None:
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Accept-Ranges", "bytes")
         super().end_headers()
+
+    def serve_range(self, header: str) -> bool:
+        """Answer a single-range GET (206) so the browser can seek the replay film.
+        Returns False when the request is not a plain byte range for a file."""
+        match = RANGE_RE.match(header)
+        path = self.translate_path(self.path)
+        if not match or not os.path.isfile(path):
+            return False
+        size = os.path.getsize(path)
+        first, last = match.group(1), match.group(2)
+        if first == "":  # suffix range: the last N bytes
+            start, end = max(0, size - int(last)), size - 1
+        else:
+            start, end = int(first), (int(last) if last else size - 1)
+        end = min(end, size - 1)
+        if start > end or start >= size:
+            self.send_response(416)
+            self.send_header("Content-Range", f"bytes */{size}")
+            self.end_headers()
+            return True
+        self.send_response(206)
+        self.send_header("Content-Type", self.guess_type(path))
+        self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.send_header("Content-Length", str(end - start + 1))
+        self.end_headers()
+        remaining = end - start + 1
+        try:
+            with open(path, "rb") as f:
+                f.seek(start)
+                while remaining > 0:
+                    chunk = f.read(min(RANGE_CHUNK, remaining))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # the browser moved on to another range
+        return True
 
     def host_ok(self) -> bool:
         if self.headers.get("Host", "") in ALLOWED_HOSTS:
@@ -352,6 +400,9 @@ class Handler(SimpleHTTPRequestHandler):
                     "model": STATE.model if STATE.live else None,
                 },
             )
+            return
+        wanted = self.headers.get("Range")
+        if wanted and self.serve_range(wanted):
             return
         super().do_GET()
 

@@ -178,6 +178,21 @@ def test_large_file_limit_is_5_mib() -> None:
     assert _guards(_check(FileEntry("data/big.bin", b"\0" * (limit + 1)))) == {"large-file"}
 
 
+def test_site_and_review_media_may_reach_8_mib() -> None:
+    limit, media = guardlib.MAX_FILE_BYTES, guardlib.MAX_MEDIA_BYTES
+    assert media == 8 * 1024 * 1024
+    film = "verdict_demo/console/site/media/sequence.mp4"
+    assert _check(FileEntry(film, b"\0" * (limit + 1))) == []
+    assert _guards(_check(FileEntry(film, b"\0" * (media + 1)))) == {"large-file"}
+    assert _check(FileEntry("docs/design/shots/motion-1280.webm", b"\0" * (limit + 1))) == []
+    # the cap is for media files only, and only under those two folders
+    dump = "verdict_demo/console/site/media/dump.bin"
+    assert _guards(_check(FileEntry(dump, b"\0" * (limit + 1)))) == {"large-file"}
+    assert _guards(_check(FileEntry("docs/design/other.mp4", b"\0" * (limit + 1)))) == {
+        "large-file"
+    }
+
+
 # --- review fixes -----------------------------------------------------------------
 
 

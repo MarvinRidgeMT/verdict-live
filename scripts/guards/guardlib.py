@@ -9,7 +9,8 @@ Guards:
 - secret-path:  no .env, *.kubeconfig or .secrets/ files (secret *content* is gitleaks' job).
 - gt-path:      agent-facing code must not reference faults/ground_truth, faults/heldout or
                 faults/.runs. Allowlisted: faults/, eval/ (verdict_eval), tests, docs, CI config.
-- large-file:   nothing over 5 MiB.
+- large-file:   nothing over 5 MiB, except site and design-review media (the console's replay
+                film, the recordings under docs/design/shots), which stop at 8 MiB.
 
 Changing an allowlist here needs Anish's review (CODEOWNERS on scripts/guards/).
 """
@@ -25,6 +26,11 @@ from datetime import UTC, date, datetime
 from pathlib import PurePosixPath
 
 MAX_FILE_BYTES = 5 * 1024 * 1024
+# Media that belongs in Git gets a higher cap, not a free pass: the console's replay film and the
+# design-review recordings. Data and run folders still stop at MAX_FILE_BYTES.
+MAX_MEDIA_BYTES = 8 * 1024 * 1024
+_MEDIA_PREFIXES = ("verdict_demo/console/site/media/", "docs/design/shots/")
+_MEDIA_SUFFIXES = (".mp4", ".webm", ".webp", ".jpg", ".png")
 REVEAL_NOT_BEFORE = date(2026, 12, 3)
 MANIFEST_PATH = "faults/heldout.sha256"
 REVEAL_MARKER = "faults/heldout/REVEALED"
@@ -316,6 +322,13 @@ def _gt_findings(f: FileEntry) -> list[Finding]:
     return []
 
 
+def large_file_limit(path: str) -> int:
+    """Site and design-review media may reach MAX_MEDIA_BYTES; everything else MAX_FILE_BYTES."""
+    if path.startswith(_MEDIA_PREFIXES) and path.endswith(_MEDIA_SUFFIXES):
+        return MAX_MEDIA_BYTES
+    return MAX_FILE_BYTES
+
+
 def check(
     files: Sequence[FileEntry],
     manifest: Manifest,
@@ -337,12 +350,14 @@ def check(
                 Finding("secret-path", f.path, "secrets, .env and kubeconfig files never go in Git")
             )
         findings += _gt_findings(f)
-        if len(f.data) > MAX_FILE_BYTES:
+        limit = large_file_limit(f.path)
+        if len(f.data) > limit:
             findings.append(
                 Finding(
                     "large-file",
                     f.path,
-                    f"{len(f.data):,} bytes > 5 MiB; archive data/run folders outside Git",
+                    f"{len(f.data):,} bytes > {limit // (1024 * 1024)} MiB; "
+                    "archive data/run folders outside Git",
                 )
             )
     return [f for f in findings if f.guard not in ignore]
