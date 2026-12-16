@@ -3,7 +3,7 @@
 // incidents cancels the timer; a successful ending is never replayed for an unresolved run.
 
 import { CASES, IDS, caseById, indexOf, pad2, copyFor, isLive, state, emit, prefs } from "./store.js";
-import { ORDER, LABEL, SENTENCE, esc, clock, duration, money, plainNames, alertSentence, diagnosisSentence, safetySentence, approvalSentence, verifySentence, changeFromDiff, mib, OUTCOME_HEAD, OUTCOME_LABEL, humanCause } from "./text.js";
+import { ORDER, LABEL, SENTENCE, esc, clock, duration, money, plainNames, alertSentence, diagnosisSentence, safetySentence, approvalSentence, verifySentence, changeFromDiff, mib, OUTCOME_HEAD, OUTCOME_HEAD2, OUTCOME_LABEL, humanCause } from "./text.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -83,7 +83,7 @@ export function initReplay(scene) {
     el.index.parentElement.className = "label " + label[2];
     el.h1.classList.remove("mint"); el.fact.classList.remove("mint");
     el.fact.hidden = true; el.lines.hidden = true; el.lede.hidden = false;
-    const head = (a, b) => { el.h1.innerHTML = '<span class="line">' + esc(a) + "</span> " + (b ? '<em class="serif">' + esc(b) + "</em>" : ""); el.h1.hidden = false; };
+    const head = (a, b) => { el.h1.innerHTML = (a ? '<span class="line">' + esc(a) + "</span> " : "") + (b ? '<em class="serif">' + esc(b) + "</em>" : ""); el.h1.hidden = false; };
     if (view === "landing") {
       head(cp.head[0], cp.head[1]);
       el.lede.textContent = c.id === IDS[0] ? "Watch Verdict, an AI on-call engineer, find the cause and verify the fix." : plainNames(c.broke);
@@ -97,7 +97,7 @@ export function initReplay(scene) {
       el.fact.innerHTML = (m ? esc(m[1]) + " <em>" + esc(m[2]) + "</em>" : esc(fact.big)) + "<small>" + esc(fact.small) + "</small>";
       el.lede.textContent = plainNames(diagnosisSentence(c));
     } else if (view === "safety") {
-      head(cp.proposal, "");
+      head(cp.proposal[0], cp.proposal[1]);
       el.lede.hidden = true;
       el.lines.hidden = false;
       el.lines.innerHTML = proposalLines(c).map((l) => '<li><span class="k ' + (l[2] || "") + '">' + esc(l[0]) + "</span><span>" + esc(plainNames(l[1])) + "</span></li>").join("");
@@ -105,8 +105,8 @@ export function initReplay(scene) {
       head("Watching", "the shop.");
       el.lede.textContent = c.verify ? "Independent health checks run for " + c.verify.window_s + " seconds. Nothing is called fixed until they pass." : "Health checks are watching the shop.";
     } else if (view === "outcome") {
-      head(OUTCOME_HEAD[c.outcome] || "Done.", "");
-      if (c.outcome === "fixed") el.h1.classList.add("mint");
+      const oh = OUTCOME_HEAD2[c.outcome] || ["", "Done."];
+      head(oh[0], oh[1]);
       el.lede.hidden = true;
       el.lines.hidden = false;
       const o = outcomeLines(c);
@@ -133,7 +133,7 @@ export function initReplay(scene) {
     const btn = (id, cls, text, attrs) => '<button class="btn ' + cls + '" type="button" id="' + id + '" ' + (attrs || "") + ">" + text + "</button>";
     let html = "";
     if (view === "landing") html = btn("play-main", "primary", '<svg class="glyph" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 2l9 5-9 5z" fill="currentColor"/></svg>Play incident') + '<a class="text-link" href="#incidents" data-route="incidents">Explore all ' + CASES.length + ' <span aria-hidden="true">↗</span></a>';
-    else if (view === "outcome") html = btn("ev-main", c.outcome === "fixed" ? "mint" : "primary", "View evidence") + btn("replay-main", "ghost", "Replay");
+    else if (view === "outcome") html = btn("ev-main", "primary", "View evidence") + btn("replay-main", "ghost", "Replay");
     else html = '<a class="text-link" href="#evidence/' + esc(c.id) + '" data-route="evidence">Inspect evidence</a>';
     el.actions.innerHTML = html;
     const p = $("play-main"); if (p) p.addEventListener("click", () => { reset(); play(); });

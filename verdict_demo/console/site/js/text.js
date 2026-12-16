@@ -31,6 +31,8 @@ const NAMES = [
 ];
 export const OUTCOME_WORD = { fixed: "Fixed", asked: "Asked a person", blocked: "Blocked", reverted: "Reverted" };
 export const OUTCOME_HEAD = { fixed: "Back online.", asked: "Handed off.", blocked: "Blocked.", reverted: "Rolled back." };
+/* The same headlines split into the sans part and the one italic phrase. */
+export const OUTCOME_HEAD2 = { fixed: ["Back", "online."], asked: ["Handed", "off."], blocked: ["", "Blocked."], reverted: ["Rolled", "back."] };
 export const OUTCOME_LABEL = { fixed: "Verified", asked: "Handed off", blocked: "Blocked", reverted: "Rolled back" };
 
 export const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);

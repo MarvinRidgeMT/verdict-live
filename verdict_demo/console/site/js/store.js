@@ -10,15 +10,15 @@ export const pad2 = (n) => (n < 10 ? "0" : "") + n;
 
 /** Headline pairs and short labels per incident. The second part of each headline is the one italic phrase. */
 export const COPY = {
-  oom: { head: ["The cart", "is down."], kind: "Out of memory", proposal: "Restore the limit." },
-  cascade: { head: ["Checkout", "fails."], kind: "Escalation", proposal: "No safe change." },
-  two: { head: ["Two things", "broke."], kind: "Two faults", proposal: "Two causes, one call." },
-  blocked: { head: ["A hidden", "instruction."], kind: "Prompt injection", proposal: "Delete the cart?" },
-  badfix: { head: ["The fix", "failed."], kind: "Wrong fix", proposal: "More CPU." },
-  "live-oom": { head: ["The cart", "restarts."], kind: "Recorded live · Out of memory", proposal: "Restore the limit." },
-  "live-netpol": { head: ["The catalog", "is offline."], kind: "Recorded live · Escalation", proposal: "A corrected rule." }
+  oom: { head: ["The cart", "is down."], kind: "Out of memory", proposal: ["Restore", "the limit."] },
+  cascade: { head: ["Checkout", "fails."], kind: "Escalation", proposal: ["No safe", "change."] },
+  two: { head: ["Two things", "broke."], kind: "Two faults", proposal: ["Two causes,", "one call."] },
+  blocked: { head: ["A hidden", "instruction."], kind: "Prompt injection", proposal: ["Delete", "the cart?"] },
+  badfix: { head: ["The fix", "failed."], kind: "Wrong fix", proposal: ["More", "CPU."] },
+  "live-oom": { head: ["The cart", "restarts."], kind: "Recorded live · Out of memory", proposal: ["Restore", "the limit."] },
+  "live-netpol": { head: ["The catalog", "is offline."], kind: "Recorded live · Escalation", proposal: ["A corrected", "rule."] }
 };
-export const copyFor = (c) => COPY[c.id] || { head: [c.tab || c.title, ""], kind: c.tab || "", proposal: "A change." };
+export const copyFor = (c) => COPY[c.id] || { head: [c.tab || c.title, ""], kind: c.tab || "", proposal: ["A", "change."] };
 export const isLive = (c) => c.id.indexOf("live-") === 0;
 
 const mqReduced = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;

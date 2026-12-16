@@ -19,10 +19,10 @@ const BASE = { camY: 5.8, camZ: 13.6, lookY: 0.5, rotY: -0.72, rotX: 0, px: 0.4,
 const SHOTS = {
   home: {},
   diagnosis: { rotY: -0.5, open: 0, explode: 0.85, tile: 1, camZ: 13.5, camY: 5.0, lookY: 1.3, px: 0.42, py: 0.02, scale: 0.86 },
-  safety: { rotY: -0.5, rotX: 0, open: 0, explode: 0.25, lift: 1, tile: 1, camZ: 7.2, camY: 4.6, lookY: 0.9, px: 0.3, py: -0.2, scale: 0.9 },
+  safety: { rotY: -0.5, rotX: 0, open: 0, explode: 0.25, lift: 1, tile: 1, camZ: 9.5, camY: 5.2, lookY: 0.9, px: 0.34, py: 0.02, scale: 0.74 },
   verify: { rotY: -0.62, open: 0, tile: 0, camZ: 15.5, camY: 5.2, px: 0.4, py: -0.02 },
   evidence: { rotY: -0.9, open: 0, tile: 0.4, camZ: 17, px: 0.86, py: -0.82, scale: 0.42 },
-  incidents: { rotY: -0.7, open: 0, tile: 0, camZ: 14, px: 0.6, py: -0.78, scale: 0.62 },
+  incidents: { rotY: -0.7, open: 0, tile: 0, camZ: 14, px: 0.6, py: -0.62, scale: 0.66 },
   how: { rotY: 0.62, rotX: 0.05, open: 0, explode: 1, tile: 0.6, camZ: 15, camY: 5.2, lookY: 1.4, px: -0.42, py: 0.0, scale: 0.8 },
   results: { rotY: -1.1, open: 0, explode: 0, tile: 0, camZ: 19, px: 0.02, py: -0.9, scale: 0.62 },
   setup: { rotY: -0.4, open: 0, explode: 0, tile: 0, camZ: 19, px: 0.64, py: -0.5, scale: 0.55 },
@@ -151,21 +151,19 @@ export async function initScene(canvas) {
   twin.add(slab(3.6, 2.5, 0.44, 0.3, titanium));
   const twinSeam = slab(3.4, 2.32, 0.035, 0.26, seamMat); twinSeam.position.y = 0.435; twin.add(twinSeam);
   const twinLid = slab(3.6, 2.5, 0.4, 0.3, titanium); twinLid.position.y = 0.5; twin.add(twinLid);
-  twin.scale.setScalar(0.62); twin.position.set(2.4, 0, -2.6); twin.rotation.y = 0.3; twin.visible = false;
+  twin.scale.setScalar(0.85); twin.position.set(3.6, 0, -1.2); twin.rotation.y = 0.3; twin.visible = false;
   world.add(twin);
 
   /* Orbital ring: a hair-thin torus plus a dotted twin, tilted so it passes behind and in front. */
   const orbit = new THREE.Group();
-  orbit.rotation.set(1.32, 0, 0.22);
+  orbit.rotation.set(1.05, 0, 0.22);
   const ringGeom = new THREE.TorusGeometry(2.75, 0.006, 6, 240);
   orbit.add(new THREE.Mesh(ringGeom, new THREE.MeshBasicMaterial({ color: SILVER, transparent: true, opacity: 0.16 })));
-  const ring2 = new THREE.Mesh(new THREE.TorusGeometry(2.1, 0.005, 6, 200), new THREE.MeshBasicMaterial({ color: AMBER, transparent: true, opacity: 0.22 }));
-  ring2.rotation.set(1.1, 0.3, -0.5); world.add(ring2);
   const dots = (() => {
     const n = 260, pos = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; pos[i * 3] = Math.cos(a) * 3.0; pos[i * 3 + 1] = Math.sin(a) * 3.0; pos[i * 3 + 2] = 0; }
     const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-    return new THREE.Points(g, new THREE.PointsMaterial({ color: 0xe8c9a0, size: 0.03, transparent: true, opacity: 0.75, sizeAttenuation: true }));
+    return new THREE.Points(g, new THREE.PointsMaterial({ color: 0xe8c9a0, size: 0.03, transparent: true, opacity: 0.9, sizeAttenuation: true }));
   })();
   orbit.add(dots);
   const glowTex = (() => {
@@ -207,11 +205,11 @@ export async function initScene(canvas) {
     const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("color", new THREE.BufferAttribute(col, 3));
     sphere.add(new THREE.Points(g, new THREE.PointsMaterial({ size: 0.016, vertexColors: true, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false })));
     /* Filaments: thin great circles in ivory and amber, additive, so they read as light rather than wire. */
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 9; i++) {
       const warm = Math.random();
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.28 + Math.random() * 0.12, 0.004 + warm * 0.004, 3, 160), new THREE.MeshBasicMaterial({ color: ivory.clone().lerp(amber, warm), transparent: true, opacity: 0.18 + warm * 0.5, blending: THREE.AdditiveBlending, depthWrite: false }));
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.28 + Math.random() * 0.12, 0.008 + warm * 0.006, 4, 180), new THREE.MeshBasicMaterial({ color: ivory.clone().lerp(amber, warm), transparent: true, opacity: 0.35 + warm * 0.45, blending: THREE.AdditiveBlending, depthWrite: false }));
       ring.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
-      ring.scale.set(0.84 + Math.random() * 0.16, 1, 1);
+      ring.scale.set(0.6 + Math.random() * 0.35, 1, 1);
       sphere.add(ring);
     }
     const core = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: AMBER, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.5 }));
@@ -248,7 +246,7 @@ export async function initScene(canvas) {
       world.position.set(cx * halfW, P.lookY + cy * halfH - s * (0.9 + 1.2 * P.explode + 0.6 * P.lift), 0);
       world.scale.setScalar(s);
     } else {
-      world.position.set(P.px * halfW, P.py * halfH * 0.9, 0);
+      world.position.set((P.px - 0.12 * P.twin) * halfW, P.py * halfH * 0.9, 0);
       world.scale.setScalar(P.scale);
     }
     stack.rotation.set(P.rotX, P.rotY, 0);
@@ -257,7 +255,8 @@ export async function initScene(canvas) {
     board.position.y = 0.48 + P.explode * 0.62;
     glassLayer.position.y = 0.62 + P.explode * 1.3 + P.open * 0.07 + P.lift * 3.2;
     lidPivot.position.y = 0.82 + P.explode * 2.0 + P.open * 0.26 + P.lift * 4.5;
-    glass.opacity = 0.58 * (1 - P.lift);
+    glass.opacity = 0.58 * (1 - 0.45 * P.explode) * (1 - P.lift);
+    dots.material.opacity = 0.9 * (1 - P.lift);  /* the dotted ring leaves the safety close-up */
     lidPivot.rotation.x = -P.open * 0.62;
     lid.rotation.y = 0;
     tileMat.opacity = Math.min(1, P.tile);
@@ -281,16 +280,18 @@ export async function initScene(canvas) {
     sphere.children.forEach((m) => { if (m.material) m.material.opacity = (m.isSprite ? 0.8 : m.isPoints ? 0.85 : 0.35) * P.sphere; });
     twin.visible = P.twin > 0.01;
     twin.scale.setScalar(0.62 * P.twin);
-    lidMat.emissive.copy(amberC).multiplyScalar(P.l0 * 0.45);
+    lidMat.emissive.copy(amberC).multiplyScalar(P.l0 * 0.28);
     const otherLayer = Math.max(P.l0, P.l2, P.l3);
     glass.emissiveIntensity = 0.28 * (1 - otherLayer * 0.75) + P.l1 * 1.1;
     dark.emissive.copy(amberC).multiplyScalar(P.l2 * 0.55);
-    baseMat.emissive.copy(amberC).multiplyScalar(P.l3 * 0.45);
+    baseMat.emissive.copy(amberC).multiplyScalar(P.l3 * 0.3);
     shadow.material.opacity = 0.9 - P.explode * 0.3 - P.sphere * 0.9;
   }
+  let drawn = false;
   function render() {
     apply();
     renderer.render(scene, camera);
+    if (!drawn) { drawn = true; document.body.classList.add("scene-ready"); const still = document.getElementById("home-still"); if (still) still.setAttribute("aria-hidden", "true"); }
   }
   function loop() {
     if (!running) return;

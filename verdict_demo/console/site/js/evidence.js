@@ -94,7 +94,7 @@ export function initEvidence(replay) {
     shownFor = c.id;
     const ev = buildEvents(c);
     $("ev-label").textContent = "Run " + pad2(indexOf(c.id) + 1) + " / " + (isLive(c) ? "Recorded live" : "Practice incident");
-    $("h-evidence").textContent = c.outcome === "asked" ? "What it found." : c.outcome === "blocked" ? "What it proposed." : "What changed.";
+    $("h-evidence").innerHTML = c.outcome === "asked" ? 'What it <em class="serif">found.</em>' : c.outcome === "blocked" ? 'What it <em class="serif">proposed.</em>' : 'What <em class="serif">changed.</em>';
     $("diff-card").innerHTML = diffHtml(c);
     const src = isLive(c) ? liveNote(c).replace(/\.$/, "") : "earlier development build, SIE off";
     $("ev-meta").innerHTML = "<span>Time <b>" + esc(duration(c.seconds)) + "</b></span><span>Source <b>" + esc(src) + "</b></span><span>Cost <b>" + esc(money(c.cost)) + "</b></span>" +

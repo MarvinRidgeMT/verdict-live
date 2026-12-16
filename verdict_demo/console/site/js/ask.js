@@ -41,7 +41,7 @@ export function initAsk() {
       b.addEventListener("click", () => ask(q));
       ex.appendChild(b);
     });
-    form.hidden = chat.mode !== "live";
+    /* The composer stays visible offline: free text gets the FAQ fallback in ask(). */
     input.placeholder = "Ask about an incident, the results or the setup";
   }
   function show(q, a, cls) {

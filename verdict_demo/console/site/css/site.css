@@ -181,8 +181,8 @@ main { position: relative; z-index: 1; }
 @keyframes enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
 .home-art { position: relative; min-height: 32vh; }
-.home-art .still { display: none; width: min(100%, 620px); height: auto; margin-left: auto; }
-body.static .home-art .still { display: block; }
+.home-art .still { display: block; width: min(100%, 620px); height: auto; margin-left: auto; transition: opacity var(--t-detail) var(--ease-out); }
+body.scene-ready .home-art .still { opacity: 0; }
 
 /* replay bar */
 .replay-bar {
@@ -260,7 +260,8 @@ footer.end a:hover { color: var(--ivory); }
   .cols, .cols.rev { grid-template-columns: 1fr; }
   .view { min-height: 0; padding-top: calc(var(--mast) + 32px); padding-bottom: 64px; }
   .home-grid { grid-template-columns: 1fr; min-height: 0; align-items: start; gap: 8px; }
-  .home-art { order: -1; min-height: 42vh; display: grid; place-items: center; }
+  .home-art { order: -1; min-height: 34vh; display: grid; place-items: center; }
+  .home-copy { padding-bottom: 8px; }
   #home { grid-template-rows: auto auto; }
   .home-copy { max-width: none; gap: 16px; }
   .home-copy .h1 { font-size: clamp(2.5rem, 12vw, 4rem); }
