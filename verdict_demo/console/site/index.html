@@ -10,9 +10,39 @@
 <link rel="preload" as="image" href="media/opening.webp" fetchpriority="high">
 <link rel="preload" as="font" type="font/woff2" href="fonts/dm-sans.woff2" crossorigin>
 <link rel="preload" as="font" type="font/woff2" href="fonts/bodoni-moda-italic.woff2" crossorigin>
+<link rel="preload" as="script" href="js/loader.js">
 <link rel="stylesheet" href="css/replay.css">
 </head>
 <body>
+<div id="replayBoot" role="status" hidden>
+ <canvas aria-hidden="true"></canvas>
+ <div class="bootLabel">
+  <div aria-hidden="true"><svg viewBox="0 0 56 34" fill="currentColor"><path d="M0 2L17 5 27 20 20 33Z M21 33L38 5 56 2 38 29Z"/></svg>Verdict</div>
+  <span>Loading replay</span>
+ </div>
+</div>
+<script>
+(() => {
+  const boot = document.getElementById('replayBoot');
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  if (motion.matches || /[?&]static=1/.test(location.search) ||
+      (location.hash && location.hash !== '#home') || window.scrollY ||
+      performance.getEntriesByType('navigation')[0]?.type === 'back_forward') {
+    boot.remove();
+    return;
+  }
+  // Never lock scrolling or focus. This also works while the loader script is in flight.
+  const events = new AbortController();
+  const clear = () => { events.abort(); clearTimeout(limit); boot.remove(); };
+  const limit = setTimeout(clear, 4200);
+  const options = { capture: true, passive: true, signal: events.signal };
+  for (const event of ['keydown', 'pointerdown', 'wheel', 'touchstart', 'hashchange', 'pagehide'])
+    window.addEventListener(event, clear, options);
+  motion.addEventListener('change', clear, options);
+  boot.addEventListener('verdict-ready', clear, options);
+  boot.hidden = false;
+})();
+</script>
 <a class="jump" href="#main">Skip to content</a>
 <header id="top">
  <a class="brand" href="#home" aria-label="Verdict home"><svg viewBox="0 0 56 34" fill="currentColor" aria-hidden="true"><path d="M0 2L17 5 27 20 20 33Z M21 33L38 5 56 2 38 29Z"/></svg>Verdict</a>
@@ -114,6 +144,7 @@
  <div class="chatFoot"><form id="chatForm"><input id="message" aria-label="Question" autocomplete="off" maxlength="300" placeholder="Ask about this incident…" required><button class="cta" aria-label="Send">↑</button></form><small id="chatFoot">Checking whether live answers are available…</small></div>
 </dialog>
 <div id="tip" role="tooltip"></div>
+<script src="js/loader.js" async></script>
 <script src="data.js"></script>
 <script src="js/bridge.js"></script>
 <script src="js/engine.js"></script>

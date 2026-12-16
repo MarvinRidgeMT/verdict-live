@@ -696,3 +696,67 @@ html:has(dialog[open]) body{overflow:visible}
 #report svg.map circle{fill:#6a7280}
 #report svg.map .down circle{fill:var(--accent)}
 #report svg.map .ok circle{fill:#9ecbff}
+
+/* An isolated opening shot. The stage keeps its native size and input. */
+#replayBoot {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  contain: strict;
+  isolation: isolate;
+  --plate-width: min(58vw, 43svh, 440px);
+}
+#replayBoot::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: var(--curtain, 1);
+  mask-image: var(--aperture, none);
+  background:
+    radial-gradient(ellipse 47% 66% at 69% 15%, #1b283ab0, transparent 90%),
+    radial-gradient(ellipse 40% 34% at 46% 48%, #28170e66, transparent),
+    linear-gradient(155deg, #030508, #080b11 46%, #030405 83%);
+}
+#replayBoot canvas { position: absolute; width: 100%; height: 100%; inset: 0 }
+.bootLabel {
+  position: absolute;
+  width: var(--plate-width);
+  top: calc(42% + var(--plate-width) * .47);
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  white-space: nowrap;
+}
+.bootLabel > div {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .4em;
+  font: 700 clamp(25px, 4.1svh, 44px)/1.12 DM, Arial, sans-serif;
+  letter-spacing: -.054em;
+}
+.bootLabel svg { width: 1.27em }
+.bootLabel span {
+  display: block;
+  margin-top: 1.25em;
+  font: 400 clamp(10px, 1.28svh, 13px)/1.3 Mono, monospace;
+  letter-spacing: .185em;
+  padding-left: .185em;
+  text-transform: uppercase;
+  color: #e6b681;
+}
+.bootLabel span::after {
+  content: "";
+  display: block;
+  margin: 1.18em auto 0;
+  width: 13em;
+  height: 1px;
+  background: linear-gradient(90deg,transparent 30%,#e7892a 47%,#fff0ce 50%,#ed8520 52%,transparent 64%) 100% 0 / 320% 100% no-repeat, #e5b87732;
+  animation: verdict-scan 1.35s ease-in-out infinite;
+}
+@keyframes verdict-scan { to { background-position: 0 0, 0 0 } }
+@media (prefers-reduced-motion: reduce) { #replayBoot { display: none } }
+@media (max-height: 450px) {
+  .bootLabel > div { font-size: 20px }
+  .bootLabel span { margin-top: .75em; font-size: 9px }
+}
