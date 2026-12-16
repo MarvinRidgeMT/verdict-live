@@ -1,17 +1,30 @@
-# Motion (v10)
+# Motion (v11, the Fable replay)
 
-Plain CSS for the page, a small tween helper (`js/tween.js`) for the object. No animation library.
+Plain CSS for the page; the stage is drawn by the scripts in `site/js/` (no animation library, no three.js). The approved prototype is the reference for every move; this file records how it is wired here.
 
-Three durations, all tokens in `css/tokens.css`:
+## The stage
 
-| Token | Value | Used for |
+`#home` is 1200svh tall and the stage is sticky inside it. Scroll position maps to a phase from 0 to 1 (`goal`), smoothed into `phase` with a 72 ms exponential lerp, and `render(phase)` picks the image set, the copy block and the camera for that phase. Clicking a chapter or an incident jumps the phase (`jumpTo`, `cut`). Only this renderer owns the stage: the old three.js scene, its vendored library and its rendered stills are gone.
+
+- **Two camera moves** open the replay: the opening stack to Maya's alert (about 2.3 s) and the alert to the particle field (about 2 s). Both are the prototype's etched-light transitions (`signal.js`: `moveCamera`, `openingFrame`, `endFrame`).
+- **The hardware film** (`media/sequence.mp4`, 10 s, 5.6 MB) is scrubbed with `currentTime`; `stage.js` seeks only when the browser reports the film seekable, and gives up on a seek that stalls for 1.5 s, falling back to the WebP posters (`main`, `diag`, `fix`, `done`). `serve.py` answers byte-range requests (206) because Chromium cannot seek a video from a server that ignores `Range`.
+- **The particle field** is the canvas in `depth.js`/`signal.js`, drawn only while the story is in view (`inStory`).
+- **Guided tour** (`#tour`, `#demo`, 48 s): hero hold about 1.65 s, then the chapters, the closing controls at about 40.4 s, a 7.6 s review hold with a countdown and "Stay here", then the automatic return home with the `#homeFade` veil. The return is cancelled by Stay here, any keyboard exploring, opening Ask or Evidence, revisiting a chapter, or scrolling to another section. Space pauses and resumes once the replay is inside the film; Skip and Escape jump to the outcome; M toggles sound; Ctrl/Cmd+K opens Ask. None of these keys are captured inside a text field.
+
+## What is drawn when
+
+Measured with Playwright (Chromium, 1440×810), counting canvas clears over three idle seconds per section, after `ca08faa5`:
+
+| Section | Canvases painted | Clears / 3 s |
 | --- | --- | --- |
-| `--t-small` | 160 ms | hover and press on controls, the seek thumb, the accordion chevron |
-| `--t-detail` | 320 ms | copy swaps between replay stages, panels opening, the chat |
-| `--t-camera` | 850 ms | the object moving between shots, the mint tint on a verified outcome |
+| Home | nav orb, particle field | 120 |
+| Incidents | nav orb, library rig, method rig (within 80 px) | 240 |
+| How it works, Results | nav orb, method rig | 150 |
+| Setup, Ask | nav orb, finale orb | 240 |
+| Hidden tab | none | 0 |
 
-Easing is `--ease-out` (cubic-bezier .22 .8 .3 1) for things that arrive and `--ease-settle` for the camera. Every transition is interruptible: a new shot cancels the lanes of the old one, so scrubbing the replay fast never queues motion.
+No long tasks were recorded in any section or during a 60-step scrub of the whole replay. Rigs and the finale orb paint only while an IntersectionObserver reports them in view; the film is not touched outside the story; the sound engine suspends and the tour stops when the tab is hidden. The frame loop is one `requestAnimationFrame` chain and returns early on a hidden tab.
 
-The object renders on demand. The loop runs while a tween is live, while the page is scrolling with the object anchored on a phone, and for one frame after a resize; an idle page schedules no animation frame at all (measured: 0 requestAnimationFrame calls in 2 s on a settled page). Measured in the desktop browser pane at 1440×900, device pixel ratio 2, while cycling every route and replay stage for 14 s (after round two, `adb956d3`): 120 fps, p95 frame 9.1 ms, longest 9.4 ms, no frame over 33 ms, JS heap 7.6 MB. The still image is the page's first frame: it is in the HTML, loads eagerly, and fades over `--t-detail` when the scene draws its first frame (`body.scene-ready`). The router, replay and sections initialise before three.js is imported, so a deep link resolves while the scene is still loading; calls made to the scene before it exists are remembered and replayed when it arrives.
+## Reduced motion and `?static=1`
 
-Under `prefers-reduced-motion` the three tokens are 0 ms and the live scene is never started: `main.js` shows the rendered stills instead, so nothing moves. `?static=1` forces the stills for review.
+Both set `motion.matches`. The stage becomes a text replay (`#reading`) under the opening still, the film and the tour are off, the rigs paint once per change, and nothing returns home by itself. The CSS for this lives under `@media (prefers-reduced-motion: reduce)` and is mirrored under `html.static`, which `engine.js` sets for the review switch.
