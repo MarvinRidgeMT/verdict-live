@@ -12,11 +12,15 @@ const spend=i=>runs[i].cost?'$'+runs[i].cost.toFixed(4):'$0';
 const mayaLine=i=>good(i)?'Maya can<i>close it.</i>':outcomes[i]==='asked'?'Maya takes<i>over.</i>':'Maya sees<i>the risk.</i>';
 
 const show=(el,a,dy=0)=>{el.style.opacity=a;el.style.translate='0 '+dy+'px';el.style.visibility=a<.001?'hidden':'visible';if(el.inert!==(a<.35))el.inert=a<.35};
+// A seek that never completes (a host without Range support leaves the film
+// unseekable) hands the stage back to the stills after SEEK_PATIENCE ms.
+const SEEK_PATIENCE=1500;
 function videoSeek(){
+ if(pending&&performance.now()-pending>SEEK_PATIENCE){pending=false;ready=false;dirty=true;return}
  if(!ready||pending||motion.matches||Math.abs(film.currentTime-want)<.014)return;
- pending=true;film.currentTime=Math.min(want,film.duration-.017)
+ pending=performance.now();film.currentTime=Math.min(want,film.duration-.017)
 }
-film.onloadeddata=()=>{ready=true;videoSeek();dirty=true};
+film.onloadeddata=()=>{ready=film.seekable.length>0;videoSeek();dirty=true};
 film.onseeked=()=>{pending=false;videoSeek()};
 film.onerror=()=>{ready=false;dirty=true};
 function media(){if(!motion.matches&&!film.hasAttribute('src')&&inStory)film.src='media/sequence.mp4'}
