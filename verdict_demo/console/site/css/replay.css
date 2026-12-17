@@ -44,6 +44,8 @@ small{color:var(--fog);letter-spacing:.025em}
 .cta{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border-radius:8px;background:var(--ivory);padding:.63em 1.17em;font-weight:700;color:#0c0b0a;letter-spacing:-.022em}
 .cta:hover{background:#ffbc69;color:var(--ink);transform:translateY(-2px)}
 .link,.subtle{border-bottom:1px solid #ffffff60;min-height:44px;display:inline-flex;align-items:center;gap:.5em}
+#home:not(.replaying){height:auto}
+#home:not(.replaying) .stage{position:relative}
 #home{height:1200svh}
 .stage{position:sticky;top:0;height:100svh;overflow:hidden;isolation:isolate;background:#020202}
 .backdrop,#lighting,#openArt,.portrait,#world,#shade,#film,#poster,.imageField,.imageField img,.preview,.howImages,.howImages img,#alternate{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
@@ -439,7 +441,7 @@ dialog h2{font-size:clamp(38px,4vw,65px);margin:.55em 0 .4em}
 #skip.jumpFilm{position:absolute;top:calc(max(19px,3.2svh) + env(safe-area-inset-top));right:4.55vw;z-index:7;padding:0 1.18em;height:46px;display:flex;align-items:center;gap:.76em;font:500 clamp(15px,1.17vw,21px) Arrows,DM;color:#fff9ef;background:#06090d85;border:1px solid #cad3e281;backdrop-filter:blur(7px);border-radius:9px}
 #skip.jumpFilm:hover{border-color:#ffb657;background:#16110cc9;color:#ffbf66}
 #skip svg,.hint b{transition:translate .38s var(--smooth)}
-#skip:hover svg{translate:3px 0}.hint:hover b{translate:0 3px}
+#skip:hover svg{translate:3px 0}.hint:hover b{translate:3px 0}
 .cinema #intro{pointer-events:none}
 .cinema .caption{bottom:8.8svh}
 .cinema .caption p{font-size:clamp(17px,1.47vw,26px);max-width:50ch;text-wrap:balance}
