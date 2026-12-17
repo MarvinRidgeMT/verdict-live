@@ -37,7 +37,7 @@ from agent.tier1.cause_search import (
     search,
 )
 from agent.tier1.clock import Tier1Clock
-from agent.tier1.conformal import conformal_set, key_text
+from agent.tier1.conformal import ConformalOut, conformal_set, key_text
 from agent.tier1.depgraph import DepGraph
 from agent.tier1.investigate import READ_TOOLS, AskHuman, Tier1Context, investigate
 from agent.tier1.llm_port import LlmClient
@@ -63,6 +63,7 @@ class _State:
     gate: StopRuleGate
     candidates: list[Candidate] = field(default_factory=list)
     result: CauseSetResult | None = None
+    conformal: ConformalOut | None = None  # carries n and the coverage range past cause_search
     evidence_ids: list[str] = field(default_factory=list)
 
 
@@ -90,9 +91,12 @@ def _result(
     st: _State, proposal: Proposal | None = None, reason: str | None = None, no_action: bool = False
 ) -> Tier1Result:
     coverage = st.result.coverage_level if st.result else st.ctx.settings.coverage
+    conf = st.conformal if st.result else None
     return Tier1Result(
         cause_set=_causes(st),
         coverage_level=coverage,
+        coverage_interval=conf.coverage_interval if conf else None,
+        n_calibration=conf.n_calibration if conf and conf.coverage_interval else None,
         proposal=proposal,
         frontier_tokens=st.clock.tokens,
         cost_usd=st.clock.spent_usd,
@@ -164,10 +168,12 @@ def _rank(st: _State) -> CauseSetResult:
                 "stub": result.stub,
                 "calibrated": result.calibrated,
                 "members": [list(k) for k in conf.members],
+                "n_calibration": conf.n_calibration,
+                "coverage_interval": list(conf.coverage_interval or ()) or None,
             },
         )
     )
-    st.result = result
+    st.result, st.conformal = result, conf
     return result
 
 

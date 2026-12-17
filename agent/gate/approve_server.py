@@ -55,6 +55,7 @@ from agent.gate.proposal import (
     find_stores,
 )
 from verdict_common.cluster import host_port
+from verdict_common.coverage import interval_text
 
 DEFAULT_PORT = host_port("approval")  # 8787 plus the cluster slot's port offset
 MAX_REPORT_BYTES = 1_000_000
@@ -202,11 +203,14 @@ def _causes(ctx: dict[str, Any] | None, link: Any) -> str:
     if not causes:
         return "<p>No cause set was recorded for this proposal.</p>"
     coverage = (ctx or {}).get("coverage_level")
-    cap = (
-        f"The set holds the true cause with at least {round(float(coverage) * 100)}% coverage."
-        if isinstance(coverage, int | float)
-        else "Coverage level not recorded."
-    )
+    spread = interval_text((ctx or {}).get("coverage_interval"))
+    pct = round(float(coverage) * 100) if isinstance(coverage, int | float) else None
+    if pct is None:
+        cap = "Coverage level not recorded."
+    elif spread:
+        cap = f"Coverage target {pct}% that the set holds the true cause; {spread}."
+    else:
+        cap = f"The set holds the true cause with at least {pct}% coverage."
     rows = "".join(
         f"<tr><td>{e(str(c.get('cause')))}</td><td>{float(c.get('score') or 0):.2f}</td>"
         f"<td><code>{e(_label(c.get('target')))}</code></td><td>{link(c.get('evidence_ids') or [])}</td></tr>"  # noqa: E501

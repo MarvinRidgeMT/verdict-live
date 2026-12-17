@@ -76,6 +76,18 @@ def test_verdict_box_tier1_costs(run_dir):
     assert box["Cause set"].endswith("at 90% coverage")
 
 
+def test_coverage_interval_shown_and_claim_checked(run_dir):
+    """A verdict with a calibration's coverage range shows it next to the target, in the box
+    and in the root-cause facts, and its numbers pass the claim check (they are in verdict.json)."""
+    interval = {"low": 0.8047, "high": 0.9722, "quantiles": [0.05, 0.95], "n_calibration": 30}
+    _edit(run_dir, "verdict.json", coverage_interval=interval)
+    spread = "with 30 calibration cases, actual coverage is likely between 80% and 97%"
+    assert _box(run_dir)["Cause set"].endswith(f"at 90% target coverage ({spread})")
+    result = generate(load_run(run_dir), now=NOW)
+    assert result.doc["claim_check"] == {"passed": True, "failures": []}
+    assert f"The cause set is a conformal set at 90% target coverage; {spread}" in result.markdown
+
+
 def test_legacy_postmortem_model_lines_not_counted(run_dir):
     lines = _lines(run_dir)
     model_line = next(x for x in lines if x["model"])

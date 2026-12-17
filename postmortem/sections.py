@@ -13,6 +13,7 @@ from typing import Any
 from postmortem.context import SEVERITY_RANK, Ctx, cause_name
 from postmortem.load import iso, parse_utc
 from postmortem.model import Fact
+from verdict_common.coverage import interval_text
 
 Q_OPEN, Q_CLOSE = "“", "”"
 _MARKDOWN = re.compile(r"([\\`*_\[\]|#!~])")
@@ -178,7 +179,11 @@ def root_cause(ctx: Ctx, *, hide_claims: bool = False) -> list[Fact]:
         )
     if causes:
         level = f"{v['coverage_level']:.0%}"
-        facts.append(Fact(f"The cause set is a conformal set at {level} target coverage.", (vev,)))
+        spread = interval_text(v.get("coverage_interval"))
+        tail = f"; {spread}" if spread else ""
+        facts.append(
+            Fact(f"The cause set is a conformal set at {level} target coverage{tail}.", (vev,))
+        )
     if len(causes) > 1:
         facts.append(
             Fact(
@@ -362,6 +367,9 @@ def _cause_set(ctx: Ctx) -> str:
     if not v["cause_set"]:
         return f"empty ({code(v['decision'])})"
     causes = ", ".join(f"{label(cause_name(c))} {c['score']:.2f}" for c in v["cause_set"])
+    spread = interval_text(v.get("coverage_interval"))
+    if spread:
+        return f"{causes} at {v['coverage_level']:.0%} target coverage ({spread})"
     return f"{causes} at {v['coverage_level']:.0%} coverage"
 
 
