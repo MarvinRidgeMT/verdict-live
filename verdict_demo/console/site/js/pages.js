@@ -369,10 +369,21 @@ function route_(hash,push){
  if(!sections.includes(id)){return}
  if(push)writeHash(id,true);
  jumpTo(id);
- if(hash==='demo'&&!motion.matches)startTour()
+
 }
 function position(){
  let y=window.scrollY;
+ // Collapse offscreen without shifting the section the visitor is reading.
+ if(replaying&&!activeTour&&y>=positions.incidents){
+  const offset=y-positions.incidents;
+  setReplay(false);
+  y=positions.incidents+offset;
+  window.scrollTo({top:y,behavior:'instant'})
+ }
+ // Back at the very top, however slowly, the next scroll is ordinary again.
+ if(replaying&&!activeTour&&y===0){
+  setReplay(false);hard=false
+ }
  let oldView=view;view=sections.filter(id=>y+innerHeight*.38>=positions[id]).pop()||'home';
  if(oldView!==view){
   [...nav.children].forEach(a=>{if(a.hash==='#'+view)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current')});
@@ -387,7 +398,8 @@ function position(){
   // Leaving the stage for another section ends the review hold and its return.
   if(oldView==='home'&&seenOutcome)pinOutcome()
  }
- inStory=!motion.matches&&y<=travel+3;goal=motion.matches?0:clamp(y/travel);
+ inStory=!motion.matches&&(replaying?y<=travel+3:y<positions.incidents);
+ goal=replaying&&!motion.matches?clamp(y/travel):0;
  $('top').classList.toggle('shade',y>travel+4||motion.matches&&y>16);
  if(view==='how'&&howDist>1&&!motion.matches){
   if(override!==null&&Math.abs(override-y)>65)override=null;
@@ -442,7 +454,7 @@ function tick(now){
 window.addEventListener('scroll',()=>dirty=true,{passive:true});
 window.addEventListener('resize',()=>{measure();selectCase(choice)});
 document.querySelector('.panel details').addEventListener('toggle',measure);
-motion.addEventListener('change',()=>{stopTour();media();measure();selectCase(choice)});
+motion.addEventListener('change',()=>{stopTour();setReplay(false);media();measure();selectCase(choice)});
 window.addEventListener('hashchange',()=>{
  hard=dirty=true;const h=location.hash.slice(1)||'home';
  // Back/forward and typed hashes land on what the hash names, incident and
@@ -462,7 +474,7 @@ function init(){
  if(m)route_(hash,false);
  else{const id=ALIAS[hash]||hash;if(sections.includes(id)&&id!=='home'){$(id).scrollIntoView({behavior:'instant'});cut()}else{window.scrollTo({top:0,behavior:'instant'})}}
  document.fonts.ready.then(()=>{measure();const id=ALIAS[hash]||hash;if(id!=='home'&&sections.includes(id)&&!touring&&Math.abs(window.scrollY-positions[id])<80)$(id).scrollIntoView({behavior:'instant'})});
- if(hash==='demo'&&!motion.matches)setTimeout(startTour,400);
+
  refreshBudget();
  requestAnimationFrame(tick)
 }

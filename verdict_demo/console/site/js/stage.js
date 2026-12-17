@@ -176,13 +176,26 @@ function selectCase(i){
 $('prev').onclick=()=>selectCase((choice+COUNT-1)%COUNT);$('next').onclick=()=>selectCase((choice+1)%COUNT);
 $('evidenceBtn').onclick=()=>proof(choice);
 $('skip').onclick=leaveStage;
-$('enter').onclick=()=>{if(motion.matches)$('reading').scrollIntoView();else{stopTour();window.scrollTo({top:travel*.104,behavior:'instant'})}};
-function jumpProgress(p){stopTour();cut();window.scrollTo({top:travel*p,behavior:'instant'});goal=phase=p;render(p,true);dirty=true}
+// Only explicit replay actions expand the hero into a scroll timeline.
+let replaying=false;
+function setReplay(on){
+ if(replaying===on)return;
+ replaying=on;
+ $('home').classList.toggle('replaying',on);
+ measure();
+}
+$('enter').onclick=()=>{
+ if(motion.matches){$('reading').scrollIntoView();return}
+ stopTour();setReplay(true);hard=false;
+ window.scrollTo({top:travel*.104,behavior:'instant'})
+};
+function jumpProgress(p){stopTour();cut();setReplay(p>0&&!motion.matches);window.scrollTo({top:travel*p,behavior:'instant'});goal=phase=p;render(p,true);dirty=true}
 let quietTimer;
 function cut(){hard=true;silenceJump=true;carry=null;restAt=0;clearTimeout(quietTimer);quietTimer=setTimeout(()=>silenceJump=false,670)}
 function jumpTo(id){
  stopTour();cut();menu(false);if(drawer.open)closeDrawer();if(evidence.open)evidence.close();
  const n=$(id); if(!n)return;
+ setReplay(false);
  writeHash(id,true);
  n.scrollIntoView({behavior:'instant'});n.tabIndex=-1;n.focus({preventScroll:true});dirty=true;
 }
@@ -237,7 +250,7 @@ function tourUI(){
 function stopTour(){if(!activeTour)return;activeTour=touring=paused=false;tourPart=0;tourUI()}
 function startTour(){
  if(motion.matches)return;
- measure();tourStart=performance.now();activeTour=touring=true;paused=false;override=null;tourPart=0;tourUI()
+ setReplay(true);measure();tourStart=performance.now();activeTour=touring=true;paused=false;override=null;tourPart=0;tourUI()
 }
 $('tour').onclick=startTour;
 $('pauseTour').onclick=()=>{
@@ -253,7 +266,7 @@ for(const eventName of ['touchstart','pointerdown','wheel']){
 // Give Maya's outcome time to read. Scrolling beyond it, choosing Stay,
 // opening evidence, or navigating the site cancels the automatic return.
 let returning=false,remaining=0,seenOutcome=false,pinned=false,endStamp=0,settledAt=0;
-const holdFor=7600;
+const holdFor=3000;
 // A stop on the final hardware result is the end of the story for many
 // visitors. After an idle beat the last check is carried back to the desk:
 // the page drifts into Maya's closing shot, then the usual settling and
@@ -274,7 +287,7 @@ function pinOutcome(){
 $('stay').onclick=()=>{pinOutcome();$('result').tabIndex=-1;$('result').focus({preventScroll:true})};
 document.addEventListener('visibilitychange',()=>{endStamp=settledAt=lastTick=0});
 function checkOutcome(now){
- const elapsed=endStamp?now-endStamp:0;endStamp=now;
+ let elapsed=endStamp?now-endStamp:0;endStamp=now;
  const resting=take===3&&inStory&&!activeTour&&phase>=.775&&phase<.864&&shutter===0&&
    Math.abs(goal-phase)<.0003&&!evidence.open&&!drawer.open&&!motion.matches&&!carry&&!returning;
  if(!resting)restAt=0;
@@ -299,11 +312,11 @@ function checkOutcome(now){
   else if(!inStory&&phase>=.94)pinned=true;
   return
  }
- if(!seenOutcome){seenOutcome=true;remaining=holdFor;endStamp=now;$('stay').hidden=pinned;return}
+ if(!seenOutcome){seenOutcome=true;remaining=holdFor;endStamp=now;elapsed=0}
  if(drawer.open||evidence.open||$('nav').classList.contains('open'))pinOutcome();
  if(pinned||returning)return;
  $('stay').hidden=false;
- if(Math.abs(goal-phase)<.0003)remaining-=elapsed;
+ remaining-=elapsed;
  $('stay').style.setProperty('--home',clamp(remaining/holdFor)*360+'deg');
  const left='Returning home in '+Math.max(1,Math.ceil(remaining/1000))+' s   ·   Stay here';
  if($('stayText').textContent!==left)$('stayText').textContent=left;
@@ -322,7 +335,7 @@ function returnHome(){
  const veil=$('homeFade');
  const fade=veil.animate([{opacity:0},{opacity:1}],{duration:440,fill:'forwards',easing:'ease-in-out'});
  fade.finished.then(()=>{
-   cut();menu(false);override=null;
+   cut();menu(false);override=null;setReplay(false);
    window.scrollTo({top:0,behavior:'instant'});
    writeHash(choice===0?'home':'incident/'+runs[choice].id);
    goal=phase=0;position();render(0,true);score(0,0,true);
