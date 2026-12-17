@@ -43,7 +43,9 @@ def log(tmp_path):
 
 
 @pytest.fixture
-def deps(repo):
+def deps(repo, monkeypatch):
+    # approve() re-derives the approved preview from the manifests checkout (the gate's repo)
+    monkeypatch.setenv("VERDICT_MANIFESTS_REPO", str(repo))
     return seam.GateDeps(guard=allow, dry_runner=ok, repo=repo)
 
 
@@ -123,7 +125,12 @@ def test_no_terminal_waits_for_the_page(log, deps, diff_of):
     timer = threading.Timer(
         0.3,
         lambda: human.decide(
-            store, rec.proposal_id, human.APPROVE, by="human:page", shown_sha256=rec.patch_sha256
+            store,
+            rec.proposal_id,
+            human.APPROVE,
+            by="human:page",
+            shown_sha256=rec.patch_sha256,
+            shown_preview_sha256=human.preview_sha256(rec),
         ),
     )
     timer.start()
@@ -145,7 +152,12 @@ def test_page_approval_of_an_edited_record_is_not_trusted(log, deps, diff_of):
     store = records.ProposalStore(log.path.parent)
     rec = store.load(res.proposal_id)
     human.decide(
-        store, rec.proposal_id, human.APPROVE, by="human:page", shown_sha256=rec.patch_sha256
+        store,
+        rec.proposal_id,
+        human.APPROVE,
+        by="human:page",
+        shown_sha256=rec.patch_sha256,
+        shown_preview_sha256=human.preview_sha256(rec),
     )
     path = store.path(rec.proposal_id)
     doc = json.loads(path.read_text())
@@ -196,7 +208,12 @@ def test_page_approval_of_a_different_patch_does_not_cover_this_one(log, deps, d
     store = records.ProposalStore(log.path.parent)
     rec = store.load(res.proposal_id)
     human.decide(
-        store, rec.proposal_id, human.APPROVE, by="human:page", shown_sha256=rec.patch_sha256
+        store,
+        rec.proposal_id,
+        human.APPROVE,
+        by="human:page",
+        shown_sha256=rec.patch_sha256,
+        shown_preview_sha256=human.preview_sha256(rec),
     )
     other = Proposal(p.diff.replace("384Mi", "999Mi"), p.rationale, (), "c", TARGET, None)
     a = seam.approve(other, res, policy=seam.INTERACTIVE, run_log=log, interactive=False,
@@ -221,11 +238,13 @@ def test_concurrent_decisions_record_exactly_one(log, deps, diff_of):
     _, res = check(diff_of(RAISE_CART_MEMORY), log, deps)
     store = records.ProposalStore(log.path.parent)
     sha = store.load(res.proposal_id).patch_sha256
+    pv = human.preview_sha256(store.load(res.proposal_id))
     outcomes = []
 
     def go(decision):
         try:
-            human.decide(store, res.proposal_id, decision, by=f"human:{decision}", shown_sha256=sha)
+            human.decide(store, res.proposal_id, decision, by=f"human:{decision}", shown_sha256=sha,
+                         shown_preview_sha256=pv)  # fmt: skip
             outcomes.append(decision)
         except human.ApprovalRefused:
             outcomes.append("refused")
@@ -251,7 +270,8 @@ def test_write_tool_records_cannot_be_decided(log, deps, diff_of):
 
 def _page_approves(store, pid):
     rec = store.load(pid)
-    human.decide(store, pid, human.APPROVE, by="human:page", shown_sha256=rec.patch_sha256)
+    human.decide(store, pid, human.APPROVE, by="human:page", shown_sha256=rec.patch_sha256,
+                 shown_preview_sha256=human.preview_sha256(rec))  # fmt: skip
 
 
 def test_page_approval_is_bound_to_the_whole_proposal(log, deps, diff_of):
