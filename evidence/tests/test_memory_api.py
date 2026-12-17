@@ -94,3 +94,31 @@ def test_lookup_never_reads_runtime_incidents(tmp_path, monkeypatch):
     memory.add_incident(_report())
     hits = memory.lookup("cartservice OOMKilled memory limit Affected services", k=10)
     assert all(h["memory_id"] != "inc-3f9a1c0b7e2d" for h in hits)
+
+
+def test_lookup_reads_runtime_incidents_only_when_learning_and_only_learned_ones(
+    tmp_path, monkeypatch
+):
+    store = tmp_path / "m.json"
+    entries = [
+        {"id": "inc-00000000000a", "signature": "cartservice oomkilled limit", "cause": "x",
+         "service": None, "outcome": "fixed"},
+        {"id": "inc-00000000000b", "signature": "cartservice oomkilled limit", "cause": "y",
+         "service": None, "outcome": "fixed",
+         "learned_fix": {"signature": "sig-" + "0" * 24, "action": "patch",
+                         "target": {"kind": "Deployment", "name": "cartservice",
+                                    "namespace": "boutique"}}},
+    ]  # fmt: skip
+    store.write_text(json.dumps({"entries": entries}))
+    monkeypatch.setattr(memory, "INCIDENTS_PATH", store)
+    train = [
+        {"id": f"mem-{i}", "signature": f"frontend latency spike {w}", "cause": "z"}
+        for i, w in enumerate(["checkout", "payment", "shipping", "email"])
+    ]
+    monkeypatch.setattr(memory, "_load", lambda path=None: (train, memory.BM25(
+        [e["signature"] for e in train])))  # fmt: skip
+    assert memory.lookup("cartservice oomkilled") == []
+    hits = memory.lookup("cartservice oomkilled", learn=True)
+    assert [h["memory_id"] for h in hits] == ["inc-00000000000b"]
+    assert memory.learned_fix("sig-" + "0" * 24)["incident_id"] == "inc-00000000000b"
+    assert memory.learned_fix("sig-" + "1" * 24) is None
