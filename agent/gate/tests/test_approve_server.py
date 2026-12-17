@@ -280,3 +280,171 @@ def test_report_route_refuses_bad_ids_and_missing_reports(client, run_dir):
     ):
         assert client.get(f"/r/{bad}").status_code == 404, bad
     assert client.get(f"/r/{INC}", headers={"host": "evil.test:8787"}).status_code == 400
+
+
+# --- verify outcome next to the decision (requests.md row 54) ---------------------------------
+
+RUN = "run-0123456789ab"
+COMMIT = "a" * 40
+OTHER_INC = "inc-000000000000"
+
+
+def approved(run_dir, p=None):
+    p = p or gated(run_dir)
+    human.decide(
+        records.ProposalStore(run_dir), p.proposal_id, human.APPROVE, by="human:t",
+        shown_sha256=p.patch_sha256,
+    )  # fmt: skip
+    (run_dir / "verdict.json").write_text(json.dumps({"run_id": RUN}))
+    return records.ProposalStore(run_dir).load(p.proposal_id)
+
+
+def receipts(run_dir, p, *, apply=None, verify=None, sign_verify=True):
+    """Write apply.json (signed) and verify.json next to the incident, where verify puts them."""
+    from verdict_common.signing import write_signed_json
+
+    inc_dir = run_dir.parent / INC
+    write_signed_json(
+        inc_dir / "apply.json",
+        {"incident_id": INC, "patch_sha256": p.patch_sha256, "applied": True,
+         "outcome": "verified", "commit": COMMIT, "started": "2026-12-03T14:10:00.000Z",
+         **(apply or {})},
+        "apply",
+    )  # fmt: skip
+    doc = {"incident_id": INC, "run_id": RUN, "fix_commit": COMMIT, "pass": True,
+           "contract": "default", "started": "2026-12-03T14:10:05.000Z", "reason": None,
+           **(verify or {})}  # fmt: skip
+    if sign_verify:
+        write_signed_json(inc_dir / "verify.json", doc, "verify")
+    else:
+        (inc_dir / "verify.json").write_text(json.dumps(doc))
+
+
+def decision_text(client):
+    r = client.get(f"/p/{prop_id(client)}?run={RUN}")
+    assert r.status_code == 200
+    return r.text.split("id='h-decide'")[1]
+
+
+def prop_id(client):
+    return re.search(r"/p/(prop-[0-9a-f]{12})", client.get("/").text).group(1)
+
+
+def test_signed_pass_for_this_fix_shows_verified(client, run_dir):
+    p = approved(run_dir)
+    receipts(run_dir, p)
+    text = decision_text(client)
+    assert "Verified: signed check passed" in text and "Not verified" not in text
+    assert COMMIT[:12] in text
+
+
+def test_signed_failed_result_is_not_verified(client, run_dir):
+    p = approved(run_dir)
+    receipts(run_dir, p, verify={"pass": False, "reason": "<b>timeout</b>"})
+    text = decision_text(client)
+    assert "Not verified (failed)" in text and "Verified: signed" not in text
+    assert "&lt;b&gt;timeout&lt;/b&gt;" in text and "<b>timeout" not in text
+
+
+@pytest.mark.parametrize("how", ["unsigned", "forged", "renamed_fixtest"])
+def test_unsigned_or_forged_result_is_not_verified(client, run_dir, how):
+    p = approved(run_dir)
+    receipts(run_dir, p, sign_verify=how != "unsigned")
+    path = run_dir.parent / INC / "verify.json"
+    doc = json.loads(path.read_text())
+    if how == "forged":
+        doc["signature"]["value"] = "0" * 64
+        path.write_text(json.dumps(doc))
+    elif how == "renamed_fixtest":
+        from verdict_common.signing import write_signed_json
+
+        write_signed_json(path, {k: v for k, v in doc.items() if k != "signature"}, "fixtest")
+    text = decision_text(client)
+    assert "Not verified (unsigned or forged)" in text and "Verified: signed" not in text
+
+
+def test_unsigned_apply_receipt_is_not_verified(client, run_dir):
+    p = approved(run_dir)
+    receipts(run_dir, p)
+    path = run_dir.parent / INC / "apply.json"
+    doc = json.loads(path.read_text())
+    doc.pop("signature")
+    path.write_text(json.dumps(doc))
+    assert "Not verified (unsigned or forged)" in decision_text(client)
+
+
+@pytest.mark.parametrize(
+    "verify",
+    [
+        {"incident_id": OTHER_INC},
+        {"run_id": "run-ffffffffffff"},
+        {"fix_commit": "b" * 40},
+        {"started": "2026-12-03T14:00:00.000Z"},  # older than this apply
+    ],
+)
+def test_signed_pass_for_another_incident_or_fix_is_not_verified(client, run_dir, verify):
+    p = approved(run_dir)
+    receipts(run_dir, p, verify=verify)
+    text = decision_text(client)
+    assert "Not verified (wrong incident or fix)" in text and "Verified: signed" not in text
+
+
+def test_receipt_for_another_change_is_not_verified(client, run_dir):
+    p = approved(run_dir)
+    receipts(run_dir, p, apply={"patch_sha256": "0" * 64})
+    assert "Not verified (wrong incident or fix)" in decision_text(client)
+
+
+@pytest.mark.parametrize("missing", ["apply.json", "verify.json"])
+def test_missing_result_is_not_verified(client, run_dir, missing):
+    p = approved(run_dir)
+    receipts(run_dir, p)
+    (run_dir.parent / INC / missing).unlink()
+    text = decision_text(client)
+    assert "Not verified (missing)" in text and "Verified: signed" not in text
+
+
+def test_fix_not_applied_is_not_verified(client, run_dir):
+    p = approved(run_dir)
+    receipts(run_dir, p, apply={"applied": False, "outcome": "rejected", "commit": None})
+    assert "Not verified (failed)" in decision_text(client)
+
+
+def test_unloadable_key_is_reported_not_verified(client, run_dir, monkeypatch):
+    from verdict_common import signing
+
+    p = approved(run_dir)
+    receipts(run_dir, p)
+    monkeypatch.setattr(signing, "_KEY_CACHE", {})
+    monkeypatch.setenv("VERDICT_VERIFY_KEY", str(run_dir / "no-such.key"))
+    text = decision_text(client)
+    assert "Not verified (not checked)" in text and "Verified: signed" not in text
+
+
+def test_no_verify_line_before_approval_or_after_rejection(client, run_dir):
+    p = gated(run_dir)
+    receipts(run_dir, p)
+    assert "erified" not in decision_text(client)
+    human.decide(records.ProposalStore(run_dir), p.proposal_id, human.REJECT, by="human:t")
+    assert "erified" not in decision_text(client)
+
+
+@pytest.mark.parametrize(
+    "head, shown",
+    [(COMMIT, "Verified: signed check passed"), ("c" * 40, "Not verified (wrong incident or fix)")],
+)
+def test_resync_reads_its_signed_resync_receipt(client, run_dir, head, shown):
+    from verdict_common.signing import write_signed_json
+
+    p = records.new_resync(INC, "Deployment", "cartservice", source="tier0")
+    p = p.with_gate({"decision": R.ALLOW, "checks": CHECKS, "reasons": [], "warnings": []})
+    records.ProposalStore(run_dir).save(p)
+    p = approved(run_dir, p)
+    receipts(run_dir, p)  # verify.json checked COMMIT
+    write_signed_json(
+        run_dir.parent / INC / "resync.json",
+        {"incident_id": INC, "head": head, "applied": ["Deployment/boutique/cartservice"],
+         "passed": True, "started": "2026-12-03T14:10:00.000Z"},
+        "resync",
+    )  # fmt: skip
+    assert shown in decision_text(client)
