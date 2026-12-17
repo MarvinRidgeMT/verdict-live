@@ -380,7 +380,8 @@ function position(){
   y=positions.incidents+offset;
   window.scrollTo({top:y,behavior:'instant'})
  }
- if(replaying&&!activeTour&&y===0&&phase>.003){
+ // Back at the very top, however slowly, the next scroll is ordinary again.
+ if(replaying&&!activeTour&&y===0){
   setReplay(false);hard=false
  }
  let oldView=view;view=sections.filter(id=>y+innerHeight*.38>=positions[id]).pop()||'home';

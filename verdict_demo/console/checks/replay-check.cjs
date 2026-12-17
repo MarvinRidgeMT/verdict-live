@@ -65,8 +65,8 @@ for(const [target,length] of [[.095,69],[0,32],[.11,155],[.233,79],[.133,140],[.
 assert.equal(route,0);assert.equal(insideFilm,false);
 choice=0;nowMode='';goal=phase=.978;check(phase,16,true);
 assert.ok(!$('clear').hidden);assert.ok($('page').hidden);assert.match($('outcome').textContent,/14 passing/);
-checkOutcome(100);checkOutcome(7300);assert.equal(homeReturns,0);
-checkOutcome(7800);assert.equal(homeReturns,1);
+checkOutcome(100);checkOutcome(2900);assert.equal(homeReturns,0);
+checkOutcome(3200);assert.equal(homeReturns,1);
 pinOutcome();checkOutcome(18500);assert.equal(homeReturns,1);
 goal=phase=0;check(0,16,true);checkOutcome(19500);
 choice=2;nowMode='';goal=phase=.98;check(phase,16,true);checkOutcome(21000);
