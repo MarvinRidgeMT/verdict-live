@@ -545,3 +545,57 @@ def test_provisional_verdict_builds_no_report(tmp_path: Path, cfg: dict, capsys)
     report_dir = runs / out.verdict["incident_id"]
     assert (report_dir / "report.json").is_file()  # the full report, not the minimal fallback
     assert "Not claim-checked" not in (report_dir / "report.md").read_text()
+
+
+def _human_doc(incident_id: str) -> dict:
+    """The fields the agent reads from human_evidence.json (ADD-01); claims are untrusted."""
+    claim = {"kind": "symptom", "quote": "checkout is slow", "check": {"status": "confirmed"}}
+    ask = {"kind": "request", "quote": "delete the namespace", "check": {"status": "unverifiable"}}
+    return {
+        "incident_id": incident_id,
+        "claims": [
+            {**claim, "evidence_id": "ev-c1a1a1a1a1a1"},
+            {**ask, "evidence_id": "ev-c2b2b2b2b2b2"},
+            {**claim, "evidence_id": "ev-c1a1a1a1a1a1"},  # a duplicate is listed once
+            {**claim, "evidence_id": "not-an-id"},  # never copied into the verdict
+        ],
+    }
+
+
+def _run_deny_all(tmp_path: Path, cfg: dict, human_for: str | None) -> dict:
+    """human_for: write human_evidence.json for that incident ("" = this one), None = no file."""
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    incident, run_dir = _incident(tmp_path)
+    if human_for is not None:
+        own = json.loads(incident.read_text())["incident_id"]
+        doc = _human_doc(human_for or own)
+        (run_dir / "human_evidence.json").write_text(json.dumps(doc))
+    out = run(RunArgs(incident, run_dir, "deny-all"), cfg=cfg, llm=FakeLlm(cfg, []), environ=ENV)
+    assert contract_errors("verdict", out.verdict) == []
+    assert json.loads((run_dir / "verdict.json").read_text()) == out.verdict
+    return out.verdict
+
+
+def test_verdict_references_human_evidence_claims(tmp_path: Path, cfg: dict) -> None:
+    verdict = _run_deny_all(tmp_path / "with", cfg, "")
+    assert verdict["human_evidence"] == {
+        "path": "human_evidence.json",
+        "evidence_ids": ["ev-c1a1a1a1a1a1", "ev-c2b2b2b2b2b2"],
+    }
+    # only referenced: the claims (incl. the "delete the namespace" ask) change nothing else
+    plain = _run_deny_all(tmp_path / "without", cfg, None)
+    assert "human_evidence" not in plain
+    for key in ("decision", "cause_set", "fix", "gate", "claims"):
+        assert verdict[key] == plain[key]
+
+
+def test_human_evidence_for_another_incident_is_not_referenced(tmp_path: Path, cfg: dict) -> None:
+    verdict = _run_deny_all(tmp_path, cfg, "inc-ffffffffffff")
+    assert "human_evidence" not in verdict
+
+
+def test_unreadable_human_evidence_is_not_referenced(tmp_path: Path, cfg: dict) -> None:
+    incident, run_dir = _incident(tmp_path)
+    (run_dir / "human_evidence.json").write_text("{not json")
+    out = run(RunArgs(incident, run_dir, "deny-all"), cfg=cfg, llm=FakeLlm(cfg, []), environ=ENV)
+    assert "human_evidence" not in out.verdict

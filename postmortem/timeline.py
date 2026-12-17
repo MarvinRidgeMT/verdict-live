@@ -25,8 +25,10 @@ SOURCE_ORDER = {
     "approval": 5,
     "verify": 6,
 }
-# Run-log components that are not incident events: evidence extraction and our own reads.
-SKIP_COMPONENTS = ("report", "postmortem", "sie")
+# Run-log components that are not incident events: evidence extraction (`evidence` fact
+# lines, `sie.*` and `fallback.*` model calls), human-input processing (`human.*`: its
+# messages and claims reach the timeline from human_evidence.json) and our own reads.
+SKIP_COMPONENTS = ("report", "postmortem", "sie", "evidence", "fallback", "human")
 
 
 @dataclass(frozen=True)
