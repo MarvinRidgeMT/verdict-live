@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from verdict_eval import honesty
 from verdict_eval.models import EXCLUDED_STATUSES, USAGE_LIMIT
 from verdict_eval.stats import (
     Estimate,
@@ -329,6 +330,7 @@ def _summarize(
         "per_family": per_family,
         "paired": paired,
         "counts": {s: _counts(sys_rows[s]) for s in systems},
+        "honesty": {s: honesty.summarize(sys_rows[s]) for s in systems},
         "excluded": excluded,
         "coverage": coverage,
         "tier0_share": tier0,
@@ -495,6 +497,8 @@ def render_markdown(s: dict[str, Any]) -> str:
             f"{c['blocked_by_gate']} | {c['false_claims']} | {c['never_healthy']} | "
             f"{e['infra_error']}, {e.get('usage_limit', 0)} / {e['no_incident']} |"
         )
+    if s.get("honesty"):
+        L += [""] + honesty.render_table(s["honesty"])
     if s.get("by_machine"):
         L += [
             "",
